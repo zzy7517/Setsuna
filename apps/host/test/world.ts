@@ -166,6 +166,8 @@ export interface WorldOptions {
   /** The task board's archiver: `false` leaves its hourly look off, `now` is the time it reads. */
   timer?: boolean | undefined;
   now?: (() => number) | undefined;
+  /** False leaves tasks where they are: the board alone, for a test of it. */
+  taskRuns?: boolean | undefined;
 }
 
 /** A host on a scratch directory, with one client on it, and what the host said to its log. */
@@ -202,6 +204,7 @@ export class World {
       ...(options.git === undefined ? {} : { git: options.git }),
       ...(options.timer === undefined ? {} : { timer: options.timer }),
       ...(options.now === undefined ? {} : { now: options.now }),
+      ...(options.taskRuns === undefined ? {} : { taskRuns: options.taskRuns }),
     });
     const client = connect(`${host.url.replace("http://", "ws://")}/ws`);
     await client.greeted;

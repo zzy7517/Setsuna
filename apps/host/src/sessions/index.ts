@@ -14,6 +14,15 @@
  * Ported in its decisions from eta's oar delegate (`packages/eta-runtime-oar/src/delegate.ts`,
  * 0xfe-project/eta, MIT; see VENDORED.md): what a session opens with, the effort asked for a
  * thinking level, resuming, and letting an idle process go.
+ *
+ * A session belongs to a conversation or to a task. A conversation's is an agent's side of it,
+ * found by (agent, conversation) and opened where the conversation's project is. A task's is where
+ * the task's executor works (`session.task_id`, `conversation_id` NULL): the task runner names the
+ * directory before each run (`forTask`), since a run may work in a worktree made for it, and the
+ * session is opened with the host's tools for the task over MCP (`taskTools`), which the runner
+ * serves. A conversation's session is never a task's, and nothing that looks one up by its
+ * conversation finds a task's. (eta files a task's session under a key of its own,
+ * `session-owner.ts`.)
  */
 import {
   installedSessionCapabilities,
@@ -22,6 +31,7 @@ import {
   UnsupportedOptionError,
   type AvailableInstallation,
   type ControlOutcome,
+  type McpServer,
   type Event,
   type RefusedSessionOptions,
   type Runtime,
@@ -89,6 +99,8 @@ export interface SessionRecord {
   id: string;
   agentId: string;
   conversationId: string | null;
+  /** The task this session works on, when it is a task's: then `conversationId` is null. */
+  taskId: string | null;
   runtime: string;
   /** What the runtime calls it; null until it opens. */
   nativeId: string | null;
@@ -105,7 +117,13 @@ export interface SessionRecord {
 }
 
 const COLUMNS =
-  "id, agent_id, conversation_id, runtime, native_id, cwd, model, retired, created_at, updated_at, last_seq, context_used, context_window, context_observed_at, context_model, context_compacted_at, context_reason";
+  "id, agent_id, conversation_id, task_id, runtime, native_id, cwd, model, retired, created_at, updated_at, last_seq, context_used, context_window, context_observed_at, context_model, context_compacted_at, context_reason";
+
+/** The host's tools of one task session, served over MCP: what a runtime session is opened with, and how to stop serving them. */
+export interface TaskToolServer {
+  server: Extract<McpServer, { type: "http" }>;
+  close(): Promise<void>;
+}
 
 /** The runtime could not be opened or could not take the turn: not installed, not signed in, or it failed to start. */
 export class Unavailable extends Error {
@@ -156,6 +174,7 @@ function recordOf(row: Row): SessionRecord {
     id: row.id as string,
     agentId: row.agent_id as string,
     conversationId: (row.conversation_id as string | null) ?? null,
+    taskId: (row.task_id as string | null) ?? null,
     runtime: row.runtime as string,
     nativeId: (row.native_id as string | null) ?? null,
     cwd: row.cwd as string,
@@ -302,6 +321,8 @@ export class Live {
   readonly #onIdle: (live: Live) => void;
   readonly #off: () => void;
   readonly #offFrames: (() => void) | undefined;
+  /** The host's tools the session was opened with; they stop being served with it. */
+  readonly #tools: TaskToolServer | undefined;
   #turn: Turn | undefined;
   /** The running token total the last message was charged up to; a reopened runtime counts anew. */
   #charged: TokenTotals | undefined;
@@ -328,8 +349,10 @@ export class Live {
     onChange: (live: Live) => void;
     onIdle: (live: Live) => void;
     onContext: (live: Live, saved: ContextSaved) => void;
+    tools?: TaskToolServer | undefined;
   }) {
     this.record = options.record;
+    this.#tools = options.tools;
     this.session = options.session;
     this.resumed = options.resumed;
     this.instructed = options.instructed;
@@ -506,7 +529,7 @@ export class Live {
     }, ABORT_GRACE_MS).unref();
   }
 
-  /** Let the runtime's process go, after the turn under way (if any) is stopped. */
+  /** Let the runtime's process go, after the turn under way (if any) is stopped, and its tools stop being served. */
   async release(): Promise<void> {
     const turn = this.#turn;
     if (turn !== undefined) {
@@ -517,6 +540,7 @@ export class Live {
     this.#offFrames?.();
     this.#off();
     await this.session.dispose().catch(() => undefined);
+    await this.#tools?.close().catch(() => undefined);
   }
 
   #see(event: Event): void {
@@ -690,6 +714,10 @@ export class Sessions {
   /** Processes being let go, by session: the next one waits for them. */
   readonly #lettingGo = new Map<string, Promise<void>>();
   readonly #shown = new Map<string, () => void>();
+  /** What serves the host's tools to a task's session; the task runner's, which is made after this. */
+  readonly #taskTools:
+    | ((agentId: string, taskId: string) => Promise<TaskToolServer | undefined>)
+    | undefined;
 
   constructor(
     store: Store,
@@ -699,6 +727,13 @@ export class Sessions {
       agentOf: (agentId: string) => AgentSnapshot | undefined;
       warn: (message: string) => void;
       now?: () => number;
+      /** The host's tools for a task's session, by the agent and the task it is for. */
+      taskTools?:
+        | ((
+            agentId: string,
+            taskId: string,
+          ) => Promise<TaskToolServer | undefined>)
+        | undefined;
     },
   ) {
     this.#store = store;
@@ -707,6 +742,77 @@ export class Sessions {
     this.#agentOf = options.agentOf;
     this.#warn = options.warn;
     this.#now = options.now ?? Date.now;
+    this.#taskTools = options.taskTools;
+  }
+
+  /**
+   * The session a run of a task works in. `existing` names the session the run carries on in: it
+   * is that one, brought to the directory this run works in, unless it is gone (deleted, or moved
+   * to another runtime with its agent) — then, and when nothing is named, a new one is made, which
+   * is how a rerun starts afresh. The directory is the runner's to say: a run may work in a
+   * worktree that was made again since the session's last turn.
+   */
+  forTask(input: {
+    agent: AgentSnapshot;
+    taskId: string;
+    cwd: string;
+    existing: string | null;
+  }): SessionRecord {
+    const { agent, taskId, cwd } = input;
+    const earlier =
+      input.existing === null ? undefined : this.get(input.existing);
+    const kept =
+      earlier !== undefined &&
+      !earlier.retired &&
+      earlier.taskId === taskId &&
+      earlier.agentId === agent.id;
+    if (kept) {
+      if (earlier.cwd !== cwd) {
+        earlier.cwd = cwd;
+        this.#store.run(
+          "UPDATE session SET cwd = ? WHERE id = ?",
+          cwd,
+          earlier.id,
+        );
+      }
+      return earlier;
+    }
+    const now = this.#now();
+    const record: SessionRecord = {
+      id: newId(),
+      agentId: agent.id,
+      conversationId: null,
+      taskId,
+      runtime: agent.runtime,
+      nativeId: null,
+      cwd,
+      model: modelIdOf(agent.model),
+      retired: false,
+      createdAt: now,
+      updatedAt: now,
+      lastSeq: 0,
+      context: null,
+    };
+    this.#insert(record);
+    this.#show(record);
+    return record;
+  }
+
+  /**
+   * What a runtime refuses when a session is opened on it, as its installed self says: whether,
+   * for one, it takes the host's tools (`mcpServers`). Nothing when it cannot be asked.
+   */
+  async refusedOf(runtimeId: string): Promise<RefusedSessionOptions> {
+    const runtime = this.#runtimes.get(runtimeId);
+    if (runtime === undefined) return {};
+    try {
+      const installation = await this.#installed(runtime, {
+        runtime: runtimeId,
+      });
+      return refusalsOf(runtime, installation);
+    } catch {
+      return {};
+    }
   }
 
   /** Show every session a conversation's member points at, for clients that follow one. */
@@ -748,6 +854,7 @@ export class Sessions {
       id: newId(),
       agentId: agent.id,
       conversationId,
+      taskId: null,
       runtime: agent.runtime,
       nativeId: null,
       cwd,
@@ -1140,6 +1247,11 @@ export class Sessions {
             agent.thinkingLevel,
             await this.#runtimes.effortsFor(first.runtime, first.model),
           );
+    // A task's session is opened with the host's tools; a conversation's is asked nothing of the kind.
+    const tools =
+      first.taskId === null || this.#taskTools === undefined
+        ? undefined
+        : await this.#taskTools(first.agentId, first.taskId);
     const options = this.#options(
       runtime,
       installation,
@@ -1147,39 +1259,48 @@ export class Sessions {
       agent,
       name,
       askEffort,
+      tools,
     );
     let record = first;
     let session: Session;
     try {
-      session = await this.#startSession(
-        runtime,
-        installation,
-        options,
-        askEffort,
-        record,
-      );
+      try {
+        session = await this.#startSession(
+          runtime,
+          installation,
+          options,
+          askEffort,
+          record,
+        );
+      } catch (error) {
+        if (record.nativeId === null || !isUnlistedResume(error))
+          throw unavailable(record, error);
+        this.#warn(
+          `[sessions] ${record.runtime} no longer has session ${record.nativeId}; the conversation starts a new one`,
+        );
+        record = this.#replace(record);
+        const afresh = this.#options(
+          runtime,
+          installation,
+          record,
+          agent,
+          name,
+          askEffort,
+          tools,
+        );
+        session = await this.#startSession(
+          runtime,
+          installation,
+          afresh,
+          askEffort,
+          record,
+        );
+      }
     } catch (error) {
-      if (record.nativeId === null || !isUnlistedResume(error))
-        throw unavailable(record, error);
-      this.#warn(
-        `[sessions] ${record.runtime} no longer has session ${record.nativeId}; the conversation starts a new one`,
-      );
-      record = this.#replace(record);
-      const afresh = this.#options(
-        runtime,
-        installation,
-        record,
-        agent,
-        name,
-        askEffort,
-      );
-      session = await this.#startSession(
-        runtime,
-        installation,
-        afresh,
-        askEffort,
-        record,
-      );
+      // No runtime session holds the host's tools that were served for this one, so they stop
+      // being served: nobody is left listening on their port.
+      await tools?.close().catch(() => undefined);
+      throw error;
     }
     const live = new Live({
       record,
@@ -1191,6 +1312,7 @@ export class Sessions {
       onChange: (open) => this.#changed(open.record.id),
       onIdle: (open) => void this.#letGo(open),
       onContext: (open, saved) => this.#saveContext(open.record, saved),
+      tools,
     });
     // What the runtime calls it is how the conversation is continued next time.
     record.nativeId = session.id;
@@ -1208,7 +1330,8 @@ export class Sessions {
 
   /**
    * What the runtime opens with: the directory, the model, the effort, the conversation to
-   * continue, and the agent's words as a system prompt where the runtime takes one.
+   * continue, the agent's words as a system prompt where the runtime takes one, and, for a task's
+   * session, the host's tools.
    */
   #options(
     runtime: Runtime,
@@ -1217,8 +1340,14 @@ export class Sessions {
     agent: AgentSnapshot,
     name: string,
     effort: string | undefined,
+    tools: TaskToolServer | undefined,
   ): { build: (withEffort: boolean) => SessionOptions; instructed: boolean } {
     const refused = refusalsOf(runtime, installation);
+    // A task's session that would be opened without its tools could never report: it is not opened.
+    if (record.taskId !== null && tools === undefined)
+      throw new Unavailable(
+        `a session on ${runtime.brand?.name ?? runtime.id} cannot be given the host's tools`,
+      );
     const instructions = agent.instructions.trim();
     const instructed =
       instructions !== "" && refused.appendSystemPrompt === undefined;
@@ -1234,6 +1363,7 @@ export class Sessions {
         // the words only until its next compaction, and then forgets them.
         ...(instructed ? { appendSystemPrompt: instructions } : {}),
         ...(label === undefined ? {} : { name: label }),
+        ...(tools === undefined ? {} : { mcpServers: [tools.server] }),
       }),
     };
   }
@@ -1265,7 +1395,7 @@ export class Sessions {
 
   async #installed(
     runtime: Runtime,
-    record: SessionRecord,
+    record: Pick<SessionRecord, "runtime">,
   ): Promise<AvailableInstallation> {
     let found;
     try {
@@ -1335,10 +1465,11 @@ export class Sessions {
 
   #insert(record: SessionRecord): void {
     this.#store.run(
-      "INSERT INTO session (id, agent_id, conversation_id, runtime, native_id, cwd, model, retired, created_at, updated_at, last_seq, context_used, context_window, context_observed_at, context_model, context_compacted_at, context_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO session (id, agent_id, conversation_id, task_id, runtime, native_id, cwd, model, retired, created_at, updated_at, last_seq, context_used, context_window, context_observed_at, context_model, context_compacted_at, context_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       record.id,
       record.agentId,
       record.conversationId,
+      record.taskId,
       record.runtime,
       record.nativeId,
       record.cwd,
@@ -1484,7 +1615,10 @@ function withInstructions(text: string, agent: AgentSnapshot): string {
     : `[instructions: hold for this whole conversation]\n${instructions}\n[/instructions]\n\n${text}`;
 }
 
-function unavailable(record: SessionRecord, error: unknown): Unavailable {
+function unavailable(
+  record: Pick<SessionRecord, "runtime">,
+  error: unknown,
+): Unavailable {
   return new Unavailable(
     `${record.runtime} could not open the session: ${messageOf(error)}`,
     {

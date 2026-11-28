@@ -3,15 +3,12 @@
  * under the MIT license.
  *
  * Changed:
- * - Tasks do not run on this host yet, so what the runner answers is left out until the runner is
- *   ported with them: the hooks a change calls (`start`, `stop`, `release`, `withdraw`, `pump`,
- *   `deliver`), `blockOnCancelled`, `runEvent` and `settle` (the undoing of the blocks the system
- *   made itself, which nothing makes until then), which the runner asks, the refusal to archive a
- *   task with a run under way, the runs a detail lists (`runs` is empty), and `find`, which only
- *   what is left out calls.
  * - What belongs to a conversation's task cards is left out with the cards (`cards.ts`): the draft
- *   an agent proposes and the user confirms, and the refreshing of cards in the same write as the
- *   change. So is `create`, which only an agent's tool calls: a user's tasks come from `make`.
+ *   an agent proposes and the user confirms, and the refreshing of the cards in the same write as
+ *   the change. What that write does for runs is kept (`#adopted`, `#derived`): a task that was
+ *   given a subtask does not run itself, and a parent that is done lets its runs go. So is
+ *   `create`, with the `create_subtask` tool that is its only caller on a running task: a user's
+ *   tasks come from `make`, and so do subtasks.
  * - What belongs to Captain and to eta's several machines is left out: this host has neither.
  * - There are no attachments: a comment sent with files is refused, not kept without them.
  * - The rows are written through this host's `Store`, and the news of a change waits until the
@@ -25,6 +22,7 @@ import type {
   BoardTaskDetail,
   BoardTaskStatus,
   BoardTaskView,
+  TaskActivityKind,
   TaskActivityView,
   TaskActor,
   TaskArchivedFilter,
@@ -40,7 +38,8 @@ import { TASK_STATUSES } from "@eta/client-contracts";
 import { assigneeScopeFor, resolveAssignee } from "./assignee";
 import { nameOf, TaskGraph } from "./graph";
 import type { GraphEdge, GraphTask } from "./graph";
-import { finished } from "./status";
+import { viewOf as runViewOf, type TaskRunStore } from "./runs";
+import { finished, workable } from "./status";
 import type { TaskRecord, TaskStore } from "./store";
 
 /** A dependency as a caller names it: the task (`#N` or id), and whether only done resolves it. */
@@ -67,7 +66,54 @@ export interface NewTaskInput {
 /** What the system writes on a parent's status it found stale and made again (`reconcile`). */
 const RECOMPUTED = "recomputed";
 
+/** What the system writes on a status it gave a task whose dependency was cancelled (`blockOnCancelled`). */
+const DEPENDENCY_CANCELLED = "dependency_cancelled";
+
 const SYSTEM: TaskActor = { kind: "system", agentId: null };
+
+/** A parent whose status moved in a write. */
+interface Moved {
+  id: string;
+  status: BoardTaskStatus;
+}
+
+/**
+ * What the board asks of the runs of its tasks (`runner.ts` is the one that answers; it is made
+ * after the board, because it works through the board, so it is attached afterwards).
+ */
+export interface TaskRuns {
+  /** A task that may run was made (or moved out of the backlog): queue its first run. */
+  start: (taskId: string) => void;
+  /** The task is done or cancelled: its runs stop. */
+  stop: (taskId: string, why: string) => void;
+  /** The task is finished, archived or deleted: its worktree, if it has one, can go. */
+  release: (task: {
+    id: string;
+    projectId: string | null;
+    worktreePath: string | null;
+  }) => void;
+  /** Whether a run of the task is starting or going. */
+  active: (taskId: string) => boolean;
+  /**
+   * The executor's runs that have not started are withdrawn: they end interrupted, with no words
+   * of their own, since the board's entry next to them says why. `start` (the default) takes only
+   * the ones that would start the task's work (its first run, a rerun); `executor` takes every one,
+   * the comment wakes too, for a task that will not run itself any more. Runs already going, and
+   * mentioned agents' runs, are left alone.
+   */
+  withdraw: (taskId: string, which?: "start" | "executor") => void;
+  /** Something that decides whether a queued run may start has changed: look at the queue again. */
+  pump: () => void;
+  /**
+   * A comment on the task, for whoever should read it: the executor's run, and the agents it
+   * mentions. `wake: false` only hands it to a run that is going (a mentioned agent's answer).
+   */
+  deliver: (
+    taskId: string,
+    activity: TaskActivityView,
+    options?: { wake?: boolean },
+  ) => void;
+}
 
 /** Something a viewer of the board may want to read again. */
 export interface BoardChange {
@@ -93,6 +139,8 @@ export interface TaskBoardDeps {
   /** The transaction the rows are written in: a task and the activity it leaves are one write. */
   store: Pick<Store, "transaction">;
   tasks: TaskStore;
+  /** The runs of tasks (`runs.ts`): what a page lists, and whether one is still going. */
+  runs: Pick<TaskRunStore, "ofTask" | "openOf" | "get">;
   conversations: Pick<Conversations, "get" | "participants">;
   /** Who an assignee is: the caller names it, the task keeps the agent's id. */
   agents: Pick<Agents, "get" | "list">;
@@ -204,12 +252,20 @@ const DAY = 24 * 60 * 60 * 1000;
 export class TaskBoard {
   readonly #deps: TaskBoardDeps;
   readonly #listeners = new Set<(change: BoardChange) => void>();
+  #runs: TaskRuns | undefined;
+  /** Settling the graph changes statuses, which asks for settling again: once is enough. */
+  #settling = false;
   /** Writes inside writes: the news of a change waits for the outermost one to be in. */
   #writing = 0;
   readonly #news: BoardChange[] = [];
 
   constructor(deps: TaskBoardDeps) {
     this.#deps = deps;
+  }
+
+  /** The runner that answers for the runs of tasks; until it is attached, tasks do not run. */
+  attach(runs: TaskRuns): void {
+    this.#runs = runs;
   }
 
   /** Be told of every change to the board, once the write that made it is in, until the returned function is called. */
@@ -264,6 +320,17 @@ export class TaskBoard {
     };
   }
 
+  /** Whether the task is a parent: it takes its status from its subtasks and does not run. */
+  isParent(id: string): boolean {
+    return this.graph().hasChildren(id);
+  }
+
+  /** By id or number. */
+  find(idOrNumber: string): TaskRecord | undefined {
+    return this.#deps.tasks.find(idOrNumber);
+  }
+
+  /** By id. */
   detail(id: string): BoardTaskDetail | undefined {
     const task = this.#deps.tasks.get(id);
     return task === undefined ? undefined : this.#detailOf(task);
@@ -404,6 +471,13 @@ export class TaskBoard {
     // whose page reads one of them: the parent they went under, above all.
     for (const task of made) this.#announce(task.id, "created");
     for (const task of made) this.#tellReadersOf(task.id);
+    // A task that got a subtask here does not start its own work any more.
+    if (parent !== undefined) this.#adopted(parent.id);
+    // Leaves start; a parent does not.
+    for (const [index, task] of made.entries())
+      if (!parents.has(index) && workable(task.status))
+        this.#runs?.start(task.id);
+    this.#graphChanged();
     return made.map((task) => this.#detailOf(this.#existing(task.id)));
   }
 
@@ -451,8 +525,32 @@ export class TaskBoard {
       },
       [before.parentId],
     );
-    // A step cancelled with its parent is a change of its own: what waits for it reads it again.
-    for (const below of cancelled) this.#tellOf(below.id, "changed");
+    // A step cancelled with its parent is a change of its own: what waits for it reads it again,
+    // and its runs stop.
+    for (const below of cancelled) {
+      this.#tellOf(below.id, "changed");
+      this.#runs?.stop(
+        below.id,
+        `The task is cancelled with #${before.number}.`,
+      );
+    }
+    const after = this.#existing(id);
+    if (after.status !== before.status) {
+      // Done or cancelled work is not worked on any more. Out of the backlog, a task that never
+      // ran starts; one that has run already is rerun by hand.
+      if (after.status === "done" || after.status === "cancelled") {
+        this.#runs?.stop(id, `The task is ${after.status}.`);
+        this.#runs?.release(after);
+      } else if (
+        workable(after.status) &&
+        !workable(before.status) &&
+        this.#deps.runs.ofTask(id).length === 0 &&
+        !parent
+      )
+        this.#runs?.start(id);
+      // What waits for this task reads it again (above), and may start, block or unblock.
+      this.#graphChanged();
+    }
     return this.#detailOf(this.#existing(id));
   }
 
@@ -474,6 +572,7 @@ export class TaskBoard {
       this.#addEdge(task.id, target.id, options.requireDone === true, actor);
     });
     this.#announce(target.id, "changed");
+    this.#graphChanged();
     return this.#detailOf(this.#existing(task.id));
   }
 
@@ -496,6 +595,8 @@ export class TaskBoard {
     if (!removed)
       throw new Error(`#${task.number} does not wait for #${target.number}`);
     this.#announce(target.id, "changed");
+    // A task the system blocked on what was removed may start again.
+    this.#graphChanged();
     return this.#detailOf(this.#existing(task.id));
   }
 
@@ -525,12 +626,19 @@ export class TaskBoard {
     );
     for (const other of [before, next?.id ?? null])
       if (other !== null) this.#announce(other, "changed");
+    // Its new parent does not start its own work any more.
+    if (next !== null) this.#adopted(next.id);
+    this.#graphChanged();
     return this.#detailOf(this.#existing(task.id));
   }
 
   /**
    * Comment on a task. A retry with the same client id is the same comment. The agents it
    * `mentions` (ids, kept in its data) must be able to be called into the thread.
+   *
+   * A comment that is not the executor's own words (a run's tools say so with `deliver: false`)
+   * is also handed to the run that is going, which carries on with it, and to the agents it
+   * `mentions`. `wake: false` hands it only to a run that is going.
    */
   comment(
     id: string,
@@ -538,6 +646,10 @@ export class TaskBoard {
     actor: TaskActor,
     options: {
       clientId?: string | undefined;
+      /** Hand it to the runs that should read it (the runner's `deliver`). */
+      deliver?: boolean;
+      /** With no run going, let it wake one. */
+      wake?: boolean;
       mentions?: readonly string[];
       /** The files sent with it (`tasks.attach`): there are none here, so any is a mistake. */
       attachments?: readonly string[];
@@ -570,6 +682,8 @@ export class TaskBoard {
         data: Object.keys(data).length === 0 ? undefined : data,
       })!;
     });
+    if (options.deliver !== false)
+      this.#runs?.deliver(id, activity, { wake: options.wake !== false });
     return { task: this.#detailOf(this.#existing(id)), activity };
   }
 
@@ -593,6 +707,8 @@ export class TaskBoard {
    */
   remove(id: string): void {
     const task = this.#existing(id);
+    if (this.#runs?.active(id) === true)
+      throw new Error("a run is working on this task; stop it before deleting");
     const graph = this.graph();
     const waiting = graph.dependentsOf(id).map((edge) => edge.taskId);
     const awaited = graph.dependenciesOf(id).map((edge) => edge.dependsOnId);
@@ -627,19 +743,111 @@ export class TaskBoard {
       );
     });
     for (const other of awaited) this.#announce(other, "changed");
+    this.#graphChanged();
+    this.#runs?.release(task);
+  }
+
+  /* ---------------------------------------------------------------- runs */
+
+  /**
+   * A queued run of the task found something it waits for cancelled (the runner asks, in its
+   * `pump`): the task cannot start on its own, so it is blocked, saying which dependency and that
+   * the user decides, and the runs that would start it are withdrawn. Nothing happens when the
+   * graph does not say broken. The status carries the mark that lets the system undo it (`#settle`).
+   */
+  blockOnCancelled(taskId: string): void {
+    const task = this.#deps.tasks.get(taskId);
+    if (task === undefined) return;
+    const gate = this.graph().gate(taskId);
+    if (gate.state !== "broken") return;
+    this.#commit(
+      taskId,
+      "changed",
+      () => {
+        for (const cancelled of gate.cancelled)
+          this.#deps.tasks.record(taskId, "dependency", SYSTEM, {
+            data: { action: "blocked", ...this.#refOf(cancelled) },
+          });
+        if (task.status !== "blocked")
+          this.#deps.tasks.update(
+            taskId,
+            { status: "blocked", statusReason: DEPENDENCY_CANCELLED },
+            SYSTEM,
+          );
+      },
+      [task.parentId],
+    );
+    // The run ends with no words: the `blocked` entry above says why, in the reader's language.
+    this.#runs?.withdraw(taskId);
+  }
+
+  /**
+   * Something happened to a run of the task: it goes on the timeline, and the board is told.
+   * `kind` is absent when the run changed in a way the timeline has no entry for (it started
+   * waiting for a different reason, it is going now).
+   */
+  runEvent(
+    taskId: string,
+    event?: {
+      kind: TaskActivityKind;
+      runId: string;
+      body?: string | undefined;
+      data?: Record<string, unknown> | undefined;
+      actor?: TaskActor | undefined;
+    },
+  ): void {
+    if (this.#deps.tasks.get(taskId) === undefined) return;
+    this.#commit(taskId, "changed", () => {
+      if (event === undefined) return;
+      this.#deps.tasks.record(
+        taskId,
+        event.kind,
+        event.actor ?? { kind: "system", agentId: null },
+        {
+          runId: event.runId,
+          ...(event.body === undefined ? {} : { body: event.body }),
+          ...(event.data === undefined ? {} : { data: event.data }),
+        },
+      );
+    });
+  }
+
+  /** The worktree a run made for the task. */
+  setWorktree(id: string, path: string, branch: string): void {
+    this.#deps.tasks.setWorktree(id, path, branch);
+    this.#commit(id, "changed", () => undefined);
   }
 
   /* ---------------------------------------------------------------- archiving */
 
   /**
    * Put a task away, and its subtasks with it: a parent is never archived with work under it still
-   * on the board. Any status may be. Who did it is on each timeline. A task archived already is
-   * left as it is.
+   * on the board. Any status may be; a task whose tree has a run that has not ended is refused
+   * unless `stopRuns`, which stops them first, the way a cancel does. The runs that were going end
+   * after the task is archived, and their ends do not bring it back (`TaskStore`). Who did it is
+   * on each timeline. A task archived already is left as it is.
    */
-  archive(id: string, actor: TaskActor): BoardTaskDetail {
+  archive(
+    id: string,
+    actor: TaskActor,
+    options: { stopRuns?: boolean | undefined } = {},
+  ): BoardTaskDetail {
     const task = this.#existing(id);
     const tree = this.#archivable(task);
     if (tree.length === 0) return this.#detailOf(task);
+    const running = tree.filter((t) => this.#deps.runs.openOf(t.id).length > 0);
+    if (running.length > 0 && options.stopRuns !== true)
+      throw new Error(
+        `${running.map((t) => `#${t.number}`).join(", ")} ${running.length === 1 ? "has a run" : "have runs"} that has not ended; archiving stops ${running.length === 1 ? "it" : "them"} (stopRuns)`,
+      );
+    const stopped = new Map<string, string[]>();
+    for (const t of running) {
+      stopped.set(
+        t.id,
+        this.#deps.runs.openOf(t.id).map((run) => run.id),
+      );
+      this.#runs?.stop(t.id, "The task is archived.");
+    }
     const by =
       actor.kind === "agent" && actor.agentId !== null ? actor.agentId : "user";
     this.#write(() => {
@@ -647,12 +855,27 @@ export class TaskBoard {
         this.#commit(t.id, "changed", () => {
           this.#deps.tasks.archive(t.id, by, actor, {
             reason: "manual",
-            stoppedRuns: [],
+            // A queued run ended as it was stopped; only one that was going ends later.
+            stoppedRuns: (stopped.get(t.id) ?? []).filter(
+              (runId) => this.#deps.runs.get(runId)?.finishedAt === null,
+            ),
             ...(t.id === task.id ? {} : { with: this.#refOf(task) }),
           });
         });
     });
+    for (const t of tree) this.#runs?.release(this.#existing(t.id));
     return this.#detailOf(this.#existing(task.id));
+  }
+
+  /**
+   * What archiving the task would have to stop: the tasks of its tree, not archived yet, with a
+   * run that has not ended. `archive` refuses these unless `stopRuns`; this asks first, without
+   * trying.
+   */
+  runningIfArchived(id: string): TaskRecord[] {
+    return this.#archivable(this.#existing(id)).filter(
+      (t) => this.#deps.runs.openOf(t.id).length > 0,
+    );
   }
 
   /** The task and everything under it that is not archived yet: what `archive` puts away. */
@@ -690,7 +913,8 @@ export class TaskBoard {
 
   /**
    * The host puts away what is finished and quiet: a done or cancelled task, not archived, whose
-   * timeline has had nothing new for `days` days. A parent goes only once everything under it
+   * timeline has had nothing new for `days` days and that has no run left going. A parent goes
+   * only once everything under it
    * would too (or is away already), and then the whole tree goes together. Returns the tasks it
    * archived.
    */
@@ -711,6 +935,7 @@ export class TaskBoard {
         isArchived(task) ||
         (finished(task.status) &&
           (last.get(task.id) ?? task.updatedAt) < cutoff &&
+          this.#deps.runs.openOf(task.id).length === 0 &&
           graph
             .childrenOf(task.id)
             .every((child) => readyOf(byId.get(child.id)!)));
@@ -748,6 +973,7 @@ export class TaskBoard {
         });
       }
     });
+    for (const task of chosen) this.#runs?.release(task);
     return chosen.map((task) => task.id);
   }
 
@@ -760,7 +986,7 @@ export class TaskBoard {
    */
   reconcile(): string[] {
     const moved = this.#write(() => {
-      const out: string[] = [];
+      const out: Moved[] = [];
       let graph = this.graph();
       const depth = (id: string) => graph.ancestorsOf(id).length;
       const parents = this.#deps.tasks
@@ -778,13 +1004,14 @@ export class TaskBoard {
           { status: derived.status, statusReason: RECOMPUTED },
           SYSTEM,
         );
-        out.push(id);
+        out.push({ id, status: derived.status });
         graph = this.graph();
       }
       return out;
     });
-    for (const id of moved) this.#tellOf(id, "changed");
-    return moved;
+    for (const { id } of moved) this.#tellOf(id, "changed");
+    this.#derived(moved);
+    return moved.map((entry) => entry.id);
   }
 
   /* ---------------------------------------------------------------- inside */
@@ -908,9 +1135,11 @@ export class TaskBoard {
    * This writes inside the caller's write, the one that changed the subtask: the parent's status is
    * a copy of what its subtasks make, and a copy written apart from them is one a crash in between
    * leaves stale (the startup `reconcile` is the net under that). What it moved is above the
-   * task that was changed, so the news of that reaches it (`#tellOf`).
+   * task that was changed, so the news of that reaches it (`#tellOf`); what else a parent that
+   * moved is owed is `#derived`'s, and this says which moved.
    */
-  #deriveIn(id: string | null): void {
+  #deriveIn(id: string | null): Moved[] {
+    const moved: Moved[] = [];
     let at = id;
     while (at !== null) {
       const task = this.#deps.tasks.get(at);
@@ -926,7 +1155,72 @@ export class TaskBoard {
         { status: derived.status, statusReason: derived.reason },
         SYSTEM,
       );
+      moved.push({ id: task.id, status: derived.status });
       at = task.parentId;
+    }
+    return moved;
+  }
+
+  /**
+   * What a write that moved parents owes them. They are above the task that changed, so the news
+   * of it reached them (`#tellOf`); what is left is the runs': a parent done is let go, and the
+   * queue looks again, since what waits on it may start.
+   */
+  #derived(moved: readonly Moved[]): void {
+    for (const { id, status } of moved)
+      if (status === "done") {
+        this.#runs?.stop(id, "The task is done: all of its subtasks are.");
+        this.#runs?.release(this.#existing(id));
+      }
+    if (moved.length > 0) this.#graphChanged();
+  }
+
+  /**
+   * A task got a subtask: it does not start its own work any more (a run that would has not
+   * started yet is withdrawn; one that is going, such as an executor above work someone put under
+   * it, goes on).
+   */
+  #adopted(parentId: string): void {
+    // No words of its own: the `subtask` entry next to it says why, in the reader's language.
+    this.#runs?.withdraw(parentId, "executor");
+  }
+
+  /** The graph changed: the system's own blocks that no longer hold are undone, and the queue is looked at again. */
+  #graphChanged(): void {
+    this.#settle();
+    this.#runs?.pump();
+  }
+
+  /**
+   * Undo the blocks the system made itself (`blockOnCancelled`) whose cause is gone: the
+   * dependency was removed, or the task it waited for is not cancelled any more. Such a task goes
+   * back to `todo` and asks for its first run again, which waits, if it must, like any other. A
+   * task someone else blocked (the user, its executor) stays blocked: that is theirs to undo.
+   */
+  #settle(): void {
+    if (this.#settling) return;
+    this.#settling = true;
+    try {
+      for (const task of this.#deps.tasks.list()) {
+        if (task.status !== "blocked") continue;
+        const last = this.#deps.tasks.lastStatusEntry(task.id);
+        if (last?.data.reason !== DEPENDENCY_CANCELLED) continue;
+        if (this.graph().gate(task.id).state === "broken") continue;
+        this.#commit(
+          task.id,
+          "changed",
+          () => {
+            this.#deps.tasks.record(task.id, "dependency", SYSTEM, {
+              data: { action: "unblocked" },
+            });
+            this.#deps.tasks.update(task.id, { status: "todo" }, SYSTEM);
+          },
+          [task.parentId],
+        );
+        this.#runs?.start(task.id);
+      }
+    } finally {
+      this.#settling = false;
     }
   }
 
@@ -957,7 +1251,9 @@ export class TaskBoard {
 
   /**
    * A change, and then the news of it once the write it was made in is in. The parents named in
-   * `derive` take their status again in that same write (`#deriveIn`).
+   * `derive` take their status again in that same write (`#deriveIn`); they are above the task
+   * changed, so the news of it reaches them (`#tellOf`), and what else their moving owes is
+   * theirs after it (`#derived`).
    */
   #commit(
     id: string,
@@ -965,11 +1261,13 @@ export class TaskBoard {
     work: () => void,
     derive: readonly (string | null)[] = [],
   ): void {
+    let moved: Moved[] = [];
     this.#write(() => {
       work();
-      for (const parent of derive) this.#deriveIn(parent);
+      moved = derive.flatMap((parent) => this.#deriveIn(parent));
     });
     this.#tellOf(id, kind);
+    this.#derived(moved);
   }
 
   /**
@@ -1043,7 +1341,7 @@ export class TaskBoard {
         branch: worktreeBranch,
       },
       artifacts: [],
-      runs: [],
+      runs: this.#deps.runs.ofTask(task.id).map(runViewOf),
       dependents: graph
         .dependentsOf(task.id)
         .map((edge) => endOf(graph, edge, edge.taskId)),

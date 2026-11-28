@@ -9,7 +9,8 @@
  * The vocabulary is the clients' (`@eta/client-contracts`): every action here is one the client
  * already calls. What this host does not have, it does not register, and the client leaves the
  * place for it empty: plugins, routines, Captain, providers, and everything of eta's own agent
- * loop. The task board is here (`tasks/`), read and moved by hand; its tasks do not run yet.
+ * loop. The task board is here (`tasks/`): read and moved by hand, and its tasks are run
+ * (`tasks/runner.ts`) in sessions of their own, which this file opens the host's tools for.
  */
 import type {
   AgentFields,
@@ -28,12 +29,21 @@ import type { MachineRecord } from "./machines";
 import { Places } from "./places";
 import type { Projects } from "./projects";
 import type { Runtimes } from "./runtimes";
-import type { SessionRecord, Sessions } from "./sessions";
+import type { SessionRecord, Sessions, TaskToolServer } from "./sessions";
 import { Settings } from "./settings";
 import type { Store } from "./store";
 import { Tasks } from "./tasks";
 import { op, publish, Refusal } from "./wire";
 import type { Wire } from "./pipe/wire-service";
+
+/**
+ * Where the sessions get the host's tools for a task's session (`sessions/index.ts`): the task
+ * board serves them (`tasks/tools.ts`). The board is made by `registerProduct`, which is made with
+ * the sessions, so the sessions ask here and the board answers from when it is there.
+ */
+export interface TaskToolsHook {
+  serve(agentId: string, taskId: string): Promise<TaskToolServer | undefined>;
+}
 
 export interface ProductDeps {
   store: Store;
@@ -54,13 +64,18 @@ export interface ProductDeps {
   /** The task board's archiver: `false` leaves its hourly look off, `now` is the time it reads. */
   timer?: boolean | undefined;
   now?: (() => number) | undefined;
+  /** The host's data directory: where the task board keeps its worktrees. */
+  dataDir: string;
+  /** False leaves tasks where they are: the board alone, for a test of it. */
+  taskRuns?: boolean | undefined;
+  taskTools: TaskToolsHook;
 }
 
 export interface Product {
   engine: Engine;
   views: Views;
   places: Places;
-  /** The task board: what a client reads and moves by hand. */
+  /** The task board: what a client reads and moves by hand, and what runs its tasks. */
   tasks: Tasks;
   /** End the replies a process that went away left in flight, and say so where they were. */
   recover(): void;
@@ -152,6 +167,9 @@ export function registerProduct(deps: ProductDeps): Product {
     projects,
     conversations: engine.conversations,
     settings: new Settings(store),
+    sessions,
+    runtimes,
+    primary,
     warn: deps.warn,
     ...(deps.git === undefined ? {} : { git: deps.git }),
     ...(deps.isRepository === undefined
@@ -159,7 +177,23 @@ export function registerProduct(deps: ProductDeps): Product {
       : { isRepository: deps.isRepository }),
     ...(deps.timer === undefined ? {} : { timer: deps.timer }),
     ...(deps.now === undefined ? {} : { now: deps.now }),
+    ...(deps.taskRuns === undefined ? {} : { runs: deps.taskRuns }),
+    dataDir: deps.dataDir,
+    // A run's result goes where the task came from, in the executor's name (`tasks/runner.ts`).
+    post: (input) => {
+      const row = engine.timeline.append({
+        conversationId: input.conversationId,
+        kind: "message",
+        author: "agent",
+        agentId: input.agentId,
+        text: input.text,
+        data: { event: "task_result", taskId: input.taskId },
+      });
+      moved([row.conversationId]);
+    },
   });
+  // Before a task can run: a run's session is opened with these.
+  deps.taskTools.serve = (agentId, taskId) => tasks.serveTools(agentId, taskId);
 
   const agentViews = () => {
     const statuses = agents.statuses();
@@ -266,9 +300,10 @@ export function registerProduct(deps: ProductDeps): Product {
     }),
     op(wire, "agents", "delete", async (args) => {
       const agentId = args.string("agentId");
-      agents.require(agentId);
+      const agent = agents.require(agentId);
       // What it has in flight is stopped and has ended before it goes: no reply is written for an
-      // agent that is not there.
+      // agent that is not there, and no run of a task outlives its agent.
+      tasks.stopAgent(agentId, `Agent ${agent.name} was deleted.`);
       engine.stopAgent(agentId);
       await sessions.releaseAgent(agentId);
       await engine.drained(agentId);

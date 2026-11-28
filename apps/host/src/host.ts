@@ -26,9 +26,9 @@ import { createSite } from "./http";
 import { Machines } from "./machines";
 import { createWire } from "./pipe/wire-service";
 import { type PipeServer, servePipe } from "./pipe/serve";
-import { type Product, registerProduct } from "./product";
 import { Projects } from "./projects";
 import { Runtimes } from "./runtimes";
+import { type Product, type TaskToolsHook, registerProduct } from "./product";
 import { Sessions } from "./sessions";
 import { Store } from "./store";
 
@@ -58,6 +58,8 @@ export interface HostOptions {
   /** The task board's archiver: `false` leaves its hourly look off, `now` is the time it reads. */
   timer?: boolean | undefined;
   now?: (() => number) | undefined;
+  /** False leaves tasks where they are: the board alone, for a test of it. */
+  taskRuns?: boolean | undefined;
   /** A test hands in its own runtimes (a scripted one); by default it is oar's registry. */
   runtimes?:
     | { get(id: string): Runtime | undefined; list(): readonly Runtime[] }
@@ -76,7 +78,7 @@ export interface Host {
   readonly product: Product;
   /** How many clients are connected. */
   clients(): number;
-  /** Stop every reply, let the runtimes go, close the port, and close the database. */
+  /** Stop every reply and every run, let the runtimes go, close the port, and close the database. */
   stop(): Promise<void>;
 }
 
@@ -142,11 +144,16 @@ export async function startHost(options: HostOptions): Promise<Host> {
     home: agentsHome,
     installed: (runtime) => runtimes.has(runtime),
   });
+  // A task's session is opened with the host's tools for the task (`tasks/tools.ts`), which the
+  // task board serves. The board is made with the product, below, so what the sessions ask goes
+  // through here until it answers.
+  const taskTools: TaskToolsHook = { serve: async () => undefined };
   const sessions = new Sessions(store, {
     wire,
     runtimes,
     agentOf: (agentId) => agents.get(agentId),
     warn,
+    taskTools: (agentId, taskId) => taskTools.serve(agentId, taskId),
   });
   const product = registerProduct({
     store,
@@ -166,8 +173,12 @@ export async function startHost(options: HostOptions): Promise<Host> {
       : { isRepository: options.isRepository }),
     ...(options.timer === undefined ? {} : { timer: options.timer }),
     ...(options.now === undefined ? {} : { now: options.now }),
+    dataDir,
+    ...(options.taskRuns === undefined ? {} : { taskRuns: options.taskRuns }),
+    taskTools,
   });
-  // Replies a process that went away left in flight are ended, as interrupted.
+  // Replies a process that went away left in flight are ended, as interrupted. (Runs of tasks
+  // were too, by the board when it registered.)
   product.recover();
 
   // The port.
@@ -206,7 +217,11 @@ export async function startHost(options: HostOptions): Promise<Host> {
     product,
     clients: () => pipe.clients,
     async stop(): Promise<void> {
-      // Replies first, so each keeps what it said; then the port, so nobody is left waiting on it.
+      // Runs and replies first, so each keeps what it said and none is left going when the port
+      // closes; then the port, so nobody is left waiting on it.
+      await product.tasks
+        .detach()
+        .catch((error: unknown) => warn(`[host] ${String(error)}`));
       await product.engine
         .shutdown()
         .catch((error: unknown) => warn(`[host] ${String(error)}`));

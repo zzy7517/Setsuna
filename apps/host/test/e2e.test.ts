@@ -49,7 +49,8 @@ describe("what the host offers", () => {
         "sessions.image",
         "places.list",
         "places.search",
-        // The task board, by hand: made, moved, linked, written to and put away.
+        // The task board: made, moved, linked, written to, put away, and run (stopped and started
+        // again by hand).
         "tasks.create",
         "tasks.update",
         "tasks.comment",
@@ -63,13 +64,13 @@ describe("what the host offers", () => {
         "tasks.removeDependency",
         "tasks.setSettings",
         "tasks.workspaceFor",
+        "tasks.interrupt",
+        "tasks.rerun",
       ])
         expect(ops, op).toContain(op);
       // What this host does not have is not offered, so a client leaves the place for it empty:
-      // tasks do not run, take no drafts and no files here yet.
+      // tasks take no drafts and no files here, and their usage is not counted.
       for (const op of [
-        "tasks.interrupt",
-        "tasks.rerun",
         "tasks.usage",
         "tasks.attach",
         "tasks.unattach",
@@ -133,8 +134,8 @@ describe("what the host offers", () => {
       });
 
       // An unknown call is an error naming it, not a hang.
-      await expect(world.call("tasks", "rerun", {})).rejects.toThrow(
-        /unknown op: tasks\.rerun/,
+      await expect(world.call("tasks", "usage", {})).rejects.toThrow(
+        /unknown op: tasks\.usage/,
       );
     } finally {
       await world.stop();

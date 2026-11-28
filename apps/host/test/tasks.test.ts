@@ -1,6 +1,7 @@
 /*
  * The task board over the wire (`tasks/`): eta's board, with tasks made, moved, linked, commented
- * on and put away by hand — and nothing here starts a run.
+ * on and put away by hand. The host here is started with runs off, so nothing starts one: runs are
+ * `task-runs.test.ts`.
  */
 import type {
   BoardTaskDetail,
@@ -131,7 +132,10 @@ const DEFAULTS: TaskBoardSettings = {
 
 describe("the task board", () => {
   it("makes a task only with a project, an executor and a starting status", async () => {
-    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    const world = await World.start({
+      runtimes: registryOf(CLAUDE),
+      taskRuns: false,
+    });
     try {
       const { agent, project, conversation } = await place(world);
       const one = (title: string, assignee = agent.id) => [{ title, assignee }];
@@ -256,7 +260,10 @@ describe("the task board", () => {
   });
 
   it("leaves nothing of a batch that is refused halfway", async () => {
-    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    const world = await World.start({
+      runtimes: registryOf(CLAUDE),
+      taskRuns: false,
+    });
     try {
       const { agent, conversation } = await place(world);
       // A whole, and a task that waits for it.
@@ -328,7 +335,10 @@ describe("the task board", () => {
   });
 
   it("shows the board by what was touched last, and what is put away by what was put away last", async () => {
-    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    const world = await World.start({
+      runtimes: registryOf(CLAUDE),
+      taskRuns: false,
+    });
     try {
       const { agent, conversation } = await place(world);
       const { tasks } = await make(world, {
@@ -420,7 +430,10 @@ describe("the task board", () => {
   });
 
   it("shows the board, what is put away, and each task's page", async () => {
-    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    const world = await World.start({
+      runtimes: registryOf(CLAUDE),
+      taskRuns: false,
+    });
     try {
       const { agent, project, conversation } = await place(world);
       const { tasks } = await make(world, {
@@ -583,7 +596,10 @@ describe("the task board", () => {
   });
 
   it("moves a task between statuses, refuses one that is not a status, and starts nothing", async () => {
-    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    const world = await World.start({
+      runtimes: registryOf(CLAUDE),
+      taskRuns: false,
+    });
     try {
       const { agent, conversation } = await place(world);
       const [task] = (
@@ -672,7 +688,10 @@ describe("the task board", () => {
   });
 
   it("keeps a parent to the status its subtasks make", async () => {
-    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    const world = await World.start({
+      runtimes: registryOf(CLAUDE),
+      taskRuns: false,
+    });
     try {
       const { agent, conversation } = await place(world);
       // A stage with two steps under it.
@@ -782,7 +801,10 @@ describe("the task board", () => {
   });
 
   it("lets a parent change only by being cancelled, which cancels what is under it", async () => {
-    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    const world = await World.start({
+      runtimes: registryOf(CLAUDE),
+      taskRuns: false,
+    });
     try {
       const { agent, conversation } = await place(world);
       // A stage with two steps under it.
@@ -899,7 +921,10 @@ describe("the task board", () => {
   });
 
   it("moves a task in the tree: under another, up to the top, never round a circle", async () => {
-    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    const world = await World.start({
+      runtimes: registryOf(CLAUDE),
+      taskRuns: false,
+    });
     try {
       const { agent, conversation } = await place(world);
       // A launch with a review under it and two readings under the review; a stage apart, which
@@ -1062,7 +1087,10 @@ describe("the task board", () => {
   });
 
   it("refuses an edge to itself, to a cancelled task, or one that closes a cycle", async () => {
-    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    const world = await World.start({
+      runtimes: registryOf(CLAUDE),
+      taskRuns: false,
+    });
     try {
       const { agent, conversation } = await place(world);
       const { tasks } = await make(world, {
@@ -1198,7 +1226,10 @@ describe("the task board", () => {
   });
 
   it("brings a put-away task back when anything new happens to it", async () => {
-    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    const world = await World.start({
+      runtimes: registryOf(CLAUDE),
+      taskRuns: false,
+    });
     try {
       const { agent, conversation } = await place(world);
       const { tasks } = await make(world, {
@@ -1370,7 +1401,10 @@ describe("the task board", () => {
   });
 
   it("keeps the board's settings, refusing what they do not offer", async () => {
-    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    const world = await World.start({
+      runtimes: registryOf(CLAUDE),
+      taskRuns: false,
+    });
     try {
       await place(world);
       const set = (input: Record<string, unknown>) =>
@@ -1457,6 +1491,7 @@ describe("the task board", () => {
   it("says where a task works: a worktree in a git repository, the directory elsewhere", async () => {
     const world = await World.start({
       runtimes: registryOf(CLAUDE),
+      taskRuns: false,
       isRepository: async (path) => !path.endsWith("plain"),
     });
     try {
@@ -1594,7 +1629,10 @@ describe("the task board", () => {
     }
 
     // The machine's own git is asked when nothing answers for it.
-    const real = await World.start({ runtimes: registryOf(CLAUDE) });
+    const real = await World.start({
+      runtimes: registryOf(CLAUDE),
+      taskRuns: false,
+    });
     // Not there, once the world above is stopped: a git that cannot be asked.
     const noGit = join(real.dataDir, "no-such-git");
     try {
@@ -1633,6 +1671,7 @@ describe("the task board", () => {
     // there is a machine that cannot be asked.
     const unasked = await World.start({
       runtimes: registryOf(CLAUDE),
+      taskRuns: false,
       git: noGit,
     });
     try {
@@ -1649,6 +1688,7 @@ describe("the task board", () => {
     // A machine that cannot be asked does not keep a task from being made: the choice stands.
     const silent = await World.start({
       runtimes: registryOf(CLAUDE),
+      taskRuns: false,
       isRepository: async () => {
         throw new Error("no git here");
       },
@@ -1664,7 +1704,10 @@ describe("the task board", () => {
   });
 
   it("takes comments, moves where a task is discussed, and deletes cleanly", async () => {
-    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    const world = await World.start({
+      runtimes: registryOf(CLAUDE),
+      taskRuns: false,
+    });
     try {
       const { agent, conversation } = await place(world);
       const other = await world.agent("Grace");
@@ -1837,6 +1880,7 @@ describe("the task board", () => {
     let clock = Date.now();
     const world = await World.start({
       runtimes: registryOf(CLAUDE),
+      taskRuns: false,
       timer: false,
       now: () => clock,
     });
@@ -1967,6 +2011,7 @@ describe("the task board", () => {
 
     const again = await World.start({
       runtimes: registryOf(CLAUDE),
+      taskRuns: false,
       dataDir: world.dataDir,
     });
     try {
@@ -1984,7 +2029,10 @@ describe("the task board", () => {
   });
 
   it("tells of a change only once its write is in", async () => {
-    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    const world = await World.start({
+      runtimes: registryOf(CLAUDE),
+      taskRuns: false,
+    });
     try {
       const { agent, conversation } = await place(world);
       const { tasks } = await make(world, {
@@ -2051,7 +2099,10 @@ describe("the task board", () => {
   });
 
   it("tells every page that reads a changed task, whether or not its own status moved", async () => {
-    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    const world = await World.start({
+      runtimes: registryOf(CLAUDE),
+      taskRuns: false,
+    });
     try {
       const { agent, conversation } = await place(world);
       // A stage with two steps, and a task that waits for the first of them.
@@ -2197,7 +2248,10 @@ describe("the task board", () => {
   });
 
   it("makes a parent's status again from its subtasks when the host starts", async () => {
-    const before = await World.start({ runtimes: registryOf(CLAUDE) });
+    const before = await World.start({
+      runtimes: registryOf(CLAUDE),
+      taskRuns: false,
+    });
     let stageId = "";
     let stepId = "";
     try {
@@ -2227,6 +2281,7 @@ describe("the task board", () => {
 
     const after = await World.start({
       runtimes: registryOf(CLAUDE),
+      taskRuns: false,
       dataDir: before.dataDir,
     });
     try {

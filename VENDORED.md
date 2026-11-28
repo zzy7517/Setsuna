@@ -43,9 +43,9 @@ At commit `08321658484692973656d3d18500a3b4f0497a10`. Its licence text is kept w
 What Setsuna took from eta is its **protocol and its client**: the wire a page speaks with a host,
 the shapes they exchange, and the nsh application that draws them. eta's server (its kernel, its
 agent loop, its storage, Captain, plugins and providers) was not taken; the host here is written on
-Node and runs agents through oar. Its **task board** is the one part of the server that was ported,
-and only as far as the hand reaches: tasks are made, moved, linked, written to and put away, and
-nothing runs them yet.
+Node and runs agents through oar. Its **task board** is the one part of the server that was ported:
+tasks are made, moved, linked, written to and put away, and run — each in a worktree of its
+project, in a session of its own on a runtime oar starts.
 
 ### Copied without a change
 
@@ -121,9 +121,9 @@ eta host offers; against Setsuna's host, what the host does not have leaves no e
 
 **One sentence of the board's.** `src/i18n/messages/tasks.ts`: the empty board no longer says that
 an agent proposes a task in a conversation and gets to work once it is confirmed. On this host
-nothing proposes or runs tasks yet; it says to make one with “New task”, that a task needs
-somewhere to work (a conversation, or a parent task), and that every change to it is kept in its
-timeline.
+nothing proposes a task (the tools an agent has in a conversation are not ported): it says to make
+one with “New task” and pick who does it, that a task needs somewhere to work (a conversation, or a
+parent task), and that every change to it is kept in its timeline.
 
 **Not changed, on purpose.** Each is a wire format or a stored key, and renaming one is a
 migration, not a find and replace:
@@ -157,7 +157,8 @@ file's header says what it took.
   `@eta/client-contracts`.
 - `src/sessions/fold.ts` ← the translator, `packages/eta-runtime-oar/src/translate.ts`.
 - `src/sessions/index.ts` ← in its decisions, the oar delegate
-  `packages/eta-runtime-oar/src/delegate.ts`.
+  `packages/eta-runtime-oar/src/delegate.ts`; and, for a task's session (`forTask`), the decisions
+  of `apps/eta/src/session-owner.ts` on what a session belongs to.
 - `src/sessions/context.ts` ← `packages/eta-server/src/session-context.ts`, the usage and turn-end
   cases of the translator, and `packages/eta-runtime-oar/src/claude-context.ts`.
 - `src/sessions/failure.ts` ← in its turn, `describeFailure` of
@@ -168,12 +169,12 @@ file's header says what it took.
   client lifted from eta needs no change to call them.
 - `src/http.ts` (a built web client on the port) was written for Setsuna.
 
-**The task board.** eta's board, by hand: each file's header says the same. Left out of all of it,
-until the runner is ported: the run of a task (the hooks a change calls, the refusal to archive a
-task with a run under way), the conversation's task cards and their drafts, attachments, Captain,
-and eta's several machines. Left out with them, since nothing calls them until the agents' tools
-are: `archived.ts` (what an agent is told of a task that was put away) and the board's `settle`
-(the undoing of the blocks the system made itself). They come back with the tools.
+**The task board, and the running of its tasks.** eta's board and its runner; each file's header
+says what it took and what it changed. Left out of all of it: the conversation's task cards and
+their drafts, attachments (a file sent with a comment), Captain, eta's several machines, the tools
+an agent has in a conversation (so nothing proposes a task there: a task is made from the page),
+the questions an executor may ask the user, the steps block, usage by run, and an executor's
+`create_subtask`.
 
 - `src/settings.ts` ← the `SettingStore` of `apps/eta/src/settings/store.ts`: a key and a JSON
   value, in the same `setting` table the recent places are kept in; and several settings kept as
@@ -181,15 +182,19 @@ are: `archived.ts` (what an agent is told of a task that was put away) and the b
 - `src/migrations/0002-tasks.sql` ← the tables `task`, `task_activity` and `task_dependency` as
   eta's migrations left them (`0009`, `0034`, `0039`, `0051`, `0052`, `0054`), without Captain's
   two columns and without the table of runs.
-- `src/tasks/status.ts` ← `apps/eta/src/tasks/status.ts`, as it is but for one sentence on
-  `workable`: nothing acts on it until the runner is ported.
+- `src/migrations/0003-task-runs.sql` ← the table `task_run` as eta's migrations left it
+  (`apps/eta/src/migrations/0034`, `0036`, `0038`, `0048`, `0051`), without two columns:
+  `session_key` (a session is a row of this host's, not a file kept under a key) and
+  `usage_counted` (no usage is counted by run). One column is Setsuna's own: `session.task_id`,
+  which says a session is a task's. eta files those under a key of their own
+  (`apps/eta/src/session-owner.ts`); here the row says it, so nothing that looks a conversation's
+  session up by its conversation finds a task's.
+- `src/tasks/status.ts` ← `apps/eta/src/tasks/status.ts`, as it is.
 - `src/tasks/graph.ts` ← `apps/eta/src/tasks/graph.ts`; a task's branch is
   `setsuna/task-<number>`, where eta's is `eta/task-<number>`.
 - `src/tasks/store.ts` ← `apps/eta/src/tasks/store.ts`: the rows go through this host's `Store`
-  (`store.ts`), not bun:sqlite; Captain's columns are gone; a task's run status and run start are
-  null, since there are no runs; and what only a task card reads (`lastComment`) and writes
-  (`annotate`) went with the cards, as did `lastStatusEntry` and the board's `find`, which only
-  what is left out calls (the undoing of the system's own blocks, the agents' tools, the files).
+  (`store.ts`), not bun:sqlite; Captain's columns are gone; and what only a task card reads
+  (`lastComment`) and writes (`annotate`) went with the cards.
 - `src/tasks/assignee.ts` ← `apps/eta/src/tasks/assignee.ts`, without the refusal that is
   Captain's, reading the agents and the conversations through this host's classes.
 - `src/tasks/archiver.ts` ← `apps/eta/src/tasks/archiver.ts`: the settings are kept through
@@ -197,28 +202,51 @@ are: `archived.ts` (what an agent is told of a task that was put away) and the b
   hands in the time to read (`timer`, `now`, as `product.ts` and the tests' `World` pass them);
   and the four writes that keep the settings are one transaction (eta writes them one by one). A
   change of the settings puts away what is due under the new one at once, as in eta.
-- `src/tasks/board.ts` ← `apps/eta/src/tasks/board.ts`, without what is left out above: the
-  runner's hooks (`attach`, `start`, `stop`, `release`, `withdraw`, `pump`, `deliver`),
-  `blockOnCancelled`, `runEvent`, `settle`, `runningIfArchived`, `setWorktree` (a run makes the
-  worktree) and the runs a detail lists (`runs` is empty); the cards' `create`, which only an
-  agent's tool calls, the drafts (`draft`, `confirmDraft`, `discardDraft`, `settleExpiredDrafts`)
-  and the cards' refresh (`#adopted`); the attachments' hooks (`imagesUnseen`, `artifactPublished`,
-  `artifactsChanged`). Three of Setsuna's own: a comment sent with files is refused ("this host
+- `src/tasks/archived.ts` ← `apps/eta/src/tasks/archived.ts`, as it is.
+- `src/tasks/runs.ts` ← `apps/eta/src/tasks/runs.ts`: the rows go through this host's `Store`.
+- `src/tasks/board.ts` ← `apps/eta/src/tasks/board.ts`, without the cards' `create` (only an
+  agent's tool calls it), the drafts (`draft`, `confirmDraft`, `discardDraft`, `settleExpiredDrafts`)
+  and the refreshing of cards in the same write as a change; the attachments' hooks
+  (`imagesUnseen`, `artifactPublished`, `artifactsChanged`); and what belongs to Captain and to
+  several machines. Three of Setsuna's own: a comment sent with files is refused ("this host
   takes no files with a comment") rather than kept without them; the news of a change waits until
   the outermost write is in, so nobody is told of a change that was rolled back (eta tells from
   inside its nested transactions); and after a write, every task whose page reads the changed one
   is told of it, whether or not its own status moved (`#readersOf`), where eta tells of a parent
   only when its status moved, so a parent's page that was open grew stale as its subtasks moved.
+- `src/tasks/workspace.ts` ← `apps/eta/src/tasks/workspace.ts` (`prepareWorktree`,
+  `removeWorktree`): not one shell script over a machine's transport but git run in a child
+  process here (`execFile`, with the git the host was given), since this host has the one machine
+  the project is on; and the branch is `setsuna/task-<number>`.
+- `src/tasks/runner.ts` ← `apps/eta/src/tasks/runner.ts`. The rules are eta's: the queue and its
+  four reasons, the two at once on a machine, how a run ends and when it is reminded, how a
+  comment reaches a run, the continuation against the rerun, a parent that does not run itself,
+  the gate of dependencies, the worktree that stays, and the recovery after a restart. The three
+  prompts (a first run, a continuation, an agent that was mentioned) are eta's word for word.
+  Changed: a run's session is this host's, a row owned by the task (`sessions/index.ts`) that is
+  opened on the agent's runtime through oar, and told the agent's standing instructions as a
+  conversation's session is; one machine, so nothing is told of a run elsewhere; one sentence is
+  added to the first and the continuation prompt, under "Where you work" (a worktree is a new
+  checkout, without the files the project ignores); and what is left out is what its header
+  lists — the hooks around a run, usage by run, files with a comment, the failures of several
+  machines, and the watch on a session's activity, which eta's Captain reads and nothing here
+  does.
+- `src/tasks/tools.ts` ← `apps/eta/src/tasks/tools.ts` (the executor's `runTools`, a mentioned
+  agent's `mentionedTools`, and the reading they share) and `packages/eta-runtime-kit/src/
+  host-tools.ts`. The words a model reads are eta's. Changed: a tool is an oar host tool, served
+  with oar's `serveMcpTools`, under the name `mcp__setsuna__<tool>`; a server of its own for each
+  task session; and nothing of `create_subtask`, `list_tasks`, `conversationTools`, the tools that
+  answer a question, or artifacts.
 - `src/tasks/index.ts` ← `apps/eta/src/tasks/plugin.ts` and the `workspaceChooser` of
   `apps/eta/src/tasks/workspace.ts`: no cordis, so it is a class that registers on `wire.ts`
-  (`Tasks`, made by `product.ts`); the actions of what is not here are not registered
-  (`interrupt`, `rerun`, `usage`, `confirmDraft`, `discardDraft`, `attach`, `unattach`,
-  `attachment`); whether a project is a git repository is asked of the git the host was given
-  (`ProductDeps.git`, the one its clones run with; the machine's `git` unless a test says another)
-  in a child process, not over a transport; and of the `workspaceChooser` only the half a user's
-  task meets is here. A user's task is never refused its workspace, as in eta: what the call asks
-  for is kept as said. The chooser's refusal of a worktree where there is no repository meets only
-  an agent's proposal, and comes back with the agents' tools.
+  (`Tasks`, made by `product.ts`); the actions of what is not here are not registered (`usage`,
+  `confirmDraft`, `discardDraft`, `attach`, `unattach`, `attachment`); whether a project is a git
+  repository is asked of the git the host was given (`ProductDeps.git`, the one its clones run
+  with; the machine's `git` unless a test says another) in a child process, not over a transport;
+  and of the `workspaceChooser` only the half a user's task meets is here. A user's task is never
+  refused its workspace, as in eta: what the call asks for is kept as said. The chooser's refusal
+  of a worktree where there is no repository meets only an agent's proposal, and comes back with
+  the agents' tools in a conversation, when those are.
 
 ### Ported to Node
 

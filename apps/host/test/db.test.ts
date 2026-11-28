@@ -137,7 +137,7 @@ describe("migrations", () => {
         fileURLToPath(new URL("../src/migrations/", import.meta.url)),
       ),
     );
-    expect(applied).toEqual(["0001-init", "0002-tasks"]);
+    expect(applied).toEqual(["0001-init", "0002-tasks", "0003-task-runs"]);
     // Every foreign key is declared against a table that exists, and violations are enforced.
     expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
     expect(() =>

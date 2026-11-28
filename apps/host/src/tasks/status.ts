@@ -1,7 +1,6 @@
 /*
  * Ported from eta (`apps/eta/src/tasks/status.ts`), 0xfe-project/eta at the commit in VENDORED.md,
- * under the MIT license. Changed: nothing but this notice and one sentence on `workable`, saying
- * that nothing acts on it until the runner is ported.
+ * under the MIT license. Changed: nothing but this notice.
  */
 import type { BoardTaskStatus } from "@eta/client-contracts";
 
@@ -39,10 +38,7 @@ export const reviewedOrDone = (status: BoardTaskStatus): boolean =>
  * Whether a task in this status is one an executor works on. It answers two questions at once:
  * does a change to this task set a run going, and does a comment on it wake one. A task in the
  * backlog is not claimed yet, and one that is done or cancelled has nothing more to do with it:
- * those comments are recorded and read by whoever looks.
- *
- * Tasks do not run on this host yet: the board asks, and nothing answers, until the runner is
- * ported.
+ * those comments are recorded and read by whoever looks. (`runner.ts` is what answers.)
  */
 export const workable = (status: BoardTaskStatus): boolean =>
   MEANING[status].workable;

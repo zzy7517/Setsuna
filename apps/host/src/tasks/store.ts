@@ -1,10 +1,9 @@
 /*
  * Ported from eta (`apps/eta/src/tasks/store.ts`), 0xfe-project/eta at the commit in VENDORED.md,
  * under the MIT license. Changed: the rows are read and written through this host's `Store`
- * (`store.ts`), not bun:sqlite; Captain's two columns are gone; a task's run status and run start
- * are null here, since there is no table of runs until tasks run; what only a conversation's task
- * card reads (`lastComment`) and writes (`annotate`) is left out with the cards; and so is
- * `lastStatusEntry`, which only the undoing of the system's own blocks reads (`board.ts`).
+ * (`store.ts`), not bun:sqlite; Captain's two columns are gone; the executor's newest run is read
+ * with the task (`SELECT_TASK`) as in eta, from this host's `task_run` (`runs.ts`); and what only a
+ * conversation's task card reads (`lastComment`) and writes (`annotate`) is left out with the cards.
  */
 import type {
   BoardTaskStatus,
@@ -12,6 +11,7 @@ import type {
   TaskActivityKind,
   TaskActivityView,
   TaskActor,
+  TaskRunStatus,
   TaskWorkspaceMode,
 } from "@eta/client-contracts";
 /**
@@ -98,6 +98,8 @@ const dependencyOf = (row: DependencyRow): DependencyRecord => ({
 
 interface TaskRow extends Row {
   number: number;
+  run_status: string | null;
+  run_started_at: number | null;
   id: string;
   title: string;
   description: string;
@@ -145,8 +147,11 @@ const recordOf = (row: TaskRow): TaskRecord => ({
   worktreePath: row.worktree_path,
   worktreeBranch: row.worktree_branch,
   originConversationId: row.origin_conversation_id,
-  runStatus: null,
-  runStartedAt: null,
+  runStatus: (row.run_status as TaskRunStatus | null) ?? null,
+  runStartedAt:
+    row.run_started_at === null || row.run_started_at === undefined
+      ? null
+      : Number(row.run_started_at),
   createdBy:
     row.created_by_agent === null
       ? { kind: "user", agentId: null }
@@ -185,14 +190,27 @@ const activityOf = (row: ActivityRow): TaskActivityView => {
 };
 
 /**
- * A task with its comment count, which the board and every card show. eta's also reads the status
- * and the start of the executor's newest run from `task_run`: tasks do not run here yet, so both
- * are null (`recordOf`).
+ * A task with its comment count and its executor's newest run's status and start, which the board
+ * and every card show: a mentioned agent answering is not the task running.
  */
 const SELECT_TASK = `
   SELECT t.*,
-         (SELECT COUNT(*) FROM task_activity a WHERE a.task_id = t.id AND a.kind = 'comment') AS comments
+         (SELECT COUNT(*) FROM task_activity a WHERE a.task_id = t.id AND a.kind = 'comment') AS comments,
+         (SELECT r.status FROM task_run r
+           WHERE r.task_id = t.id AND r.agent_id IS NULL ORDER BY r.created_at DESC, r.rowid DESC LIMIT 1)
+           AS run_status,
+         (SELECT COALESCE(r.started_at, r.created_at) FROM task_run r
+           WHERE r.task_id = t.id AND r.agent_id IS NULL ORDER BY r.created_at DESC, r.rowid DESC LIMIT 1)
+           AS run_started_at
     FROM task t`;
+
+/**
+ * The agent that executes a task: the assignee when one was named (a draft can be written on
+ * someone else's behalf), else the maker. (eta's `executorOf`, MIT.)
+ */
+export const executorOf = (
+  task: Pick<TaskRecord, "assigneeAgentId" | "createdBy">,
+): string | null => task.assigneeAgentId ?? task.createdBy.agentId;
 
 /** The kinds that put a task away and bring it back: the only entries that do not bring it back. */
 const ARCHIVE_KINDS: readonly TaskActivityKind[] = ["archived", "unarchived"];
@@ -419,6 +437,27 @@ export class TaskStore {
         dependsOnId,
       ).changes > 0
     );
+  }
+
+  /** The worktree a run made for the task, which the next run finds. */
+  setWorktree(id: string, path: string, branch: string): void {
+    this.#store.run(
+      "UPDATE task SET worktree_path = ?, worktree_branch = ?, updated_at = ? WHERE id = ?",
+      path,
+      branch,
+      Date.now(),
+      id,
+    );
+  }
+
+  /** The newest `status` entry of a task: who moved it last, and why. */
+  lastStatusEntry(taskId: string): TaskActivityView | undefined {
+    const row = this.#store.get<ActivityRow>(
+      `SELECT * FROM task_activity WHERE task_id = ? AND kind = 'status'
+        ORDER BY rowid DESC LIMIT 1`,
+      taskId,
+    );
+    return row === undefined ? undefined : activityOf(row);
   }
 
   /** Make the task a subtask of another, or (null) of none. Checking it is the graph's. */

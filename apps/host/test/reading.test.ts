@@ -224,6 +224,7 @@ const record = (runtime = "pi"): SessionRecord => ({
   id: "s1",
   agentId: "a1",
   conversationId: "c1",
+  taskId: null,
   runtime,
   nativeId: null,
   cwd: "/tmp",

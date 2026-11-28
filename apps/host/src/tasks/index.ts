@@ -5,18 +5,20 @@
  *
  * `tasks` is eager, the whole board as one list; every task is a target of its own (`tasks.<id>`)
  * with its detail and its activity, made when the task is and taken away when it is deleted. What
- * the actions do is the board's (`board.ts`); this file reads the arguments and publishes. Every
- * action here is the user's.
+ * the actions do is the board's (`board.ts`), what runs a task is the runner's (`runner.ts`), and
+ * this file reads the arguments and publishes. Every action here is the user's.
  *
  * Changed from eta: no cordis, so it is a class that registers (`register()`), on this host's
- * `wire.ts`; the actions of what this host does not have are not registered: runs (`interrupt`,
- * `rerun`, `usage`), drafts (`confirmDraft`, `discardDraft`) and files with a comment (`attach`,
- * `unattach`, `attachment`: a comment sent with files is refused); whether a project is a git
- * repository is asked of the host's git in a child process, not over eta's transport; and of
+ * `wire.ts`; the actions of what this host does not have are not registered: usage (`usage`),
+ * drafts (`confirmDraft`, `discardDraft`) and files with a comment (`attach`, `unattach`,
+ * `attachment`: a comment sent with files is refused); whether a project is a git repository is
+ * asked of the host's git in a child process, not over eta's transport; and of
  * `workspaceChooser` only the half a user's task meets is here, the choice it makes when nothing
  * was asked for. Its refusal of a worktree where there is no repository meets only an agent's
  * proposal in eta, and comes back with the agents' tools: a user's task is never refused its
- * workspace, here as in eta.
+ * workspace, here as in eta. The executor's tools are not given to a runtime session as eta's
+ * harness gives its own: they are served over MCP (`tools.ts`) when a task's session is opened.
+ * And a host may keep runs off (`runs: false`), for a test of the board alone.
  */
 import type {
   TaskActor,
@@ -31,8 +33,11 @@ import { access } from "node:fs/promises";
 import { promisify } from "node:util";
 import type { Agents } from "../agents";
 import type { Conversations } from "../conversations/store";
+import type { MachineRecord } from "../machines";
 import type { Wire } from "../pipe/wire-service";
 import type { Projects } from "../projects";
+import type { Runtimes } from "../runtimes";
+import type { Sessions, TaskToolServer } from "../sessions";
 import type { Settings } from "../settings";
 import type { Store } from "../store";
 import { Args, op, publish } from "../wire";
@@ -44,6 +49,9 @@ import {
 } from "./board";
 import { boardSettings, saveBoardSettings, TaskArchiver } from "./archiver";
 import { TaskStore } from "./store";
+import { TaskRunStore, viewOf as runViewOf } from "./runs";
+import { TaskRunner } from "./runner";
+import { serveTaskTools } from "./tools";
 
 const run = promisify(execFile);
 
@@ -176,6 +184,29 @@ export interface TasksDeps {
   timer?: boolean | undefined;
   /** The time the archiver reads; the machine's unless a test sets it. */
   now?: (() => number) | undefined;
+  /** The sessions runs work in: the host's, each owned by its task (`sessions/index.ts`). */
+  sessions: Pick<
+    Sessions,
+    "forTask" | "open" | "run" | "steer" | "stop" | "refusedOf"
+  >;
+  /** What a runtime is, by id: what a run's session is opened on. */
+  runtimes: Pick<Runtimes, "get" | "label">;
+  /** The one machine this host has: where every run works, and how many at once. */
+  primary: MachineRecord;
+  /** The host's data directory: where the worktrees live. */
+  dataDir: string;
+  /**
+   * A run's result goes where the task came from, in the executor's name, when the setting to
+   * react to results is on.
+   */
+  post: (input: {
+    conversationId: string;
+    agentId: string;
+    taskId: string;
+    text: string;
+  }) => void;
+  /** False, and tasks do not run: the board alone, for a test of it. */
+  runs?: boolean | undefined;
 }
 
 export class Tasks {
@@ -183,17 +214,37 @@ export class Tasks {
   readonly #deps: TasksDeps;
   readonly #isRepository: (path: string) => Promise<boolean>;
   readonly #archiver: TaskArchiver;
+  readonly #runner: TaskRunner;
 
   constructor(deps: TasksDeps) {
     this.#deps = deps;
     const git = deps.git ?? GIT;
     this.#isRepository =
       deps.isRepository ?? ((path) => isRepository(path, git));
+    const tasks = new TaskStore(deps.store);
+    const runs = new TaskRunStore(deps.store);
     this.board = new TaskBoard({
       store: deps.store,
-      tasks: new TaskStore(deps.store),
+      tasks,
+      runs,
       conversations: deps.conversations,
       agents: deps.agents,
+    });
+    this.#runner = new TaskRunner({
+      board: this.board,
+      tasks,
+      runs,
+      agents: deps.agents,
+      machine: () => deps.primary,
+      projects: deps.projects,
+      conversations: deps.conversations,
+      sessions: deps.sessions,
+      runtimes: deps.runtimes,
+      git,
+      dataDir: deps.dataDir,
+      post: deps.post,
+      warn: deps.warn,
+      reactToResults: () => boardSettings(deps.settings).reactToResults,
     });
     this.#archiver = new TaskArchiver({
       board: this.board,
@@ -211,7 +262,7 @@ export class Tasks {
    * does not keep a task from being made: the worktree is chosen, and a run would say what is
    * wrong.
    *
-   * The worktree itself is made by a run, and tasks do not run here yet.
+   * The worktree itself is made by a run, when one starts.
    */
   async workspaceFor(conversationId: string): Promise<TaskWorkspaceMode> {
     const conversation = this.#deps.conversations.get(conversationId);
@@ -231,8 +282,37 @@ export class Tasks {
   }
 
   /**
+   * The host's tools for one task session, served over MCP (`tools.ts`): what its runtime session
+   * is opened with. `agentId` is the agent the session is, `taskId` the task it works on; a call
+   * says neither, so each session has a server of its own.
+   */
+  serveTools(agentId: string, taskId: string): Promise<TaskToolServer> {
+    return serveTaskTools(
+      {
+        board: this.board,
+        runner: this.#runner,
+        agentOf: (id) => this.#deps.agents.get(id),
+      },
+      { agentId, taskId },
+    );
+  }
+
+  /** An agent is going away: its runs end, saying why. */
+  stopAgent(agentId: string, reason: string): void {
+    this.#runner.stopAgent(agentId, reason);
+  }
+
+  /**
+   * Stop starting runs, and let the ones under way end as failures that say the host restarted.
+   * Resolves when nothing of the runner is going.
+   */
+  detach(): Promise<void> {
+    return this.#runner.detach();
+  }
+
+  /**
    * Show the board and answer its actions. What it returns takes both away, and stops the
-   * archiver.
+   * archiver and the runner.
    */
   register(): () => void {
     const { wire } = this.#deps;
@@ -244,6 +324,9 @@ export class Tasks {
       this.#deps.warn(
         `[tasks] corrected the status of ${corrected.length} parent task(s) from their subtasks`,
       );
+    // What the process before left going cannot be going: it ended with it. Said before anything
+    // starts.
+    this.#runner.recover();
     // Done and cancelled tasks left quiet are put away, now and every hour.
     this.#archiver.start();
 
@@ -364,11 +447,27 @@ export class Tasks {
         tasks: board.list({ archived: archivedFilterOf(args.raw("archived")) }),
       })),
 
-      // A task with a run under way is refused unless `stopRuns` is set, which stops them first:
-      // there are no runs here yet.
+      // A task with a run that has not ended is refused unless `stopRuns` is set, which stops
+      // them first.
       op(wire, "tasks", "archive", (args): TaskResults["archive"] => ({
-        task: board.archive(args.string("taskId"), USER),
+        task: board.archive(args.string("taskId"), USER, {
+          stopRuns: args.optionalBoolean("stopRuns"),
+        }),
       })),
+
+      // Stop a run: one that waits never starts, and one that works is told to stop.
+      op(wire, "tasks", "interrupt", (args): TaskResults["interrupt"] => ({
+        task: this.#runner.interrupt(
+          args.string("taskId"),
+          args.string("runId"),
+        ),
+      })),
+
+      // A new run, in a session that remembers nothing, on the worktree the task already has.
+      op(wire, "tasks", "rerun", (args): TaskResults["rerun"] => {
+        const { task, run } = this.#runner.rerun(args.string("taskId"));
+        return { task, run: runViewOf(run) };
+      }),
 
       op(wire, "tasks", "unarchive", (args): TaskResults["unarchive"] => {
         const one = args.optionalString("taskId");
@@ -440,8 +539,12 @@ export class Tasks {
       ),
     ];
 
+    // Runs are taken once everything a run tells is there to be told.
+    if (this.#deps.runs !== false) this.#runner.attach();
+
     return () => {
       this.#archiver.stop();
+      this.#runner.detach();
       for (const off of offs.reverse()) off();
     };
   }

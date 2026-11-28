@@ -1,0 +1,336 @@
+/*
+ * Ported from eta (`apps/eta/src/tasks/runs.ts`), 0xfe-project/eta at the commit in VENDORED.md,
+ * under the MIT license. Changed: the rows go through this host's `Store` (`store.ts`), not
+ * bun:sqlite; there is no `sessionKey` (a session is a row of this host's, `sessions/index.ts`,
+ * not a file kept under a key) and no `usageCounted` (no usage is counted by run).
+ */
+import type {
+  TaskQueueReason,
+  TaskRunStatus,
+  TaskRunView,
+} from "@eta/client-contracts";
+/**
+ * The runs of tasks: the rows, and nothing that decides.
+ *
+ * A run is one attempt of a task's executor, or the turn of an agent mentioned on the task (its
+ * `agentId`; null is the executor). Each is a lane of the task: a run waits for the previous run of
+ * its own lane. The table is also the queue: a `queued` row waits until the runner starts it. The
+ * runner (`runner.ts`) decides when; this file only keeps what it is told and answers the questions
+ * it asks (how many are going on a machine, is the task busy). Statuses only ever move forward
+ * (queued, starting, running, then one of the three ends), and a run that ended never changes
+ * again, so a late write from a run that was already stopped is dropped rather than undone.
+ */
+import type { Row, Store } from "../store";
+import { newId } from "../store";
+
+export interface RunRecord extends TaskRunView {
+  taskId: string;
+  /** The structured classification of a failed run, when one exists. */
+  errorCode: string | null;
+  retryable: boolean | null;
+  /**
+   * The last time the run itself moved. eta moves it with every entry of the run's transcript, for
+   * its Captain's watch on a hung run; nothing watches one here.
+   */
+  lastEventAt: number | null;
+  /**
+   * It starts the work (a task's first run, a rerun), so it waits for the task's dependencies. A
+   * comment's wake and a mentioned agent's answer do not.
+   */
+  waitsForDeps: boolean;
+}
+
+interface RunRow extends Row {
+  id: string;
+  task_id: string;
+  machine_id: string | null;
+  agent_id: string | null;
+  status: string;
+  queue_reason: string | null;
+  session_id: string | null;
+  continues_run_id: string | null;
+  workspace: string | null;
+  nudged: number;
+  error: string | null;
+  error_code: string | null;
+  retryable: number | null;
+  last_event_at: number | null;
+  waits_for_deps: number;
+  created_at: number;
+  started_at: number | null;
+  finished_at: number | null;
+}
+
+const recordOf = (row: RunRow): RunRecord => ({
+  id: row.id,
+  taskId: row.task_id,
+  agentId: row.agent_id,
+  status: row.status as TaskRunStatus,
+  queueReason: row.queue_reason as TaskQueueReason | null,
+  machineId: row.machine_id,
+  sessionId: row.session_id,
+  continuesRunId: row.continues_run_id,
+  workspace: row.workspace,
+  nudged: row.nudged === 1,
+  error: row.error,
+  createdAt: Number(row.created_at),
+  startedAt: row.started_at === null ? null : Number(row.started_at),
+  finishedAt: row.finished_at === null ? null : Number(row.finished_at),
+  errorCode: row.error_code,
+  retryable: row.retryable === null ? null : row.retryable === 1,
+  lastEventAt:
+    row.last_event_at === null || row.last_event_at === undefined
+      ? null
+      : Number(row.last_event_at),
+  waitsForDeps: row.waits_for_deps === 1,
+});
+
+/** A run as a task's page shows it: the record without what only the runner reads. */
+export const viewOf = ({
+  taskId: _taskId,
+  errorCode: _errorCode,
+  retryable: _retryable,
+  lastEventAt: _lastEventAt,
+  waitsForDeps: _waitsForDeps,
+  ...view
+}: RunRecord): TaskRunView => view;
+
+/** The statuses of a run that has not ended. */
+const OPEN_RUN_STATUSES = ["queued", "starting", "running"] as const;
+
+/** How a failed run is classified, as the runtime sorted it. */
+export interface RunFailure {
+  code: string;
+  retryable: boolean;
+}
+
+export class TaskRunStore {
+  readonly #store: Store;
+
+  constructor(store: Store) {
+    this.#store = store;
+  }
+
+  /**
+   * A run, queued, on the machine it works on: its agent's, when the agent is pinned to one; else
+   * the project's. A run that continues another one works in the session the other one made, and
+   * says so with `continuesRunId` (`tasks.rerun` leaves it null: a rerun starts afresh and
+   * remembers nothing). `agentId` is a mentioned agent's lane. `waitsForDeps` marks a run that
+   * starts the work, which waits for the task's dependencies.
+   */
+  create(
+    taskId: string,
+    machineId: string | null,
+    continuesRunId: string | null = null,
+    agentId: string | null = null,
+    waitsForDeps = false,
+  ): RunRecord {
+    const id = newId();
+    const now = Date.now();
+    this.#store.run(
+      `INSERT INTO task_run
+         (id, task_id, machine_id, continues_run_id, agent_id, created_at, last_event_at, waits_for_deps)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      id,
+      taskId,
+      machineId,
+      continuesRunId,
+      agentId,
+      now,
+      now,
+      waitsForDeps ? 1 : 0,
+    );
+    return this.get(id)!;
+  }
+
+  get(id: string): RunRecord | undefined {
+    const row = this.#store.get<RunRow>(
+      "SELECT * FROM task_run WHERE id = ?",
+      id,
+    );
+    return row === undefined ? undefined : recordOf(row);
+  }
+
+  /** A task's runs, oldest first. */
+  ofTask(taskId: string): RunRecord[] {
+    return this.#store
+      .all<RunRow>(
+        "SELECT * FROM task_run WHERE task_id = ? ORDER BY created_at, rowid",
+        taskId,
+      )
+      .map(recordOf);
+  }
+
+  /**
+   * The run whose session a continuation carries on: the newest session of this lane of the task
+   * (the executor's, or a mentioned agent's), if it has one.
+   */
+  lastSessionOf(
+    taskId: string,
+    agentId?: string | null,
+  ): RunRecord | undefined {
+    const row = this.#store.get<RunRow>(
+      `SELECT * FROM task_run
+        WHERE task_id = ? AND agent_id IS ? AND session_id IS NOT NULL
+        ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+      taskId,
+      agentId ?? null,
+    );
+    return row === undefined ? undefined : recordOf(row);
+  }
+
+  /** Runs waiting for their turn, in the order they were asked for. */
+  queued(): RunRecord[] {
+    return this.#store
+      .all<RunRow>(
+        "SELECT * FROM task_run WHERE status = 'queued' ORDER BY created_at, rowid",
+      )
+      .map(recordOf);
+  }
+
+  /** The task's runs that have not ended. */
+  openOf(taskId: string): RunRecord[] {
+    return this.ofTask(taskId).filter((run) => open(run.status));
+  }
+
+  /** Open runs belonging to an agent (either as a mentioned lane or as the task's executor). */
+  openOfAgent(agentId: string): RunRecord[] {
+    return this.#store
+      .all<RunRow>(
+        `SELECT r.* FROM task_run r
+          JOIN task t ON t.id = r.task_id
+          WHERE r.status IN ('queued', 'starting', 'running')
+            AND (
+              r.agent_id = ?
+              OR (r.agent_id IS NULL AND COALESCE(t.assignee_agent, t.created_by_agent) = ?)
+            )
+          ORDER BY r.created_at, r.rowid`,
+        agentId,
+        agentId,
+      )
+      .map(recordOf);
+  }
+
+  /** How many runs are starting or going on a machine: the slots it has used. */
+  activeOn(machineId: string): number {
+    return Number(
+      this.#store.value(
+        "SELECT COUNT(*) FROM task_run WHERE machine_id = ? AND status IN ('starting', 'running')",
+        machineId,
+      ),
+    );
+  }
+
+  /** Whether this lane of the task has a run starting or going, other than this one. */
+  busy(run: Pick<RunRecord, "id" | "taskId" | "agentId">): boolean {
+    return (
+      Number(
+        this.#store.value(
+          `SELECT COUNT(*) FROM task_run
+            WHERE task_id = ? AND agent_id IS ? AND id <> ? AND status IN ('starting', 'running')`,
+          run.taskId,
+          run.agentId,
+          run.id,
+        ),
+      ) > 0
+    );
+  }
+
+  /** Why a queued run waits, or null when it does not (or no longer). Returns whether it changed. */
+  setQueueReason(id: string, reason: TaskQueueReason | null): boolean {
+    return (
+      this.#store.run(
+        `UPDATE task_run SET queue_reason = ?
+          WHERE id = ? AND status = 'queued' AND queue_reason IS NOT ?`,
+        reason,
+        id,
+        reason,
+      ).changes > 0
+    );
+  }
+
+  /**
+   * queued -> starting. False when the run was stopped while it waited.
+   */
+  start(id: string): boolean {
+    const now = Date.now();
+    return (
+      this.#store.run(
+        `UPDATE task_run SET status = 'starting', queue_reason = NULL, started_at = ?, last_event_at = ?
+          WHERE id = ? AND status = 'queued'`,
+        now,
+        now,
+        id,
+      ).changes > 0
+    );
+  }
+
+  /** The session the run works in, and the directory it works in. */
+  setSession(id: string, sessionId: string, workspace: string): void {
+    this.#store.run(
+      "UPDATE task_run SET session_id = ?, workspace = ? WHERE id = ?",
+      sessionId,
+      workspace,
+      id,
+    );
+  }
+
+  /** starting -> running. */
+  running(id: string): boolean {
+    return (
+      this.#store.run(
+        "UPDATE task_run SET status = 'running', last_event_at = ? WHERE id = ? AND status = 'starting'",
+        Date.now(),
+        id,
+      ).changes > 0
+    );
+  }
+
+  nudged(id: string): void {
+    this.#store.run("UPDATE task_run SET nudged = 1 WHERE id = ?", id);
+  }
+
+  /** The run's transcript moved: it has more to work with than when it started. */
+  touch(id: string, at: number = Date.now()): void {
+    this.#store.run(
+      "UPDATE task_run SET last_event_at = ? WHERE id = ? AND status IN ('queued', 'starting', 'running')",
+      at,
+      id,
+    );
+  }
+
+  /** The run ends. Only a run that has not ended can: the second write of a race is dropped. */
+  finish(
+    id: string,
+    status: "completed" | "failed" | "interrupted",
+    error: string | null = null,
+    failure?: RunFailure | undefined,
+  ): RunRecord | undefined {
+    const now = Date.now();
+    const changed = this.#store.run(
+      `UPDATE task_run SET status = ?, error = ?, error_code = ?, retryable = ?,
+          queue_reason = NULL, last_event_at = ?, finished_at = ?
+        WHERE id = ? AND status IN ('queued', 'starting', 'running')`,
+      status,
+      error,
+      failure?.code ?? null,
+      failure === undefined ? null : failure.retryable ? 1 : 0,
+      now,
+      now,
+      id,
+    ).changes;
+    return changed === 0 ? undefined : this.get(id);
+  }
+
+  /** What a restart left going cannot be: those runs ended with it. Returns them as they now read. */
+  recover(error: string): RunRecord[] {
+    return this.#store
+      .all<RunRow>(
+        "SELECT * FROM task_run WHERE status IN ('starting', 'running')",
+      )
+      .flatMap((row) => this.finish(row.id, "failed", error) ?? []);
+  }
+}
+
+const open = (status: string): boolean =>
+  (OPEN_RUN_STATUSES as readonly string[]).includes(status);
