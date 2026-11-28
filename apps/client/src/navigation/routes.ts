@@ -4,6 +4,7 @@ import type { Features } from "../services/features";
 
 export type Page =
   | "chat"
+  | "projects"
   | "tasks"
   | "routines"
   | "plugins"
@@ -17,6 +18,7 @@ export type Destination = readonly [Page, Message, IconName];
 
 export const sections: Destination[] = [
   ["chat", "chat", "chat"],
+  ["projects", "projects", "folder"],
   ["tasks", "tasks", "tasks"],
   ["routines", "routines", "routines"],
   ["plugins", "plugins", "plugins"],
@@ -27,11 +29,12 @@ export const sections: Destination[] = [
  * only where the host has what fills them.
  */
 export const sectionsOf = (
-  features: Pick<Features, "tasks" | "routines" | "plugins">,
+  features: Pick<Features, "projects" | "tasks" | "routines" | "plugins">,
 ): Destination[] =>
   sections.filter(
     ([page]) =>
       page === "chat" ||
+      (page === "projects" && features.projects()) ||
       (page === "tasks" && features.tasks()) ||
       (page === "routines" && features.routines()) ||
       (page === "plugins" && features.plugins()),

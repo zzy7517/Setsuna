@@ -1,0 +1,490 @@
+import type { BoardTaskStatus, ProjectView } from "@eta/client-contracts";
+import type { Layout } from "../../components";
+import { TASK_STATUSES } from "@eta/client-contracts";
+import { effect, signal, View } from "nsh";
+import {
+  ActionItem,
+  ActionMenu,
+  Button,
+  colors,
+  Field,
+  grow,
+  Header,
+  Label,
+  row,
+  SmoothScroll,
+} from "../../components";
+import { Callout, ConfirmDialog, FieldDialog, Tabs } from "../../ui";
+import { showToast } from "../../components/toast";
+import { control, icon, opacity, space, weight } from "../../components/tokens";
+import { uiText } from "../../i18n";
+import { useFeatures } from "../../services/features";
+import { follow, relativeTime, useHost } from "../../services/host";
+import { statusName, TaskGlyph } from "../tasks/status";
+import { TaskWorkspace } from "../tasks/task-workspace";
+import { projectFailure, type ProjectFailure } from "./project-failure";
+
+/** The statuses the board always shows a column for; the others are counted only when they have a task. */
+const counted: readonly BoardTaskStatus[] = [
+  "backlog",
+  "todo",
+  "in_progress",
+  "in_review",
+  "blocked",
+  "done",
+];
+/** The overview's column: it does not run the whole width of a wide window. */
+const overviewWidth = 760;
+/** The description's box. */
+const descriptionHeight = 160;
+
+const activityOf = (project: ProjectView) =>
+  project.lastActivityAt ?? project.updatedAt;
+
+/**
+ * A project's page: its name (which can be changed) and where it is; what the user wrote about it
+ * for the agents, and how its tasks stand; and, as a tab of its own, the task board with this
+ * project's tasks alone (`TaskWorkspace`, as the Tasks page draws it).
+ */
+export function ProjectDetail(props: {
+  layout: Layout;
+  project: ProjectView;
+  taskId: string;
+  onBack: () => void;
+  onOpenTask: (id: string) => void;
+  onRelatedTask: (id: string) => void;
+  onCloseTask: () => void;
+  onCreateTask: () => void;
+}) {
+  const host = useHost();
+  const c = colors();
+  const features = useFeatures();
+  const phone = () => props.layout === "phone";
+  const tab = signal<"overview" | "tasks">("overview");
+  const dialog = signal<"" | "rename" | "remove">("");
+  follow(() => "projects");
+  // The overview counts the board, and the other tab is it.
+  follow(() => (features.tasks() ? "tasks" : undefined));
+  const project = () => props.project;
+  /** Its tasks on the board, as the list has them. */
+  const tasks = () =>
+    features.tasks()
+      ? host
+          .tasks()
+          .filter((task) => task.projectId === project().id && !task.archivedAt)
+      : [];
+  /** How many of its tasks are on the board and done: the host's count, else the list's. */
+  const onBoard = () => project().tasks?.total ?? tasks().length;
+  const done = () =>
+    project().tasks?.done ??
+    tasks().filter((task) => task.status === "done").length;
+  const counts = () =>
+    TASK_STATUSES.map((status) => ({
+      status,
+      count: tasks().filter((task) => task.status === status).length,
+    })).filter((entry) => entry.count > 0 || counted.includes(entry.status));
+
+  /* ---------------------------------------------------------------- what can be changed */
+  const saved = () => project().description ?? "";
+  const draft = signal(saved());
+  const saving = signal(false);
+  const failure = signal<ProjectFailure | undefined>(undefined);
+  const dirty = () => draft() !== saved();
+  // What is not being written follows what is saved, as another change of it comes in.
+  effect(() => {
+    if (!dirty()) draft.set(saved());
+  });
+  async function saveDescription() {
+    if (!dirty() || saving()) return;
+    saving.set(true);
+    failure.set(undefined);
+    try {
+      await host.optimistic(project().id, { description: draft() }, () =>
+        host.call("projects", "update", {
+          projectId: project().id,
+          description: draft(),
+        }),
+      );
+      showToast({ title: uiText("projectDescriptionSaved") });
+    } catch (problem) {
+      failure.set(projectFailure(problem));
+    } finally {
+      saving.set(false);
+    }
+  }
+  /** The name as the dialog has it, until it is saved. */
+  const renamed = signal("");
+  const renaming = signal(false);
+  const nameValid = () =>
+    renamed().trim() !== "" && renamed().trim() !== project().name;
+  async function rename() {
+    if (!nameValid() || renaming()) return;
+    renaming.set(true);
+    failure.set(undefined);
+    try {
+      await host.call("projects", "update", {
+        projectId: project().id,
+        name: renamed().trim(),
+      });
+      dialog.set("");
+    } catch (problem) {
+      failure.set(projectFailure(problem));
+    } finally {
+      renaming.set(false);
+    }
+  }
+  const askRename = () => {
+    renamed.set(project().name);
+    failure.set(undefined);
+    dialog.set("rename");
+  };
+  const removing = signal(false);
+  async function archive(archived: boolean) {
+    removing.set(true);
+    failure.set(undefined);
+    try {
+      await host.call("projects", "update", {
+        projectId: project().id,
+        archived,
+      });
+      dialog.set("");
+      // Taken out of the list: back to it, where it is under what was put away.
+      if (archived) props.onBack();
+    } catch (problem) {
+      failure.set(projectFailure(problem));
+    } finally {
+      removing.set(false);
+    }
+  }
+
+  const tabs = () => [
+    { value: "overview" as const, label: uiText("projectOverview") },
+    {
+      value: "tasks" as const,
+      label: uiText("projectTasks"),
+      count: onBoard(),
+    },
+  ];
+  return (
+    <View style={{ ...grow, backgroundColor: c().canvas }}>
+      <Header
+        title={project().name}
+        subtitle={project().display}
+        layout={props.layout}
+        inset={phone() ? undefined : space[16]}
+        end={phone() ? space[8] : space[12]}
+        onBack={props.onBack}
+      >
+        <View style={{ flex: 1 }} />
+        <If when={project().archived}>
+          <Label variant="small" tone="muted" style={{ marginRight: space[8] }}>
+            {uiText("archivedLabel")}
+          </Label>
+        </If>
+        <ActionMenu
+          label={uiText("projectActions")}
+          triggerStyle={{
+            minWidth: space[24],
+            width: space[24],
+            height: space[24],
+            paddingHorizontal: 0,
+          }}
+          // The row is already a header's: a step darker, so the menu reads as its own target.
+          triggerHoverStyle={{ backgroundColor: c().border }}
+        >
+          <ActionItem label={uiText("projectRename")} onSelect={askRename} />
+          <If
+            when={project().archived}
+            else={
+              <ActionItem
+                label={uiText("projectRemove")}
+                tone="red"
+                onSelect={() => dialog.set("remove")}
+              />
+            }
+          >
+            <ActionItem
+              label={uiText("projectRestore")}
+              onSelect={() => void archive(false)}
+            />
+          </If>
+        </ActionMenu>
+      </Header>
+      <If when={project().archived}>
+        <View
+          style={{
+            paddingHorizontal: space[16],
+            paddingVertical: space[8],
+            borderBottomWidth: 1,
+            borderColor: c().border,
+            backgroundColor: c().surface,
+          }}
+        >
+          <Label variant="small" tone="muted">
+            {uiText("projectArchivedNote")}
+          </Label>
+        </View>
+      </If>
+      <If when={features.tasks()}>
+        <Tabs
+          options={tabs()}
+          value={tab()}
+          stretch={phone()}
+          onChange={tab.set}
+        />
+      </If>
+      <If
+        when={tab() === "tasks" && features.tasks()}
+        else={
+          <SmoothScroll style={grow} scrollbar={false}>
+            <View
+              style={{
+                width: "100%",
+                maxWidth: overviewWidth,
+                gap: space[32],
+                paddingHorizontal: phone() ? space[16] : space[24],
+                paddingTop: space[24],
+                paddingBottom: space[32],
+              }}
+            >
+              {/* What the agents are told */}
+              <View style={{ gap: space[8] }}>
+                <View
+                  style={{
+                    ...row,
+                    alignItems: "baseline",
+                    gap: space[8],
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <Label weight={weight.strong}>
+                    {uiText("projectDescriptionLabel")}
+                  </Label>
+                  <Label variant="small" tone="muted">
+                    {uiText("projectDescriptionHint")}
+                  </Label>
+                </View>
+                <If when={!saved() && !dirty()}>
+                  <Label variant="small" tone="muted">
+                    {uiText("projectDescriptionEmpty")}
+                  </Label>
+                </If>
+                <Field
+                  label={uiText("projectDescriptionLabel")}
+                  placeholder={uiText("projectDescriptionPlaceholder")}
+                  multiline
+                  value={draft()}
+                  onChange={draft.set}
+                  style={{
+                    height: descriptionHeight,
+                    paddingVertical: space[12],
+                    backgroundColor: c().surface,
+                  }}
+                />
+                <If when={failure()}>
+                  {(why) => <CalloutLine failure={why()} />}
+                </If>
+                <If when={dirty()}>
+                  <View
+                    style={{
+                      ...row,
+                      gap: space[8],
+                      justifyContent: "flex-end",
+                      alignItems: "center",
+                    }}
+                  >
+                    <Button
+                      label={uiText("cancel")}
+                      size={control.md}
+                      disabled={saving()}
+                      onPress={() => {
+                        draft.set(saved());
+                        failure.set(undefined);
+                      }}
+                    />
+                    <Button
+                      label={uiText("save")}
+                      tone="primary"
+                      size={control.md}
+                      busy={saving()}
+                      onPress={() => void saveDescription()}
+                    />
+                  </View>
+                </If>
+              </View>
+
+              {/* What it is */}
+              <View
+                style={{
+                  ...row,
+                  gap: space[32],
+                  flexWrap: "wrap",
+                  rowGap: space[16],
+                }}
+              >
+                <Fact
+                  label={uiText("projectType")}
+                  value={
+                    project().git === true
+                      ? uiText("projectKindGit")
+                      : uiText("projectKindFolder")
+                  }
+                />
+                <Fact
+                  label={uiText("projectActivity")}
+                  value={relativeTime(activityOf(project()))}
+                />
+              </View>
+
+              {/* How its tasks stand */}
+              <View style={{ gap: space[12] }}>
+                <View style={{ ...row, alignItems: "baseline", gap: space[8] }}>
+                  <Label weight={weight.strong}>
+                    {uiText("projectTasksByStatus")}
+                  </Label>
+                  <Label variant="small" tone="muted">
+                    {onBoard()}
+                  </Label>
+                  <View style={{ flex: 1 }} />
+                  <Button
+                    label={uiText("projectSeeTasks")}
+                    tone="ghost"
+                    size={control.md}
+                    onPress={() => tab.set("tasks")}
+                  />
+                </View>
+                <View style={{ ...row, flexWrap: "wrap", gap: space[8] }}>
+                  <Each of={counts()} key={(entry) => entry.status}>
+                    {(entry) => (
+                      <StatusTile
+                        status={entry().status}
+                        count={entry().count}
+                        onPress={() => tab.set("tasks")}
+                      />
+                    )}
+                  </Each>
+                </View>
+                <If when={onBoard() === 0}>
+                  <Label variant="small" tone="muted">
+                    {uiText("projectNoTasksYet")}
+                  </Label>
+                </If>
+              </View>
+            </View>
+          </SmoothScroll>
+        }
+      >
+        <TaskWorkspace
+          layout={props.layout}
+          projectId={project().id}
+          taskId={props.taskId}
+          onOpen={props.onOpenTask}
+          onRelatedTask={props.onRelatedTask}
+          onClose={props.onCloseTask}
+          onCreate={props.onCreateTask}
+        />
+      </If>
+      <If when={dialog() === "rename"}>
+        <FieldDialog
+          title={uiText("renameProjectTitle")}
+          label={uiText("projectName")}
+          value={renamed()}
+          phone={phone()}
+          busy={renaming()}
+          valid={nameValid()}
+          selectAll
+          error={failure()?.text}
+          onChange={renamed.set}
+          onSave={() => void rename()}
+          onClose={() => {
+            dialog.set("");
+            failure.set(undefined);
+          }}
+        />
+      </If>
+      <If when={dialog() === "remove"}>
+        <ConfirmDialog
+          title={uiText("projectRemoveTitle")}
+          description={uiText("projectRemoveDescription")}
+          confirmLabel={uiText("projectRemove")}
+          tone="plain"
+          phone={phone()}
+          busy={removing()}
+          error={failure()?.text}
+          onConfirm={() => void archive(true)}
+          onClose={() => {
+            dialog.set("");
+            failure.set(undefined);
+          }}
+        />
+      </If>
+    </View>
+  );
+}
+
+/** A refusal as a line, with what the machine said under it. */
+function CalloutLine(props: { failure: ProjectFailure }) {
+  return (
+    <Callout
+      tone="danger"
+      inline
+      title={props.failure.text}
+      description={props.failure.detail}
+    />
+  );
+}
+
+/** A fact in a line: what it is, muted, then what it says. */
+function Fact(props: { label: string; value: string }) {
+  return (
+    <View style={{ gap: space[2] }}>
+      <Label variant="caption" tone="muted">
+        {props.label}
+      </Label>
+      <Label variant="small" tone="mutedInk" lines={1}>
+        {props.value}
+      </Label>
+    </View>
+  );
+}
+
+/** How many of the project's tasks are in a status: a box that opens the tasks on its tab. */
+function StatusTile(props: {
+  status: BoardTaskStatus;
+  count: number;
+  onPress: () => void;
+}) {
+  const c = colors();
+  const empty = () => props.count === 0;
+  return (
+    <View
+      role="button"
+      accessibilityLabel={`${statusName(props.status)} ${props.count}`}
+      onPress={props.onPress}
+      hoverStyle={{ backgroundColor: c().selected }}
+      style={{
+        // Six in a row where there is room, three where there is not.
+        flex: "1 1 104px",
+        minWidth: 0,
+        gap: space[4],
+        paddingHorizontal: space[12],
+        paddingVertical: space[12],
+        borderWidth: 1,
+        borderColor: c().border,
+        backgroundColor: c().surface,
+        cursor: "pointer",
+        opacity: empty() ? opacity.muted : 1,
+      }}
+    >
+      <View style={{ ...row, gap: space[4], alignItems: "center" }}>
+        <TaskGlyph status={props.status} size={icon.sm} />
+        <Label variant="caption" tone="muted" lines={1}>
+          {statusName(props.status)}
+        </Label>
+      </View>
+      <Label variant="title" weight={weight.strong}>
+        {props.count}
+      </Label>
+    </View>
+  );
+}

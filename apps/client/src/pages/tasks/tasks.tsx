@@ -45,13 +45,18 @@ const taskViews = {
   Plan: "plan",
 } as const;
 
-/** The header's search box; the Part of and Executor filter menus; the archive's column. */
+/** The header's search box; the Project, Part of and Executor filter menus; the archive's column. */
 const searchWidth = 152;
-const menuWidth = { partOf: 220, executor: 200 } as const;
+const menuWidth = { project: 220, partOf: 220, executor: 200 } as const;
 const archiveWidth = 916;
 
 export function Tasks(props: {
   layout: Layout;
+  /**
+   * The project whose tasks alone are listed: the list on a project's own page. The Project
+   * filter is then not offered, the project being the page's.
+   */
+  projectId?: string;
   condensed?: boolean;
   /** The task open beside the list, highlighted in it. */
   selected?: string;
@@ -83,13 +88,38 @@ export function Tasks(props: {
   const expanded = signal<string[]>([]);
   const part = signal("");
   const partOpen = signal(false);
+  const project = signal("");
+  const projectOpen = signal(false);
   const phone = () => props.layout === "phone";
   const tablet = () => props.layout === "tablet";
+  /** A project's own page lists that project's tasks alone; a task the host does not say the
+   * project of (a host older than this field) is nowhere's. */
+  const own = () => props.projectId;
+  const inProject = (task: BoardTaskView) => !own() || task.projectId === own();
+  /** The Project filter's choice; the page's own project is not offered there. */
+  const inFilter = (task: BoardTaskView) =>
+    !project() || task.projectId === project();
   const shown = () =>
-    archive() ? host.list<BoardTaskView>("tasks", "archived") : host.tasks();
+    (archive()
+      ? host.list<BoardTaskView>("tasks", "archived")
+      : host.tasks()
+    ).filter(inProject);
   const parents = () => shown().filter((entry) => entry.subtasks?.total);
   const archivedCount = () =>
-    host.list<BoardTaskView>("tasks", "archived").length;
+    host
+      .list<BoardTaskView>("tasks", "archived")
+      .filter(inProject)
+      .filter(inFilter).length;
+  /** The projects with a task on the board, for the Project filter. */
+  const projectsWithTasks = () => {
+    const ids = new Set(
+      shown().flatMap((task) => (task.projectId ? [task.projectId] : [])),
+    );
+    return host
+      .projects()
+      .filter((entry) => entry.kind === "project" && ids.has(entry.id))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  };
   /** The agents that execute a task on the board, and the one picked, once each. */
   const executors = () => {
     const ids = shown().map(
@@ -109,6 +139,7 @@ export function Tasks(props: {
         (!executor() ||
           (task.assigneeAgentId ?? task.createdBy.agentId) === executor()) &&
         (!part() || task.parentId === part() || task.id === part()) &&
+        inFilter(task) &&
         `${task.title} #${task.number}`.toLowerCase().includes(words),
     );
   });
@@ -131,16 +162,46 @@ export function Tasks(props: {
       query().trim()
         ? { label: uiText("clearSearch"), onPress: () => query.set("") }
         : undefined,
-      executor() || part()
+      executor() || part() || project()
         ? {
             label: uiText("clearFilters"),
             onPress: () => {
               executor.set("");
               part.set("");
+              project.set("");
             },
           }
         : undefined,
     ].filter((action) => action !== undefined);
+  /** The name the Project filter shows: the project chosen, or every project's. */
+  const projectLabel = () =>
+    uiText("projectFilter", {
+      value1:
+        projectsWithTasks().find((entry) => entry.id === project())?.name ??
+        uiText("allProjects"),
+    });
+  /** The Project filter's rows: the same off a phone, where its trigger is a folder to press. */
+  const ProjectItems = () => (
+    <>
+      <TaskMenuItem
+        label={uiText("allProjects")}
+        checked={!project()}
+        onSelect={() => project.set("")}
+      />
+      <If when={projectsWithTasks().length}>
+        <TaskMenuRule />
+      </If>
+      <Each of={projectsWithTasks()} key={(entry) => entry.id}>
+        {(entry) => (
+          <TaskMenuItem
+            label={entry().name}
+            checked={project() === entry().id}
+            onSelect={() => project.set(entry().id)}
+          />
+        )}
+      </Each>
+    </>
+  );
   return (
     <View style={{ ...grow, backgroundColor: c().canvas }}>
       <If
@@ -196,7 +257,7 @@ export function Tasks(props: {
             phone() && !shown().length
               ? undefined
               : archive()
-                ? host.tasks().length
+                ? host.tasks().filter(inProject).length
                 : shown().length
           }
           layout={props.layout}
@@ -205,6 +266,38 @@ export function Tasks(props: {
         >
           <If when={phone()}>
             <View style={{ flex: 1 }} />
+            <If when={!own() && !archive()}>
+              <TaskMenu
+                width={menuWidth.project}
+                caption={uiText("filterProject")}
+                open={projectOpen()}
+                onOpenChange={projectOpen.set}
+                empty={
+                  projectsWithTasks().length
+                    ? undefined
+                    : uiText("noProjectTasksYet")
+                }
+                trigger={
+                  <View
+                    accessibilityLabel={projectLabel()}
+                    hoverStyle={{ backgroundColor: c().selected }}
+                    style={{
+                      ...row,
+                      justifyContent: "center",
+                      width: space[24],
+                      height: space[24],
+                      cursor: "pointer",
+                      backgroundColor:
+                        projectOpen() || project() ? c().selected : undefined,
+                    }}
+                  >
+                    <Icon name="folder" size={icon.md} />
+                  </View>
+                }
+              >
+                <ProjectItems />
+              </TaskMenu>
+            </If>
             <ViewMenu phone />
           </If>
           <If when={!phone()}>
@@ -283,6 +376,28 @@ export function Tasks(props: {
                     />
                   }
                 />
+                <If when={!own()}>
+                  <TaskMenu
+                    width={menuWidth.project}
+                    caption={uiText("filterProject")}
+                    open={projectOpen()}
+                    onOpenChange={projectOpen.set}
+                    empty={
+                      projectsWithTasks().length
+                        ? undefined
+                        : uiText("noProjectTasksYet")
+                    }
+                    trigger={
+                      <FilterTrigger
+                        tablet={tablet()}
+                        active={projectOpen()}
+                        label={projectLabel()}
+                      />
+                    }
+                  >
+                    <ProjectItems />
+                  </TaskMenu>
+                </If>
                 <TaskMenu
                   width={menuWidth.partOf}
                   caption={uiText("partOfCaption")}
@@ -419,7 +534,13 @@ export function Tasks(props: {
                       : {
                           art: "tasks",
                           title: uiText("noTasksYet"),
-                          description: uiText("noTasksYetDescription"),
+                          // On a project's page the task needs no conversation: the project
+                          // is where it works.
+                          description: uiText(
+                            own()
+                              ? "noTasksYetInProjectDescription"
+                              : "noTasksYetDescription",
+                          ),
                           actions: [
                             {
                               label: uiText("newTask"),
@@ -483,10 +604,12 @@ export function Tasks(props: {
           load={load}
           tablet={tablet()}
           count={archivedCount()}
-          items={shown().filter((task) =>
-            `${task.title} #${task.number}`
-              .toLowerCase()
-              .includes(query().trim().toLowerCase()),
+          items={shown().filter(
+            (task) =>
+              inFilter(task) &&
+              `${task.title} #${task.number}`
+                .toLowerCase()
+                .includes(query().trim().toLowerCase()),
           )}
           query={query()}
           onQuery={query.set}

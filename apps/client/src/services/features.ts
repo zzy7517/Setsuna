@@ -11,6 +11,8 @@ import { useHost } from "./host";
  */
 export interface Features {
   captain: () => boolean;
+  /** Projects as a page of their own: the host adds them (`projects.add`). */
+  projects: () => boolean;
   tasks: () => boolean;
   /** Questions and approvals waiting for the user (the inbox, Captain's proposals, tasks'). */
   pending: () => boolean;
@@ -43,6 +45,9 @@ export function useFeatures(): Features {
       !host.everConnected() || has(...targets);
   return {
     captain: served("captain"),
+    // The list itself every host has (a conversation is made in a project); the page is for a
+    // host that adds projects, and only that one offers it.
+    projects: () => !host.everConnected() || host.can("projects.add"),
     tasks: served("tasks"),
     // A board of tasks does not bring the inbox or the artifacts with it: each follows its own
     // calls, and a host whose tasks neither ask nor publish has neither place.

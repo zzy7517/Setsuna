@@ -1,13 +1,17 @@
 /*
  * Places over the wire: the machine's directories as the machine answers them, with what is the
- * host's added: which are projects, and which were used lately.
+ * host's added: which are projects, which were used lately, and a clone from a URL, whose
+ * progress is published until it is done. The repository cloned is real git, in a temporary
+ * directory.
  */
 import type {
+  CloneView,
   MachinePlaceResults,
   PlacesResults,
   RecentPlace,
 } from "@eta/client-contracts";
-import { mkdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { section, until } from "./client";
@@ -115,6 +119,66 @@ describe("places", () => {
           name: "a/b",
         }),
         "invalid",
+      );
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("clones a repository from a URL into the parent asked for, and says when that is taken", async () => {
+    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    try {
+      // A repository to clone: a bare one beside the data, with a commit in it.
+      const origin = join(world.dataDir, "remotes", "toolkit.git");
+      const source = join(world.dataDir, "remotes", "source");
+      const who = [
+        "-c",
+        "user.name=Tests",
+        "-c",
+        "user.email=tests@example.invalid",
+      ];
+      mkdirSync(source, { recursive: true });
+      writeFileSync(join(source, "README.md"), "# Toolkit\n");
+      const git = (cwd: string, ...args: string[]) =>
+        execFileSync("git", ["-C", cwd, ...who, ...args], { encoding: "utf8" });
+      git(source, "init", "--quiet", "-b", "main");
+      git(source, "add", ".");
+      git(source, "commit", "--quiet", "-m", "First");
+      git(world.dataDir, "clone", "--quiet", "--bare", source, origin);
+      const parent = join(world.dataDir, "clones");
+      mkdirSync(parent);
+
+      const started = await world.call<PlacesResults["clone"]>(
+        "places",
+        "clone",
+        { url: `file://${origin}`, parent },
+      );
+      expect(started.clone).toMatchObject({
+        status: "running",
+        repo: `file://${origin}`,
+        target: { path: join(parent, "toolkit") },
+      });
+      // Its end is published with the places, and it is kept there a moment for a page to see.
+      const clones = () =>
+        section<CloneView[]>(world.client, "places", "clones") ?? [];
+      await until(
+        () =>
+          clones().some(
+            (one) => one.id === started.clone.id && one.status !== "running",
+          ),
+        "the clone to end",
+      );
+      const ended = clones().find((one) => one.id === started.clone.id)!;
+      expect(ended.status).toBe("done");
+      expect(ended.failure).toBeNull();
+      expect(existsSync(join(parent, "toolkit", "README.md"))).toBe(true);
+      expect(
+        git(join(parent, "toolkit"), "log", "--format=%s", "-1").trim(),
+      ).toBe("First");
+      // The directory it would go into is taken: said by the call, before anything is run.
+      await refused(
+        world.call("places", "clone", { url: `file://${origin}`, parent }),
+        "exists",
       );
     } finally {
       await world.stop();

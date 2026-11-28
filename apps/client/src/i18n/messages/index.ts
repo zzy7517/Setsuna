@@ -7,6 +7,7 @@ import { machinesMessages } from "./machines";
 import { modelSourcesMessages } from "./model-sources";
 import { onboardingMessages } from "./onboarding";
 import { pluginsMessages } from "./plugins";
+import { projectsMessages } from "./projects";
 import { routinesMessages } from "./routines";
 import { settingsMessages } from "./settings";
 import { skillsMessages } from "./skills";
@@ -24,6 +25,7 @@ export const clientMessages = {
   ...modelSourcesMessages,
   ...onboardingMessages,
   ...pluginsMessages,
+  ...projectsMessages,
   ...routinesMessages,
   ...settingsMessages,
   ...skillsMessages,

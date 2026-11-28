@@ -18,7 +18,9 @@
  * proposal in eta, and comes back with the agents' tools: a user's task is never refused its
  * workspace, here as in eta. The executor's tools are not given to a runtime session as eta's
  * harness gives its own: they are served over MCP (`tools.ts`) when a task's session is opened.
- * And a host may keep runs off (`runs: false`), for a test of the board alone.
+ * And a host may keep runs off (`runs: false`), for a test of the board alone. Setsuna's own is
+ * `projectId` on `create`: a task made from a project's page works in that project with no
+ * conversation above it, and `create` says where it works as it does for a conversation's.
  */
 import type {
   TaskActor,
@@ -40,7 +42,7 @@ import type { Runtimes } from "../runtimes";
 import type { Sessions, TaskToolServer } from "../sessions";
 import type { Settings } from "../settings";
 import type { Store } from "../store";
-import { Args, op, publish } from "../wire";
+import { Args, op, publish, Refusal } from "../wire";
 import {
   TaskBoard,
   type DependencyInput,
@@ -272,9 +274,14 @@ export class Tasks {
         : this.#deps.projects.get(conversation.projectId);
     if (project === undefined)
       throw new Error("this conversation's project is gone");
+    return await this.workspaceIn(project.path);
+  }
+
+  /** The same for a project's directory, as a task made from a project's page needs. */
+  async workspaceIn(path: string): Promise<TaskWorkspaceMode> {
     let git: boolean | undefined;
     try {
-      git = await this.#isRepository(project.path);
+      git = await this.#isRepository(path);
     } catch {
       git = undefined;
     }
@@ -381,20 +388,38 @@ export class Tasks {
           const asked = args.optionalString("workspace");
           if (asked !== undefined && asked !== "local" && asked !== "worktree")
             throw new TypeError("tasks.create: workspace is local or worktree");
-          // With no parent to take it from, the conversation's project says whether there is a
-          // repository to work in. What the call asks for is kept as said, as in eta: only an
-          // agent's proposal is refused a worktree where there is no repository.
+          // A task made from a project's page belongs to the project it names; under a parent or
+          // in a conversation the project is theirs, and the one named is checked and not read.
+          const named = args.optionalString("projectId");
+          const project =
+            named === undefined ? undefined : this.#deps.projects.get(named);
+          if (named !== undefined && project === undefined)
+            throw new Refusal("unknown_project", `no project is ${named}`, {
+              id: named,
+            });
+          const owns =
+            project !== undefined &&
+            parent === undefined &&
+            conversationId === undefined;
+          // With no parent to take it from, the conversation's project, else the one named, says
+          // whether there is a repository to work in. What the call asks for is kept as said, as
+          // in eta: only an agent's proposal is refused a worktree where there is no repository.
           const workspace =
             asked ??
-            (parent === undefined && conversationId !== undefined
-              ? await this.workspaceFor(conversationId)
-              : undefined);
+            (parent !== undefined
+              ? undefined
+              : conversationId !== undefined
+                ? await this.workspaceFor(conversationId)
+                : owns
+                  ? await this.workspaceIn(project.path)
+                  : undefined);
           return {
             tasks: board.make(
               {
                 tasks,
                 parent,
                 conversationId,
+                ...(owns ? { projectId: project.id } : {}),
                 status: args.optionalString("status"),
                 workspace,
               },

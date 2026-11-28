@@ -139,6 +139,11 @@ export interface BoardTaskView {
   /** The conversation it is discussed in, if linked. */
   conversationId: string | null;
   /**
+   * The project it works in. Said on the board's rows too (Setsuna's own), so a page can pick a
+   * project's tasks out of the list; absent from a host that does not say it here.
+   */
+  projectId?: string | null;
+  /**
    * Where its runs work: the project's directory or a git worktree of it. Absent from a host older
    * than this field, which the page reads as not known.
    */
@@ -803,6 +808,12 @@ export interface CreateTasksArgs {
   parent?: string;
   /** Where they are discussed; with no parent, its project is where they work. */
   conversationId?: string;
+  /**
+   * Where they work when there is no parent and no conversation: a task made from a project's
+   * page (Setsuna's own). It must be a project there is (`unknown_project` otherwise), and is
+   * not read under a parent or in a conversation, whose project is theirs.
+   */
+  projectId?: string;
   /** `todo` (start once what they wait for is there, the default) or `backlog`. */
   status?: "todo" | "backlog";
 }

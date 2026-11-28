@@ -29,6 +29,11 @@ const waitsForWidth = 380;
 export function NewTask(props: {
   phone: boolean;
   conversation?: string;
+  /**
+   * The project the task is made for, from that project's page: it belongs to the project with no
+   * conversation above it, and the form does not ask for one.
+   */
+  projectId?: string;
   onOpen: (id: string) => void;
   onClose: () => void;
 }) {
@@ -37,7 +42,13 @@ export function NewTask(props: {
   const type = textFaces();
   const title = signal("");
   const agent = signal("");
-  const conversation = signal(props.conversation ?? "");
+  const conversation = signal(
+    props.projectId ? "" : (props.conversation ?? ""),
+  );
+  const project = () =>
+    props.projectId
+      ? host.projects().find((entry) => entry.id === props.projectId)
+      : undefined;
   const parent = signal("");
   const waitsFor = signal<string[]>([]);
   const start = signal<"ready" | "backlog">("ready");
@@ -55,12 +66,10 @@ export function NewTask(props: {
       : undefined;
   };
   const projectMachineId = () => {
-    const projectId = effectiveGroup()?.projectId;
+    const projectId = effectiveGroup()?.projectId ?? project()?.id;
     if (!projectId) return undefined;
-    const project = host.projects().find((entry) => entry.id === projectId);
-    return project && project.kind !== "agent_home"
-      ? project.machineId
-      : undefined;
+    const found = host.projects().find((entry) => entry.id === projectId);
+    return found && found.kind !== "agent_home" ? found.machineId : undefined;
   };
   const eligiblePeople = () => {
     const group = effectiveGroup();
@@ -79,8 +88,15 @@ export function NewTask(props: {
       return picked;
     return candidates[0]?.id || "";
   };
+  /** What a task can wait for or belong to: the project's own, when it is made for a project. */
   const tasks = () =>
-    host.tasks().filter((task) => task.status !== "cancelled");
+    host
+      .tasks()
+      .filter(
+        (task) =>
+          task.status !== "cancelled" &&
+          (!project() || task.projectId === project()!.id),
+      );
   const titleOf = (id: string) =>
     host.tasks().find((task) => task.id === id)?.title ?? "";
   const description = createDescription({
@@ -104,6 +120,7 @@ export function NewTask(props: {
           },
         ],
         status: start() === "backlog" ? "backlog" : "todo",
+        ...(project() && !conversation() ? { projectId: project()!.id } : {}),
         conversationId: conversation() || undefined,
       }),
     );
@@ -207,32 +224,34 @@ export function NewTask(props: {
               </Each>
             </ActionMenu>
           </NewTaskRow>
-          <NewTaskRow label={uiText("newTaskIn")}>
-            <ActionMenu
-              label={uiText("newTaskIn")}
-              value={
-                groups().find((entry) => entry.id === conversation())?.name ??
-                uiText("none")
-              }
-              truncateValue
-              triggerStyle={select}
-            >
-              <ActionItem
-                label={uiText("none")}
-                checked={!conversation()}
-                onSelect={() => conversation.set("")}
-              />
-              <Each of={groups()} key={(entry) => entry.id}>
-                {(entry) => (
-                  <ActionItem
-                    label={entry().name}
-                    checked={conversation() === entry().id}
-                    onSelect={() => conversation.set(entry().id)}
-                  />
-                )}
-              </Each>
-            </ActionMenu>
-          </NewTaskRow>
+          <If when={!project()}>
+            <NewTaskRow label={uiText("newTaskIn")}>
+              <ActionMenu
+                label={uiText("newTaskIn")}
+                value={
+                  groups().find((entry) => entry.id === conversation())?.name ??
+                  uiText("none")
+                }
+                truncateValue
+                triggerStyle={select}
+              >
+                <ActionItem
+                  label={uiText("none")}
+                  checked={!conversation()}
+                  onSelect={() => conversation.set("")}
+                />
+                <Each of={groups()} key={(entry) => entry.id}>
+                  {(entry) => (
+                    <ActionItem
+                      label={entry().name}
+                      checked={conversation() === entry().id}
+                      onSelect={() => conversation.set(entry().id)}
+                    />
+                  )}
+                </Each>
+              </ActionMenu>
+            </NewTaskRow>
+          </If>
           <NewTaskRow label={uiText("taskWaitsForLabel")}>
             <ActionMenu
               label={uiText("taskWaitsForLabel")}

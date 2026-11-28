@@ -18,6 +18,7 @@ export const phoneTabs = [
   ["chat", "chat"],
   ["pending", "pending"],
   ["captain", "captain"],
+  ["projects", "projects"],
   ["tasks", "tasks"],
   ["more", "more"],
 ] as const;
@@ -121,6 +122,7 @@ export function PhoneNavigation(props: Navigation) {
         page === "chat" ||
         page === "more" ||
         (page === "captain" && features.captain()) ||
+        (page === "projects" && features.projects()) ||
         (page === "tasks" && features.tasks()) ||
         (page === "pending" && features.pending()),
     );

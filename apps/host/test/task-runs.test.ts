@@ -13,6 +13,7 @@ import type {
   BoardTaskDetail,
   BoardTaskView,
   ConversationSummary,
+  ProjectResults,
   ProjectView,
   TaskActivityView,
   TaskDetailSections,
@@ -385,12 +386,16 @@ const workingIn = (cwd: string, branch: string | null): string =>
     ? `You work in the project's directory, ${cwd}, itself: your changes are made in place.`
     : `You work in ${cwd}, a git worktree of the project on the branch ${branch}. Commit your work there; the worktree stays after you finish, for the user to review. The worktree is a new checkout: files the project ignores (node_modules, .env) are not in it, so install whatever the task needs.`;
 
-/** What a run is told first: the brief, whole, as a model reads it. */
+/**
+ * What a run is told first: the brief, whole, as a model reads it. A task from nowhere (a
+ * project's page) has no conversation it came from; a project the user described has its section.
+ */
 function brief(
   task: BoardTaskView,
-  conversation: ConversationSummary,
+  conversation: ConversationSummary | undefined,
   cwd: string,
   branch: string | null,
+  project?: string,
 ): string {
   return [
     `You are the executor of task #${task.number}, "${task.title}". This is a session of its own: you have no memory of the conversation the task came from, and everything you need is here.`,
@@ -400,10 +405,17 @@ function brief(
         ? "(no description)"
         : (task as BoardTaskDetail).description.trim()
     }`,
-    `It came from the conversation "${conversation.name}" (id ${conversation.id}); your result is posted there.`,
+    conversation === undefined
+      ? undefined
+      : `It came from the conversation "${conversation.name}" (id ${conversation.id}); your result is posted there.`,
+    project === undefined
+      ? undefined
+      : `## The project\n\nThe user's own description of the project you are working in, written for the agents that take its tasks:\n\n${project}`,
     `## Where you work\n\n${workingIn(cwd, branch)}`,
     `## Reporting\n\n- comment_task posts a progress note or a question on the task.\n- When the work is done, or you cannot go on without the user, call finish_task with a summary: what you did, the result, and what the user should check. It moves the task to review and posts the summary in the conversation. A run that stops without calling it is reminded once, then fails.\n- The user may comment on the task while you work; their comments reach you as messages, and a comment left once this run has ended wakes another one, in this session. Other agents the user mentions on the task answer in its thread; their answers reach you while you work.\n- Merging (opening a pull request) is decided after review: do not merge into the main branch unless the task says to.\n- get_task shows the whole task with its timeline.`,
-  ].join("\n\n");
+  ]
+    .filter((part) => part !== undefined)
+    .join("\n\n");
 }
 
 /** What a run that carries the task on is told: the task and the project are already above it. */
@@ -696,6 +708,62 @@ describe("a task's run", () => {
       ).toEqual(["First pass.", "Please add a goodbye too.", "Second pass."]);
     } finally {
       settled.open();
+      await world.stop();
+    }
+  });
+
+  it("tells the executor, in its first brief alone, what the user wrote about the project", async () => {
+    const DESCRIPTION =
+      "Run the tests with `pnpm test`. Nothing under legacy/ is used any more.";
+    const ada = model(finishes("First pass."), finishes("Second pass."));
+    const { world, agent, project } = await yard({
+      runtimes: [claude(ada.turn)],
+    });
+    try {
+      await world.call<ProjectResults["update"]>("projects", "update", {
+        projectId: project.id,
+        description: DESCRIPTION,
+      });
+      // Made from the project's page: nothing above it, no conversation it came from.
+      const { tasks } = await world.call<TaskResults["create"]>(
+        "tasks",
+        "create",
+        {
+          projectId: project.id,
+          tasks: [
+            { title: "Greet", description: "Say hello.", assignee: agent.id },
+          ],
+        },
+      );
+      const made = tasks[0]!;
+      await page(world, made.id);
+      const first = await runIs(world, made.id, "completed");
+      expect(heldTask(world, made.id)).toMatchObject({
+        projectId: project.id,
+        conversationId: null,
+        originConversationId: null,
+        status: "in_review",
+      });
+      // The brief: the task, the project as the user described it, where it works, how to report.
+      expect(ada.told).toHaveLength(1);
+      expect(ada.told[0]!.input).toBe(
+        brief(made, undefined, first.workspace!, "setsuna/task-1", DESCRIPTION),
+      );
+
+      // A run that carries the task on is told where the task stands: the project is above it
+      // already, and is not said again.
+      await world.call("tasks", "comment", {
+        taskId: made.id,
+        body: "Add a goodbye too.",
+      });
+      const second = await runIs(world, made.id, "completed", 1);
+      expect(second).toMatchObject({ continuesRunId: first.id });
+      expect(ada.told).toHaveLength(2);
+      expect(ada.told[1]!.input).toBe(
+        `${carryOn(made, first.workspace!, "setsuna/task-1", "in_review", true)}\n\n${commentFrom("the user", 1, "Add a goodbye too.")}`,
+      );
+      expect(ada.told[1]!.input).not.toContain("## The project");
+    } finally {
       await world.stop();
     }
   });
@@ -1512,8 +1580,12 @@ describe("the worktree", () => {
         expect(asked.at(-1)).toBe(
           `-C ${notedWorld.repo} worktree add -b setsuna/task-1 ${path}`,
         );
-        // Asked first, as the board chose where the task works.
-        expect(asked[0]).toBe(`rev-parse --is-inside-work-tree`);
+        // Asked before the worktree is, as the board chose where the task works. (The project
+        // itself is asked of git first, when it is made.)
+        expect(asked).toContain(`rev-parse --is-inside-work-tree`);
+        expect(asked.indexOf(`rev-parse --is-inside-work-tree`)).toBeLessThan(
+          asked.length - 1,
+        );
       } finally {
         await notedWorld.world.stop();
       }

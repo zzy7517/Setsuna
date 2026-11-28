@@ -1,7 +1,8 @@
 # Vendored and ported code
 
-Setsuna stands on two open-source projects. This file says what came from where, under which
-licence, and what was changed. It is the record the MIT licence asks for: keep it with the code.
+Setsuna stands on three open-source projects, and takes the design of a page from a fourth. This
+file says what came from where, under which licence, and what was changed. It is the record the
+MIT licences ask for: keep it with the code.
 
 ## oar — botiverse/oar, Apache-2.0
 
@@ -49,12 +50,15 @@ project, in a session of its own on a runtime oar starts.
 
 ### Copied without a change
 
-- `packages/client-contracts` ← eta's `packages/client-contracts`: byte for byte, tests included.
+- `packages/client-contracts` ← eta's `packages/client-contracts`: byte for byte, tests included,
+  but for two files that have fields of Setsuna's own (`src/product.ts`, `src/tasks.ts`; see “The
+  projects” under the host below).
 - `packages/client-wire-proto` ← `packages/client-wire-proto`: byte for byte.
 - `packages/places` ← `packages/eta-places`: byte for byte; only the directory is renamed.
 - `dprint.json` ← `dprint.json`: so the client keeps eta's formatting.
 - `scripts/vendor/` ← eta's `scripts/client-icons.ts`, `scripts/nsh-client.ts` and `LICENSE`: the
-  originals, kept beside the Node ports for reference (`ETA_COMMIT` names the commit).
+  originals, kept beside the Node ports for reference (`ETA_COMMIT` names the commit). orca's
+  licence is there too (`orca-LICENSE`, `ORCA_COMMIT`).
 
 ### The client: `apps/client` ← eta's `apps/client`
 
@@ -124,6 +128,18 @@ an agent proposes a task in a conversation and gets to work once it is confirmed
 nothing proposes a task (the tools an agent has in a conversation are not ported): it says to make
 one with “New task” and pick who does it, that a task needs somewhere to work (a conversation, or a
 parent task), and that every change to it is kept in its timeline.
+
+**The projects page.** eta's client has no page for projects: to it a project is the directory a
+conversation is started in, chosen in the New conversation picker. Setsuna adds a page of its own,
+with the ways of adding one that orca's Add project menu has, and the look of multica's Projects
+page; the design is borrowed, and none of multica's code is (its licence does not allow it — see
+below). New: `src/pages/projects/{projects,project-detail,add-project}.tsx`,
+`src/pages/projects/project-failure.ts`, `src/i18n/messages/projects.ts`. Changed: `src/navigation/{routes.ts,location.ts,phone-tabs.tsx}`
+and `src/components/{icons.ts,empty-art.ts}` (the Projects entry, before Tasks, shown for a host
+that registers `projects.add`); `src/services/features.ts`; `src/app/workspace.tsx` (the page, and
+a task made from it); `src/pages/tasks/{tasks.tsx,new-task.tsx,task-workspace.tsx}` (the board
+with one project's tasks alone, the Project filter on the Tasks page, and a new task that belongs
+to a project and is not asked for a conversation); `src/i18n/{index.ts,messages/index.ts}`.
 
 **Not changed, on purpose.** Each is a wire format or a stored key, and renaming one is a
 migration, not a find and replace:
@@ -248,6 +264,28 @@ the questions an executor may ask the user, the steps block, usage by run, and a
   of a worktree where there is no repository meets only an agent's proposal, and comes back with
   the agents' tools in a conversation, when those are.
 
+**The projects.** Written for Setsuna, on rules taken from orca (see orca below); each file's
+header says which.
+
+- `src/git.ts` (new): what a directory is, asked of git in a child process — orca's probing of a
+  repository, and the `git init` and empty first commit of its `repos:create`.
+- `src/projects.ts`: the four passes that find a project already added (orca's `addLocalRepoFromPath`),
+  the tasks' count and the last change of a project, and a description of up to 10,000 characters.
+- `src/product.ts`: the ops `projects.add`, `projects.createFresh` and `projects.update`'s
+  `description`; `projects.create` (a conversation's directory, eta's op) records whether it is a
+  repository, without merging it to the repository's root as `projects.add` does.
+- `src/migrations/0004-projects.sql`: `project.git` (NULL until git was asked), `project.description`,
+  and an index of a task's project.
+- `src/tasks/{board.ts,index.ts}`: a task's `projectId` when it is made from a project's page, and
+  the field on every task the board lists, so a client can filter a project's tasks without opening
+  them.
+- `src/tasks/runner.ts`: one section of Setsuna's own in the first prompt, “The project”, with what
+  the user wrote about the project; the continuation and the mentioned prompts are eta's word for
+  word still.
+- `packages/client-contracts/src/{product,tasks}.ts`: the fields above on `ProjectView`
+  (`git`, `description`, `tasks`, `lastActivityAt`), `ProjectActions`, and `projectId` on a board
+  task and on `tasks.create`.
+
 ### Ported to Node
 
 eta's scripts need bun; these do the same work in Node, for a checkout with pnpm alone:
@@ -259,3 +297,63 @@ eta's scripts need bun; these do the same work in Node, for a checkout with pnpm
   publishing) is not ported.
 - `scripts/client-assets.mjs` ← `scripts/client-icons.ts` and the asset copies of
   `scripts/nsh-client.ts`: the icons `nsh.json` names, written from Setsuna's own logo.
+
+## orca — stablyai/orca, MIT
+
+At commit `8d834cd31c1668b6362fffcca2105dd734baedcb` (`scripts/vendor/ORCA_COMMIT`). Its licence
+text is kept whole in `scripts/vendor/orca-LICENSE`:
+
+> MIT License
+>
+> Copyright (c) 2026 Lovecast Inc.
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+> associated documentation files (the "Software"), to deal in the Software without restriction,
+> including without limitation the rights to use, copy, modify, merge, publish, distribute,
+> sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or
+> substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING
+> BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+> NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+> DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Nothing of orca is vendored. What Setsuna took are **rules**, rewritten in TypeScript in
+`apps/host/src/git.ts`, `apps/host/src/projects.ts` and the projects ops of
+`apps/host/src/product.ts`; each header names the orca file it follows.
+
+- The probing of a directory (`repo-detection.ts`: `inspectGitRepoForRegistration`, `probeGitRepo`,
+  `mainRepoPathFromProbe`, and the marker scan of `repo-git-marker-scan.ts`): `git rev-parse
+  --is-inside-work-tree --is-bare-repository` is a sure answer when the pair is clean, anything
+  else is not sure and the filesystem's own markers are read instead; the root of the work tree is
+  git's `--show-toplevel`; a linked worktree is told by its git directory lying apart from the
+  common one, and is registered as the checkout it belongs to.
+- `normalizeRuntimePathForComparison`: a key to compare paths by (NFC, one separator, no trailing
+  slash, case folded on a Windows root only).
+- `addLocalRepoFromPath`: a path must exist and be a directory; four passes find a project that is
+  already added (the path as typed, the work tree's root, the real path, and the main checkout of
+  a linked worktree); a directory that is not a repository is a project too.
+- The git half of `repos:create`: a name that is not empty and has no slash in it, a target that
+  is empty or not there, `git init`, then an empty first commit because a worktree needs a HEAD;
+  the failure that says git has no author is told apart from any other; and on a failure only what
+  was made is removed.
+
+Changed: git runs in a child process here (`execFile`, with a time limit on each question), not
+over orca's transport; what orca has for WSL paths and for a Windows host routing to another git
+is left out; and a machine whose git cannot be asked at all says so (`asked`), so “not a
+repository” is told from “nobody knows yet”. Setsuna's own: a project added again is brought back
+from the put away rather than refused, and the user's description of a project, which orca does
+not have.
+
+## multica — multica-ai/multica, design only
+
+Not vendored, and no line of its code is here: multica is under the Multica License, which is not
+Apache-2.0, so code taken from it could not be published under this repository's licence. What the
+Projects page takes from it is its design: a list with a scope (all, active, archived) and a search
+over names and paths, the one that changed last first, a progress bar and its count; and a
+project's page with the description as what the agents are told, beside its tasks. The page is
+Setsuna's own code, over eta's components and the host's own ops.

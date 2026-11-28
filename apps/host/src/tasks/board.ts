@@ -224,6 +224,9 @@ const viewOf = (task: TaskRecord, graph: TaskGraph): BoardTaskView => ({
   createdBy: task.createdBy,
   assigneeAgentId: task.assigneeAgentId,
   conversationId: task.conversationId,
+  // Said here too (Setsuna's own), so a page can pick a project's tasks out of the list without
+  // opening each one.
+  projectId: task.projectId,
   workspaceMode: task.workspaceMode,
   runStatus: task.runStatus,
   runStartedAt: task.runStartedAt,
@@ -353,11 +356,13 @@ export class TaskBoard {
    * this way.
    *
    * Every task has an executor (an agent that exists). It works in its parent's project, else the
-   * conversation's; it is discussed in the conversation given, else its parent's. A task of the
-   * batch waits for the tasks it names (`dependsOn`) and for the earlier tasks of the batch it
-   * points at (`after`, their indexes); it is under the task named `parent`, or under an earlier
-   * task of the batch (`under`). The graph checks every edge and parent as it is written, and the
-   * whole batch is one write: a refused edge leaves nothing behind.
+   * conversation's, else the project the call names (`projectId`: a task made from a project's
+   * page, which the caller checked to be there); it is discussed in the conversation given, else
+   * its parent's. A task of the batch waits for the tasks it names (`dependsOn`) and for the
+   * earlier tasks of the batch it points at (`after`, their indexes); it is under the task named
+   * `parent`, or under an earlier task of the batch (`under`). The graph checks every edge and
+   * parent as it is written, and the whole batch is one write: a refused edge leaves nothing
+   * behind.
    */
   make(
     input: {
@@ -365,9 +370,11 @@ export class TaskBoard {
       /** The task the batch goes under (`#N` or id). */
       parent?: string | undefined;
       conversationId?: string | undefined;
+      /** The project they work in when there is no parent and no conversation. */
+      projectId?: string | undefined;
       /** Start once what they wait for is there, or keep them in the backlog. */
       status?: string | undefined;
-      /** Where they work; absent is the parent's, else what `workspaceFor` chose for the conversation. */
+      /** Where they work; absent is the parent's, else what `workspaceFor` chose for the conversation or the project. */
       workspace?: TaskWorkspaceMode | undefined;
     },
     actor: TaskActor,
@@ -392,7 +399,7 @@ export class TaskBoard {
     const projectId =
       parent?.projectId ??
       (conversationId === undefined
-        ? undefined
+        ? input.projectId
         : this.#deps.conversations.get(conversationId)?.projectId);
     if (projectId === undefined || projectId === null)
       throw new Error(

@@ -38,6 +38,9 @@ describe("what the host offers", () => {
         "agents.delete",
         "agents.runtimes",
         "projects.create",
+        // Added from a page, as orca adds a repository: a directory that is there, or one made.
+        "projects.add",
+        "projects.createFresh",
         "projects.update",
         "projects.files",
         "conversations.create",

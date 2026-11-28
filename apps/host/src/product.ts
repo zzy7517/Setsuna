@@ -11,6 +11,9 @@
  * place for it empty: plugins, routines, Captain, providers, and everything of eta's own agent
  * loop. The task board is here (`tasks/`): read and moved by hand, and its tasks are run
  * (`tasks/runner.ts`) in sessions of their own, which this file opens the host's tools for.
+ *
+ * Projects are added from a page too (`projects.add`, `projects.createFresh`), as orca adds
+ * repositories (`git.ts`, `projects.ts`).
  */
 import type {
   AgentFields,
@@ -19,19 +22,21 @@ import type {
   ThinkingLevel,
 } from "@eta/client-contracts";
 import { isThinkingLevel } from "@eta/client-contracts";
-import { basename } from "node:path";
+import { mkdir, readdir, rm, stat } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { Agents, type AgentSnapshot } from "./agents";
 import type { Args } from "./wire";
 import { type Engine, Engine as EngineClass } from "./conversations/engine";
 import { RESTART_TEXT } from "./conversations/store";
 import { Views } from "./conversations/views";
+import { createRepository, hasRepository } from "./git";
 import type { MachineRecord } from "./machines";
 import { Places } from "./places";
-import type { Projects } from "./projects";
+import { keptOf, type ProjectRecord, type Projects } from "./projects";
 import type { Runtimes } from "./runtimes";
 import type { SessionRecord, Sessions, TaskToolServer } from "./sessions";
 import { Settings } from "./settings";
-import type { Store } from "./store";
+import { messageOf, type Store } from "./store";
 import { Tasks } from "./tasks";
 import { op, publish, Refusal } from "./wire";
 import type { Wire } from "./pipe/wire-service";
@@ -218,7 +223,7 @@ export function registerProduct(deps: ProductDeps): Product {
     publish(
       wire,
       "projects",
-      { list: () => projects.list().map((project) => projects.view(project)) },
+      { list: () => projects.views() },
       { eager: true },
     ),
     publish(
@@ -325,31 +330,162 @@ export function registerProduct(deps: ProductDeps): Product {
 
   /* ---------------------------------------------------------------- projects */
 
+  /** This host has one machine: a call that names another is refused, as for a conversation. */
+  const onPrimary = (args: Args): string => {
+    const machineId = args.nullableString("machineId") ?? primary.id;
+    if (machineId !== primary.id)
+      throw new Refusal("unknown_machine", "this host has one machine", {
+        machineId,
+      });
+    return machineId;
+  };
+  /** A project that moved the lists: the recent places show it, and so does the page. */
+  const projectMoved = (): void => {
+    listsMoved();
+    wire.pushNow("places");
+  };
+  /**
+   * The project at a path, brought back if it was put away: adding a directory that is a project
+   * already is asking for that project, wherever it went.
+   */
+  const added = (found: {
+    record: ProjectRecord;
+    existed: boolean;
+  }): { project: ProjectView; existed: boolean } => ({
+    project: projects.view(
+      found.existed && found.record.archived
+        ? projects.update(found.record.id, { archived: false })
+        : found.record,
+    ),
+    existed: found.existed,
+  });
+
   offs.push(
     op(wire, "projects", "create", async (args) => {
-      const machineId = args.nullableString("machineId") ?? primary.id;
-      if (machineId !== primary.id)
-        throw new Refusal("unknown_machine", "this host has one machine", {
-          machineId,
-        });
+      const machineId = onPrimary(args);
       const path = await places.directory(args.string("path"));
-      const { record, existed } = projects.ensure({
+      const found = projects.ensure({
         machineId: primary.id,
         path,
         name: args.optionalString("name")?.trim() || basename(path),
+        git: keptOf(await projects.probe(path)),
       });
       // A project is a place that was used: the list of recent places shows it.
-      listsMoved();
-      wire.pushNow("places");
-      return { project: projects.view(record) as ProjectView, existed };
+      projectMoved();
+      return { project: projects.view(found.record), existed: found.existed };
+    }),
+    // A directory that is there, as "Add project" gives one: the root of its work tree stands in
+    // for a subdirectory, and the project there already is returned (`projects.add`).
+    op(wire, "projects", "add", async (args) => {
+      onPrimary(args);
+      const path = await places.directory(args.string("path"));
+      const found = await projects.add({
+        machineId: primary.id,
+        path,
+        name: args.optionalString("name"),
+      });
+      // Said after the project is as it will be: one put away comes back first.
+      const result = added(found);
+      projectMoved();
+      return result;
+    }),
+    /**
+     * A new project: a directory of `name` under `parent`, made a repository with one empty
+     * commit on it (orca's `repos:create`), then added. The parent is read by the machine's rules
+     * (`~`, a drive); the name is one path segment, never `.` or `..`. A target that is there
+     * already is refused unless it is an empty directory, which is taken as it is; a target that
+     * is a project already is that project. Only what this call made is taken away on a failure.
+     */
+    op(wire, "projects", "createFresh", async (args) => {
+      onPrimary(args);
+      const name = (args.optionalString("name") ?? "").trim();
+      if (name === "")
+        throw new Refusal("name_required", "a new project needs a name");
+      if (/[\\/]/.test(name) || name === "." || name === "..")
+        throw new Refusal(
+          "name_invalid",
+          'a project\'s name cannot contain a slash, or be "." or ".."',
+          { name },
+        );
+      const parent = await places.directory(args.string("parent"));
+      const target = join(parent, name);
+      const known = projects.at(primary.id, target);
+      if (known !== undefined) {
+        const result = added({ record: known, existed: true });
+        projectMoved();
+        return result;
+      }
+      const there = await stat(target).catch(() => undefined);
+      let made = false;
+      let hadRepository = false;
+      if (there === undefined) {
+        try {
+          await mkdir(target);
+        } catch (error) {
+          throw new Refusal(
+            "create_directory_failed",
+            `${target} could not be made: ${messageOf(error)}`,
+            { path: target, detail: messageOf(error) },
+          );
+        }
+        made = true;
+      } else {
+        if (!there.isDirectory())
+          throw new Refusal("not_directory", `${target} is not a directory`, {
+            path: target,
+          });
+        let entries: string[];
+        try {
+          entries = await readdir(target);
+        } catch (error) {
+          throw new Refusal(
+            "target_inaccessible",
+            `${target} could not be read: ${messageOf(error)}`,
+            { path: target, detail: messageOf(error) },
+          );
+        }
+        if (entries.length > 0)
+          throw new Refusal(
+            "target_not_empty",
+            `${name} already exists at this location and is not empty`,
+            { name, path: target },
+          );
+        hadRepository = hasRepository(target);
+      }
+      try {
+        await createRepository(target, deps.git ?? "git");
+      } catch (error) {
+        // Only what this call made goes: the directory, if it was made here; else the repository
+        // in it, if there was none to begin with.
+        const ours = made
+          ? target
+          : hadRepository
+            ? undefined
+            : join(target, ".git");
+        if (ours !== undefined)
+          await rm(ours, { recursive: true, force: true }).catch(
+            () => undefined,
+          );
+        throw error;
+      }
+      const found = await projects.add({
+        machineId: primary.id,
+        path: target,
+        name,
+      });
+      projectMoved();
+      return {
+        project: projects.view(found.record),
+        existed: found.existed,
+      };
     }),
     op(wire, "projects", "update", (args) => {
       const project = projects.update(args.string("projectId"), {
         name: args.optionalString("name"),
+        description: args.optionalString("description"),
         archived: args.optionalBoolean("archived"),
       });
-      listsMoved();
-      wire.pushNow("places");
+      projectMoved();
       return { project: projects.view(project) };
     }),
     op(
@@ -535,6 +671,19 @@ export function registerProduct(deps: ProductDeps): Product {
   );
 
   offs.push(places.register(), tasks.register());
+  // A task that moved says so on its project too: how many of them are done, and when one last
+  // changed. The list is read again and sent only if that changed it.
+  offs.push(tasks.board.onChange(() => wire.pushNow("projects")));
+  // Whether the projects there already are sit in git work trees was never asked before this
+  // version: asked now, once, and not each time they are listed.
+  void projects
+    .probeExisting()
+    .then((written) => {
+      if (written > 0) wire.pushNow("projects");
+    })
+    .catch((error: unknown) =>
+      deps.warn(`[projects] git could not be asked: ${messageOf(error)}`),
+    );
 
   return {
     engine,

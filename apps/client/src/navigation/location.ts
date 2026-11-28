@@ -2,6 +2,7 @@ import type { Page } from "./routes";
 import { platform, UrlScheme } from "nsh";
 const pages: Page[] = [
   "chat",
+  "projects",
   "tasks",
   "routines",
   "plugins",

@@ -1,0 +1,131 @@
+export const projectsMessages = {
+  /* The list */
+  projectsSearch: ["Search projects", "搜索项目"],
+  projectsSearchPlaceholder: ["Name or path", "名称或路径"],
+  projectScopeAll: ["All", "全部"],
+  projectScopeActive: ["Active", "进行中"],
+  projectScopeArchived: ["Archived", "已归档"],
+  addProject: ["Add project", "添加项目"],
+  projectsEmptyTitle: ["No projects yet", "还没有项目"],
+  projectsEmptyDescription: [
+    "Add a directory to see its tasks and what the agents should know about it in one place.",
+    "添加一个目录，在一个地方看它的任务，以及智能体该知道的事。",
+  ],
+  projectsNoMatchTitle: ["No projects match", "没有匹配的项目"],
+  projectsClearSearch: ["Clear search", "清除搜索"],
+  projectsClearScope: ["Show every project", "显示全部项目"],
+  projectsDidNotLoad: ["Projects did not load", "项目没有加载出来"],
+  loadingProjects: ["Loading projects…", "正在加载项目…"],
+  projectName: ["Name", "名称"],
+  projectPath: ["Path", "路径"],
+  projectType: ["Type", "类型"],
+  projectTasks: ["Tasks", "任务"],
+  projectActivity: ["Last activity", "最近活动"],
+  projectKindGit: ["Git repository", "Git 仓库"],
+  projectKindFolder: ["Plain folder", "普通目录"],
+  projectProgress: ["{{done}} / {{total}} done", "已完成 {{done}} / {{total}}"],
+  projectNoTasks: ["No tasks", "还没有任务"],
+  archivedLabel: ["Archived", "已归档"],
+  projectNoActivity: ["No activity yet", "还没有活动"],
+
+  /* The three ways of adding one */
+  addProjectBrowse: ["Browse for a folder", "浏览目录"],
+  addProjectBrowseDetail: [
+    "Find a directory on this machine, or walk to it",
+    "在这台机器上找到目录，或逐级浏览",
+  ],
+  addProjectClone: ["Clone from URL", "从 URL 克隆"],
+  addProjectCloneDetail: [
+    "Paste a Git URL; it is cloned, then added",
+    "粘贴 Git URL，克隆后添加",
+  ],
+  addProjectCreate: ["New project", "新建项目"],
+  addProjectCreateDetail: [
+    "An empty folder, made a Git repository, then added",
+    "一个空目录，初始化为 Git 仓库后添加",
+  ],
+  addProjectHow: ["How do you want to add it?", "你想怎样添加项目？"],
+  placesUnavailable: [
+    "This host cannot look for folders",
+    "这台主机不能查找目录",
+  ],
+  addProjectParent: ["Parent folder", "父目录"],
+  addProjectChooseParent: ["Choose…", "选择…"],
+  addProjectNameLabel: ["Project name", "项目名称"],
+  addProjectNamePlaceholder: ["e.g. my-project", "例如：my-project"],
+  addProjectCreateButton: ["Create project", "创建项目"],
+  projectAddedAlready: ["{{name}} was added already", "已经添加过 {{name}}"],
+  projectAdded: ["Added {{name}}", "已添加 {{name}}"],
+
+  /* What a refusal says, by its code (the host's own words are English) */
+  projectNameRequired: ["The project needs a name.", "项目需要一个名称。"],
+  projectNameInvalid: [
+    'The name cannot contain a slash, or be "." or "..".',
+    '名称不能包含斜杠，也不能是 "." 或 ".."。',
+  ],
+  projectTargetNotEmpty: [
+    '"{{name}}" already exists at this location and is not empty.',
+    "这个位置已经有「{{name}}」了，而且不是空目录。",
+  ],
+  projectGitIdentity: [
+    'Git has no author configured. Run `git config --global user.name "Your Name"` and `git config --global user.email "you@example.com"`, then try again.',
+    'Git 还没有配置作者。先运行 `git config --global user.name "你的名字"` 和 `git config --global user.email "you@example.com"`，再试一次。',
+  ],
+  projectGitInitFailed: [
+    "Git could not make the folder a repository.",
+    "Git 无法把这个目录变成仓库。",
+  ],
+  projectCommitFailed: [
+    "The first commit could not be made.",
+    "无法创建第一个提交。",
+  ],
+  projectDirectoryFailed: [
+    "The folder could not be made.",
+    "无法创建这个目录。",
+  ],
+  projectTargetUnreadable: [
+    "That folder could not be read.",
+    "无法读取这个目录。",
+  ],
+  projectDescriptionTooLong: ["The description is too long.", "描述太长了。"],
+
+  /* The project's page */
+  projectOverview: ["Overview", "概述"],
+  projectRename: ["Rename", "重命名"],
+  projectRemove: ["Remove project", "移除项目"],
+  projectRestore: ["Restore project", "恢复项目"],
+  projectRemoveTitle: ["Remove this project?", "移除这个项目？"],
+  projectRemoveDescription: [
+    "It leaves the list. Nothing is deleted from the disk, and its tasks and conversations stay.",
+    "它只会从列表里消失。磁盘上的文件不会删除，任务和对话都留着。",
+  ],
+  projectArchivedNote: [
+    "This project was removed. Restore it to see it in the list again.",
+    "这个项目已被移除。恢复后它会回到列表里。",
+  ],
+  projectDescriptionLabel: ["Description", "描述"],
+  projectDescriptionPlaceholder: [
+    "What should an agent know before working here? How to run it, what to avoid…",
+    "智能体在这里干活之前应该知道什么？怎么运行、要避开什么……",
+  ],
+  projectDescriptionHint: [
+    "Agents read this when a task of this project starts.",
+    "这个项目的任务开始时，智能体会读到这段话。",
+  ],
+  projectDescriptionSaved: ["Description saved", "描述已保存"],
+  projectDescriptionEmpty: [
+    "Nothing yet. What you write here is told to the agents that take this project's tasks.",
+    "还没有内容。这里写的话会告诉接手这个项目任务的智能体。",
+  ],
+  projectTasksByStatus: ["Tasks by status", "各状态的任务数"],
+  projectSeeTasks: ["See the tasks", "查看任务"],
+  projectActions: ["Project actions", "项目操作"],
+  projectNoTasksYet: ["No tasks in this project yet.", "这个项目还没有任务。"],
+  renameProjectTitle: ["Rename project", "重命名项目"],
+
+  /* The Tasks page's filter */
+  filterProject: ["Project", "项目"],
+  projectFilter: ["Project: {{value1}}", "项目：{{value1}}"],
+  allProjects: ["All projects", "全部项目"],
+  noProjectTasksYet: ["No project has tasks yet", "还没有带任务的项目"],
+} as const;

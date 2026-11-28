@@ -331,7 +331,7 @@ export class Places {
 function repoName(url: string): string {
   const tail =
     url
-      .replaceAll(/[\\/]+$/, "")
+      .replace(/[\\/]+$/, "")
       .split(/[/:]/)
       .at(-1) ?? "repo";
   return tail.replace(/\.git$/i, "") || "repo";

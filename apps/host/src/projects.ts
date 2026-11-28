@@ -1,14 +1,26 @@
 /*
  * Projects: a directory on the machine, known by name. A conversation lives in one, and an agent's
- * sessions run in it (their working directory is the project's path).
+ * sessions run in it (their working directory is the project's path). A task works in one, and
+ * what the user wrote about it (`description`) is told to the agents that work there.
  *
  * Every agent also gets a directory of its own, which is a project too (`agent_home`): a chat with
  * it alone lives there.
+ *
+ * Adding a directory as a project follows orca (stablyai/orca, MIT; see VENDORED.md), its
+ * `addLocalRepoFromPath`: the directory is asked of git, a work tree's root stands in for a
+ * directory inside it, and four passes find the project that is there already (`add`).
  */
 import type { ProjectView } from "@eta/client-contracts";
 import { readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { basename, isAbsolute, join, relative, sep } from "node:path";
+import {
+  compareKey,
+  inspect,
+  type Probe,
+  realKey,
+  type Repository,
+} from "./git";
 import type { Row, Store } from "./store";
 import { newId } from "./store";
 import { Refusal } from "./wire";
@@ -21,17 +33,23 @@ export interface ProjectRecord {
   kind: "project" | "agent_home";
   ownerAgentId: string | null;
   archived: boolean;
+  /** In a git work tree; null until git has been asked (a machine with no git never hears). */
+  git: boolean | null;
+  /** What the user wrote about the project, for the agents that work in it; "" is nothing. */
+  description: string;
   createdAt: number;
   updatedAt: number;
 }
 
 const COLUMNS =
-  "id, machine_id, path, name, kind, owner_agent_id, archived, created_at, updated_at";
+  "id, machine_id, path, name, kind, owner_agent_id, archived, git, description, created_at, updated_at";
 
 /** The most files `files` lists, whatever was asked for. */
 const MAX_FILES = 5000;
 /** A walk stops here, in entries looked at, so a huge tree cannot hold the host. */
 const MAX_LOOKED = 40_000;
+/** The most a description may hold: it is told to an agent with every task of the project. */
+export const MAX_DESCRIPTION = 10_000;
 
 /** Never walked into for a file list: what a project holds without being it. */
 const SKIPPED = new Set([
@@ -66,6 +84,9 @@ function recordOf(row: Row): ProjectRecord {
     kind: row.kind as ProjectRecord["kind"],
     ownerAgentId: (row.owner_agent_id as string | null) ?? null,
     archived: Number(row.archived) === 1,
+    git:
+      row.git === null || row.git === undefined ? null : Number(row.git) === 1,
+    description: (row.description as string | null) ?? "",
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
   };
@@ -81,18 +102,67 @@ export function displayPath(path: string, home: string): string {
   return outside ? path : `~/${under}`;
 }
 
+/** What a project's tasks say of it: how many are on the board, how many of those are done, and when one last moved. */
+export interface TaskFacts {
+  total: number;
+  done: number;
+  /** When a task of the project last changed; null when it has none. */
+  last: number | null;
+}
+
+const NO_TASKS: TaskFacts = { total: 0, done: 0, last: null };
+
+/**
+ * What is kept of what git said. Asked, its word is kept. Not asked (there is no git to run),
+ * a repository its markers vouch for is kept as one; nothing is kept of the rest, and it is
+ * asked again when the host starts.
+ */
+export const keptOf = (found: Repository): boolean | null =>
+  found.asked || found.repository ? found.repository : null;
+
+/** One read of every project's tasks: those on the board (not archived, not cancelled) counted, the rest only dated. */
+const FACTS = `
+  SELECT project_id AS id,
+         COUNT(*) FILTER (WHERE archived_at IS NULL AND status <> 'cancelled') AS total,
+         COUNT(*) FILTER (
+           WHERE archived_at IS NULL AND status <> 'cancelled' AND status = 'done'
+         ) AS done,
+         MAX(updated_at) AS last
+  FROM task`;
+const FACTS_ALL = `${FACTS} GROUP BY project_id`;
+const FACTS_ONE = `${FACTS} WHERE project_id = ? GROUP BY project_id`;
+
+const factsOf = (row: Row | undefined): TaskFacts =>
+  row === undefined
+    ? NO_TASKS
+    : {
+        total: Number(row.total),
+        done: Number(row.done),
+        last:
+          row.last === null || row.last === undefined ? null : Number(row.last),
+      };
+
+export interface ProjectsOptions {
+  home?: string;
+  now?: () => number;
+  /** The git program directories are asked of; a test hands in a scripted one. */
+  git?: string;
+  /** What a directory is to git; the machine's git is asked unless a test answers. */
+  probe?: Probe;
+}
+
 export class Projects {
   readonly #store: Store;
   readonly #home: string;
   readonly #now: () => number;
+  readonly #probe: Probe;
 
-  constructor(
-    store: Store,
-    options: { home?: string; now?: () => number } = {},
-  ) {
+  constructor(store: Store, options: ProjectsOptions = {}) {
     this.#store = store;
     this.#home = options.home ?? homedir();
     this.#now = options.now ?? Date.now;
+    const git = options.git ?? "git";
+    this.#probe = options.probe ?? ((path) => inspect(path, git));
   }
 
   get(id: string): ProjectRecord | undefined {
@@ -136,14 +206,25 @@ export class Projects {
     return row === undefined ? undefined : recordOf(row);
   }
 
+  /** What a directory is to git, as this host asks it. */
+  probe(path: string): Promise<Repository> {
+    return this.#probe(path);
+  }
+
   /**
-   * The project at a path, made if the machine has none there. `existed` says which: the one that
-   * was there is returned, with the name it already had.
+   * The project at a path, made if the machine has none there, as a new conversation needs one.
+   * `existed` says which: the one that was there is returned, with the name it already had. The
+   * path is kept as it was given: where a conversation runs is the directory it was given, not
+   * the root of the work tree above it (`add` is what stands a root in for a subdirectory). `git`
+   * is what the caller heard of the directory (`probe`, and `keptOf` for what to keep); left
+   * out, nothing was heard, and it is asked of when the host starts next.
    */
-  ensure(input: { machineId: string; path: string; name: string }): {
-    record: ProjectRecord;
-    existed: boolean;
-  } {
+  ensure(input: {
+    machineId: string;
+    path: string;
+    name: string;
+    git?: boolean | null;
+  }): { record: ProjectRecord; existed: boolean } {
     const existing = this.at(input.machineId, input.path);
     if (existing !== undefined) return { record: existing, existed: true };
     const record: ProjectRecord = {
@@ -154,11 +235,107 @@ export class Projects {
       kind: "project",
       ownerAgentId: null,
       archived: false,
+      git: input.git ?? null,
+      description: "",
       createdAt: this.#now(),
       updatedAt: this.#now(),
     };
     this.#insert(record);
     return { record, existed: false };
+  }
+
+  /**
+   * A directory as a project, as "Add project" gives one: orca's `addLocalRepoFromPath`. In a git
+   * work tree the root stands in for the directory chosen, so a subdirectory and its root are one
+   * project. Then four passes find the project that is there already, and the first to find one
+   * ends it (`existed`):
+   *
+   * 1. the path as it was given;
+   * 2. the root it resolved to, when that is another path;
+   * 3. the same entry under another name (a link, another case): both sides' real paths;
+   * 4. a linked worktree whose main checkout is a project: that one is the project, as a
+   *    checkout's worktrees are the same repository. Only a project that is a git checkout can
+   *    be matched this way.
+   *
+   * A directory in no work tree is a project too, in the directory itself.
+   */
+  async add(input: {
+    machineId: string;
+    path: string;
+    name?: string | undefined;
+  }): Promise<{ record: ProjectRecord; existed: boolean }> {
+    const { machineId, path } = input;
+    const found = await this.#probe(path);
+    const root = found.root ?? path;
+    const typed = this.at(machineId, path);
+    if (typed !== undefined) return { record: typed, existed: true };
+    if (compareKey(root) !== compareKey(path)) {
+      const atRoot = this.at(machineId, root);
+      if (atRoot !== undefined) return { record: atRoot, existed: true };
+    }
+    const real = await realKey(root);
+    if (real !== null) {
+      for (const one of this.list()) {
+        if (one.machineId !== machineId) continue;
+        if ((await realKey(one.path)) === real)
+          return { record: one, existed: true };
+      }
+    }
+    if (found.mainCheckout !== null) {
+      const main = compareKey(found.mainCheckout);
+      const checkout = this.list().find(
+        (one) =>
+          one.machineId === machineId &&
+          one.git === true &&
+          compareKey(one.path) === main,
+      );
+      if (checkout !== undefined) return { record: checkout, existed: true };
+    }
+    // Another add may have finished while the links above were followed.
+    const raced = this.at(machineId, root);
+    if (raced !== undefined) return { record: raced, existed: true };
+    const record: ProjectRecord = {
+      id: newId(),
+      machineId,
+      path: root,
+      name: input.name?.trim() || basename(root),
+      kind: "project",
+      ownerAgentId: null,
+      archived: false,
+      git: keptOf(found),
+      description: "",
+      createdAt: this.#now(),
+      updatedAt: this.#now(),
+    };
+    this.#insert(record);
+    return { record, existed: false };
+  }
+
+  /**
+   * Whether the projects there already are sit in git work trees: asked of git once, for the rows
+   * that never heard (`git` null), and kept (`keptOf`). A machine that cannot be asked, of a
+   * directory its markers do not vouch for either, is asked again next time. Returns how many
+   * rows were written.
+   */
+  async probeExisting(): Promise<number> {
+    const unasked = this.list().filter((one) => one.git === null);
+    const answers = await Promise.all(
+      unasked.map(async (one) => ({
+        id: one.id,
+        found: await this.#probe(one.path).catch(() => undefined),
+      })),
+    );
+    let written = 0;
+    for (const { id, found } of answers) {
+      const kept = found === undefined ? null : keptOf(found);
+      if (kept === null) continue;
+      written += this.#store.run(
+        "UPDATE project SET git = ? WHERE id = ? AND git IS NULL",
+        kept ? 1 : 0,
+        id,
+      ).changes;
+    }
+    return written;
   }
 
   /** An agent's own directory as a project; the agent is its owner. */
@@ -176,6 +353,8 @@ export class Projects {
       kind: "agent_home",
       ownerAgentId: input.agentId,
       archived: false,
+      git: null,
+      description: "",
       createdAt: this.#now(),
       updatedAt: this.#now(),
     };
@@ -183,20 +362,48 @@ export class Projects {
     return record;
   }
 
-  /** Give a project a name, or put it away (bring it back). */
+  /**
+   * Give a project a name or a description, or put it away (bring it back). Putting one away
+   * takes it out of the list and nothing else: its files, tasks and conversations stay. Only a
+   * change writes: a field sent as it already was moves nothing, not the time it last changed.
+   */
   update(
     id: string,
-    change: { name?: string; archived?: boolean },
+    change: {
+      name?: string;
+      description?: string;
+      archived?: boolean;
+    },
   ): ProjectRecord {
     const current = this.require(id);
     const name = change.name?.trim();
     if (change.name !== undefined && name === "")
       throw new Refusal("name_required", "a project needs a name");
-    if (name === undefined && change.archived === undefined) return current;
+    if (
+      change.description !== undefined &&
+      change.description.length > MAX_DESCRIPTION
+    )
+      throw new Refusal(
+        "description_too_long",
+        `a project's description is at most ${MAX_DESCRIPTION} characters`,
+        { max: MAX_DESCRIPTION },
+      );
+    const next = {
+      name: name ?? current.name,
+      description: change.description ?? current.description,
+      archived: change.archived ?? current.archived,
+    };
+    if (
+      next.name === current.name &&
+      next.description === current.description &&
+      next.archived === current.archived
+    )
+      return current;
     this.#store.run(
-      "UPDATE project SET name = ?, archived = ?, updated_at = ? WHERE id = ?",
-      name ?? current.name,
-      (change.archived ?? current.archived) ? 1 : 0,
+      "UPDATE project SET name = ?, description = ?, archived = ?, updated_at = ? WHERE id = ?",
+      next.name,
+      next.description,
+      next.archived ? 1 : 0,
       this.#now(),
       id,
     );
@@ -205,7 +412,7 @@ export class Projects {
 
   #insert(record: ProjectRecord): void {
     this.#store.run(
-      "INSERT INTO project (id, machine_id, path, name, kind, owner_agent_id, archived, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO project (id, machine_id, path, name, kind, owner_agent_id, archived, git, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       record.id,
       record.machineId,
       record.path,
@@ -213,12 +420,14 @@ export class Projects {
       record.kind,
       record.ownerAgentId,
       record.archived ? 1 : 0,
+      record.git === null ? null : record.git ? 1 : 0,
+      record.description,
       record.createdAt,
       record.updatedAt,
     );
   }
 
-  view(record: ProjectRecord): ProjectView {
+  #viewOf(record: ProjectRecord, facts: TaskFacts): ProjectView {
     return {
       id: record.id,
       machineId: record.machineId,
@@ -228,9 +437,33 @@ export class Projects {
       kind: record.kind,
       ownerAgentId: record.ownerAgentId,
       archived: record.archived,
+      // Not yet asked reads as no: the answer comes with the next list.
+      git: record.git === true,
+      description: record.description,
+      tasks: { total: facts.total, done: facts.done },
+      lastActivityAt: Math.max(record.updatedAt, facts.last ?? 0),
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
     };
+  }
+
+  /** A project as a client reads it, with what its tasks say of it. */
+  view(record: ProjectRecord): ProjectView {
+    return this.#viewOf(record, this.#factsOf(record.id));
+  }
+
+  /** Every project as a client reads it: its tasks read once for all of them. */
+  views(): ProjectView[] {
+    const facts = new Map<string, TaskFacts>();
+    for (const row of this.#store.all<Row>(FACTS_ALL))
+      facts.set(row.id as string, factsOf(row));
+    return this.list().map((one) =>
+      this.#viewOf(one, facts.get(one.id) ?? NO_TASKS),
+    );
+  }
+
+  #factsOf(id: string): TaskFacts {
+    return factsOf(this.#store.get<Row>(FACTS_ONE, id));
   }
 
   /**

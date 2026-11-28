@@ -38,6 +38,7 @@ import { NewConversation } from "../pages/new-conversation";
 import { Onboard } from "../pages/onboarding";
 import { PhoneHostSetup } from "../pages/onboarding/phone-host-setup";
 import { Plugins } from "../pages/plugins/plugins";
+import { Projects } from "../pages/projects/projects";
 import { Routines } from "../pages/routines/routines";
 import { Settings } from "../pages/settings/settings";
 import { NewTask } from "../pages/tasks/new-task";
@@ -132,9 +133,12 @@ export function Workspace(props: {
   const settingsPush = pushed();
   /** The task going back off the page it opened from, drawn while it goes. */
   let leavingTask = "";
+  /** The pages that draw a task beside its own list (`TaskWorkspace`): a task opened there stays in
+   * it, and the page does the moving itself. */
+  const ownTasks = () => page() === "tasks" || page() === "projects";
   /** A task changed in the layer it opened in: it comes in over the page under it, or another
-   * takes its place. On the Tasks page the page itself does the same. */
-  const taskLayer = () => phone() && page() !== "tasks";
+   * takes its place. On a page that owns its tasks the page itself does the same. */
+  const taskLayer = () => phone() && !ownTasks();
   const taskBackStack: string[] = [];
   function openTask(id: string) {
     taskBackStack.length = 0;
@@ -183,6 +187,8 @@ export function Workspace(props: {
     templateGallery.set(id);
   });
   const newTask = signal(false);
+  /** The project a task being made belongs to: set when it is made from that project's page. */
+  const newTaskProject = signal("");
   const setup = signal(start.page === "onboard");
   let checkedSetup = false;
   const models = useModels();
@@ -604,6 +610,19 @@ export function Workspace(props: {
               onCreate={() => newTask.set(true)}
             />
           </If>
+          <If when={page() === "projects"}>
+            <Projects
+              layout={props.layout}
+              taskId={task()}
+              onOpenTask={openTask}
+              onRelatedTask={openRelatedTask}
+              onCloseTask={closeTask}
+              onCreateTask={(projectId) => {
+                newTaskProject.set(projectId);
+                newTask.set(true);
+              }}
+            />
+          </If>
           <If when={page() === "routines"}>
             <Routines
               onCaptain={() => navigate("captain")}
@@ -742,14 +761,18 @@ export function Workspace(props: {
         <NewTask
           phone={phone()}
           conversation={conversation() || undefined}
+          projectId={newTaskProject() || undefined}
           onOpen={openTask}
-          onClose={() => newTask.set(false)}
+          onClose={() => {
+            newTask.set(false);
+            newTaskProject.set("");
+          }}
         />
       </If>
       <If
         when={
           (task() || taskPush.leaving()) &&
-          page() !== "tasks" &&
+          !ownTasks() &&
           (phone() || page() === "pending")
         }
       >

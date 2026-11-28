@@ -67,6 +67,10 @@ export const tasksMessages = {
     "Make one with “New task”: give it a title and pick who does it. A task needs somewhere to work, so put it in a conversation or under another task. Every change to it is kept in its timeline.",
     "点「新建任务」建一个：写上标题，选好执行者。任务得有个干活的地方，所以要把它放进一个对话，或挂在另一个任务下面。任务的每一次变化都记在它的时间线上。",
   ],
+  noTasksYetInProjectDescription: [
+    "Make one with “New task”: give it a title and pick who does it. It belongs to this project, and works in it. Every change to it is kept in its timeline.",
+    "点「新建任务」建一个：写上标题，选好执行者。它属于这个项目，就在这个项目里干活。任务的每一次变化都记在它的时间线上。",
+  ],
   clearSearch: ["Clear search", "清除搜索"],
   noTasksInGroup: ["No tasks in {{group}}", "{{group}}里没有任务"],
   stuckBody: [

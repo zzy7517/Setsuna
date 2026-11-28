@@ -17,7 +17,9 @@
  *   (`#watchActivity`), which eta's Captain reads to catch a hung run and nothing here reads. A
  *   run's `lastEventAt` moves when the run itself moves, not with every entry of its transcript.
  * - The one sentence added to the prompt is under "Where you work" (`workingIn`): a worktree is a
- *   new checkout, without the files the project ignores. And what wakes a task's maker
+ *   new checkout, without the files the project ignores. Setsuna's own is "The project", a
+ *   section of the first brief alone (`aboutProject`): what the user wrote about the project, for
+ *   the agents that take its tasks. And what wakes a task's maker
  *   (`#wakeMaker`) says nothing of drafting tasks, which no tool here does.
  * - A failure that says "the server" in eta says "the host" here (`RUN_RESTART_TEXT`), as every
  *   sentence of this host's does.
@@ -182,6 +184,16 @@ const workingIn = (cwd: string, branch: string | null): string =>
     ? `You work in the project's directory, ${cwd}, itself: your changes are made in place.`
     : `You work in ${cwd}, a git worktree of the project on the branch ${branch}. Commit your work there; the worktree stays after you finish, for the user to review. The worktree is a new checkout: files the project ignores (node_modules, .env) are not in it, so install whatever the task needs.`;
 
+/**
+ * What the user wrote about the project, as the executor's first brief carries it: a section of
+ * its own, and only when there is something to carry. A continuation and a mentioned agent read
+ * the project in the brief above them, or are not there to work on it.
+ */
+const aboutProject = (description: string | undefined): string | undefined =>
+  description === undefined || description.trim() === ""
+    ? undefined
+    : `## The project\n\nThe user's own description of the project you are working in, written for the agents that take its tasks:\n\n${description.trim()}`;
+
 /** What a task is, to the runner: every field it reads. */
 type Task = TaskRecord;
 
@@ -192,7 +204,14 @@ export interface TaskRunnerDeps {
   agents: { get(agentId: string): AgentSnapshot | undefined };
   /** The one machine this host has: where every run works, and how many at once. */
   machine: () => MachineRecord | undefined;
-  projects: { get(id: string): { id: string; path: string } | undefined };
+  /** The projects tasks work in: their paths, and what the user wrote about them for the agents. */
+  projects: {
+    get(
+      id: string,
+    ):
+      | { id: string; path: string; description?: string | undefined }
+      | undefined;
+  };
   conversations: { get(id: string): { id: string; name: string } | undefined };
   /** The sessions a run works in: the host's, owned by the task. */
   sessions: Pick<
@@ -1178,18 +1197,23 @@ export class TaskRunner implements TaskRuns {
     }
   }
 
-  /** What the executor is told first: the task, where it works, and how it reports. */
+  /** What the executor is told first: the task, the project, where it works, and how it reports. */
   #promptOf(task: Task, cwd: string, branch: string | null): string {
     const conversation =
       task.originConversationId === null
         ? undefined
         : this.#deps.conversations.get(task.originConversationId);
+    const project =
+      task.projectId === null
+        ? undefined
+        : this.#deps.projects.get(task.projectId);
     return [
       `You are the executor of task #${task.number}, "${task.title}". This is a session of its own: you have no memory of the conversation the task came from, and everything you need is here.`,
       `## The task\n\n${task.description.trim() === "" ? "(no description)" : task.description.trim()}`,
       conversation === undefined
         ? undefined
         : `It came from the conversation "${conversation.name}" (id ${conversation.id}); your result is posted there.`,
+      aboutProject(project?.description),
       `## Where you work\n\n${workingIn(cwd, branch)}`,
       `## Reporting\n\n- comment_task posts a progress note or a question on the task.\n- When the work is done, or you cannot go on without the user, call finish_task with a summary: what you did, the result, and what the user should check. It moves the task to review and posts the summary in the conversation. A run that stops without calling it is reminded once, then fails.\n- The user may comment on the task while you work; their comments reach you as messages, and a comment left once this run has ended wakes another one, in this session. Other agents the user mentions on the task answer in its thread; their answers reach you while you work.\n- Merging (opening a pull request) is decided after review: do not merge into the main branch unless the task says to.\n- get_task shows the whole task with its timeline.`,
     ]

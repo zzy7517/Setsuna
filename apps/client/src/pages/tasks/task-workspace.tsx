@@ -10,6 +10,8 @@ const listWidth = 300;
 export function TaskWorkspace(props: {
   layout: Layout;
   taskId: string;
+  /** Only the tasks of this project, when the list is a project's. */
+  projectId?: string;
   onOpen: (id: string) => void;
   onRelatedTask: (id: string) => void;
   onClose: () => void;
@@ -67,6 +69,7 @@ export function TaskWorkspace(props: {
       >
         <Tasks
           layout={props.layout}
+          projectId={props.projectId}
           condensed={!!props.taskId && props.layout === "tablet"}
           selected={props.taskId}
           onOpen={open}

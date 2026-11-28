@@ -467,6 +467,8 @@ describe("the task board", () => {
         createdBy: { kind: "user", agentId: null },
         assigneeAgentId: agent.id,
         conversationId: conversation.id,
+        // Said on the board's rows too, so a page can pick a project's tasks out.
+        projectId: project.id,
         workspaceMode: "local",
         runStatus: null,
         runStartedAt: null,

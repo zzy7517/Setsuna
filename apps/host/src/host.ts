@@ -51,7 +51,7 @@ export interface HostOptions {
   /** Other origins that may open the socket (the dev page's). */
   allowOrigins?: readonly string[] | undefined;
   warn?: ((message: string) => void) | undefined;
-  /** The git program clones run; a test hands in a scripted one. */
+  /** The git program clones run and directories are asked of; a test hands in a scripted one. */
   git?: string | undefined;
   /** Whether a directory is inside a git work tree (the task board asks); a test answers for the machine. */
   isRepository?: ((path: string) => Promise<boolean>) | undefined;
@@ -138,7 +138,10 @@ export async function startHost(options: HostOptions): Promise<Host> {
 
   // The product.
   const runtimes = new Runtimes(options.runtimes, { warn });
-  const projects = new Projects(store);
+  const projects = new Projects(store, {
+    // The git program directories are asked of; by default the machine's.
+    ...(options.git === undefined ? {} : { git: options.git }),
+  });
   const agents = new Agents(store, projects, {
     primary,
     home: agentsHome,

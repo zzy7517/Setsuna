@@ -125,6 +125,23 @@ export interface ProjectView {
   /** The agent whose own workspace this is: set on an `agent_home`, null on any other project. */
   ownerAgentId: string | null;
   archived: boolean;
+  /**
+   * The directory is inside a git work tree: its tasks can work in worktrees of it. Absent from a
+   * host that does not ask (eta's), which the page reads as a plain directory.
+   */
+  git?: boolean;
+  /**
+   * What the user wrote about the project, for the agents that work in it: a task's first brief
+   * carries it. Empty is nothing. Absent from a host that does not keep it.
+   */
+  description?: string;
+  /** Its tasks that are neither archived nor cancelled: how many, and how many of those are done. Absent from a host that does not count them. */
+  tasks?: { total: number; done: number };
+  /**
+   * When the project or one of its tasks last changed, whichever is later. Absent from a host
+   * that does not say, which the page reads as `updatedAt`.
+   */
+  lastActivityAt?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -833,20 +850,59 @@ export interface UpgradeResults {
 
 /* ------------------------------------------------------------------ projects */
 
-export const PROJECT_ACTIONS = ["create", "update", "files"] as const;
+export const PROJECT_ACTIONS = [
+  "create",
+  "add",
+  "createFresh",
+  "update",
+  "files",
+] as const;
 export type ProjectAction = (typeof PROJECT_ACTIONS)[number];
 
 export interface ProjectArgs {
   /**
    * The machine defaults to the primary. The path is read by that machine's rules (`~`, drives,
-   * backslashes: `places.resolve`) and must be an existing directory there.
+   * backslashes: `places.resolve`) and must be an existing directory there. The project is at
+   * the path as given: where a conversation runs is the directory it was given.
    */
   create: {
     path: string;
     machineId?: string;
     name?: string;
   };
-  update: { projectId: string; name?: string; archived?: boolean };
+  /**
+   * A directory that is there, as "Add project" gives one (Setsuna's own, after orca's
+   * `repos:add`). Read by the machine's rules as `create` reads it, and it must be a directory
+   * there; a directory in no git work tree is a project too. In a work tree, the work tree's root
+   * is the project: a subdirectory and its root are one project, and so are the same directory
+   * under another name (a link) and a linked worktree whose main checkout is a project already.
+   * `name` names a new project only; one that is there already keeps its name, and comes back if
+   * it was put away. Refused with `not_found` or `not_directory` when the path is not a directory.
+   */
+  add: { path: string; machineId?: string; name?: string };
+  /**
+   * A new project (Setsuna's own, after orca's `repos:create`): a directory `name` under
+   * `parent` (read by the machine's rules, and it must be a directory there), made a git
+   * repository with one empty commit on it, since a worktree needs a HEAD, and then added as
+   * `add` adds one. The name is one path segment: not empty, no slash, not `.` or `..`
+   * (`name_required`, `name_invalid`). A target that is a project already is that project
+   * (`existed`); one that is there and not an empty directory is refused (`not_directory`,
+   * `target_not_empty`). With no git to run (`no_git`), or a git with no author configured
+   * (`git_identity_missing`), nothing is left behind: only what the call made is taken away. The
+   * host's words for each are in the error's message.
+   */
+  createFresh: { parent: string; name: string; machineId?: string };
+  /**
+   * A new name, a description (what the user wrote for the agents; empty clears it), or putting
+   * the project away and bringing it back. Putting one away takes it out of the lists and
+   * nothing else: nothing is ever deleted from the disk, and its tasks and conversations stay.
+   */
+  update: {
+    projectId: string;
+    name?: string;
+    description?: string;
+    archived?: boolean;
+  };
   /**
    * The project's files, relative to its directory, listed on the project's own machine. Shallow
    * files come first; `limit` (default 2000, at most 5000) caps the list.
@@ -856,6 +912,10 @@ export interface ProjectArgs {
 export interface ProjectResults {
   /** `existed` when the machine already had a project at that path: that one is returned. */
   create: { project: ProjectView; existed: boolean };
+  /** `existed` when the directory, its root or its checkout was a project already: that one is returned. */
+  add: { project: ProjectView; existed: boolean };
+  /** `existed` only when the target was a project already, before anything was made. */
+  createFresh: { project: ProjectView; existed: boolean };
   update: { project: ProjectView };
   /** `truncated` when more files exist than were returned. */
   files: { files: string[]; truncated: boolean };
