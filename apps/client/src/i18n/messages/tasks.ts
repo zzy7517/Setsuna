@@ -64,8 +64,8 @@ export const tasksMessages = {
     "没有符合筛选条件的任务",
   ],
   noTasksYetDescription: [
-    "An agent proposes a task in a conversation; once you confirm it, the agent gets to work and records each step in the timeline.",
-    "智能体会在对话里提出任务；你确认后，它就开始工作，并把每一步记在时间线上。",
+    "Make one with “New task”: give it a title and pick who does it. A task needs somewhere to work, so put it in a conversation or under another task. Every change to it is kept in its timeline.",
+    "点「新建任务」建一个：写上标题，选好执行者。任务得有个干活的地方，所以要把它放进一个对话，或挂在另一个任务下面。任务的每一次变化都记在它的时间线上。",
   ],
   clearSearch: ["Clear search", "清除搜索"],
   noTasksInGroup: ["No tasks in {{group}}", "{{group}}里没有任务"],

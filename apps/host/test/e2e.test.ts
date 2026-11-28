@@ -49,11 +49,33 @@ describe("what the host offers", () => {
         "sessions.image",
         "places.list",
         "places.search",
+        // The task board, by hand: made, moved, linked, written to and put away.
+        "tasks.create",
+        "tasks.update",
+        "tasks.comment",
+        "tasks.delete",
+        "tasks.link",
+        "tasks.setParent",
+        "tasks.list",
+        "tasks.archive",
+        "tasks.unarchive",
+        "tasks.addDependency",
+        "tasks.removeDependency",
+        "tasks.setSettings",
+        "tasks.workspaceFor",
       ])
         expect(ops, op).toContain(op);
-      // What this host does not have is not offered, so a client leaves the place for it empty.
+      // What this host does not have is not offered, so a client leaves the place for it empty:
+      // tasks do not run, take no drafts and no files here yet.
       for (const op of [
-        "tasks.create",
+        "tasks.interrupt",
+        "tasks.rerun",
+        "tasks.usage",
+        "tasks.attach",
+        "tasks.unattach",
+        "tasks.attachment",
+        "tasks.confirmDraft",
+        "tasks.discardDraft",
         "plugins.update",
         "routines.run",
         "captain.direct",
@@ -62,13 +84,14 @@ describe("what the host offers", () => {
       ])
         expect(ops, op).not.toContain(op);
 
-      // The four lists come with hello, so a page draws before it asks.
+      // The lists come with hello, so a page draws before it asks.
       expect(Object.keys(world.client.state().targets)).toEqual(
         expect.arrayContaining([
           "agents",
           "conversations",
           "machines",
           "projects",
+          "tasks",
         ]),
       );
       expect(
@@ -110,8 +133,8 @@ describe("what the host offers", () => {
       });
 
       // An unknown call is an error naming it, not a hang.
-      await expect(world.call("tasks", "create", {})).rejects.toThrow(
-        /unknown op: tasks\.create/,
+      await expect(world.call("tasks", "rerun", {})).rejects.toThrow(
+        /unknown op: tasks\.rerun/,
       );
     } finally {
       await world.stop();

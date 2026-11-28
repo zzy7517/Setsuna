@@ -34,6 +34,7 @@ import { densityDefaults } from "../../components/theme";
 import { icon, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { follow, useHost } from "../../services/host";
+import { PRODUCT } from "../../product";
 import { problemReason } from "../../services/problem-text";
 import { taskMoment } from "./facts";
 import { isActiveRunStatus } from "./run-log";
@@ -320,9 +321,10 @@ export function TaskActivity(props: {
   const face = densityDefaults();
   const gap = () => props.gap ?? 8;
   const indent = () => face().avatar + gap();
+  /** An author's name: an agent's, the user's own, or the app's for what the host wrote itself. */
   const name = (actor: TaskActor) =>
     host.agent(actor.agentId)?.name ??
-    (actor.kind === "user" ? uiText("taskMe") : "Eta");
+    (actor.kind === "user" ? uiText("taskMe") : PRODUCT);
   const lineActor = (entry: TaskActivityView) =>
     entry.kind.startsWith("run_") && entry.actor.kind !== "agent"
       ? props.createdBy

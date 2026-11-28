@@ -44,8 +44,10 @@ export function useFeatures(): Features {
   return {
     captain: served("captain"),
     tasks: served("tasks"),
-    pending: served("inbox", "captain", "tasks"),
-    artifacts: served("artifacts", "tasks"),
+    // A board of tasks does not bring the inbox or the artifacts with it: each follows its own
+    // calls, and a host whose tasks neither ask nor publish has neither place.
+    pending: served("inbox", "captain"),
+    artifacts: served("artifacts"),
     routines: served("routines"),
     plugins: served("plugins", "skills"),
     models: served("providers", "llm"),

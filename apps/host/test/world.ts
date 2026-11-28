@@ -159,6 +159,13 @@ export interface WorldOptions {
   runtimes: Registry;
   /** The same directory an earlier host kept everything in. */
   dataDir?: string;
+  /** What the task board is told about a directory: whether it is inside a git work tree. */
+  isRepository?: ((path: string) => Promise<boolean>) | undefined;
+  /** The git program clones and the task board's question run; a test hands in a scripted one. */
+  git?: string | undefined;
+  /** The task board's archiver: `false` leaves its hourly look off, `now` is the time it reads. */
+  timer?: boolean | undefined;
+  now?: (() => number) | undefined;
 }
 
 /** A host on a scratch directory, with one client on it, and what the host said to its log. */
@@ -189,6 +196,12 @@ export class World {
       port: 0,
       runtimes: options.runtimes,
       warn: (message) => logs.push(message),
+      ...(options.isRepository === undefined
+        ? {}
+        : { isRepository: options.isRepository }),
+      ...(options.git === undefined ? {} : { git: options.git }),
+      ...(options.timer === undefined ? {} : { timer: options.timer }),
+      ...(options.now === undefined ? {} : { now: options.now }),
     });
     const client = connect(`${host.url.replace("http://", "ws://")}/ws`);
     await client.greeted;
@@ -199,6 +212,7 @@ export class World {
       "conversations",
       "machines",
       "places",
+      "tasks",
     ])
       client.wire.subscribe(target);
     await until(

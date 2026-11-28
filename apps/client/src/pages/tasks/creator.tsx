@@ -4,16 +4,20 @@ import { colors, Label, row } from "../../components";
 import { AgentFace, UserFace } from "../../components/agent-face";
 import { avatar, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
+import { PRODUCT } from "../../product";
 import { useHost } from "../../services/host";
 
 type AgentLookup = (
   id: string | null | undefined,
 ) => { name: string } | undefined;
 
-/** Who an actor is: me, an agent by name (or as deleted once the host no longer knows it), or Eta. */
+/**
+ * Who an actor is: me, an agent by name (or as deleted once the host no longer knows it), or the
+ * app, for what the host wrote itself. (eta says its own name there; this client says its.)
+ */
 export function actorLabel(actor: TaskActor, agent: AgentLookup) {
   if (actor.kind === "user") return uiText("taskMe");
-  if (actor.kind === "system") return "Eta";
+  if (actor.kind === "system") return PRODUCT;
   return agent(actor.agentId)?.name ?? uiText("taskDeletedAgent");
 }
 

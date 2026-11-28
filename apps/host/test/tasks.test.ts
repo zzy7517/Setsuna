@@ -1,0 +1,2266 @@
+/*
+ * The task board over the wire (`tasks/`): eta's board, with tasks made, moved, linked, commented
+ * on and put away by hand — and nothing here starts a run.
+ */
+import type {
+  BoardTaskDetail,
+  TaskActivityView,
+  TaskBoardSettings,
+  TaskDetailSections,
+  TaskListSections,
+  TaskResults,
+} from "@eta/client-contracts";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { section, until } from "./client";
+import { CLAUDE, World, registryOf } from "./world";
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/* ---------------------------------------------------------------- reading */
+
+/** The board: the tasks on it, as the client holds them. */
+const listed = (world: World) =>
+  section<TaskListSections["list"]>(world.client, "tasks", "list") ?? [];
+
+/** The tasks put away, the one archived last first. */
+const archived = (world: World) =>
+  section<TaskListSections["archived"]>(world.client, "tasks", "archived") ??
+  [];
+
+const settings = (world: World) =>
+  section<TaskBoardSettings>(world.client, "tasks", "settings");
+
+/** The page the client holds for a task, as it stands now. */
+const held = (world: World, id: string): BoardTaskDetail | undefined =>
+  section<TaskDetailSections["task"]>(world.client, `tasks.${id}`, "task");
+
+/** A task's page, once the client follows it. */
+async function page(world: World, id: string): Promise<BoardTaskDetail> {
+  world.client.wire.subscribe(`tasks.${id}`);
+  await until(() => held(world, id) !== undefined, `the page of task ${id}`);
+  return held(world, id)!;
+}
+
+const activity = (world: World, id: string): TaskActivityView[] =>
+  section<TaskDetailSections["activity"]>(
+    world.client,
+    `tasks.${id}`,
+    "activity",
+  ) ?? [];
+
+/** Wait until the board shows `count` tasks, and give it. */
+async function board(world: World, count: number) {
+  await until(
+    () => listed(world).length === count,
+    `the board to show ${count} task(s) (it shows ${listed(world).length})`,
+  );
+  return listed(world);
+}
+
+/** Wait until `count` tasks are put away, and give them. */
+async function putAway(world: World, count: number) {
+  await until(
+    () => archived(world).length === count,
+    `${count} task(s) to be put away (${archived(world).length} are)`,
+  );
+  return archived(world);
+}
+
+/** Wait until the task's page says `status`, and give the page. */
+async function statusOf(world: World, id: string, status: string) {
+  await until(
+    () => held(world, id)?.status === status,
+    `task ${id} to read ${status} (it reads ${held(world, id)?.status})`,
+  );
+  return held(world, id)!;
+}
+
+/** Wait until the task's timeline holds `count` entries, and give it. */
+async function timeline(world: World, id: string, count: number) {
+  await until(
+    () => activity(world, id).length === count,
+    `the timeline of task ${id} to hold ${count} entries (it holds ${activity(world, id).length})`,
+  );
+  return activity(world, id);
+}
+
+const ids = (tasks: readonly { id: string }[]) => tasks.map((task) => task.id);
+
+/** How many tasks are put away, as the base knows: what a sweep wrote, before any frame of it. */
+const putAwayRows = (world: World) =>
+  world.host.store.value<number>(
+    "SELECT COUNT(*) FROM task WHERE archived_at IS NOT NULL",
+  );
+
+/* ---------------------------------------------------------------- writing */
+
+/** The calls a page makes, with what a page may send: a test also sends what it should not. */
+const make = (world: World, args: Record<string, unknown>) =>
+  world.call<TaskResults["create"]>("tasks", "create", args);
+const update = (
+  world: World,
+  taskId: string,
+  fields: Record<string, unknown>,
+) =>
+  world.call<TaskResults["update"]>("tasks", "update", { taskId, ...fields });
+const archive = (world: World, taskId: string) =>
+  world.call<TaskResults["archive"]>("tasks", "archive", { taskId });
+const where = (world: World, args: Record<string, unknown>) =>
+  world.call<TaskResults["workspaceFor"]>("tasks", "workspaceFor", args);
+
+/** An agent, a directory for a project, and a group the agent is in. */
+async function place(world: World, name = "Ada") {
+  const agent = await world.agent(name);
+  const dir = join(world.dataDir, "code");
+  mkdirSync(dir, { recursive: true });
+  const { project } = await world.project(dir);
+  const conversation = await world.conversation(project.id, [agent.id]);
+  return { agent, dir, project, conversation };
+}
+
+/** What the board keeps before the user says: a finished task seven days quiet is put away. */
+const DEFAULTS: TaskBoardSettings = {
+  archiveAfterDays: 7,
+  reactToResults: false,
+  autoAnswerAsks: false,
+  draftTimeout: { enabled: false, minutes: 10, action: "discard" },
+};
+
+describe("the task board", () => {
+  it("makes a task only with a project, an executor and a starting status", async () => {
+    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    try {
+      const { agent, project, conversation } = await place(world);
+      const one = (title: string, assignee = agent.id) => [{ title, assignee }];
+      const inGroup = { conversationId: conversation.id };
+
+      // Nowhere to work in: no conversation in a project, and no parent to take one from.
+      await expect(make(world, { tasks: one("Nowhere") })).rejects.toThrow(
+        /a task needs a project to work in/,
+      );
+      // An executor that is not there, or not named.
+      await expect(
+        make(world, { ...inGroup, tasks: one("For nobody", "nobody") }),
+      ).rejects.toThrow(
+        /no agent is "nobody" \(assignee is an agent's name or id\)/,
+      );
+      await expect(
+        make(world, { ...inGroup, tasks: one("For nobody", " ") }),
+      ).rejects.toThrow(/needs assignee/);
+      // An agent that is not in the group the task is made in.
+      const outsider = await world.agent("Grace");
+      await expect(
+        make(world, { ...inGroup, tasks: one("Outsider", outsider.id) }),
+      ).rejects.toThrow(/is not a member of group/);
+      // Only todo and backlog are statuses a task can start in.
+      for (const status of ["done", "in_progress", "cancelled"])
+        await expect(
+          make(world, { ...inGroup, status, tasks: one(`Not ${status}`) }),
+        ).rejects.toThrow(
+          new RegExp(`a new task starts in todo or backlog, not ${status}`),
+        );
+      await expect(
+        make(world, { ...inGroup, status: "later", tasks: one("Later") }),
+      ).rejects.toThrow(/status must be one of backlog, todo, in_progress/);
+      // A batch that is not a list, or a task without a title.
+      await expect(
+        world.call("tasks", "create", { tasks: "one" }),
+      ).rejects.toThrow(/tasks must be a list of at least one/);
+      await expect(
+        world.call("tasks", "create", {
+          ...inGroup,
+          tasks: [{ assignee: agent.id }],
+        }),
+      ).rejects.toThrow(/needs title/);
+      // A task of the batch can only point at one before it.
+      await expect(
+        make(world, {
+          ...inGroup,
+          tasks: [
+            { title: "First", assignee: agent.id, under: 1 },
+            { title: "Second", assignee: agent.id },
+          ],
+        }),
+      ).rejects.toThrow(
+        /task 1 can only point at a task before it in the batch, not 2/,
+      );
+      expect(listed(world)).toEqual([]);
+
+      // An agent's name names it as its id does, not caring about case or room around it.
+      const { tasks } = await make(world, {
+        ...inGroup,
+        tasks: [
+          {
+            title: " By name ",
+            description: "What is to be done.",
+            assignee: "ada",
+          },
+        ],
+      });
+      const task = tasks[0]!;
+      expect(task).toMatchObject({
+        number: 1,
+        title: "By name",
+        description: "What is to be done.",
+        status: "todo",
+        createdBy: { kind: "user", agentId: null },
+        assigneeAgentId: agent.id,
+        conversationId: conversation.id,
+        originConversationId: conversation.id,
+        projectId: project.id,
+        // Not a git repository: the executor works in the directory itself, and no worktree is
+        // made until a run makes it.
+        workspaceMode: "local",
+        workspace: { mode: "local", base: null, path: null, branch: null },
+        // Nothing has run.
+        runStatus: null,
+        runStartedAt: null,
+        runs: [],
+        artifacts: [],
+        // Nothing waits for it, it waits for nothing, nothing is under it.
+        dependsOn: [],
+        waitingOn: [],
+        dependents: [],
+        children: [],
+        ancestors: [],
+        parentId: null,
+        subtasks: null,
+        comments: 0,
+        archivedAt: null,
+        archivedBy: null,
+      });
+      expect(task.createdAt).toBeGreaterThan(0);
+      expect(task.createdAt).toBe(task.updatedAt);
+
+      // The board shows it, and its page's first entry says it was made, and how.
+      expect(ids(await board(world, 1))).toEqual([task.id]);
+      expect(
+        (await world.call<TaskResults["list"]>("tasks", "list", {})).tasks,
+      ).toEqual(listed(world));
+      await page(world, task.id);
+      expect(await timeline(world, task.id, 1)).toEqual([
+        expect.objectContaining({
+          kind: "created",
+          runId: null,
+          actor: { kind: "user", agentId: null },
+          body: null,
+          data: { status: "todo" },
+        }),
+      ]);
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("leaves nothing of a batch that is refused halfway", async () => {
+    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    try {
+      const { agent, conversation } = await place(world);
+      // A whole, and a task that waits for it.
+      const { tasks } = await make(world, {
+        conversationId: conversation.id,
+        tasks: [
+          { title: "Whole", assignee: agent.id },
+          { title: "Waits", assignee: agent.id, after: [0] },
+        ],
+      });
+      const [whole, waits] = tasks;
+      await Promise.all(tasks.map((task) => page(world, task.id)));
+      const rows = () => [
+        world.host.store.value<number>("SELECT COUNT(*) FROM task"),
+        world.host.store.value<number>("SELECT COUNT(*) FROM task_activity"),
+        world.host.store.value<number>("SELECT COUNT(*) FROM task_dependency"),
+      ];
+      const before = rows();
+      const told: string[] = [];
+      const hear = world.host.product.tasks.board.onChange((change) =>
+        told.push(`${change.kind}:${change.taskId}`),
+      );
+
+      // The second task of a batch closes a circle of waiting through the tree, which only shows
+      // while the batch is written: a part of the whole waits for what waits for the whole. The
+      // first task was made by then, and goes with it.
+      await expect(
+        make(world, {
+          parent: whole!.id,
+          tasks: [
+            { title: "Part one", assignee: agent.id },
+            {
+              title: "Part two",
+              assignee: agent.id,
+              dependsOn: [{ task: waits!.id }],
+            },
+          ],
+        }),
+      ).rejects.toThrow(
+        /#4 "Part two" cannot wait for #2 "Waits": that would close a cycle, #4 → #2 → #4/,
+      );
+      // No task, no entry, no edge: not of the task that would have gone in first.
+      expect(rows()).toEqual(before);
+      expect(told).toEqual([]);
+      expect(held(world, whole!.id)).toMatchObject({
+        subtasks: null,
+        children: [],
+      });
+      expect(held(world, waits!.id)).toMatchObject({
+        dependsOn: [expect.objectContaining({ taskId: whole!.id })],
+      });
+      expect(
+        Object.keys(world.client.state().targets).filter((target) =>
+          target.startsWith("tasks."),
+        ),
+      ).toEqual(["tasks." + whole!.id, "tasks." + waits!.id]);
+      // The numbers they would have had are not used up.
+      const [next] = (
+        await make(world, {
+          conversationId: conversation.id,
+          tasks: [{ title: "Third", assignee: agent.id }],
+        })
+      ).tasks;
+      expect(next!.number).toBe(3);
+      hear();
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("shows the board by what was touched last, and what is put away by what was put away last", async () => {
+    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    try {
+      const { agent, conversation } = await place(world);
+      const { tasks } = await make(world, {
+        conversationId: conversation.id,
+        tasks: ["First", "Second", "Third"].map((title) => ({
+          title,
+          assignee: agent.id,
+        })),
+      });
+      const [first, second, third] = tasks;
+      await Promise.all(tasks.map((task) => page(world, task.id)));
+      /** Let the clock move on, so that what is written next is written later. */
+      const moment = async () => {
+        const at = Date.now();
+        await until(() => Date.now() > at, "the clock to move on");
+      };
+      /** Wait until the board reads, first to last, as `order` does. */
+      const inOrder = async (...order: readonly { id: string }[]) => {
+        const expected = ids([...order]);
+        await until(
+          () => ids(listed(world)).join() === expected.join(),
+          `the board to read ${expected.join()} (it reads ${ids(listed(world)).join()})`,
+        );
+      };
+      const listedWith = async (archived: string) =>
+        ids(
+          (
+            await world.call<TaskResults["list"]>("tasks", "list", {
+              archived,
+            })
+          ).tasks,
+        );
+
+      // Made together, the last made is first.
+      await inOrder(third!, second!, first!);
+      // What was touched last is first: a change…
+      await moment();
+      await update(world, first!.id, { title: "Renamed" });
+      await inOrder(first!, third!, second!);
+      // …a word on it…
+      await moment();
+      await world.call("tasks", "comment", {
+        taskId: third!.id,
+        body: "Look here.",
+      });
+      await inOrder(third!, first!, second!);
+      // …a step under it, which touches the parent with it: both come ahead of the rest. (They
+      // are written in one write, so which of the two is first is the clock's.)
+      await moment();
+      const [step] = (
+        await make(world, {
+          parent: second!.id,
+          tasks: [{ title: "Step", assignee: agent.id }],
+        })
+      ).tasks;
+      await until(
+        () =>
+          ids(listed(world)).slice(2).join() === ids([third!, first!]).join(),
+        `the second and its step to come first (the board reads ${ids(listed(world)).join()})`,
+      );
+      // …and an edge, which touches the one that waits and not the one waited for.
+      await moment();
+      await update(world, second!.id, { description: "With a step under it." });
+      await inOrder(second!, step!, third!, first!);
+      await moment();
+      await world.call("tasks", "addDependency", {
+        taskId: first!.id,
+        dependsOn: third!.id,
+      });
+      await inOrder(first!, second!, step!, third!);
+
+      // What is put away is the one put away last first; the board keeps its own order.
+      await archive(world, third!.id);
+      await moment();
+      await archive(world, first!.id);
+      await until(
+        () => ids(archived(world)).join() === ids([first!, third!]).join(),
+        "what is put away to read the first, then the third",
+      );
+      await inOrder(second!, step!);
+      expect(await listedWith("only")).toEqual(ids([first!, third!]));
+      // Both together are one list by what was touched last, put away or not.
+      expect(await listedWith("include")).toEqual(
+        ids([first!, third!, second!, step!]),
+      );
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("shows the board, what is put away, and each task's page", async () => {
+    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    try {
+      const { agent, project, conversation } = await place(world);
+      const { tasks } = await make(world, {
+        conversationId: conversation.id,
+        tasks: [
+          {
+            title: "First",
+            assignee: agent.id,
+            description: "What is to be done.",
+          },
+          { title: "Second", assignee: agent.id, after: [0] },
+        ],
+      });
+      const [first, second] = tasks;
+      await Promise.all(tasks.map((task) => page(world, task.id)));
+      await world.call("tasks", "comment", {
+        taskId: first!.id,
+        body: "Look here.",
+        clientId: "c-1",
+        mentions: [agent.id],
+      });
+      const { task: put } = await archive(world, first!.id);
+      await putAway(world, 1);
+      await until(
+        () => held(world, first!.id)?.comments === 1,
+        "the page to count the comment",
+      );
+
+      const at = expect.any(Number);
+      const mine = {
+        createdBy: { kind: "user", agentId: null },
+        assigneeAgentId: agent.id,
+        conversationId: conversation.id,
+        workspaceMode: "local",
+        runStatus: null,
+        runStartedAt: null,
+        parentId: null,
+        subtasks: null,
+      };
+      const firstRef = {
+        taskId: first!.id,
+        number: 1,
+        title: "First",
+        status: "todo",
+      };
+      const waits = { ...firstRef, requireDone: false, state: "waiting" };
+      const list = (archived?: string) =>
+        world
+          .call<TaskResults["list"]>(
+            "tasks",
+            "list",
+            archived ? { archived } : {},
+          )
+          .then((out) => out.tasks);
+
+      // The board is the task still on it, whole; the call gives the same list.
+      expect(listed(world)).toEqual([
+        {
+          ...mine,
+          archivedAt: null,
+          archivedBy: null,
+          id: second!.id,
+          number: 2,
+          title: "Second",
+          status: "todo",
+          dependsOn: [waits],
+          waitingOn: [{ ...firstRef, state: "waiting", via: null }],
+          comments: 0,
+          createdAt: at,
+          updatedAt: at,
+        },
+      ]);
+      expect(await list()).toEqual(listed(world));
+
+      // What is put away is a list of its own; the call gives it with a filter, or both together.
+      expect(archived(world)).toEqual([
+        {
+          ...mine,
+          id: first!.id,
+          number: 1,
+          title: "First",
+          status: "todo",
+          dependsOn: [],
+          waitingOn: [],
+          comments: 1,
+          createdAt: at,
+          updatedAt: at,
+          archivedAt: put.archivedAt,
+          archivedBy: "user",
+        },
+      ]);
+      expect(await list("only")).toEqual(archived(world));
+      expect(ids(await list("include")).sort()).toEqual(ids(tasks).sort());
+
+      // A task's page is its row and what only a page shows. A task that is put away keeps its page.
+      const only = {
+        projectId: project.id,
+        originConversationId: conversation.id,
+        workspace: { mode: "local", base: null, path: null, branch: null },
+        artifacts: [],
+        runs: [],
+        children: [],
+        ancestors: [],
+      };
+      expect(held(world, second!.id)).toEqual({
+        ...listed(world)[0],
+        ...only,
+        description: "",
+        dependents: [],
+      });
+      expect(held(world, first!.id)).toEqual({
+        ...archived(world)[0],
+        ...only,
+        description: "What is to be done.",
+        dependents: [
+          {
+            taskId: second!.id,
+            number: 2,
+            title: "Second",
+            status: "todo",
+            requireDone: false,
+            state: "waiting",
+          },
+        ],
+      });
+
+      // A timeline, oldest first: made, written to, put away. The other's says what it waits for.
+      const user = { kind: "user", agentId: null };
+      const entry = {
+        id: expect.any(String),
+        runId: null,
+        actor: user,
+        createdAt: at,
+      };
+      expect(activity(world, first!.id)).toEqual([
+        { ...entry, kind: "created", body: null, data: { status: "todo" } },
+        {
+          ...entry,
+          kind: "comment",
+          body: "Look here.",
+          data: { clientId: "c-1", mentions: [agent.id] },
+        },
+        {
+          ...entry,
+          kind: "archived",
+          body: null,
+          data: { by: "user", reason: "manual", stoppedRuns: [] },
+        },
+      ]);
+      expect(activity(world, second!.id).map((each) => each.kind)).toEqual([
+        "created",
+        "dependency",
+      ]);
+
+      // The board's settings are a section of the same target.
+      expect(settings(world)).toEqual(DEFAULTS);
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("moves a task between statuses, refuses one that is not a status, and starts nothing", async () => {
+    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    try {
+      const { agent, conversation } = await place(world);
+      const [task] = (
+        await make(world, {
+          conversationId: conversation.id,
+          status: "backlog",
+          tasks: [{ title: "Kept for later", assignee: agent.id }],
+        })
+      ).tasks;
+      await page(world, task!.id);
+
+      // Out of the backlog, a task that may be worked would start its first run: none starts here.
+      expect(
+        (await update(world, task!.id, { status: "todo" })).task.status,
+      ).toBe("todo");
+      expect(await statusOf(world, task!.id, "todo")).toMatchObject({
+        runStatus: null,
+        runStartedAt: null,
+        runs: [],
+      });
+      for (const status of [
+        "in_progress",
+        "in_review",
+        "blocked",
+        "done",
+        "cancelled",
+        "backlog",
+      ])
+        expect((await update(world, task!.id, { status })).task.status).toBe(
+          status,
+        );
+      await expect(
+        update(world, task!.id, { status: "finished" }),
+      ).rejects.toThrow(/status must be one of/);
+      await expect(update(world, task!.id, { title: "  " })).rejects.toThrow(
+        /a task needs a title/,
+      );
+      await expect(
+        update(world, "no-such-task", { title: "No" }),
+      ).rejects.toThrow(/no such task/);
+
+      // The title and the description change too, and every change leaves its own entry.
+      const { task: edited } = await update(world, task!.id, {
+        title: "Renamed",
+        description: "In other words.",
+      });
+      expect(edited).toMatchObject({
+        title: "Renamed",
+        description: "In other words.",
+      });
+      const entries = await timeline(world, task!.id, 10);
+      expect(entries.map((entry) => entry.kind)).toEqual([
+        "created",
+        "status",
+        "status",
+        "status",
+        "status",
+        "status",
+        "status",
+        "status",
+        "title",
+        "description",
+      ]);
+      expect(entries[1]).toMatchObject({
+        actor: { kind: "user", agentId: null },
+        data: { from: "backlog", to: "todo" },
+      });
+      // A change that changes nothing writes nothing.
+      await update(world, task!.id, { title: "Renamed", status: "backlog" });
+      expect(activity(world, task!.id).length).toBe(10);
+
+      // The board followed, and no session was ever opened for the task.
+      expect((await board(world, 1))[0]).toMatchObject({
+        title: "Renamed",
+        status: "backlog",
+      });
+      expect(world.host.store.value("SELECT COUNT(*) FROM session")).toBe(0);
+      expect(
+        Object.keys(world.client.state().targets).some((target) =>
+          target.startsWith("sessions."),
+        ),
+      ).toBe(false);
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("keeps a parent to the status its subtasks make", async () => {
+    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    try {
+      const { agent, conversation } = await place(world);
+      // A stage with two steps under it.
+      const { tasks } = await make(world, {
+        conversationId: conversation.id,
+        tasks: [
+          { title: "Stage", assignee: agent.id },
+          { title: "Step one", assignee: agent.id, under: 0 },
+          { title: "Step two", assignee: agent.id, under: 0 },
+        ],
+      });
+      const [stage, one, two] = tasks;
+      await Promise.all(tasks.map((task) => page(world, task.id)));
+
+      // Both steps are to do, so the stage is.
+      await statusOf(world, stage!.id, "todo");
+      expect(held(world, stage!.id)).toMatchObject({
+        subtasks: { total: 2, done: 0 },
+        children: [
+          { taskId: one!.id, number: 2, title: "Step one", status: "todo" },
+          { taskId: two!.id, number: 3, title: "Step two", status: "todo" },
+        ],
+        ancestors: [],
+        parentId: null,
+      });
+      expect(
+        (await timeline(world, stage!.id, 3)).map((entry) => [
+          entry.kind,
+          entry.data.action,
+        ]),
+      ).toEqual([
+        ["created", undefined],
+        ["subtask", "added"],
+        ["subtask", "added"],
+      ]);
+      expect(held(world, one!.id)).toMatchObject({
+        parentId: stage!.id,
+        ancestors: [
+          { taskId: stage!.id, number: 1, title: "Stage", status: "todo" },
+        ],
+      });
+      expect(
+        (await timeline(world, one!.id, 2)).map((entry) => entry.kind),
+      ).toEqual(["created", "parent"]);
+
+      // One step done, one to do: the stage is under way.
+      await update(world, one!.id, { status: "done" });
+      expect(await statusOf(world, stage!.id, "in_progress")).toMatchObject({
+        subtasks: { total: 2, done: 1 },
+      });
+      // All done: done, and it says the subtasks did it.
+      await update(world, two!.id, { status: "done" });
+      expect(await statusOf(world, stage!.id, "done")).toMatchObject({
+        subtasks: { total: 2, done: 2 },
+      });
+      expect(activity(world, stage!.id).at(-1)).toMatchObject({
+        kind: "status",
+        actor: { kind: "system", agentId: null },
+        data: { from: "in_progress", to: "done", reason: "subtasks" },
+      });
+      // A step that is cancelled does not count; one to do brings the stage back to to-do.
+      await update(world, two!.id, { status: "cancelled" });
+      expect(held(world, stage!.id)?.status).toBe("done");
+      await update(world, one!.id, { status: "todo" });
+      expect(await statusOf(world, stage!.id, "todo")).toMatchObject({
+        subtasks: { total: 1, done: 0 },
+      });
+      // A task cannot go under its own subtask.
+      await expect(
+        world.call("tasks", "setParent", {
+          taskId: stage!.id,
+          parent: one!.id,
+        }),
+      ).rejects.toThrow(
+        /cannot be the parent of .*: a task cannot be its own ancestor/,
+      );
+
+      // A stage whose steps are all cancelled has nothing left to work on: it is blocked for the
+      // user to decide, and is not cancelled itself.
+      const lone = (
+        await make(world, {
+          conversationId: conversation.id,
+          tasks: [
+            { title: "Alone", assignee: agent.id },
+            { title: "Only step", assignee: agent.id, under: 0 },
+          ],
+        })
+      ).tasks;
+      await Promise.all(lone.map((task) => page(world, task.id)));
+      await update(world, lone[1]!.id, { status: "cancelled" });
+      expect(await statusOf(world, lone[0]!.id, "blocked")).toMatchObject({
+        subtasks: { total: 0, done: 0 },
+      });
+      // Its timeline: made, a step under it, nothing left to do, and so blocked.
+      const left = await timeline(world, lone[0]!.id, 4);
+      expect(
+        left
+          .slice(2)
+          .map((entry) => [entry.kind, entry.data.action ?? entry.data.reason]),
+      ).toEqual([
+        ["subtask", "all_cancelled"],
+        ["status", "all_cancelled"],
+      ]);
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("lets a parent change only by being cancelled, which cancels what is under it", async () => {
+    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    try {
+      const { agent, conversation } = await place(world);
+      // A stage with two steps under it.
+      const { tasks } = await make(world, {
+        conversationId: conversation.id,
+        tasks: [
+          { title: "Stage", assignee: agent.id },
+          { title: "Step one", assignee: agent.id, under: 0 },
+          { title: "Step two", assignee: agent.id, under: 0 },
+        ],
+      });
+      const [stage, one, two] = tasks;
+      await Promise.all(tasks.map((task) => page(world, task.id)));
+
+      // A parent does not take a status by hand: only cancelled, with all of them.
+      for (const status of [
+        "backlog",
+        "in_progress",
+        "in_review",
+        "blocked",
+        "done",
+      ])
+        await expect(update(world, stage!.id, { status })).rejects.toThrow(
+          /#1 takes its status from its subtasks \(#2, #3\); change theirs instead, or cancel it with all of them/,
+        );
+      expect(held(world, stage!.id)?.status).toBe("todo");
+      // Its other fields are still the user's to change, and a step's status is its own.
+      expect(
+        (await update(world, stage!.id, { title: "Stage" })).task,
+      ).toMatchObject({
+        title: "Stage",
+        status: "todo",
+      });
+      expect(
+        (await update(world, two!.id, { status: "in_review" })).task.status,
+      ).toBe("in_review");
+      await update(world, two!.id, { status: "todo" });
+
+      // Cancelled, a stage takes every step under it that is not finished. One that is done, and
+      // one that was cancelled already, stay as they were: nothing is written on either.
+      await update(world, one!.id, { status: "done" });
+      await update(world, two!.id, { status: "cancelled" });
+      expect(held(world, stage!.id)?.status).toBe("done");
+      const counted = [one!.id, two!.id].map(
+        (id) => activity(world, id).length,
+      );
+      await update(world, stage!.id, { status: "cancelled" });
+      expect(held(world, stage!.id)).toMatchObject({
+        status: "cancelled",
+        subtasks: { total: 1, done: 1 },
+      });
+      expect([one!.id, two!.id].map((id) => held(world, id)?.status)).toEqual([
+        "done",
+        "cancelled",
+      ]);
+      expect(
+        [one!.id, two!.id].map((id) => activity(world, id).length),
+      ).toEqual(counted);
+
+      // A launch with a review under way, and a reading under the review: cancelled, it takes
+      // all of it that is not finished, as deep as it goes.
+      const launch = (
+        await make(world, {
+          conversationId: conversation.id,
+          tasks: [
+            { title: "Launch", assignee: agent.id },
+            { title: "Draft", assignee: agent.id, under: 0 },
+            { title: "Review", assignee: agent.id, under: 0 },
+            { title: "Read", assignee: agent.id, under: 2 },
+            { title: "Ship", assignee: agent.id, under: 0 },
+            { title: "Party", assignee: agent.id, under: 0 },
+          ],
+        })
+      ).tasks;
+      const [, draft, review, read, ship, party] = launch;
+      await Promise.all(launch.map((task) => page(world, task.id)));
+      await update(world, draft!.id, { status: "done" });
+      await update(world, read!.id, { status: "in_progress" });
+      await update(world, party!.id, { status: "cancelled" });
+      await statusOf(world, launch[0]!.id, "in_progress");
+      const was = [draft!, review!, read!, ship!, party!].map(
+        (step) => activity(world, step.id).length,
+      );
+      expect(
+        (await update(world, launch[0]!.id, { status: "cancelled" })).task,
+      ).toMatchObject({ status: "cancelled", subtasks: { total: 1, done: 1 } });
+      await Promise.all(
+        [review!, read!, ship!].map((step) =>
+          statusOf(world, step.id, "cancelled"),
+        ),
+      );
+      // Written on: the review, the reading under it, and the shipping still to do.
+      expect(
+        [draft!, review!, read!, ship!, party!].map((step) => [
+          held(world, step.id)?.status,
+          activity(world, step.id).length,
+        ]),
+      ).toEqual([
+        ["done", was[0]],
+        ["cancelled", was[1]! + 1],
+        ["cancelled", was[2]! + 1],
+        ["cancelled", was[3]! + 1],
+        ["cancelled", was[4]],
+      ]);
+      for (const step of [review!, read!, ship!])
+        expect(activity(world, step.id).at(-1)).toMatchObject({
+          kind: "status",
+          actor: { kind: "user", agentId: null },
+          data: { to: "cancelled" },
+        });
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("moves a task in the tree: under another, up to the top, never round a circle", async () => {
+    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    try {
+      const { agent, conversation } = await place(world);
+      // A launch with a review under it and two readings under the review; a stage apart, which
+      // waits for the launch.
+      const { tasks } = await make(world, {
+        conversationId: conversation.id,
+        tasks: [
+          { title: "Launch", assignee: agent.id },
+          { title: "Review", assignee: agent.id, under: 0 },
+          { title: "Read", assignee: agent.id, under: 1 },
+          { title: "Check", assignee: agent.id, under: 1 },
+          { title: "Stage", assignee: agent.id, after: [0] },
+        ],
+      });
+      const [launch, review, read, check, stage] = tasks;
+      await Promise.all(tasks.map((task) => page(world, task.id)));
+      await update(world, read!.id, { status: "done" });
+      await statusOf(world, review!.id, "in_progress");
+      await statusOf(world, launch!.id, "in_progress");
+      const under = (taskId: string, parent: string | null) =>
+        world.call<TaskResults["setParent"]>("tasks", "setParent", {
+          taskId,
+          parent,
+        });
+      /** Where each task is in the tree, and how much its timeline holds. */
+      const shape = () =>
+        tasks.map((task) => [
+          held(world, task.id)?.parentId,
+          activity(world, task.id).length,
+        ]);
+      const was = shape();
+
+      // Not under itself, nor under its own subtasks…
+      const circles: [BoardTaskDetail, BoardTaskDetail][] = [
+        [launch!, launch!],
+        [launch!, read!],
+        [review!, check!],
+        [read!, read!],
+      ];
+      for (const [taskId, parent] of circles)
+        await expect(under(taskId.id, parent.id)).rejects.toThrow(
+          /cannot be the parent of .*: a task cannot be its own ancestor/,
+        );
+      // …nor where it would wait for itself: the stage waits for the launch, so the launch cannot
+      // become part of the stage, nor the stage a part of the launch.
+      for (const [taskId, parent] of [
+        [launch!, stage!],
+        [stage!, launch!],
+      ] as const)
+        await expect(under(taskId.id, parent.id)).rejects.toThrow(
+          /cannot be a subtask of .*: that would close a cycle/,
+        );
+      await expect(under(read!.id, "no-such-task")).rejects.toThrow(
+        /no such task: no-such-task/,
+      );
+      await expect(under("no-such-task", null)).rejects.toThrow(
+        /no such task: no-such-task/,
+      );
+      // None of it was written.
+      expect(shape()).toEqual(was);
+
+      // Out from under the review and up to the launch. The review, left with a step to do, is to
+      // do again; the launch, with a step done and a step to do, is under way as it was.
+      const { task: moved } = await under(read!.id, launch!.id);
+      expect(moved).toMatchObject({
+        parentId: launch!.id,
+        ancestors: [{ taskId: launch!.id }],
+        status: "done",
+      });
+      expect(held(world, review!.id)).toMatchObject({
+        status: "todo",
+        children: [{ taskId: check!.id }],
+        subtasks: { total: 1, done: 0 },
+      });
+      expect(held(world, launch!.id)).toMatchObject({
+        status: "in_progress",
+        children: [{ taskId: review!.id }, { taskId: read!.id }],
+        subtasks: { total: 2, done: 1 },
+      });
+      // Said on all three: the step, the parent it left, and the one it went to.
+      expect(activity(world, read!.id).at(-1)).toMatchObject({
+        kind: "parent",
+        actor: { kind: "user", agentId: null },
+        data: {
+          from: { taskId: review!.id, number: review!.number },
+          to: { taskId: launch!.id, number: launch!.number },
+        },
+      });
+      expect(
+        (await timeline(world, review!.id, 7))
+          .slice(-2)
+          .map((entry) => [entry.kind, entry.data.action ?? entry.data.reason]),
+      ).toEqual([
+        ["subtask", "removed"],
+        ["status", "subtasks"],
+      ]);
+      expect(activity(world, launch!.id).at(-1)).toMatchObject({
+        kind: "subtask",
+        data: { action: "added", taskId: read!.id },
+      });
+
+      // Up to the top: no parent, no ancestors, and a task like any other. The launch, left with
+      // the review under it, is to do again.
+      const { task: alone } = await under(read!.id, null);
+      expect(alone).toMatchObject({
+        parentId: null,
+        ancestors: [],
+        subtasks: null,
+        status: "done",
+      });
+      expect(await statusOf(world, launch!.id, "todo")).toMatchObject({
+        children: [{ taskId: review!.id }],
+      });
+      expect(activity(world, read!.id).at(-1)).toMatchObject({
+        kind: "parent",
+        data: { from: { taskId: launch!.id }, to: null },
+      });
+
+      // Under the parent it is under already is no change: nothing is written.
+      const heldEntries = activity(world, check!.id).length;
+      expect((await under(check!.id, review!.id)).task.parentId).toBe(
+        review!.id,
+      );
+      expect(activity(world, check!.id).length).toBe(heldEntries);
+
+      // A number names the parent as an id does. The stage, with a done step under it, is done.
+      const { task: byNumber } = await under(read!.id, `#${stage!.number}`);
+      expect(byNumber).toMatchObject({
+        parentId: stage!.id,
+        ancestors: [{ taskId: stage!.id }],
+        status: "done",
+      });
+      expect(activity(world, stage!.id).at(-1)).toMatchObject({
+        kind: "status",
+        actor: { kind: "system", agentId: null },
+        data: { to: "done", reason: "subtasks" },
+      });
+
+      // Nor can a task be made where it would wait for itself: a part of the launch waiting for
+      // the stage, which waits for the launch.
+      const made = world.host.store.value<number>("SELECT COUNT(*) FROM task");
+      await expect(
+        make(world, {
+          parent: launch!.id,
+          tasks: [
+            {
+              title: "Part",
+              assignee: agent.id,
+              dependsOn: [{ task: stage!.id }],
+            },
+          ],
+        }),
+      ).rejects.toThrow(/cannot wait for .*: that would close a cycle/);
+      expect(world.host.store.value<number>("SELECT COUNT(*) FROM task")).toBe(
+        made,
+      );
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("refuses an edge to itself, to a cancelled task, or one that closes a cycle", async () => {
+    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    try {
+      const { agent, conversation } = await place(world);
+      const { tasks } = await make(world, {
+        conversationId: conversation.id,
+        tasks: [
+          { title: "First", assignee: agent.id },
+          { title: "Second", assignee: agent.id, after: [0] },
+          { title: "Third", assignee: agent.id },
+        ],
+      });
+      const [first, second, third] = tasks;
+      await Promise.all(tasks.map((task) => page(world, task.id)));
+      const edge = (
+        taskId: string,
+        dependsOn: string,
+        extra: { requireDone?: boolean } = {},
+      ) =>
+        world.call<TaskResults["addDependency"]>("tasks", "addDependency", {
+          taskId,
+          dependsOn,
+          ...extra,
+        });
+
+      // The edge the batch made, with where it stands.
+      expect(held(world, second!.id)).toMatchObject({
+        dependsOn: [
+          {
+            taskId: first!.id,
+            number: 1,
+            title: "First",
+            status: "todo",
+            requireDone: false,
+            state: "waiting",
+          },
+        ],
+        waitingOn: [
+          { taskId: first!.id, number: 1, state: "waiting", via: null },
+        ],
+      });
+      expect(held(world, first!.id)?.dependents).toEqual([
+        expect.objectContaining({ taskId: second!.id, state: "waiting" }),
+      ]);
+
+      // Itself, and a task that is not there.
+      await expect(edge(first!.id, first!.id)).rejects.toThrow(
+        /#1 "First" cannot wait for itself/,
+      );
+      await expect(edge(first!.id, "#9")).rejects.toThrow(/no such task: #9/);
+      // A cycle: the first would wait for the third, which waits for the second, which waits for
+      // the first. Nothing was written.
+      await edge(third!.id, second!.id);
+      await expect(edge(first!.id, third!.id)).rejects.toThrow(
+        /#1 "First" cannot wait for #3 "Third": that would close a cycle, #1 → #3 → #2 → #1/,
+      );
+      expect(held(world, first!.id)?.dependsOn).toEqual([]);
+
+      // An edge that is there only has its rule changed.
+      const tightened = await edge(second!.id, first!.id, {
+        requireDone: true,
+      });
+      expect(tightened.task.dependsOn).toEqual([
+        expect.objectContaining({ taskId: first!.id, requireDone: true }),
+      ]);
+      expect(activity(world, second!.id).at(-1)).toMatchObject({
+        kind: "dependency",
+        actor: { kind: "user", agentId: null },
+        data: {
+          action: "required",
+          taskId: first!.id,
+          number: 1,
+          requireDone: true,
+        },
+      });
+      // In review resolves an edge, unless only done does.
+      await update(world, first!.id, { status: "in_review" });
+      expect(held(world, second!.id)?.dependsOn?.[0]).toMatchObject({
+        state: "waiting",
+      });
+      await edge(second!.id, first!.id, { requireDone: false });
+      await until(
+        () => held(world, second!.id)?.dependsOn?.[0]?.state === "resolved",
+        "the edge to be resolved",
+      );
+      expect(held(world, second!.id)?.waitingOn).toEqual([]);
+
+      // A task that is cancelled can never be waited for.
+      await update(world, third!.id, { status: "cancelled" });
+      await expect(edge(first!.id, third!.id)).rejects.toThrow(
+        /#3 "Third" is cancelled, so #1 "First" cannot wait for it/,
+      );
+      await expect(
+        make(world, {
+          conversationId: conversation.id,
+          tasks: [
+            {
+              title: "Too late",
+              assignee: agent.id,
+              dependsOn: [{ task: third!.id }],
+            },
+          ],
+        }),
+      ).rejects.toThrow(/#3 "Third" is cancelled, so nothing can wait for it/);
+
+      // Taking away an edge that is not there is refused; one that is says so.
+      const cut = (taskId: string, dependsOn: string) =>
+        world.call<TaskResults["removeDependency"]>(
+          "tasks",
+          "removeDependency",
+          {
+            taskId,
+            dependsOn,
+          },
+        );
+      await expect(cut(first!.id, third!.id)).rejects.toThrow(
+        /#1 does not wait for #3/,
+      );
+      const { task: freed } = await cut(second!.id, first!.id);
+      expect(freed).toMatchObject({ dependsOn: [], waitingOn: [] });
+      expect(activity(world, second!.id).at(-1)).toMatchObject({
+        kind: "dependency",
+        data: {
+          action: "removed",
+          taskId: first!.id,
+          number: 1,
+          title: "First",
+        },
+      });
+      expect(held(world, first!.id)?.dependents).toEqual([]);
+      expect((await board(world, 3)).length).toBe(3);
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("brings a put-away task back when anything new happens to it", async () => {
+    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    try {
+      const { agent, conversation } = await place(world);
+      const { tasks } = await make(world, {
+        conversationId: conversation.id,
+        tasks: [
+          { title: "Quiet", assignee: agent.id },
+          { title: "Open", assignee: agent.id },
+          { title: "Stage", assignee: agent.id },
+          { title: "Step", assignee: agent.id, under: 2 },
+        ],
+      });
+      const [quiet, open, stage, step] = tasks;
+      await Promise.all(tasks.map((task) => page(world, task.id)));
+      await update(world, quiet!.id, { status: "done" });
+
+      // Any status may be put away, and a parent goes with its subtasks.
+      const { task: put } = await archive(world, stage!.id);
+      expect(put).toMatchObject({ status: "todo", archivedBy: "user" });
+      expect(put.archivedAt).toBeGreaterThan(0);
+      expect(ids(await putAway(world, 2)).sort()).toEqual(
+        [stage!.id, step!.id].sort(),
+      );
+      expect(ids(await board(world, 2)).sort()).toEqual(
+        [quiet!.id, open!.id].sort(),
+      );
+      // Who did it is on each timeline; the step says which parent it went with.
+      expect(activity(world, stage!.id).at(-1)).toMatchObject({
+        kind: "archived",
+        actor: { kind: "user", agentId: null },
+        body: null,
+        data: { by: "user", reason: "manual", stoppedRuns: [] },
+      });
+      expect(activity(world, step!.id).at(-1)).toMatchObject({
+        kind: "archived",
+        data: {
+          by: "user",
+          reason: "manual",
+          with: { taskId: stage!.id, number: stage!.number, title: "Stage" },
+        },
+      });
+      // A task that is put away still has its page.
+      expect(held(world, stage!.id)).toMatchObject({
+        status: "todo",
+        archivedAt: put.archivedAt,
+      });
+      // By the list: the archived ones alone, or with the rest. A filter that is not one is refused.
+      expect(
+        ids(
+          (
+            await world.call<TaskResults["list"]>("tasks", "list", {
+              archived: "only",
+            })
+          ).tasks,
+        ).sort(),
+      ).toEqual([stage!.id, step!.id].sort());
+      expect(
+        (
+          await world.call<TaskResults["list"]>("tasks", "list", {
+            archived: "include",
+          })
+        ).tasks,
+      ).toHaveLength(4);
+      await expect(
+        world.call("tasks", "list", { archived: "all" }),
+      ).rejects.toThrow(/archived is only or include/);
+      // Putting it away again changes nothing.
+      expect((await archive(world, stage!.id)).task.archivedAt).toBe(
+        put.archivedAt,
+      );
+      expect(
+        activity(world, stage!.id).filter((entry) => entry.kind === "archived")
+          .length,
+      ).toBe(1);
+
+      // Back by hand, several at once: a number names one and an id another, each comes with its
+      // archived subtasks, and a name that is not a task refuses the whole call before anything
+      // is written.
+      await archive(world, open!.id);
+      await putAway(world, 3);
+      const bringBack = (args: Record<string, unknown>) =>
+        world.call<TaskResults["unarchive"]>("tasks", "unarchive", args);
+      await expect(
+        bringBack({ taskIds: [`#${stage!.number}`, "no-such-task"] }),
+      ).rejects.toThrow(/no such task: no-such-task/);
+      expect(putAwayRows(world)).toBe(3);
+      const { tasks: back } = await bringBack({
+        taskIds: [`#${stage!.number}`, open!.id],
+      });
+      expect(back.map((task) => [task.id, task.archivedAt])).toEqual([
+        [stage!.id, null],
+        [open!.id, null],
+      ]);
+      expect(held(world, step!.id)).toMatchObject({
+        archivedAt: null,
+        archivedBy: null,
+      });
+      expect(activity(world, step!.id).at(-1)).toMatchObject({
+        kind: "unarchived",
+        data: { cause: "manual", with: { taskId: stage!.id } },
+      });
+      await putAway(world, 0);
+      expect((await board(world, 4)).length).toBe(4);
+      await expect(world.call("tasks", "unarchive", {})).rejects.toThrow(
+        /needs taskId or taskIds/,
+      );
+
+      // Put away by an agent, the agent is the one named. (Only the user's calls are on the wire,
+      // so this one is the board's own.)
+      const { board: itself } = world.host.product.tasks;
+      const byAgent = itself.archive(quiet!.id, {
+        kind: "agent",
+        agentId: agent.id,
+      });
+      expect(byAgent).toMatchObject({ archivedBy: agent.id });
+      expect((await timeline(world, quiet!.id, 3)).at(-1)).toMatchObject({
+        kind: "archived",
+        actor: { kind: "agent", agentId: agent.id },
+        data: { by: agent.id, reason: "manual", stoppedRuns: [] },
+      });
+      await bringBack({ taskId: quiet!.id });
+      await putAway(world, 0);
+
+      // Anything new on a task that is put away brings it back, saying what did: a change…
+      const { task: putQuiet } = await archive(world, quiet!.id);
+      expect(putQuiet.archivedAt).toBeGreaterThan(0);
+      const { task: retitled } = await update(world, quiet!.id, {
+        title: "Still quiet",
+      });
+      expect(retitled).toMatchObject({ archivedAt: null, archivedBy: null });
+      const backByTitle = await timeline(world, quiet!.id, 7);
+      expect(
+        backByTitle.slice(-2).map((entry) => [entry.kind, entry.data.cause]),
+      ).toEqual([
+        ["unarchived", "title"],
+        ["title", undefined],
+      ]);
+      expect(backByTitle.at(-2)).toMatchObject({
+        actor: { kind: "system", agentId: null },
+      });
+      // …or a comment.
+      await archive(world, quiet!.id);
+      await putAway(world, 1);
+      await world.call("tasks", "comment", {
+        taskId: quiet!.id,
+        body: "One more thing.",
+      });
+      expect(await statusOf(world, quiet!.id, "done")).toMatchObject({
+        archivedAt: null,
+        comments: 1,
+      });
+      expect(activity(world, quiet!.id).at(-2)).toMatchObject({
+        kind: "unarchived",
+        data: { cause: "comment" },
+      });
+      expect(activity(world, quiet!.id).at(-1)).toMatchObject({
+        kind: "comment",
+        body: "One more thing.",
+      });
+      // It counts on the board again, and its row counts the comment.
+      expect(
+        (await board(world, 4)).find((task) => task.id === quiet!.id),
+      ).toMatchObject({
+        comments: 1,
+        archivedAt: null,
+      });
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("keeps the board's settings, refusing what they do not offer", async () => {
+    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    try {
+      await place(world);
+      const set = (input: Record<string, unknown>) =>
+        world.call<TaskResults["setSettings"]>("tasks", "setSettings", input);
+      await until(
+        () => settings(world) !== undefined,
+        "the settings to be sent",
+      );
+      expect(settings(world)).toEqual(DEFAULTS);
+
+      for (const [input, message] of [
+        [
+          { archiveAfterDays: 5 },
+          /archiveAfterDays is one of 3, 7, 30 or null, not 5/,
+        ],
+        [
+          { reactToResults: "yes" },
+          /reactToResults is true or false, not "yes"/,
+        ],
+        [{ autoAnswerAsks: 1 }, /autoAnswerAsks is true or false, not 1/],
+        [
+          { draftTimeout: "soon" },
+          /draftTimeout is an object of enabled, minutes and action/,
+        ],
+        [
+          { draftTimeout: { minutes: 5000 } },
+          /draftTimeout.minutes is a whole number from 1 to 1440, not 5000/,
+        ],
+        [
+          { draftTimeout: { action: "later" } },
+          /draftTimeout.action is one of accept, discard, not "later"/,
+        ],
+        [
+          { draftTimeout: { enabled: "on" } },
+          /draftTimeout.enabled is true or false, not "on"/,
+        ],
+      ] as const) {
+        await expect(set(input)).rejects.toThrow(message);
+        // Everything is checked before anything is kept, so a refused call changes nothing.
+        expect(settings(world)).toEqual(DEFAULTS);
+      }
+      await expect(
+        set({ archiveAfterDays: 7, reactToResults: "yes" }),
+      ).rejects.toThrow(/reactToResults is true or false/);
+      expect(settings(world)).toEqual(DEFAULTS);
+
+      const saved = await set({
+        archiveAfterDays: 30,
+        reactToResults: true,
+        draftTimeout: { enabled: true, minutes: 30, action: "accept" },
+      });
+      expect(saved.settings).toEqual({
+        archiveAfterDays: 30,
+        reactToResults: true,
+        autoAnswerAsks: false,
+        draftTimeout: { enabled: true, minutes: 30, action: "accept" },
+      });
+      // The section moved with it.
+      await until(
+        () => settings(world)?.archiveAfterDays === 30,
+        "the settings to move",
+      );
+      expect(settings(world)).toEqual(saved.settings);
+      // Each field on its own, over what is kept.
+      expect((await set({ autoAnswerAsks: true })).settings).toMatchObject({
+        autoAnswerAsks: true,
+        reactToResults: true,
+        draftTimeout: { enabled: true, minutes: 30, action: "accept" },
+      });
+      expect(
+        (await set({ draftTimeout: { minutes: 5 } })).settings,
+      ).toMatchObject({
+        draftTimeout: { enabled: true, minutes: 5, action: "accept" },
+      });
+      // Never is a value too.
+      expect(
+        (await set({ archiveAfterDays: null })).settings.archiveAfterDays,
+      ).toBeNull();
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("says where a task works: a worktree in a git repository, the directory elsewhere", async () => {
+    const world = await World.start({
+      runtimes: registryOf(CLAUDE),
+      isRepository: async (path) => !path.endsWith("plain"),
+    });
+    try {
+      const agent = await world.agent("Ada");
+      const groups: Record<string, string> = {};
+      for (const name of ["repo", "plain"]) {
+        mkdirSync(join(world.dataDir, name), { recursive: true });
+        const { project } = await world.project(join(world.dataDir, name));
+        groups[name] = (await world.conversation(project.id, [agent.id])).id;
+      }
+      const one = (title: string) => [{ title, assignee: agent.id }];
+      const directory = {
+        mode: "local",
+        base: null,
+        path: null,
+        branch: null,
+      };
+      const worktree = {
+        mode: "worktree",
+        base: null,
+        path: null,
+        branch: null,
+      };
+
+      expect(await where(world, { conversationId: groups.repo! })).toEqual({
+        mode: "worktree",
+      });
+      expect(await where(world, { conversationId: groups.plain! })).toEqual({
+        mode: "local",
+      });
+      await expect(where(world, {})).rejects.toThrow(
+        /needs a parent or a conversationId/,
+      );
+      // What a call asks for is kept as said, as in eta: a worktree asked for in a folder with no
+      // repository is a task made, which a run would find wrong. (The form sends no workspace:
+      // what it sends is the host's choice.) A workspace that is neither is not a workspace.
+      const [asAsked] = (
+        await make(world, {
+          conversationId: groups.plain,
+          workspace: "worktree",
+          tasks: one("As asked"),
+        })
+      ).tasks;
+      expect(asAsked).toMatchObject({
+        workspaceMode: "worktree",
+        workspace: worktree,
+      });
+      await expect(
+        make(world, {
+          conversationId: groups.repo,
+          workspace: "elsewhere",
+          tasks: one("Elsewhere"),
+        }),
+      ).rejects.toThrow(/workspace is local or worktree/);
+      // Asked for nothing, the repository decides. The worktree itself is a run's to make.
+      const [inRepo] = (
+        await make(world, {
+          conversationId: groups.repo,
+          tasks: one("In a repository"),
+        })
+      ).tasks;
+      expect(inRepo).toMatchObject({
+        workspaceMode: "worktree",
+        workspace: worktree,
+      });
+      const [inPlain] = (
+        await make(world, {
+          conversationId: groups.plain,
+          tasks: one("In a folder"),
+        })
+      ).tasks;
+      expect(inPlain).toMatchObject({
+        workspaceMode: "local",
+        workspace: directory,
+      });
+      // A subtask works where its parent does, asked for nothing.
+      const [under] = (
+        await make(world, { parent: inRepo!.id, tasks: one("Under it") })
+      ).tasks;
+      expect(under).toMatchObject({
+        workspaceMode: "worktree",
+        projectId: inRepo!.projectId,
+      });
+      expect(await where(world, { parent: inRepo!.id })).toEqual({
+        mode: "worktree",
+      });
+      const [inFolder] = (
+        await make(world, {
+          parent: inPlain!.id,
+          tasks: one("Under it, in a folder"),
+        })
+      ).tasks;
+      expect(inFolder).toMatchObject({
+        workspaceMode: "local",
+        workspace: directory,
+      });
+      expect(await where(world, { parent: inPlain!.id })).toEqual({
+        mode: "local",
+      });
+      // Asked for, it is kept as said for a subtask too.
+      const [branched] = (
+        await make(world, {
+          parent: inPlain!.id,
+          workspace: "worktree",
+          tasks: one("Branched, as asked"),
+        })
+      ).tasks;
+      expect(branched).toMatchObject({ workspaceMode: "worktree" });
+      // A base naming another task is that task's branch; a branch is kept as written.
+      const [builds] = (
+        await make(world, {
+          conversationId: groups.repo,
+          tasks: [
+            {
+              title: "Builds on it",
+              assignee: agent.id,
+              base: `#${inRepo!.number}`,
+            },
+          ],
+        })
+      ).tasks;
+      expect(builds!.workspace).toEqual({
+        ...worktree,
+        base: `setsuna/task-${inRepo!.number}`,
+      });
+      const [onMain] = (
+        await make(world, {
+          conversationId: groups.repo,
+          tasks: [{ title: "On main", assignee: agent.id, base: "main" }],
+        })
+      ).tasks;
+      expect(onMain!.workspace.base).toBe("main");
+    } finally {
+      await world.stop();
+    }
+
+    // The machine's own git is asked when nothing answers for it.
+    const real = await World.start({ runtimes: registryOf(CLAUDE) });
+    // Not there, once the world above is stopped: a git that cannot be asked.
+    const noGit = join(real.dataDir, "no-such-git");
+    try {
+      const agent = await real.agent("Ada");
+      const repo = join(real.dataDir, "repo");
+      const plain = join(real.dataDir, "plain");
+      mkdirSync(repo, { recursive: true });
+      mkdirSync(plain, { recursive: true });
+      execFileSync("git", ["init", "--quiet", repo], { stdio: "ignore" });
+      const group = async (dir: string) =>
+        (
+          await real.conversation((await real.project(dir)).project.id, [
+            agent.id,
+          ])
+        ).id;
+      expect(await where(real, { conversationId: await group(repo) })).toEqual({
+        mode: "worktree",
+      });
+      expect(await where(real, { conversationId: await group(plain) })).toEqual(
+        { mode: "local" },
+      );
+      // The project's directory gone is a project with no repository in it, as in eta: the task
+      // is made for the directory itself.
+      const gone = join(real.dataDir, "gone");
+      mkdirSync(gone, { recursive: true });
+      const goneGroup = await group(gone);
+      rmSync(gone, { recursive: true });
+      expect(await where(real, { conversationId: goneGroup })).toEqual({
+        mode: "local",
+      });
+    } finally {
+      await real.stop();
+    }
+
+    // The git the board asks is the host's option, the one its clones run with: one that is not
+    // there is a machine that cannot be asked.
+    const unasked = await World.start({
+      runtimes: registryOf(CLAUDE),
+      git: noGit,
+    });
+    try {
+      const { conversation } = await place(unasked);
+      expect(await where(unasked, { conversationId: conversation.id })).toEqual(
+        {
+          mode: "worktree",
+        },
+      );
+    } finally {
+      await unasked.stop();
+    }
+
+    // A machine that cannot be asked does not keep a task from being made: the choice stands.
+    const silent = await World.start({
+      runtimes: registryOf(CLAUDE),
+      isRepository: async () => {
+        throw new Error("no git here");
+      },
+    });
+    try {
+      const { conversation } = await place(silent);
+      expect(await where(silent, { conversationId: conversation.id })).toEqual({
+        mode: "worktree",
+      });
+    } finally {
+      await silent.stop();
+    }
+  });
+
+  it("takes comments, moves where a task is discussed, and deletes cleanly", async () => {
+    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    try {
+      const { agent, conversation } = await place(world);
+      const other = await world.agent("Grace");
+      const { tasks } = await make(world, {
+        conversationId: conversation.id,
+        tasks: [
+          { title: "First", assignee: agent.id },
+          { title: "Second", assignee: agent.id, after: [0] },
+          { title: "Stage", assignee: agent.id },
+          { title: "Step", assignee: agent.id, under: 2 },
+        ],
+      });
+      const [first, second, stage, step] = tasks;
+      await Promise.all(tasks.map((task) => page(world, task.id)));
+      const comment = (taskId: string, args: Record<string, unknown>) =>
+        world.call<TaskResults["comment"]>("tasks", "comment", {
+          taskId,
+          ...args,
+        });
+
+      // A comment is some text, never a file here, and calls only the group's members.
+      await expect(comment(first!.id, { body: "  " })).rejects.toThrow(
+        /a comment needs some text/,
+      );
+      await expect(
+        comment(first!.id, { body: "Look", attachments: ["a-file"] }),
+      ).rejects.toThrow(/this host takes no files with a comment/);
+      await expect(
+        comment(first!.id, { body: "Look", mentions: [other.id] }),
+      ).rejects.toThrow(
+        new RegExp(
+          `only members of the group ".*" can be mentioned on this task \\(not: ${other.id}\\)`,
+        ),
+      );
+      // A retry with the same client id is the same comment.
+      const said = {
+        body: "Look here.",
+        clientId: "retry-1",
+        mentions: [agent.id],
+      };
+      const { activity: entry, task: commented } = await comment(
+        first!.id,
+        said,
+      );
+      expect(entry).toMatchObject({
+        kind: "comment",
+        runId: null,
+        actor: { kind: "user", agentId: null },
+        body: "Look here.",
+        data: { clientId: "retry-1", mentions: [agent.id] },
+      });
+      expect(commented).toMatchObject({ comments: 1 });
+      expect((await comment(first!.id, said)).activity.id).toBe(entry.id);
+      expect(held(world, first!.id)?.comments).toBe(1);
+      // Without a client id, each comment is its own.
+      const twice = await comment(first!.id, { body: "And this." });
+      expect(twice.activity.data).toEqual({});
+      expect(twice.task).toMatchObject({ comments: 2 });
+
+      // The board's row counts them.
+      expect(
+        (await board(world, 4)).find((task) => task.id === first!.id),
+      ).toMatchObject({ comments: 2 });
+
+      // Where it is discussed moves, or is unlinked; where it came from does not.
+      await expect(
+        world.call("tasks", "link", { taskId: first!.id }),
+      ).rejects.toThrow(/tasks\.link needs conversationId \(or null\)/);
+      await expect(
+        world.call("tasks", "link", {
+          taskId: first!.id,
+          conversationId: "nope",
+        }),
+      ).rejects.toThrow(/no such conversation: nope/);
+      const { task: unlinked } = await world.call<TaskResults["link"]>(
+        "tasks",
+        "link",
+        { taskId: first!.id, conversationId: null },
+      );
+      expect(unlinked).toMatchObject({
+        conversationId: null,
+        originConversationId: conversation.id,
+      });
+      expect(activity(world, first!.id).at(-1)).toMatchObject({
+        kind: "conversation",
+        data: { from: conversation.id, to: null },
+      });
+
+      // Deleting a task takes its edges with it, and says so where they were. Its page and its
+      // timeline go with it.
+      const { taskId } = await world.call<TaskResults["delete"]>(
+        "tasks",
+        "delete",
+        {
+          taskId: first!.id,
+        },
+      );
+      expect(taskId).toBe(first!.id);
+      await until(
+        () => world.client.state().missing[`tasks.${first!.id}`] === true,
+        "the page of the deleted task to be gone",
+      );
+      await until(
+        () => held(world, second!.id)?.dependsOn?.length === 0,
+        "the edge to be gone",
+      );
+      expect(held(world, second!.id)).toMatchObject({
+        dependsOn: [],
+        waitingOn: [],
+      });
+      expect(activity(world, second!.id).at(-1)).toMatchObject({
+        kind: "dependency",
+        actor: { kind: "system", agentId: null },
+        data: {
+          action: "deleted",
+          taskId: first!.id,
+          number: first!.number,
+          title: "First",
+        },
+      });
+      await expect(update(world, first!.id, { title: "Gone" })).rejects.toThrow(
+        /no such task/,
+      );
+      expect(
+        world.host.store.value(
+          "SELECT COUNT(*) FROM task_activity WHERE task_id = ?",
+          first!.id,
+        ),
+      ).toBe(0);
+
+      // Its subtasks stay, with no parent, and say so.
+      await world.call("tasks", "delete", { taskId: stage!.id });
+      await until(
+        () => held(world, step!.id)?.parentId === null,
+        "the step to be left without a parent",
+      );
+      expect(held(world, step!.id)).toMatchObject({
+        parentId: null,
+        ancestors: [],
+        subtasks: null,
+      });
+      expect(activity(world, step!.id).at(-1)).toMatchObject({
+        kind: "parent",
+        actor: { kind: "system", agentId: null },
+        data: {
+          from: { taskId: stage!.id, number: stage!.number },
+          to: null,
+          deleted: true,
+        },
+      });
+      expect(ids(await board(world, 2)).sort()).toEqual(
+        [second!.id, step!.id].sort(),
+      );
+      // A number is never given out twice.
+      const [next] = (
+        await make(world, {
+          conversationId: conversation.id,
+          tasks: [{ title: "Fifth", assignee: agent.id }],
+        })
+      ).tasks;
+      expect(next!.number).toBe(5);
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("puts away what is finished and quiet as soon as the setting says, and once as the host starts", async () => {
+    // The archiver's own looks are off here, the one at startup and the hourly one: nothing puts
+    // a task away but a change of the settings, and the time it reads is the test's.
+    let clock = Date.now();
+    const world = await World.start({
+      runtimes: registryOf(CLAUDE),
+      timer: false,
+      now: () => clock,
+    });
+    let openId = "";
+    try {
+      const { agent, conversation } = await place(world);
+      const { tasks } = await make(world, {
+        conversationId: conversation.id,
+        tasks: [
+          { title: "Done", assignee: agent.id },
+          { title: "Open", assignee: agent.id },
+          { title: "Dropped", assignee: agent.id },
+          { title: "Stage", assignee: agent.id },
+          { title: "Step", assignee: agent.id, under: 3 },
+        ],
+      });
+      const [done, open, dropped, stage, step] = tasks;
+      openId = open!.id;
+      await Promise.all(tasks.map((task) => page(world, task.id)));
+      await update(world, done!.id, { status: "done" });
+      await update(world, dropped!.id, { status: "cancelled" });
+      await update(world, step!.id, { status: "done" });
+      await statusOf(world, stage!.id, "done");
+      const set = async (
+        archiveAfterDays: TaskBoardSettings["archiveAfterDays"],
+      ) => {
+        await world.call("tasks", "setSettings", { archiveAfterDays });
+        await until(
+          () => settings(world)?.archiveAfterDays === archiveAfterDays,
+          `the setting to read ${archiveAfterDays}`,
+        );
+      };
+      /** Make everything `days` quieter, as time passing does. */
+      const age = (days: number) => {
+        const old = days * DAY;
+        world.host.store.run(
+          "UPDATE task_activity SET created_at = created_at - ?",
+          old,
+        );
+        world.host.store.run(
+          "UPDATE task SET updated_at = updated_at - ?",
+          old,
+        );
+      };
+
+      // Thirty days, after fifteen quiet ones: not yet.
+      age(15);
+      await set(30);
+      expect(putAwayRows(world)).toBe(0);
+
+      // Ten more, and a word on the step a moment ago: the stage it is under is not quiet, for a
+      // parent goes only once everything under it would go with it. Seven days, said now, takes
+      // the two that are finished at once: no hour is waited for, and nobody sweeps by hand.
+      age(10);
+      await world.call("tasks", "comment", {
+        taskId: step!.id,
+        body: "Still being talked about.",
+      });
+      await set(7);
+      expect(putAwayRows(world)).toBe(2);
+      expect(ids(await putAway(world, 2)).sort()).toEqual(
+        [done!.id, dropped!.id].sort(),
+      );
+      expect(ids(await board(world, 3)).sort()).toEqual(
+        [open!.id, stage!.id, step!.id].sort(),
+      );
+      // Its timeline says the host did it, and after how long.
+      expect(held(world, done!.id)).toMatchObject({ archivedBy: "auto" });
+      expect(activity(world, done!.id).at(-1)).toMatchObject({
+        kind: "archived",
+        actor: { kind: "system", agentId: null },
+        data: { by: "auto", reason: "stale", days: 7 },
+      });
+
+      // Three days: the step is quiet too, and the stage goes with it; the step says which one.
+      age(10);
+      await set(3);
+      expect(putAwayRows(world)).toBe(4);
+      await until(
+        () => activity(world, step!.id).at(-1)?.kind === "archived",
+        "the step's page to say it was put away",
+      );
+      expect(activity(world, step!.id).at(-1)).toMatchObject({
+        kind: "archived",
+        data: {
+          by: "auto",
+          reason: "stale",
+          days: 3,
+          with: { taskId: stage!.id, number: stage!.number },
+        },
+      });
+      expect(ids(await board(world, 1))).toEqual([open!.id]);
+
+      // The time it reads is the host's clock, here the test's. The same words, said while the
+      // open task was finished a moment ago, take nothing…
+      await update(world, open!.id, { status: "done" });
+      await set(3);
+      expect(putAwayRows(world)).toBe(4);
+      // …and said again with that clock four days on, take it at once.
+      clock += 4 * DAY;
+      await set(3);
+      expect(putAwayRows(world)).toBe(5);
+      expect(activity(world, open!.id).at(-1)).toMatchObject({
+        kind: "archived",
+        actor: { kind: "system", agentId: null },
+        data: { by: "auto", reason: "stale", days: 3 },
+      });
+
+      // Never is a value too: a finished task may stay as long as it likes, with the clock a year
+      // on and the setting said again.
+      await world.call("tasks", "unarchive", { taskId: open!.id });
+      await set(null);
+      clock += 365 * DAY;
+      await set(null);
+      expect(putAwayRows(world)).toBe(4);
+      expect(ids(await board(world, 1))).toEqual([open!.id]);
+
+      // What is due when the host starts is put away then, with no setting changed after it:
+      // ten days quiet under three, as the next host finds the board.
+      clock = Date.now();
+      await set(3);
+      expect(putAwayRows(world)).toBe(4);
+      age(10);
+    } finally {
+      // The directory stays: the next host keeps everything in it.
+      await world.halt();
+    }
+
+    const again = await World.start({
+      runtimes: registryOf(CLAUDE),
+      dataDir: world.dataDir,
+    });
+    try {
+      expect(ids(await putAway(again, 5))).toContain(openId);
+      expect(await board(again, 0)).toEqual([]);
+      expect((await page(again, openId)).archivedBy).toBe("auto");
+      expect(activity(again, openId).at(-1)).toMatchObject({
+        kind: "archived",
+        actor: { kind: "system", agentId: null },
+        data: { by: "auto", reason: "stale", days: 3 },
+      });
+    } finally {
+      await again.stop();
+    }
+  });
+
+  it("tells of a change only once its write is in", async () => {
+    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    try {
+      const { agent, conversation } = await place(world);
+      const { tasks } = await make(world, {
+        conversationId: conversation.id,
+        tasks: [
+          { title: "Stage", assignee: agent.id },
+          { title: "Step", assignee: agent.id, under: 0 },
+        ],
+      });
+      const [stage, step] = tasks;
+      await Promise.all(tasks.map((task) => page(world, task.id)));
+      const name = (id: string) => (id === stage!.id ? "stage" : "step");
+      const told: string[] = [];
+      const hear = world.host.product.tasks.board.onChange((change) =>
+        told.push(`${change.kind}:${name(change.taskId)}`),
+      );
+      const rows = () =>
+        world.host.store.value("SELECT COUNT(*) FROM task_activity");
+      const before = rows();
+
+      // The base itself refuses one change and every deletion.
+      world.host.store.run(`CREATE TRIGGER refuse_title BEFORE UPDATE OF title ON task
+        WHEN NEW.title = 'Refused' BEGIN SELECT RAISE(ABORT, 'refused'); END`);
+      world.host.store.run(`CREATE TRIGGER refuse_delete BEFORE DELETE ON task
+        BEGIN SELECT RAISE(ABORT, 'refused'); END`);
+
+      // A change whose write fails tells nobody, and leaves nothing behind: not the other
+      // field of the same call, not the status it would have given the stage.
+      await expect(
+        update(world, step!.id, { title: "Refused", status: "done" }),
+      ).rejects.toThrow(/refused/);
+      expect(held(world, step!.id)).toMatchObject({
+        title: "Step",
+        status: "todo",
+      });
+      expect(held(world, stage!.id)?.status).toBe("todo");
+      expect(told).toEqual([]);
+      expect(rows()).toBe(before);
+
+      // A deletion that fails was writing to the step under the stage first: none of it stands,
+      // the step's page is not taken away, and nothing is said.
+      await expect(
+        world.call("tasks", "delete", { taskId: stage!.id }),
+      ).rejects.toThrow(/refused/);
+      expect(held(world, step!.id)).toMatchObject({
+        parentId: stage!.id,
+        ancestors: [{ taskId: stage!.id }],
+      });
+      expect(world.client.state().missing[`tasks.${stage!.id}`]).not.toBe(true);
+      expect(told).toEqual([]);
+      expect(rows()).toBe(before);
+
+      // The next write that goes in tells of itself, and of the stage whose page lists it.
+      await update(world, step!.id, { title: "Renamed" });
+      expect(held(world, step!.id)?.title).toBe("Renamed");
+      expect(told).toEqual(["changed:step", "changed:stage"]);
+      expect(world.host.store.value<number>("SELECT COUNT(*) FROM task")).toBe(
+        2,
+      );
+      hear();
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("tells every page that reads a changed task, whether or not its own status moved", async () => {
+    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    try {
+      const { agent, conversation } = await place(world);
+      // A stage with two steps, and a task that waits for the first of them.
+      const { tasks } = await make(world, {
+        conversationId: conversation.id,
+        tasks: [
+          { title: "Stage", assignee: agent.id },
+          { title: "Step one", assignee: agent.id, under: 0 },
+          { title: "Step two", assignee: agent.id, under: 0 },
+          { title: "Waits", assignee: agent.id, after: [1] },
+        ],
+      });
+      const [stage, one, two, waits] = tasks;
+      await Promise.all(tasks.map((task) => page(world, task.id)));
+      /** Wait until the page of a task is sent again: what the client held is another object then. */
+      const sent = (id: string, before: unknown, what: string) =>
+        until(() => held(world, id) !== before, what);
+      const user = { kind: "user", agentId: null };
+
+      await update(world, one!.id, { status: "in_progress" });
+      await statusOf(world, stage!.id, "in_progress");
+
+      // The other step under way leaves the stage where it is, under way. Its page shows the
+      // step all the same, and is sent again for it (eta told of a parent only when its status
+      // moved).
+      const stagePage = held(world, stage!.id);
+      await update(world, two!.id, { status: "in_progress" });
+      await sent(stage!.id, stagePage, "the stage's page to be sent again");
+      expect(held(world, stage!.id)).toMatchObject({
+        status: "in_progress",
+        subtasks: { total: 2, done: 0 },
+        children: [
+          { taskId: one!.id, status: "in_progress" },
+          { taskId: two!.id, status: "in_progress" },
+        ],
+      });
+
+      // A step made under it is on the stage's page at once, and on the step's own page.
+      const withTwo = held(world, stage!.id);
+      const [three] = (
+        await make(world, {
+          parent: stage!.id,
+          tasks: [{ title: "Step three", assignee: agent.id }],
+        })
+      ).tasks;
+      expect(await page(world, three!.id)).toMatchObject({
+        parentId: stage!.id,
+        ancestors: [
+          { taskId: stage!.id, title: "Stage", status: "in_progress" },
+        ],
+      });
+      await sent(stage!.id, withTwo, "the stage's page to be sent again");
+      expect(held(world, stage!.id)).toMatchObject({
+        subtasks: { total: 3, done: 0 },
+        children: [
+          expect.objectContaining({ taskId: one!.id }),
+          expect.objectContaining({ taskId: two!.id }),
+          { taskId: three!.id, title: "Step three", status: "todo" },
+        ],
+      });
+
+      // What a task shows of the one it waits for is on its page again as that one moves: its
+      // title…
+      const waitsPage = held(world, waits!.id);
+      await update(world, one!.id, { title: "Renamed" });
+      await sent(
+        waits!.id,
+        waitsPage,
+        "the page of the task that waits to be sent again",
+      );
+      expect(held(world, waits!.id)).toMatchObject({
+        dependsOn: [{ taskId: one!.id, title: "Renamed" }],
+      });
+      // …and its status, which says where the edge stands.
+      const waitsKept = held(world, waits!.id);
+      await update(world, one!.id, { status: "in_review" });
+      await sent(
+        waits!.id,
+        waitsKept,
+        "the page of the task that waits to be sent again",
+      );
+      expect(held(world, waits!.id)).toMatchObject({
+        dependsOn: [
+          {
+            taskId: one!.id,
+            title: "Renamed",
+            status: "in_review",
+            state: "resolved",
+          },
+        ],
+        waitingOn: [],
+      });
+
+      // The other way round, what a step shows of its parent: the stage's new title is on the
+      // page of every step under it. The task that waits shows nothing of the stage, and is sent
+      // nothing.
+      const waitsHeld = held(world, waits!.id);
+      const onePage = held(world, one!.id);
+      const twoPage = held(world, two!.id);
+      await update(world, stage!.id, { title: "Renamed stage" });
+      await sent(one!.id, onePage, "the first step's page to be sent again");
+      await sent(two!.id, twoPage, "the second step's page to be sent again");
+      for (const step of [one!, two!, three!])
+        expect(held(world, step.id)?.ancestors?.at(-1)).toMatchObject({
+          taskId: stage!.id,
+          title: "Renamed stage",
+        });
+      expect(held(world, waits!.id)).toBe(waitsHeld);
+
+      // What a step shows of what its parent waits for, through the parent, is read again when
+      // the parent's edge goes.
+      await world.call("tasks", "addDependency", {
+        taskId: waits!.id,
+        dependsOn: two!.id,
+      });
+      const [under] = (
+        await make(world, {
+          parent: waits!.id,
+          tasks: [{ title: "Under it", assignee: agent.id }],
+        })
+      ).tasks;
+      await page(world, under!.id);
+      expect(held(world, under!.id)?.waitingOn).toEqual([
+        {
+          taskId: two!.id,
+          number: two!.number,
+          title: "Step two",
+          status: "in_progress",
+          state: "waiting",
+          via: waits!.number,
+        },
+      ]);
+      const underPage = held(world, under!.id);
+      await world.call("tasks", "removeDependency", {
+        taskId: waits!.id,
+        dependsOn: two!.id,
+      });
+      await sent(under!.id, underPage, "the step's page to be sent again");
+      expect(held(world, under!.id)?.waitingOn).toEqual([]);
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("makes a parent's status again from its subtasks when the host starts", async () => {
+    const before = await World.start({ runtimes: registryOf(CLAUDE) });
+    let stageId = "";
+    let stepId = "";
+    try {
+      const { agent, conversation } = await place(before);
+      const { tasks } = await make(before, {
+        conversationId: conversation.id,
+        tasks: [
+          { title: "Stage", assignee: agent.id },
+          { title: "Step", assignee: agent.id, under: 0 },
+        ],
+      });
+      stageId = tasks[0]!.id;
+      stepId = tasks[1]!.id;
+      await update(before, stepId, { status: "done" });
+      expect(before.host.product.tasks.board.detail(stageId)?.status).toBe(
+        "done",
+      );
+      // The last process died between the subtask's write and its parent's.
+      before.host.store.run(
+        "UPDATE task SET status = 'todo' WHERE id = ?",
+        stageId,
+      );
+    } finally {
+      // The directory stays: the next host keeps everything in it.
+      await before.halt();
+    }
+
+    const after = await World.start({
+      runtimes: registryOf(CLAUDE),
+      dataDir: before.dataDir,
+    });
+    try {
+      expect(
+        after.logs.filter((line) =>
+          line.includes(
+            "corrected the status of 1 parent task(s) from their subtasks",
+          ),
+        ).length,
+      ).toBe(1);
+      const stage = await page(after, stageId);
+      expect(stage.status).toBe("done");
+      expect(activity(after, stageId).at(-1)).toMatchObject({
+        kind: "status",
+        actor: { kind: "system", agentId: null },
+        data: { from: "todo", to: "done", reason: "recomputed" },
+      });
+      // The rest is as it was: the step is still under the stage, and still done.
+      expect(await page(after, stepId)).toMatchObject({
+        parentId: stageId,
+        status: "done",
+      });
+      // A number is never given out twice, not even across a restart.
+      const next = (
+        await make(after, {
+          conversationId: stage.conversationId!,
+          tasks: [
+            { title: "After the restart", assignee: stage.assigneeAgentId! },
+          ],
+        })
+      ).tasks[0]!;
+      expect(next.number).toBe(3);
+    } finally {
+      await after.stop();
+    }
+  });
+});

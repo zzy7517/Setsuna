@@ -1,6 +1,24 @@
 import { expect, open, test } from "nsh/test";
+import { PRODUCT } from "../src/product";
 
 const fixture = "./fixtures/task-thread.tsx";
+
+test("what the host wrote itself is the app's doing, said by its name", async () => {
+  const app = await open(fixture, {
+    width: 1440,
+    height: 2400,
+    locale: "en-US",
+  });
+  await app.waitUntil(() => app.texts().includes("Lax."));
+  const texts = app.texts();
+  // The blocked line is the host's own, and stands alone: so does its author's name.
+  expect(texts.join("\n")).toContain(
+    "was blocked: “Design the login flow” was cancelled",
+  );
+  expect(texts).toContain(PRODUCT);
+  // Not the client this one was lifted from.
+  expect(texts.some((text) => text.includes("Eta"))).toBe(false);
+});
 
 test("the user's own comments show, open, in the task panel's thread", async () => {
   const app = await open(fixture, {

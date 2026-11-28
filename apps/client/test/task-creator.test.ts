@@ -1,8 +1,10 @@
 import { expect, test } from "nsh/test";
 import { uiText } from "../src/i18n";
+import { PRODUCT } from "../src/product";
 import { actorLabel, ownerLine } from "../src/pages/tasks/creator";
 
 const user = { kind: "user" as const, agentId: null };
+const system = { kind: "system" as const, agentId: null };
 const ada = { kind: "agent" as const, agentId: "ada" };
 const known = (id: string | null | undefined) =>
   id === "ada" || id === "zed"
@@ -37,4 +39,15 @@ test("a deleted agent is named as deleted, never as me", () => {
   expect(
     ownerLine({ createdBy: gone, assigneeAgentId: null }, known),
   ).toContain(uiText("taskDeletedAgent"));
+});
+
+test("what the host wrote itself reads as the app's doing, by its own name", () => {
+  expect(actorLabel(system, known)).toBe(PRODUCT);
+  // Never as the user, never as whoever is looked up by the same (empty) id, and never as eta.
+  expect(actorLabel(system, known)).not.toBe(uiText("taskMe"));
+  expect(actorLabel(system, () => ({ name: "Ada" }))).toBe(PRODUCT);
+  expect(actorLabel(system, known)).not.toBe("Eta");
+  expect(ownerLine({ createdBy: system, assigneeAgentId: null }, known)).toBe(
+    uiText("taskCreatorValue", { name: PRODUCT }),
+  );
 });

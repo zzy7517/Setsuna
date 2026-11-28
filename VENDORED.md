@@ -42,8 +42,10 @@ At commit `08321658484692973656d3d18500a3b4f0497a10`. Its licence text is kept w
 
 What Setsuna took from eta is its **protocol and its client**: the wire a page speaks with a host,
 the shapes they exchange, and the nsh application that draws them. eta's server (its kernel, its
-agent loop, its storage, its tasks, Captain, plugins and providers) was not taken; the host here
-is written on Node and runs agents through oar.
+agent loop, its storage, Captain, plugins and providers) was not taken; the host here is written on
+Node and runs agents through oar. Its **task board** is the one part of the server that was ported,
+and only as far as the hand reaches: tasks are made, moved, linked, written to and put away, and
+nothing runs them yet.
 
 ### Copied without a change
 
@@ -73,11 +75,15 @@ named here is as it is in eta at the commit above.
 - `assets/Setsuna-Logo.svg` (new) and the icon `scripts/client-assets.mjs` writes from it; eta's
   `assets/Eta-Logo.{ico,png,svg}` were removed.
 - The word "Eta" as the name of the app in the user's hand, in the message catalogs:
-  `src/i18n/index.ts`, `src/i18n/messages/{chat,connection,onboarding,machines,updates}.ts`. What
-  names eta's own host software, its files and its services (`eta-host`, `~/.eta/…`, the token
-  plan, the gateway) is left as it was.
+  `src/i18n/index.ts`, `src/i18n/messages/{artifacts,chat,connection,onboarding,machines,updates}.ts`,
+  and where the client said it in code: `src/pages/tasks/{creator,activity}.tsx`, where what the
+  host writes on a task's timeline by itself (a status it gave a parent, an archive, a block) is
+  the app's doing, under its own name. What names eta's own host software, its files and its
+  services (`eta-host`, the daemon a machine installs, `~/.eta/…`, the token plan, the gateway) is
+  left as it was.
 - Tests that pin those words: `test/flatpak.test.tsx`, `test/sidebar-alignment.test.tsx`,
-  `test/host-update.test.tsx`, `test/machines-remove.test.tsx`, `test/member-inspect.test.tsx`.
+  `test/host-update.test.tsx`, `test/machines-remove.test.tsx`, `test/member-inspect.test.tsx`,
+  `test/task-creator.test.ts`, `test/task-thread.test.tsx`.
 
 **Ships no font.** eta's client is drawn in a face it ships: three `AKRDWGSCNFM-*.woff2` files
 (19 MB — Cascadia Code's Latin, Nerd Font's icons and Alibaba PuHuiTi's Chinese, merged). None of
@@ -98,7 +104,9 @@ files were most of what a page waited for before anything showed.
 **Shown only what the host serves.** A client that talks to an eta host still draws everything an
 eta host offers; against Setsuna's host, what the host does not have leaves no empty place.
 
-- `src/services/features.ts` (new): what the host serves, read from its `hello`.
+- `src/services/features.ts` (new): what the host serves, read from its `hello`. The inbox
+  ("Pending") and the artifacts follow their own calls (`inbox.*`, `artifacts.*`), not `tasks.*`:
+  a host may serve a task board that neither asks questions nor publishes files.
 - `src/navigation/{routes.ts,sidebar.tsx,tablet-rail.tsx,phone-tabs.tsx}`, `src/pages/more.tsx`,
   `src/app/workspace.tsx`: the sections (Captain, Tasks, Routines, Plugins) by feature.
 - `src/pages/chat/{conversation.tsx,conversation-panel.tsx,conversation-info.tsx,composer.tsx}`:
@@ -110,6 +118,12 @@ eta host offers; against Setsuna's host, what the host does not have leaves no e
   `src/pages/connection/{index.tsx,connection-errors.tsx,phone-form.tsx}` and
   `src/i18n/messages/connection.ts`: the host is called a host ("Connect to a host first."), and
   the first page's words are Setsuna's.
+
+**One sentence of the board's.** `src/i18n/messages/tasks.ts`: the empty board no longer says that
+an agent proposes a task in a conversation and gets to work once it is confirmed. On this host
+nothing proposes or runs tasks yet; it says to make one with “New task”, that a task needs
+somewhere to work (a conversation, or a parent task), and that every change to it is kept in its
+timeline.
 
 **Not changed, on purpose.** Each is a wire format or a stored key, and renaming one is a
 migration, not a find and replace:
@@ -153,6 +167,58 @@ file's header says what it took.
 - `src/machines.ts`, `src/product.ts` ← eta's views (`MachineView`, the product's op names), so a
   client lifted from eta needs no change to call them.
 - `src/http.ts` (a built web client on the port) was written for Setsuna.
+
+**The task board.** eta's board, by hand: each file's header says the same. Left out of all of it,
+until the runner is ported: the run of a task (the hooks a change calls, the refusal to archive a
+task with a run under way), the conversation's task cards and their drafts, attachments, Captain,
+and eta's several machines. Left out with them, since nothing calls them until the agents' tools
+are: `archived.ts` (what an agent is told of a task that was put away) and the board's `settle`
+(the undoing of the blocks the system made itself). They come back with the tools.
+
+- `src/settings.ts` ← the `SettingStore` of `apps/eta/src/settings/store.ts`: a key and a JSON
+  value, in the same `setting` table the recent places are kept in; and several settings kept as
+  one write (`transaction`), for the board's.
+- `src/migrations/0002-tasks.sql` ← the tables `task`, `task_activity` and `task_dependency` as
+  eta's migrations left them (`0009`, `0034`, `0039`, `0051`, `0052`, `0054`), without Captain's
+  two columns and without the table of runs.
+- `src/tasks/status.ts` ← `apps/eta/src/tasks/status.ts`, as it is but for one sentence on
+  `workable`: nothing acts on it until the runner is ported.
+- `src/tasks/graph.ts` ← `apps/eta/src/tasks/graph.ts`; a task's branch is
+  `setsuna/task-<number>`, where eta's is `eta/task-<number>`.
+- `src/tasks/store.ts` ← `apps/eta/src/tasks/store.ts`: the rows go through this host's `Store`
+  (`store.ts`), not bun:sqlite; Captain's columns are gone; a task's run status and run start are
+  null, since there are no runs; and what only a task card reads (`lastComment`) and writes
+  (`annotate`) went with the cards, as did `lastStatusEntry` and the board's `find`, which only
+  what is left out calls (the undoing of the system's own blocks, the agents' tools, the files).
+- `src/tasks/assignee.ts` ← `apps/eta/src/tasks/assignee.ts`, without the refusal that is
+  Captain's, reading the agents and the conversations through this host's classes.
+- `src/tasks/archiver.ts` ← `apps/eta/src/tasks/archiver.ts`: the settings are kept through
+  `src/settings.ts`; the look at startup and the hourly one can be left off for a test, which then
+  hands in the time to read (`timer`, `now`, as `product.ts` and the tests' `World` pass them);
+  and the four writes that keep the settings are one transaction (eta writes them one by one). A
+  change of the settings puts away what is due under the new one at once, as in eta.
+- `src/tasks/board.ts` ← `apps/eta/src/tasks/board.ts`, without what is left out above: the
+  runner's hooks (`attach`, `start`, `stop`, `release`, `withdraw`, `pump`, `deliver`),
+  `blockOnCancelled`, `runEvent`, `settle`, `runningIfArchived`, `setWorktree` (a run makes the
+  worktree) and the runs a detail lists (`runs` is empty); the cards' `create`, which only an
+  agent's tool calls, the drafts (`draft`, `confirmDraft`, `discardDraft`, `settleExpiredDrafts`)
+  and the cards' refresh (`#adopted`); the attachments' hooks (`imagesUnseen`, `artifactPublished`,
+  `artifactsChanged`). Three of Setsuna's own: a comment sent with files is refused ("this host
+  takes no files with a comment") rather than kept without them; the news of a change waits until
+  the outermost write is in, so nobody is told of a change that was rolled back (eta tells from
+  inside its nested transactions); and after a write, every task whose page reads the changed one
+  is told of it, whether or not its own status moved (`#readersOf`), where eta tells of a parent
+  only when its status moved, so a parent's page that was open grew stale as its subtasks moved.
+- `src/tasks/index.ts` ← `apps/eta/src/tasks/plugin.ts` and the `workspaceChooser` of
+  `apps/eta/src/tasks/workspace.ts`: no cordis, so it is a class that registers on `wire.ts`
+  (`Tasks`, made by `product.ts`); the actions of what is not here are not registered
+  (`interrupt`, `rerun`, `usage`, `confirmDraft`, `discardDraft`, `attach`, `unattach`,
+  `attachment`); whether a project is a git repository is asked of the git the host was given
+  (`ProductDeps.git`, the one its clones run with; the machine's `git` unless a test says another)
+  in a child process, not over a transport; and of the `workspaceChooser` only the half a user's
+  task meets is here. A user's task is never refused its workspace, as in eta: what the call asks
+  for is kept as said. The chooser's refusal of a worktree where there is no repository meets only
+  an agent's proposal, and comes back with the agents' tools.
 
 ### Ported to Node
 

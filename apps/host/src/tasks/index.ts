@@ -1,0 +1,448 @@
+/*
+ * The task board on the wire. Ported from eta's tasks plugin (`apps/eta/src/tasks/plugin.ts`) and
+ * its `workspaceChooser` (`apps/eta/src/tasks/workspace.ts`), 0xfe-project/eta at the commit in
+ * VENDORED.md, under the MIT license.
+ *
+ * `tasks` is eager, the whole board as one list; every task is a target of its own (`tasks.<id>`)
+ * with its detail and its activity, made when the task is and taken away when it is deleted. What
+ * the actions do is the board's (`board.ts`); this file reads the arguments and publishes. Every
+ * action here is the user's.
+ *
+ * Changed from eta: no cordis, so it is a class that registers (`register()`), on this host's
+ * `wire.ts`; the actions of what this host does not have are not registered: runs (`interrupt`,
+ * `rerun`, `usage`), drafts (`confirmDraft`, `discardDraft`) and files with a comment (`attach`,
+ * `unattach`, `attachment`: a comment sent with files is refused); whether a project is a git
+ * repository is asked of the host's git in a child process, not over eta's transport; and of
+ * `workspaceChooser` only the half a user's task meets is here, the choice it makes when nothing
+ * was asked for. Its refusal of a worktree where there is no repository meets only an agent's
+ * proposal in eta, and comes back with the agents' tools: a user's task is never refused its
+ * workspace, here as in eta.
+ */
+import type {
+  TaskActor,
+  TaskArchivedFilter,
+  TaskResults,
+  TaskWorkspaceMode,
+} from "@eta/client-contracts";
+import { TASK_ARCHIVED_FILTERS } from "@eta/client-contracts";
+import { execFile } from "node:child_process";
+import { constants } from "node:fs";
+import { access } from "node:fs/promises";
+import { promisify } from "node:util";
+import type { Agents } from "../agents";
+import type { Conversations } from "../conversations/store";
+import type { Wire } from "../pipe/wire-service";
+import type { Projects } from "../projects";
+import type { Settings } from "../settings";
+import type { Store } from "../store";
+import { Args, op, publish } from "../wire";
+import {
+  TaskBoard,
+  type DependencyInput,
+  type FieldsInput,
+  type NewTaskInput,
+} from "./board";
+import { boardSettings, saveBoardSettings, TaskArchiver } from "./archiver";
+import { TaskStore } from "./store";
+
+const run = promisify(execFile);
+
+const USER: TaskActor = { kind: "user", agentId: null };
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** How long git has to say whether a directory is in a work tree. */
+const ASK_MS = 15_000;
+
+/** The git program the host runs, where nothing says otherwise. */
+const GIT = "git";
+
+/**
+ * Whether a directory is inside a git work tree. A directory that is not there, or cannot be
+ * entered, is not in one (eta's shell says the same when its `cd` fails). A machine that cannot
+ * be asked (no git, no answer in time) says so; a git that says no is a directory that is not in
+ * one.
+ */
+async function isRepository(path: string, git = GIT): Promise<boolean> {
+  try {
+    await access(path, constants.X_OK);
+  } catch {
+    return false;
+  }
+  try {
+    await run(git, ["rev-parse", "--is-inside-work-tree"], {
+      cwd: path,
+      timeout: ASK_MS,
+    });
+  } catch (error) {
+    // A code that is not a number is a process that did not start (there is no git) or one that
+    // was killed (the time ran out). A number is git's own answer, and it is no.
+    const code = (error as { code?: unknown }).code;
+    if (typeof code !== "number") throw new Error("the machine did not answer");
+    return false;
+  }
+  return true;
+}
+
+/** `archived` as a call sends it: absent is the board without the archived tasks. */
+function archivedFilterOf(value: unknown): TaskArchivedFilter | undefined {
+  if (value === undefined) return undefined;
+  if (!(TASK_ARCHIVED_FILTERS as readonly unknown[]).includes(value))
+    throw new TypeError(
+      `tasks.list: archived is ${TASK_ARCHIVED_FILTERS.join(" or ")}`,
+    );
+  return value as TaskArchivedFilter;
+}
+
+/** The fields a call may carry, as strings: the board says which are valid. */
+function fieldsOf(args: Args): FieldsInput {
+  return {
+    title: args.optionalString("title"),
+    description: args.optionalString("description"),
+    status: args.optionalString("status"),
+  };
+}
+
+/** A string of `tasks.create`: `tasks.create: <what> must be a string`. */
+function stringOf(value: unknown, what: string): string {
+  if (typeof value !== "string")
+    throw new TypeError(`tasks.create: ${what} must be a string`);
+  return value;
+}
+
+/** `create`'s `tasks`: what each one is, as the board reads it (`NewTaskInput`). */
+function newTasksOf(args: Args): NewTaskInput[] {
+  const raw = args.raw("tasks");
+  if (!Array.isArray(raw) || raw.length === 0)
+    throw new TypeError("tasks.create: tasks must be a list of at least one");
+  return raw.map((entry, i) => {
+    if (!isObject(entry))
+      throw new TypeError(`tasks.create: tasks[${i}] must be an object`);
+    const one = new Args({
+      op: "call",
+      target: "tasks",
+      action: "create",
+      args: entry,
+    });
+    const dependsOn = entry.dependsOn ?? [];
+    if (!Array.isArray(dependsOn))
+      throw new TypeError(`tasks.create: tasks[${i}].dependsOn must be a list`);
+    return {
+      title: one.string("title"),
+      description: one.optionalString("description"),
+      assignee: one.string("assignee"),
+      dependsOn: dependsOn.map((edge, j): DependencyInput => {
+        if (!isObject(edge) || typeof edge.task !== "string")
+          throw new TypeError(
+            `tasks.create: tasks[${i}].dependsOn[${j}] needs a task`,
+          );
+        return { task: edge.task, requireDone: edge.requireDone === true };
+      }),
+      after: indexesOf(entry.after, `tasks[${i}].after`),
+      under: one.optionalInteger("under"),
+      base:
+        entry.base === undefined || entry.base === null
+          ? undefined
+          : stringOf(entry.base, `tasks[${i}].base`),
+    };
+  });
+}
+
+/** A list of batch indexes; absent is none. */
+function indexesOf(value: unknown, what: string): number[] | undefined {
+  if (value === undefined) return undefined;
+  if (
+    !Array.isArray(value) ||
+    !value.every((n) => typeof n === "number" && Number.isInteger(n))
+  )
+    throw new TypeError(`tasks.create: ${what} must be a list of integers`);
+  return value as number[];
+}
+
+export interface TasksDeps {
+  store: Store;
+  wire: Wire;
+  agents: Agents;
+  projects: Pick<Projects, "get">;
+  conversations: Pick<Conversations, "get" | "participants">;
+  settings: Settings;
+  warn: (message: string) => void;
+  /** The git program the board asks whether a directory is in a work tree. */
+  git?: string | undefined;
+  /** Whether a directory is inside a git work tree; the machine's git is asked unless a test answers. */
+  isRepository?: ((path: string) => Promise<boolean>) | undefined;
+  /** False leaves the archiver's looks off, at startup and hourly; a change of the settings is then what makes it look. */
+  timer?: boolean | undefined;
+  /** The time the archiver reads; the machine's unless a test sets it. */
+  now?: (() => number) | undefined;
+}
+
+export class Tasks {
+  readonly board: TaskBoard;
+  readonly #deps: TasksDeps;
+  readonly #isRepository: (path: string) => Promise<boolean>;
+  readonly #archiver: TaskArchiver;
+
+  constructor(deps: TasksDeps) {
+    this.#deps = deps;
+    const git = deps.git ?? GIT;
+    this.#isRepository =
+      deps.isRepository ?? ((path) => isRepository(path, git));
+    this.board = new TaskBoard({
+      store: deps.store,
+      tasks: new TaskStore(deps.store),
+      conversations: deps.conversations,
+      agents: deps.agents,
+    });
+    this.#archiver = new TaskArchiver({
+      board: this.board,
+      settings: deps.settings,
+      ...(deps.timer === undefined ? {} : { timer: deps.timer }),
+      ...(deps.now === undefined ? {} : { now: deps.now }),
+      warn: deps.warn,
+    });
+  }
+
+  /**
+   * Where a task made in a conversation works when its call did not say: a worktree for a project
+   * that is a git repository, the directory itself for one that is not (eta's `workspaceChooser`
+   * asked for nothing). A machine that cannot be asked (there is no git here, where eta's is away)
+   * does not keep a task from being made: the worktree is chosen, and a run would say what is
+   * wrong.
+   *
+   * The worktree itself is made by a run, and tasks do not run here yet.
+   */
+  async workspaceFor(conversationId: string): Promise<TaskWorkspaceMode> {
+    const conversation = this.#deps.conversations.get(conversationId);
+    const project =
+      conversation === undefined
+        ? undefined
+        : this.#deps.projects.get(conversation.projectId);
+    if (project === undefined)
+      throw new Error("this conversation's project is gone");
+    let git: boolean | undefined;
+    try {
+      git = await this.#isRepository(project.path);
+    } catch {
+      git = undefined;
+    }
+    return git === false ? "local" : "worktree";
+  }
+
+  /**
+   * Show the board and answer its actions. What it returns takes both away, and stops the
+   * archiver.
+   */
+  register(): () => void {
+    const { wire } = this.#deps;
+    const board = this.board;
+    // A parent's status is a copy of what its subtasks make: one the last process left stale is
+    // made again now, before anything is shown.
+    const corrected = board.reconcile();
+    if (corrected.length > 0)
+      this.#deps.warn(
+        `[tasks] corrected the status of ${corrected.length} parent task(s) from their subtasks`,
+      );
+    // Done and cancelled tasks left quiet are put away, now and every hour.
+    this.#archiver.start();
+
+    /** A task's page, from its creation (or the startup) until it is deleted. */
+    const shown = new Map<string, () => void>();
+    const show = (id: string): void => {
+      if (shown.has(id)) return;
+      shown.set(
+        id,
+        publish(wire, `tasks.${id}`, {
+          task: () => board.detail(id)!,
+          activity: () => board.activity(id),
+        }),
+      );
+    };
+    // Every task has its page, archived or not.
+    for (const task of board.list({ archived: "include" })) show(task.id);
+
+    const offs = [
+      publish(
+        wire,
+        "tasks",
+        {
+          list: () => board.list(),
+          archived: () => board.list({ archived: "only" }),
+          settings: () => boardSettings(this.#deps.settings),
+        },
+        { eager: true },
+      ),
+      board.onChange(({ taskId, kind }) => {
+        if (kind === "created") show(taskId);
+        if (kind === "removed") {
+          shown.get(taskId)?.();
+          shown.delete(taskId);
+        }
+        wire.pushNow("tasks");
+        if (kind !== "removed") wire.pushNow(`tasks.${taskId}`);
+      }),
+      () => {
+        for (const off of shown.values()) off();
+        shown.clear();
+      },
+
+      op(
+        wire,
+        "tasks",
+        "create",
+        async (args): Promise<TaskResults["create"]> => {
+          const tasks = newTasksOf(args);
+          const parent = args.optionalString("parent");
+          const conversationId = args.optionalString("conversationId");
+          const asked = args.optionalString("workspace");
+          if (asked !== undefined && asked !== "local" && asked !== "worktree")
+            throw new TypeError("tasks.create: workspace is local or worktree");
+          // With no parent to take it from, the conversation's project says whether there is a
+          // repository to work in. What the call asks for is kept as said, as in eta: only an
+          // agent's proposal is refused a worktree where there is no repository.
+          const workspace =
+            asked ??
+            (parent === undefined && conversationId !== undefined
+              ? await this.workspaceFor(conversationId)
+              : undefined);
+          return {
+            tasks: board.make(
+              {
+                tasks,
+                parent,
+                conversationId,
+                status: args.optionalString("status"),
+                workspace,
+              },
+              USER,
+            ),
+          };
+        },
+      ),
+
+      op(wire, "tasks", "update", (args): TaskResults["update"] => ({
+        task: board.update(args.string("taskId"), fieldsOf(args), USER),
+      })),
+
+      op(wire, "tasks", "comment", (args): TaskResults["comment"] =>
+        board.comment(
+          args.string("taskId"),
+          args.optionalString("body") ?? "",
+          USER,
+          {
+            clientId: args.optionalString("clientId"),
+            mentions: args.strings("mentions"),
+            attachments: args.strings("attachments"),
+          },
+        ),
+      ),
+
+      op(wire, "tasks", "delete", (args): TaskResults["delete"] => {
+        const taskId = args.string("taskId");
+        board.remove(taskId);
+        return { taskId };
+      }),
+
+      op(wire, "tasks", "link", (args): TaskResults["link"] => {
+        const conversationId = args.nullableString("conversationId");
+        if (conversationId === undefined)
+          throw new Error("tasks.link needs conversationId (or null)");
+        return {
+          task: board.link(args.string("taskId"), conversationId, USER),
+        };
+      }),
+
+      op(wire, "tasks", "setParent", (args): TaskResults["setParent"] => {
+        const parent = args.nullableString("parent");
+        if (parent === undefined)
+          throw new Error("tasks.setParent needs parent (or null)");
+        return { task: board.setParent(args.string("taskId"), parent, USER) };
+      }),
+
+      op(wire, "tasks", "list", (args): TaskResults["list"] => ({
+        tasks: board.list({ archived: archivedFilterOf(args.raw("archived")) }),
+      })),
+
+      // A task with a run under way is refused unless `stopRuns` is set, which stops them first:
+      // there are no runs here yet.
+      op(wire, "tasks", "archive", (args): TaskResults["archive"] => ({
+        task: board.archive(args.string("taskId"), USER),
+      })),
+
+      op(wire, "tasks", "unarchive", (args): TaskResults["unarchive"] => {
+        const one = args.optionalString("taskId");
+        const ids = [
+          ...(one === undefined ? [] : [one]),
+          ...args.strings("taskIds"),
+        ];
+        if (ids.length === 0)
+          throw new Error("tasks.unarchive needs taskId or taskIds");
+        return { tasks: board.unarchive(ids, USER) };
+      }),
+
+      op(
+        wire,
+        "tasks",
+        "addDependency",
+        (args): TaskResults["addDependency"] => ({
+          task: board.addDependency(
+            args.string("taskId"),
+            args.string("dependsOn"),
+            { requireDone: args.optionalBoolean("requireDone") },
+            USER,
+          ),
+        }),
+      ),
+
+      op(
+        wire,
+        "tasks",
+        "removeDependency",
+        (args): TaskResults["removeDependency"] => ({
+          task: board.removeDependency(
+            args.string("taskId"),
+            args.string("dependsOn"),
+            USER,
+          ),
+        }),
+      ),
+
+      op(wire, "tasks", "setSettings", (args): TaskResults["setSettings"] => {
+        const settings = saveBoardSettings(this.#deps.settings, {
+          archiveAfterDays: args.raw("archiveAfterDays"),
+          reactToResults: args.raw("reactToResults"),
+          autoAnswerAsks: args.raw("autoAnswerAsks"),
+          draftTimeout: args.raw("draftTimeout"),
+        });
+        wire.pushNow("tasks");
+        // What is due under the new setting is put away now, not at the next hour, as eta's
+        // `settingsChanged` has it: the archive says so itself on the board and on each timeline.
+        this.#archiver.sweep();
+        return { settings };
+      }),
+
+      op(
+        wire,
+        "tasks",
+        "workspaceFor",
+        async (args): Promise<TaskResults["workspaceFor"]> => {
+          const parent = args.optionalString("parent");
+          if (parent !== undefined && parent.trim() !== "")
+            return { mode: board.workspaceOf(parent) };
+          const conversationId = args.optionalString("conversationId");
+          if (conversationId === undefined)
+            throw new TypeError(
+              "tasks.workspaceFor needs a parent or a conversationId",
+            );
+          return { mode: await this.workspaceFor(conversationId) };
+        },
+      ),
+    ];
+
+    return () => {
+      this.#archiver.stop();
+      for (const off of offs.reverse()) off();
+    };
+  }
+}

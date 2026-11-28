@@ -1,15 +1,15 @@
 /*
  * The product on the wire: what a client lifted from eta can ask for and watch.
  *
- * Four lists (`agents`, `machines`, `projects`, `conversations`) are sent to a client with its
- * `hello`, and every conversation and session is a target of its own. A module registers what its
- * target can be asked to do and what it shows, and says when its state moved; which sections
- * really changed, and when they go out, is the pipe's (`pipe/`).
+ * The lists (`agents`, `machines`, `projects`, `conversations`, and the task board as `tasks`)
+ * are sent to a client with its `hello`, and every conversation, session and task is a target of
+ * its own. A module registers what its target can be asked to do and what it shows, and says when
+ * its state moved; which sections really changed, and when they go out, is the pipe's (`pipe/`).
  *
  * The vocabulary is the clients' (`@eta/client-contracts`): every action here is one the client
  * already calls. What this host does not have, it does not register, and the client leaves the
- * place for it empty: plugins, routines, tasks, Captain, providers, and everything of eta's own
- * agent loop. (Those are later phases: the board and the tasks.)
+ * place for it empty: plugins, routines, Captain, providers, and everything of eta's own agent
+ * loop. The task board is here (`tasks/`), read and moved by hand; its tasks do not run yet.
  */
 import type {
   AgentFields,
@@ -29,7 +29,9 @@ import { Places } from "./places";
 import type { Projects } from "./projects";
 import type { Runtimes } from "./runtimes";
 import type { SessionRecord, Sessions } from "./sessions";
+import { Settings } from "./settings";
 import type { Store } from "./store";
+import { Tasks } from "./tasks";
 import { op, publish, Refusal } from "./wire";
 import type { Wire } from "./pipe/wire-service";
 
@@ -45,14 +47,21 @@ export interface ProductDeps {
   warn: (message: string) => void;
   home: string;
   os: string;
-  /** The git program clones run; a test hands in a scripted one. */
+  /** The git program clones and the task board's question run; a test hands in a scripted one. */
   git?: string;
+  /** Whether a directory is inside a git work tree; a test answers for the machine. */
+  isRepository?: ((path: string) => Promise<boolean>) | undefined;
+  /** The task board's archiver: `false` leaves its hourly look off, `now` is the time it reads. */
+  timer?: boolean | undefined;
+  now?: (() => number) | undefined;
 }
 
 export interface Product {
   engine: Engine;
   views: Views;
   places: Places;
+  /** The task board: what a client reads and moves by hand. */
+  tasks: Tasks;
   /** End the replies a process that went away left in flight, and say so where they were. */
   recover(): void;
   dispose(): void;
@@ -134,6 +143,22 @@ export function registerProduct(deps: ProductDeps): Product {
     os: deps.os,
     warn: deps.warn,
     ...(deps.git === undefined ? {} : { git: deps.git }),
+  });
+
+  const tasks = new Tasks({
+    store,
+    wire,
+    agents,
+    projects,
+    conversations: engine.conversations,
+    settings: new Settings(store),
+    warn: deps.warn,
+    ...(deps.git === undefined ? {} : { git: deps.git }),
+    ...(deps.isRepository === undefined
+      ? {}
+      : { isRepository: deps.isRepository }),
+    ...(deps.timer === undefined ? {} : { timer: deps.timer }),
+    ...(deps.now === undefined ? {} : { now: deps.now }),
   });
 
   const agentViews = () => {
@@ -474,12 +499,13 @@ export function registerProduct(deps: ProductDeps): Product {
     ),
   );
 
-  offs.push(places.register());
+  offs.push(places.register(), tasks.register());
 
   return {
     engine,
     views,
     places,
+    tasks,
     recover(): void {
       const touched = engine.timeline.failInterrupted(RESTART_TEXT);
       if (touched.length > 0) moved(touched);

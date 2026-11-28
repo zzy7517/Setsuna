@@ -1,0 +1,1108 @@
+/*
+ * Ported from eta (`apps/eta/src/tasks/board.ts`), 0xfe-project/eta at the commit in VENDORED.md,
+ * under the MIT license.
+ *
+ * Changed:
+ * - Tasks do not run on this host yet, so what the runner answers is left out until the runner is
+ *   ported with them: the hooks a change calls (`start`, `stop`, `release`, `withdraw`, `pump`,
+ *   `deliver`), `blockOnCancelled`, `runEvent` and `settle` (the undoing of the blocks the system
+ *   made itself, which nothing makes until then), which the runner asks, the refusal to archive a
+ *   task with a run under way, the runs a detail lists (`runs` is empty), and `find`, which only
+ *   what is left out calls.
+ * - What belongs to a conversation's task cards is left out with the cards (`cards.ts`): the draft
+ *   an agent proposes and the user confirms, and the refreshing of cards in the same write as the
+ *   change. So is `create`, which only an agent's tool calls: a user's tasks come from `make`.
+ * - What belongs to Captain and to eta's several machines is left out: this host has neither.
+ * - There are no attachments: a comment sent with files is refused, not kept without them.
+ * - The rows are written through this host's `Store`, and the news of a change waits until the
+ *   write it was made in is in (`#announce`): nobody is told of a change that is rolled back.
+ * - After a write, every task whose page reads the changed one is told of it, whether or not its
+ *   own status moved (`#readersOf`). eta tells of a parent only when its status moved, so a
+ *   parent's page that was open grew stale as its subtasks moved, and so did the page of a task
+ *   whose dependency was retitled. An announcement that changes nothing sends no frame.
+ */
+import type {
+  BoardTaskDetail,
+  BoardTaskStatus,
+  BoardTaskView,
+  TaskActivityView,
+  TaskActor,
+  TaskArchivedFilter,
+  TaskDependencyView,
+  TaskRefView,
+  TaskWaitView,
+  TaskWorkspaceMode,
+} from "@eta/client-contracts";
+import type { Agents } from "../agents";
+import type { Conversations } from "../conversations/store";
+import type { Store } from "../store";
+import { TASK_STATUSES } from "@eta/client-contracts";
+import { assigneeScopeFor, resolveAssignee } from "./assignee";
+import { nameOf, TaskGraph } from "./graph";
+import type { GraphEdge, GraphTask } from "./graph";
+import { finished } from "./status";
+import type { TaskRecord, TaskStore } from "./store";
+
+/** A dependency as a caller names it: the task (`#N` or id), and whether only done resolves it. */
+export interface DependencyInput {
+  task: string;
+  requireDone?: boolean | undefined;
+}
+
+/** One task of a batch the user makes (`TaskBoard.make`). */
+export interface NewTaskInput {
+  title: string;
+  description?: string | undefined;
+  /** Who executes it: an agent's name or id. */
+  assignee: string;
+  dependsOn?: readonly DependencyInput[] | undefined;
+  /** Earlier tasks of the batch it waits for, by index. */
+  after?: readonly number[] | undefined;
+  /** An earlier task of the batch it is a subtask of, by index; else the batch's parent. */
+  under?: number | undefined;
+  /** Where its worktree starts (`#N`, a branch or a commit; empty is HEAD); absent is derived. */
+  base?: string | undefined;
+}
+
+/** What the system writes on a parent's status it found stale and made again (`reconcile`). */
+const RECOMPUTED = "recomputed";
+
+const SYSTEM: TaskActor = { kind: "system", agentId: null };
+
+/** Something a viewer of the board may want to read again. */
+export interface BoardChange {
+  taskId: string;
+  kind: "created" | "changed" | "removed";
+}
+
+/** The fields of a task as a caller sends them; anything that came off the wire is a `string`. */
+export interface FieldsInput {
+  title?: string | undefined;
+  description?: string | undefined;
+  status?: string | undefined;
+}
+
+/** The same fields once they have been checked. */
+interface Fields {
+  title?: string;
+  description?: string;
+  status?: BoardTaskStatus;
+}
+
+export interface TaskBoardDeps {
+  /** The transaction the rows are written in: a task and the activity it leaves are one write. */
+  store: Pick<Store, "transaction">;
+  tasks: TaskStore;
+  conversations: Pick<Conversations, "get" | "participants">;
+  /** Who an assignee is: the caller names it, the task keeps the agent's id. */
+  agents: Pick<Agents, "get" | "list">;
+}
+
+/** A task as the graph needs it. */
+const graphTaskOf = (task: TaskRecord): GraphTask => ({
+  id: task.id,
+  number: task.number,
+  title: task.title,
+  status: task.status,
+  projectId: task.projectId,
+  workspaceMode: task.workspaceMode,
+  parentId: task.parentId,
+});
+
+/** Another task, as one names it. */
+const refOf = (task: GraphTask): TaskRefView => ({
+  taskId: task.id,
+  number: task.number,
+  title: task.title,
+  status: task.status,
+});
+
+/** What the task's work still waits for, its parents' edges included. */
+const waitingOnOf = (graph: TaskGraph, id: string): TaskWaitView[] =>
+  graph.heldBy(id).flatMap((edge) => {
+    const state = graph.stateOf(edge);
+    if (state === "resolved") return [];
+    const owner = graph.task(edge.taskId)!;
+    return [
+      {
+        ...refOf(graph.task(edge.dependsOnId)!),
+        state,
+        via: edge.inherited ? owner.number : null,
+      },
+    ];
+  });
+
+/** Its subtasks, counted without the cancelled ones; null for a task that has none. */
+const subtasksOf = (
+  graph: TaskGraph,
+  id: string,
+): { total: number; done: number } | null => {
+  const children = graph.childrenOf(id);
+  if (children.length === 0) return null;
+  const live = children.filter((child) => child.status !== "cancelled");
+  return {
+    total: live.length,
+    done: live.filter((child) => child.status === "done").length,
+  };
+};
+
+/** One end of an edge, as the task at the other end reads it. */
+const endOf = (
+  graph: TaskGraph,
+  edge: GraphEdge,
+  other: string,
+): TaskDependencyView => {
+  const task = graph.task(other)!;
+  return {
+    taskId: task.id,
+    number: task.number,
+    title: task.title,
+    status: task.status,
+    requireDone: edge.requireDone,
+    state: graph.stateOf(edge),
+  };
+};
+
+/** What the task waits for, each edge with where it stands. */
+const dependsOnOf = (graph: TaskGraph, id: string): TaskDependencyView[] =>
+  graph.dependenciesOf(id).map((edge) => endOf(graph, edge, edge.dependsOnId));
+
+/** A task as the board lists it: without what only its own page shows. */
+const viewOf = (task: TaskRecord, graph: TaskGraph): BoardTaskView => ({
+  id: task.id,
+  number: task.number,
+  title: task.title,
+  status: task.status,
+  createdBy: task.createdBy,
+  assigneeAgentId: task.assigneeAgentId,
+  conversationId: task.conversationId,
+  workspaceMode: task.workspaceMode,
+  runStatus: task.runStatus,
+  runStartedAt: task.runStartedAt,
+  dependsOn: dependsOnOf(graph, task.id),
+  waitingOn: waitingOnOf(graph, task.id),
+  parentId: task.parentId,
+  subtasks: subtasksOf(graph, task.id),
+  comments: task.comments,
+  createdAt: task.createdAt,
+  updatedAt: task.updatedAt,
+  archivedAt: task.archivedAt ?? null,
+  archivedBy: task.archivedBy ?? null,
+});
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * The task board: what can be done to tasks, whoever asks.
+ *
+ * What an operation owes does not depend on who asks: the fields are checked, the change and the
+ * activity it leaves are one write, and then the people looking are told, the board itself and
+ * every task that reads the changed one again. That is all this class is; the rows are `store.ts`,
+ * and what the graph of dependencies means is `graph.ts`, which the board asks and never
+ * second-guesses.
+ */
+export class TaskBoard {
+  readonly #deps: TaskBoardDeps;
+  readonly #listeners = new Set<(change: BoardChange) => void>();
+  /** Writes inside writes: the news of a change waits for the outermost one to be in. */
+  #writing = 0;
+  readonly #news: BoardChange[] = [];
+
+  constructor(deps: TaskBoardDeps) {
+    this.#deps = deps;
+  }
+
+  /** Be told of every change to the board, once the write that made it is in, until the returned function is called. */
+  onChange(listener: (change: BoardChange) => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  /* ---------------------------------------------------------------- reads */
+
+  /**
+   * The board's tasks, the one touched last first: without the archived ones, unless `archived`
+   * asks for them (`only`: those alone, the one archived last first). The graph every view is
+   * read against is always the whole board, so a parent's progress and a dependency count an
+   * archived task like any other.
+   */
+  list(
+    options: { archived?: TaskArchivedFilter | undefined } = {},
+  ): BoardTaskView[] {
+    const tasks = this.#deps.tasks.list();
+    const graph = this.#graphOf(tasks);
+    const archived = (task: TaskRecord): boolean =>
+      task.archivedAt !== null && task.archivedAt !== undefined;
+    const chosen =
+      options.archived === "include"
+        ? tasks
+        : options.archived === "only"
+          ? tasks
+              .filter(archived)
+              .sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0))
+          : tasks.filter((task) => !archived(task));
+    return chosen.map((task) => viewOf(task, graph));
+  }
+
+  /** The graph as it is now, to ask (`graph.ts`). */
+  graph(): TaskGraph {
+    return this.#graphOf(this.#deps.tasks.list());
+  }
+
+  /**
+   * Where a task's worktree starts: the base it was given, or else what its one dependency makes
+   * it (`TaskGraph.derivedBase`), worked out now and not when the task was made. `why` says, for
+   * a run's error, where a derived base came from.
+   */
+  baseFor(task: TaskRecord): { base: string | null; why?: string } {
+    if (task.baseBranch !== null) return { base: task.baseBranch };
+    const derived = this.graph().derivedBase(task.id);
+    if (derived.kind !== "branch") return { base: null };
+    return {
+      base: derived.branch,
+      why: `it starts at ${derived.branch}, the branch of ${nameOf(derived.task)}, the one task it depends on, which is not done`,
+    };
+  }
+
+  detail(id: string): BoardTaskDetail | undefined {
+    const task = this.#deps.tasks.get(id);
+    return task === undefined ? undefined : this.#detailOf(task);
+  }
+
+  activity(id: string): TaskActivityView[] {
+    return this.#deps.tasks.activity(id);
+  }
+
+  /** The workspace a task's new subtasks get: its own (`make` with this parent). */
+  workspaceOf(task: string): TaskWorkspaceMode {
+    return this.#named(task).workspaceMode;
+  }
+
+  /* ---------------------------------------------------------------- changes */
+
+  /**
+   * The user makes tasks from the page: one, or several at once (a piece of work split into
+   * subtasks). Pressing "Create" in the form is the user's confirmation, so nothing else may come
+   * this way.
+   *
+   * Every task has an executor (an agent that exists). It works in its parent's project, else the
+   * conversation's; it is discussed in the conversation given, else its parent's. A task of the
+   * batch waits for the tasks it names (`dependsOn`) and for the earlier tasks of the batch it
+   * points at (`after`, their indexes); it is under the task named `parent`, or under an earlier
+   * task of the batch (`under`). The graph checks every edge and parent as it is written, and the
+   * whole batch is one write: a refused edge leaves nothing behind.
+   */
+  make(
+    input: {
+      tasks: readonly NewTaskInput[];
+      /** The task the batch goes under (`#N` or id). */
+      parent?: string | undefined;
+      conversationId?: string | undefined;
+      /** Start once what they wait for is there, or keep them in the backlog. */
+      status?: string | undefined;
+      /** Where they work; absent is the parent's, else what `workspaceFor` chose for the conversation. */
+      workspace?: TaskWorkspaceMode | undefined;
+    },
+    actor: TaskActor,
+  ): BoardTaskDetail[] {
+    if (actor.kind !== "user")
+      throw new Error(
+        "only the user makes tasks this way; an agent drafts one for the user to confirm",
+      );
+    if (input.tasks.length === 0) throw new Error("nothing to make");
+    const { status } = this.#fieldsOf({ status: input.status ?? "todo" });
+    if (status !== "todo" && status !== "backlog")
+      throw new Error(`a new task starts in todo or backlog, not ${status}`);
+    const parent =
+      input.parent === undefined || input.parent.trim() === ""
+        ? undefined
+        : this.#named(input.parent);
+    const conversationId =
+      this.#conversation(input.conversationId) ??
+      parent?.conversationId ??
+      parent?.originConversationId ??
+      undefined;
+    const projectId =
+      parent?.projectId ??
+      (conversationId === undefined
+        ? undefined
+        : this.#deps.conversations.get(conversationId)?.projectId);
+    if (projectId === undefined || projectId === null)
+      throw new Error(
+        "a task needs a project to work in: give it a parent, or a conversation in a project",
+      );
+    const workspace = input.workspace ?? parent?.workspaceMode ?? "local";
+    const scope = assigneeScopeFor(conversationId, this.#deps.conversations);
+    // Everything named is checked before anything is written.
+    const planned = input.tasks.map((entry, index) => {
+      const { title, description } = this.#fieldsOf(entry);
+      if (title === undefined)
+        throw new Error(`task ${index + 1} needs a title`);
+      const assigneeAgent = resolveAssignee(
+        entry.assignee,
+        this.#deps.agents,
+        scope,
+      );
+      if (assigneeAgent === undefined)
+        throw new Error(`task ${index + 1} needs an executor`);
+      for (const at of [
+        ...(entry.after ?? []),
+        ...(entry.under === undefined ? [] : [entry.under]),
+      ])
+        if (!Number.isInteger(at) || at < 0 || at >= index)
+          throw new Error(
+            `task ${index + 1} can only point at a task before it in the batch, not ${at + 1}`,
+          );
+      return {
+        title,
+        description,
+        assigneeAgent,
+        dependsOn: this.#dependenciesOf(entry.dependsOn),
+        after: [...new Set(entry.after ?? [])],
+        under: entry.under,
+        base: entry.base === undefined ? undefined : this.#baseOf(entry.base),
+      };
+    });
+    const parents = new Set<number>(
+      planned.flatMap((entry) =>
+        entry.under === undefined ? [] : [entry.under],
+      ),
+    );
+    const made = this.#write(() => {
+      const rows = planned.map((entry) =>
+        this.#deps.tasks.create({
+          title: entry.title,
+          description: entry.description,
+          status,
+          assigneeAgent: entry.assigneeAgent,
+          conversationId,
+          projectId,
+          workspaceMode: workspace,
+          baseBranch: entry.base,
+        }),
+      );
+      planned.forEach((entry, index) => {
+        const id = rows[index]!.id;
+        const above =
+          entry.under === undefined ? parent?.id : rows[entry.under]!.id;
+        if (above !== undefined) this.#setParent(id, above, actor);
+      });
+      planned.forEach((entry, index) => {
+        const id = rows[index]!.id;
+        for (const edge of entry.dependsOn)
+          this.#addEdge(id, edge.taskId, edge.requireDone, actor);
+        for (const at of entry.after)
+          this.#addEdge(id, rows[at]!.id, false, actor);
+      });
+      // A task of the batch with subtasks of its own takes their status, in this same write, and
+      // so does the parent the batch went under.
+      for (const index of parents) this.#deriveIn(rows[index]!.id);
+      if (parent !== undefined) this.#deriveIn(parent.id);
+      return rows;
+    });
+    // The new tasks first, so each has its page before anything is said of it; then every task
+    // whose page reads one of them: the parent they went under, above all.
+    for (const task of made) this.#announce(task.id, "created");
+    for (const task of made) this.#tellReadersOf(task.id);
+    return made.map((task) => this.#detailOf(this.#existing(task.id)));
+  }
+
+  /**
+   * Change a task's fields. A parent takes its status from its subtasks, so its own cannot be set:
+   * only cancelled, with all of them. What a change means for the task's runs (a task that became
+   * workable starts; one that is done or cancelled stops) is the runner's, once tasks run.
+   */
+  update(id: string, input: FieldsInput, actor: TaskActor): BoardTaskDetail {
+    const before = this.#existing(id);
+    const fields = this.#fieldsOf(input);
+    const graph = this.graph();
+    const parent =
+      fields.status !== undefined &&
+      fields.status !== before.status &&
+      graph.hasChildren(id);
+    if (
+      parent &&
+      fields.status !== "cancelled" &&
+      before.status !== "cancelled"
+    )
+      throw new Error(
+        `#${before.number} takes its status from its subtasks (${graph
+          .childrenOf(id)
+          .map((child) => `#${child.number}`)
+          .join(", ")}); change theirs instead, or cancel it with all of them`,
+      );
+    // Cancelling a parent cancels the work under it that is not finished: it is the user saying the
+    // whole of it is off.
+    const cancelled =
+      parent && fields.status === "cancelled"
+        ? graph
+            .descendantsOf(id)
+            .filter((t) => t.status !== "done" && t.status !== "cancelled")
+        : [];
+    // Its parent takes its status again in the same write: a parent's status is a copy of what
+    // its subtasks make, and a copy written apart from them is one a crash in between leaves stale.
+    this.#commit(
+      id,
+      "changed",
+      () => {
+        for (const below of cancelled)
+          this.#deps.tasks.update(below.id, { status: "cancelled" }, actor);
+        this.#deps.tasks.update(id, fields, actor);
+      },
+      [before.parentId],
+    );
+    // A step cancelled with its parent is a change of its own: what waits for it reads it again.
+    for (const below of cancelled) this.#tellOf(below.id, "changed");
+    return this.#detailOf(this.#existing(id));
+  }
+
+  /* ---------------------------------------------------------------- the graph */
+
+  /**
+   * `taskId` waits for `dependsOn` (`#N` or id). An edge that is there already only has its
+   * `requireDone` changed. The graph refuses what cannot be: itself, a cancelled task, a cycle.
+   */
+  addDependency(
+    taskId: string,
+    dependsOn: string,
+    options: { requireDone?: boolean | undefined },
+    actor: TaskActor,
+  ): BoardTaskDetail {
+    const task = this.#existing(taskId);
+    const target = this.#named(dependsOn);
+    this.#commit(task.id, "changed", () => {
+      this.#addEdge(task.id, target.id, options.requireDone === true, actor);
+    });
+    this.#announce(target.id, "changed");
+    return this.#detailOf(this.#existing(task.id));
+  }
+
+  /** `taskId` no longer waits for `dependsOn`. */
+  removeDependency(
+    taskId: string,
+    dependsOn: string,
+    actor: TaskActor,
+  ): BoardTaskDetail {
+    const task = this.#existing(taskId);
+    const target = this.#named(dependsOn);
+    let removed = false;
+    this.#commit(task.id, "changed", () => {
+      removed = this.#deps.tasks.removeDependency(task.id, target.id);
+      if (removed)
+        this.#deps.tasks.record(task.id, "dependency", actor, {
+          data: { action: "removed", ...this.#refOf(target) },
+        });
+    });
+    if (!removed)
+      throw new Error(`#${task.number} does not wait for #${target.number}`);
+    this.#announce(target.id, "changed");
+    return this.#detailOf(this.#existing(task.id));
+  }
+
+  /**
+   * Make the task a subtask of `parent` (`#N` or id), or of none (null). The graph refuses a parent
+   * that is the task or under it, or one that would close a cycle. Both the old parent and the new
+   * one take their status again.
+   */
+  setParent(
+    taskId: string,
+    parent: string | null,
+    actor: TaskActor,
+  ): BoardTaskDetail {
+    const task = this.#existing(taskId);
+    const next =
+      parent === null || parent.trim() === "" ? null : this.#named(parent);
+    const before = task.parentId;
+    if ((next?.id ?? null) === before) return this.#detailOf(task);
+    // Both parents take their status again in the same write.
+    this.#commit(
+      task.id,
+      "changed",
+      () => {
+        this.#setParent(task.id, next?.id ?? null, actor);
+      },
+      [next?.id ?? null, before],
+    );
+    for (const other of [before, next?.id ?? null])
+      if (other !== null) this.#announce(other, "changed");
+    return this.#detailOf(this.#existing(task.id));
+  }
+
+  /**
+   * Comment on a task. A retry with the same client id is the same comment. The agents it
+   * `mentions` (ids, kept in its data) must be able to be called into the thread.
+   */
+  comment(
+    id: string,
+    body: string,
+    actor: TaskActor,
+    options: {
+      clientId?: string | undefined;
+      mentions?: readonly string[];
+      /** The files sent with it (`tasks.attach`): there are none here, so any is a mistake. */
+      attachments?: readonly string[];
+    } = {},
+  ): { task: BoardTaskDetail; activity: TaskActivityView } {
+    const { clientId } = options;
+    const mentions = [...new Set(options.mentions ?? [])];
+    const task = this.#existing(id);
+    if (body.trim() === "") throw new Error("a comment needs some text");
+    // eta keeps the files a comment carries; with nothing to keep them in, one would be lost
+    // without a word.
+    if ((options.attachments?.length ?? 0) > 0)
+      throw new Error("this host takes no files with a comment");
+    this.#checkMentions(task, mentions);
+    // A retry with the same client id is the same comment: hand back the one already there.
+    const earlier =
+      clientId === undefined
+        ? undefined
+        : this.#deps.tasks.commentByClientId(id, clientId);
+    if (earlier !== undefined)
+      return { task: this.#detailOf(this.#existing(id)), activity: earlier };
+    let activity!: TaskActivityView;
+    this.#commit(id, "changed", () => {
+      const data = {
+        ...(clientId === undefined ? {} : { clientId }),
+        ...(mentions.length === 0 ? {} : { mentions }),
+      };
+      activity = this.#deps.tasks.record(id, "comment", actor, {
+        body,
+        data: Object.keys(data).length === 0 ? undefined : data,
+      })!;
+    });
+    return { task: this.#detailOf(this.#existing(id)), activity };
+  }
+
+  /** Link the task to a conversation, or (null) take the link away. */
+  link(
+    id: string,
+    conversationId: string | null,
+    actor: TaskActor,
+  ): BoardTaskDetail {
+    this.#existing(id);
+    const target = this.#conversation(conversationId ?? undefined) ?? null;
+    this.#commit(id, "changed", () => {
+      this.#deps.tasks.update(id, { conversationId: target }, actor);
+    });
+    return this.#detailOf(this.#existing(id));
+  }
+
+  /**
+   * Delete a task. What waited for it no longer does (the edges go with it), and each of those
+   * says so on its timeline. Its subtasks stay, with no parent.
+   */
+  remove(id: string): void {
+    const task = this.#existing(id);
+    const graph = this.graph();
+    const waiting = graph.dependentsOf(id).map((edge) => edge.taskId);
+    const awaited = graph.dependenciesOf(id).map((edge) => edge.dependsOnId);
+    const children = graph.childrenOf(id);
+    this.#write(() => {
+      // Its subtasks stay, with no parent: they say so, and so does the parent it was under.
+      for (const child of children)
+        this.#commit(child.id, "changed", () => {
+          this.#deps.tasks.record(child.id, "parent", SYSTEM, {
+            data: { from: this.#refOf(task), to: null, deleted: true },
+          });
+        });
+      if (task.parentId !== null)
+        this.#commit(task.parentId, "changed", () => {
+          this.#deps.tasks.record(task.parentId!, "subtask", SYSTEM, {
+            data: { action: "deleted", ...this.#refOf(task) },
+          });
+        });
+      for (const dependent of waiting)
+        this.#commit(dependent, "changed", () => {
+          this.#deps.tasks.record(dependent, "dependency", SYSTEM, {
+            data: { action: "deleted", ...this.#refOf(task) },
+          });
+        });
+      this.#commit(
+        id,
+        "removed",
+        () => {
+          this.#deps.tasks.remove(id);
+        },
+        [task.parentId],
+      );
+    });
+    for (const other of awaited) this.#announce(other, "changed");
+  }
+
+  /* ---------------------------------------------------------------- archiving */
+
+  /**
+   * Put a task away, and its subtasks with it: a parent is never archived with work under it still
+   * on the board. Any status may be. Who did it is on each timeline. A task archived already is
+   * left as it is.
+   */
+  archive(id: string, actor: TaskActor): BoardTaskDetail {
+    const task = this.#existing(id);
+    const tree = this.#archivable(task);
+    if (tree.length === 0) return this.#detailOf(task);
+    const by =
+      actor.kind === "agent" && actor.agentId !== null ? actor.agentId : "user";
+    this.#write(() => {
+      for (const t of tree)
+        this.#commit(t.id, "changed", () => {
+          this.#deps.tasks.archive(t.id, by, actor, {
+            reason: "manual",
+            stoppedRuns: [],
+            ...(t.id === task.id ? {} : { with: this.#refOf(task) }),
+          });
+        });
+    });
+    return this.#detailOf(this.#existing(task.id));
+  }
+
+  /** The task and everything under it that is not archived yet: what `archive` puts away. */
+  #archivable(task: TaskRecord): TaskRecord[] {
+    return [
+      task,
+      ...this.graph()
+        .descendantsOf(task.id)
+        .map((t) => this.#existing(t.id)),
+    ].filter((t) => t.archivedAt === null || t.archivedAt === undefined);
+  }
+
+  /** Bring tasks back to the board, each with its archived subtasks. */
+  unarchive(ids: readonly string[], actor: TaskActor): BoardTaskDetail[] {
+    const roots = ids.map((id) => this.#named(id));
+    const graph = this.graph();
+    this.#write(() => {
+      for (const root of roots)
+        for (const t of [
+          root,
+          ...graph.descendantsOf(root.id).map((d) => this.#existing(d.id)),
+        ]) {
+          const now = this.#existing(t.id);
+          if (now.archivedAt === null || now.archivedAt === undefined) continue;
+          this.#commit(t.id, "changed", () => {
+            this.#deps.tasks.unarchive(t.id, actor, {
+              cause: "manual",
+              ...(t.id === root.id ? {} : { with: this.#refOf(root) }),
+            });
+          });
+        }
+    });
+    return roots.map((root) => this.#detailOf(this.#existing(root.id)));
+  }
+
+  /**
+   * The host puts away what is finished and quiet: a done or cancelled task, not archived, whose
+   * timeline has had nothing new for `days` days. A parent goes only once everything under it
+   * would too (or is away already), and then the whole tree goes together. Returns the tasks it
+   * archived.
+   */
+  archiveStale(days: number, now: number = Date.now()): string[] {
+    const cutoff = now - days * DAY;
+    const tasks = this.#deps.tasks.list();
+    const byId = new Map(tasks.map((task) => [task.id, task]));
+    const graph = this.#graphOf(tasks);
+    const last = this.#deps.tasks.lastActivity();
+    const isArchived = (task: TaskRecord): boolean =>
+      task.archivedAt !== null && task.archivedAt !== undefined;
+    const ready = new Map<string, boolean>();
+    const readyOf = (task: TaskRecord): boolean => {
+      const known = ready.get(task.id);
+      if (known !== undefined) return known;
+      ready.set(task.id, false);
+      const answer =
+        isArchived(task) ||
+        (finished(task.status) &&
+          (last.get(task.id) ?? task.updatedAt) < cutoff &&
+          graph
+            .childrenOf(task.id)
+            .every((child) => readyOf(byId.get(child.id)!)));
+      ready.set(task.id, answer);
+      return answer;
+    };
+    const chosen = tasks.filter((task) => !isArchived(task) && readyOf(task));
+    if (chosen.length === 0) return [];
+    // The top of each tree that goes, so a subtask can say which one it went with.
+    const topOf = (task: TaskRecord): TaskRecord => {
+      let at = task;
+      while (at.parentId !== null) {
+        const parent = byId.get(at.parentId);
+        if (parent === undefined || isArchived(parent) || !readyOf(parent))
+          break;
+        at = parent;
+      }
+      return at;
+    };
+    this.#write(() => {
+      for (const task of chosen) {
+        const top = topOf(task);
+        this.#commit(task.id, "changed", () => {
+          this.#deps.tasks.archive(
+            task.id,
+            "auto",
+            SYSTEM,
+            {
+              reason: "stale",
+              days,
+              ...(top.id === task.id ? {} : { with: this.#refOf(top) }),
+            },
+            now,
+          );
+        });
+      }
+    });
+    return chosen.map((task) => task.id);
+  }
+
+  /**
+   * Every parent's status made again from its subtasks, deepest first so a parent reads its
+   * subtasks as corrected. The host does it as it starts: a parent's status is a copy of what its
+   * subtasks make, and one left stale takes everything waiting for it with it. A parent whose
+   * stored status was not what its subtasks make is moved, with `recomputed` on its status entry;
+   * a cancelled one is left alone, as always. Returns the ids corrected.
+   */
+  reconcile(): string[] {
+    const moved = this.#write(() => {
+      const out: string[] = [];
+      let graph = this.graph();
+      const depth = (id: string) => graph.ancestorsOf(id).length;
+      const parents = this.#deps.tasks
+        .list()
+        .filter((task) => graph.hasChildren(task.id))
+        .map((task) => task.id)
+        .sort((a, b) => depth(b) - depth(a));
+      for (const id of parents) {
+        const task = this.#deps.tasks.get(id);
+        if (task === undefined || task.status === "cancelled") continue;
+        const derived = graph.derive(id);
+        if (derived === undefined || derived.status === task.status) continue;
+        this.#deps.tasks.update(
+          id,
+          { status: derived.status, statusReason: RECOMPUTED },
+          SYSTEM,
+        );
+        out.push(id);
+        graph = this.graph();
+      }
+      return out;
+    });
+    for (const id of moved) this.#tellOf(id, "changed");
+    return moved;
+  }
+
+  /* ---------------------------------------------------------------- inside */
+
+  #graphOf(tasks: readonly TaskRecord[]): TaskGraph {
+    return new TaskGraph(
+      tasks.map(graphTaskOf),
+      this.#deps.tasks.dependencies(),
+    );
+  }
+
+  /**
+   * A base a task names, resolved: `#N` is that task's `setsuna/task-<N>` branch, so one task can
+   * build on another. A branch or commit is kept as written; an empty base is none at all.
+   */
+  #baseOf(base: string): string {
+    const trimmed = base.trim();
+    if (trimmed === "") return "";
+    const mentioned = /^#?(\d+)$/.exec(trimmed);
+    if (mentioned !== null) return `setsuna/task-${mentioned[1]}`;
+    return trimmed;
+  }
+
+  /** A task another one names: by `#N` or id. */
+  #named(idOrNumber: string): TaskRecord {
+    const task = this.#deps.tasks.find(idOrNumber.trim());
+    if (task === undefined) throw new Error(`no such task: ${idOrNumber}`);
+    return task;
+  }
+
+  /** The other end of an edge, as a timeline entry keeps it. */
+  #refOf(
+    task: Pick<GraphTask, "id" | "number" | "title">,
+  ): Record<string, unknown> {
+    return { taskId: task.id, number: task.number, title: task.title };
+  }
+
+  /** Dependencies a caller named, found and with no task named twice; checked when added. */
+  #dependenciesOf(
+    input: readonly DependencyInput[] | undefined,
+  ): { taskId: string; requireDone: boolean }[] {
+    const found = new Map<string, boolean>();
+    for (const dependency of input ?? []) {
+      const task = this.#named(dependency.task);
+      found.set(
+        task.id,
+        (found.get(task.id) ?? false) || dependency.requireDone === true,
+      );
+    }
+    // A task waiting for a cancelled one is refused before anything is made, not after.
+    const graph = this.graph();
+    for (const id of found.keys()) {
+      const task = graph.task(id)!;
+      if (task.status === "cancelled")
+        throw new Error(
+          `${nameOf(task)} is cancelled, so nothing can wait for it`,
+        );
+    }
+    return [...found].map(([taskId, requireDone]) => ({ taskId, requireDone }));
+  }
+
+  /**
+   * Add or change one edge, inside the caller's write: the graph checks it as things are in that
+   * write, so a cycle cannot slip in between the check and the row.
+   */
+  #addEdge(
+    taskId: string,
+    dependsOnId: string,
+    requireDone: boolean,
+    actor: TaskActor,
+  ): void {
+    this.graph().checkEdge(taskId, dependsOnId);
+    const target = this.#existing(dependsOnId);
+    const before = this.#deps.tasks.setDependency(
+      taskId,
+      dependsOnId,
+      requireDone,
+    );
+    if (before !== undefined && before.requireDone === requireDone) return;
+    this.#deps.tasks.record(taskId, "dependency", actor, {
+      data: {
+        action: before === undefined ? "added" : "required",
+        ...this.#refOf(target),
+        requireDone,
+      },
+    });
+  }
+
+  /**
+   * Make `taskId` a subtask of `parentId` (or of none), inside the caller's write: the graph checks
+   * it as things are in that write. The subtask and both parents say so on their timelines.
+   */
+  #setParent(taskId: string, parentId: string | null, actor: TaskActor): void {
+    const graph = this.graph();
+    const task = graph.task(taskId)!;
+    if (parentId !== null) graph.checkParent(taskId, parentId);
+    const from = task.parentId === null ? undefined : graph.task(task.parentId);
+    const to = parentId === null ? undefined : graph.task(parentId);
+    this.#deps.tasks.setParent(taskId, parentId);
+    this.#deps.tasks.record(taskId, "parent", actor, {
+      data: {
+        from: from === undefined ? null : this.#refOf(from),
+        to: to === undefined ? null : this.#refOf(to),
+      },
+    });
+    if (from !== undefined)
+      this.#deps.tasks.record(from.id, "subtask", actor, {
+        data: { action: "removed", ...this.#refOf(task) },
+      });
+    if (to !== undefined)
+      this.#deps.tasks.record(to.id, "subtask", actor, {
+        data: { action: "added", ...this.#refOf(task) },
+      });
+  }
+
+  /**
+   * A parent takes the status its subtasks make (`TaskGraph.derive`), and its parent then does the
+   * same, up the tree while anything changes. A cancelled parent is left alone: that was the
+   * user's word on the whole of it. Its timeline says the system moved it, and why.
+   *
+   * This writes inside the caller's write, the one that changed the subtask: the parent's status is
+   * a copy of what its subtasks make, and a copy written apart from them is one a crash in between
+   * leaves stale (the startup `reconcile` is the net under that). What it moved is above the
+   * task that was changed, so the news of that reaches it (`#tellOf`).
+   */
+  #deriveIn(id: string | null): void {
+    let at = id;
+    while (at !== null) {
+      const task = this.#deps.tasks.get(at);
+      if (task === undefined || task.status === "cancelled") break;
+      const derived = this.graph().derive(at);
+      if (derived === undefined || derived.status === task.status) break;
+      if (derived.reason === "all_cancelled")
+        this.#deps.tasks.record(task.id, "subtask", SYSTEM, {
+          data: { action: "all_cancelled" },
+        });
+      this.#deps.tasks.update(
+        task.id,
+        { status: derived.status, statusReason: derived.reason },
+        SYSTEM,
+      );
+      at = task.parentId;
+    }
+  }
+
+  /**
+   * A write, and what it returns. Writes nest: one opened inside another joins it, and what is
+   * told of changes waits until the outermost one is in (`#announce`). One that fails takes its
+   * rows back, and the news of them with it.
+   *
+   * The board's writes are never made inside a write of another module's: the outermost of the
+   * board's would then be read as in before it was.
+   */
+  #write<T>(work: () => T): T {
+    this.#writing += 1;
+    // What was queued before belongs to a write around this one, if there is one.
+    const queued = this.#news.length;
+    let kept = false;
+    try {
+      const out = this.#deps.store.transaction(work);
+      kept = true;
+      return out;
+    } finally {
+      this.#writing -= 1;
+      if (!kept) this.#news.length = queued;
+      if (this.#writing === 0)
+        for (const change of this.#news.splice(0)) this.#tell(change);
+    }
+  }
+
+  /**
+   * A change, and then the news of it once the write it was made in is in. The parents named in
+   * `derive` take their status again in that same write (`#deriveIn`).
+   */
+  #commit(
+    id: string,
+    kind: BoardChange["kind"],
+    work: () => void,
+    derive: readonly (string | null)[] = [],
+  ): void {
+    this.#write(() => {
+      work();
+      for (const parent of derive) this.#deriveIn(parent);
+    });
+    this.#tellOf(id, kind);
+  }
+
+  /**
+   * The news of a change to a task once its write is in: the task itself, and every task whose
+   * page reads it (`#readersOf`), whether or not their own status moved. What a page shows of
+   * another is compared before anything is sent, so an announcement that changes nothing is not
+   * a frame.
+   */
+  #tellOf(id: string, kind: BoardChange["kind"]): void {
+    this.#announce(id, kind);
+    this.#tellReadersOf(id);
+  }
+
+  /** The news of a change to every task whose page reads `id`. */
+  #tellReadersOf(id: string): void {
+    for (const other of this.#readersOf(id)) this.#announce(other, "changed");
+  }
+
+  /**
+   * The tasks whose page shows `id`: what is above it and what is under it (a parent lists its
+   * steps, a step names its parents), what waits for it and what is under that (a step waits for
+   * what its parent waits for), and what it waits for (each shows the other end of the edge, its
+   * title and its status).
+   */
+  #readersOf(id: string): string[] {
+    const graph = this.graph();
+    const readers = new Set<string>();
+    for (const above of graph.ancestorsOf(id)) readers.add(above.id);
+    for (const below of graph.descendantsOf(id)) readers.add(below.id);
+    for (const edge of graph.dependentsOf(id)) {
+      readers.add(edge.taskId);
+      for (const below of graph.descendantsOf(edge.taskId))
+        readers.add(below.id);
+    }
+    for (const edge of graph.dependenciesOf(id)) readers.add(edge.dependsOnId);
+    readers.delete(id);
+    return [...readers];
+  }
+
+  /** The news of a change: now, or when the write going on around it is in. */
+  #announce(taskId: string, kind: BoardChange["kind"]): void {
+    const change = { taskId, kind };
+    if (this.#writing > 0) this.#news.push(change);
+    else this.#tell(change);
+  }
+
+  #tell(change: BoardChange): void {
+    for (const listener of this.#listeners) listener(change);
+  }
+
+  #detailOf(task: TaskRecord): BoardTaskDetail {
+    const {
+      description,
+      projectId,
+      workspaceMode,
+      baseBranch,
+      worktreePath,
+      worktreeBranch,
+      originConversationId,
+    } = task;
+    const graph = this.graph();
+    return {
+      ...viewOf(task, graph),
+      description,
+      projectId,
+      originConversationId,
+      workspace: {
+        mode: workspaceMode,
+        base: baseBranch ?? this.baseFor(task).base,
+        path: worktreePath,
+        branch: worktreeBranch,
+      },
+      artifacts: [],
+      runs: [],
+      dependents: graph
+        .dependentsOf(task.id)
+        .map((edge) => endOf(graph, edge, edge.taskId)),
+      children: graph.childrenOf(task.id).map(refOf),
+      ancestors: graph.ancestorsOf(task.id).reverse().map(refOf),
+    };
+  }
+
+  /**
+   * A task that came from a group is that group's work: only its members can be called into the
+   * thread. One from nowhere can call in any agent.
+   */
+  #checkMentions(task: TaskRecord, mentions: readonly string[]): void {
+    if (mentions.length === 0) return;
+    if (task.originConversationId === null) return;
+    const origin = this.#deps.conversations.get(task.originConversationId);
+    if (origin?.kind !== "group") return;
+    const members = new Set(
+      this.#deps.conversations
+        .participants(origin.id)
+        .map((member) => member.agentId),
+    );
+    const outside = mentions.filter((agentId) => !members.has(agentId));
+    if (outside.length > 0)
+      throw new Error(
+        `only members of the group "${origin.name}" can be mentioned on this task (not: ${outside.join(", ")})`,
+      );
+  }
+
+  #existing(id: string): TaskRecord {
+    const task = this.#deps.tasks.get(id);
+    if (task === undefined) throw new Error(`no such task: ${id}`);
+    return task;
+  }
+
+  #conversation(id: string | undefined): string | undefined {
+    if (id === undefined) return undefined;
+    if (this.#deps.conversations.get(id) === undefined)
+      throw new Error(`no such conversation: ${id}`);
+    return id;
+  }
+
+  /** Check what came from outside. A field left out stays out; one that is wrong is refused. */
+  #fieldsOf(input: FieldsInput): Fields {
+    const fields: Fields = {};
+    if (input.title !== undefined) {
+      const title = input.title.trim();
+      if (title === "") throw new Error("a task needs a title");
+      fields.title = title;
+    }
+    if (input.description !== undefined) fields.description = input.description;
+    if (input.status !== undefined) {
+      if (!(TASK_STATUSES as readonly string[]).includes(input.status)) {
+        throw new Error(
+          `status must be one of ${TASK_STATUSES.join(", ")}, not ${input.status}`,
+        );
+      }
+      fields.status = input.status as BoardTaskStatus;
+    }
+    return fields;
+  }
+}

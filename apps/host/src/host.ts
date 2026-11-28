@@ -7,8 +7,8 @@
  * - **what it keeps** (`db.ts`, `migrations/`): one SQLite file, brought up to date;
  * - **the machine** (`machines.ts`): this one, the primary;
  * - **the wire** (`pipe/`): what a client can ask for and watch, and how it is sent;
- * - **the product** (`product.ts`): agents, projects, conversations, sessions and places on
- *   that wire, with the engine that runs replies on runtimes reached through oar.
+ * - **the product** (`product.ts`): agents, projects, conversations, sessions, places and the
+ *   task board on that wire, with the engine that runs replies on runtimes reached through oar.
  *
  * Then the port is opened. Before it is, nothing is reachable: a client never sees a host that is
  * half made.
@@ -53,6 +53,11 @@ export interface HostOptions {
   warn?: ((message: string) => void) | undefined;
   /** The git program clones run; a test hands in a scripted one. */
   git?: string | undefined;
+  /** Whether a directory is inside a git work tree (the task board asks); a test answers for the machine. */
+  isRepository?: ((path: string) => Promise<boolean>) | undefined;
+  /** The task board's archiver: `false` leaves its hourly look off, `now` is the time it reads. */
+  timer?: boolean | undefined;
+  now?: (() => number) | undefined;
   /** A test hands in its own runtimes (a scripted one); by default it is oar's registry. */
   runtimes?:
     | { get(id: string): Runtime | undefined; list(): readonly Runtime[] }
@@ -156,6 +161,11 @@ export async function startHost(options: HostOptions): Promise<Host> {
     home: homedir(),
     os: process.platform,
     ...(options.git === undefined ? {} : { git: options.git }),
+    ...(options.isRepository === undefined
+      ? {}
+      : { isRepository: options.isRepository }),
+    ...(options.timer === undefined ? {} : { timer: options.timer }),
+    ...(options.now === undefined ? {} : { now: options.now }),
   });
   // Replies a process that went away left in flight are ended, as interrupted.
   product.recover();
