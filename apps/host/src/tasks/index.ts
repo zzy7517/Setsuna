@@ -189,7 +189,14 @@ export interface TasksDeps {
   /** The sessions runs work in: the host's, each owned by its task (`sessions/index.ts`). */
   sessions: Pick<
     Sessions,
-    "forTask" | "open" | "run" | "steer" | "stop" | "refusedOf"
+    | "forTask"
+    | "open"
+    | "run"
+    | "steer"
+    | "stop"
+    | "refusedOf"
+    | "runOver"
+    | "forgetTask"
   >;
   /** What a runtime is, by id: what a run's session is opened on. */
   runtimes: Pick<Runtimes, "get" | "label">;
@@ -198,8 +205,9 @@ export interface TasksDeps {
   /** The host's data directory: where the worktrees live. */
   dataDir: string;
   /**
-   * A run's result goes where the task came from, in the executor's name, when the setting to
-   * react to results is on.
+   * A run's result goes where the task came from, in the executor's name, at every `finish_task`.
+   * (The setting to react to results says only whether the agent that made the task is woken to
+   * look at it: `runner.ts`, `#wakeMaker`.)
    */
   post: (input: {
     conversationId: string;
@@ -311,7 +319,7 @@ export class Tasks {
 
   /**
    * Stop starting runs, and let the ones under way end as failures that say the host restarted.
-   * Resolves when nothing of the runner is going.
+   * Resolves when nothing of the runner is going, or when its grace is over (`TaskRunner.detach`).
    */
   detach(): Promise<void> {
     return this.#runner.detach();
@@ -449,6 +457,9 @@ export class Tasks {
       op(wire, "tasks", "delete", (args): TaskResults["delete"] => {
         const taskId = args.string("taskId");
         board.remove(taskId);
+        // The task's sessions went with it: what is still open for one is let go, and clients
+        // stop following them.
+        this.#deps.sessions.forgetTask(taskId);
         return { taskId };
       }),
 

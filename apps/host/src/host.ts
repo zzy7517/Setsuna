@@ -147,9 +147,11 @@ export async function startHost(options: HostOptions): Promise<Host> {
     home: agentsHome,
     installed: (runtime) => runtimes.has(runtime),
   });
-  // A task's session is opened with the host's tools for the task (`tasks/tools.ts`), which the
-  // task board serves. The board is made with the product, below, so what the sessions ask goes
-  // through here until it answers.
+  // A bootstrap stand-in, and nothing more. The sessions are made before the task board, and the
+  // board is made with the product, which is made with the sessions: so the sessions are given
+  // this hook to call (`taskTools`), and `registerProduct` puts the board's answer in it before
+  // the product answers anything. Until then it says no session has tools, which nothing asks:
+  // no task runs before the board is registered.
   const taskTools: TaskToolsHook = { serve: async () => undefined };
   const sessions = new Sessions(store, {
     wire,

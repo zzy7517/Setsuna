@@ -10,6 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { until } from "./client";
+import { reads } from "./sentence";
 import { explain } from "../src/sessions/failure";
 import {
   CLAUDE,
@@ -21,21 +22,6 @@ import {
   runtimeOf,
   type Say,
 } from "./world";
-
-/**
- * Whether the client shows what the host wrote on a failed reply: its own rule, as it is in the
- * client (`apps/client/src/services/problem-text.ts`, `readable`), copied because the client's
- * modules run only under nsh. A sentence is shown: short, on one line, no code, status or stack.
- */
-function reads(text: string): boolean {
-  if (text.length > 240 || text.includes("\n")) return false;
-  if (/\b(?:E[A-Z]{3,}|[A-Za-z]*Error|undefined|null|NaN)\b/.test(text))
-    return false;
-  if (/(?:^|\s)at\s.+:\d+|[{}[\]<>]|\bHTTP\s?\d{3}\b|\b[45]\d\d\b/.test(text))
-    return false;
-  if (/[\u3400-\u9FFF]/.test(text)) return true;
-  return /^\p{L}/u.test(text.trim()) && text.trim().split(/\s+/).length >= 2;
-}
 
 describe("a reply that could not run", () => {
   it("says why the run failed in a sentence a page reads, with a code it can act on, and keeps the runtime's own words", async () => {

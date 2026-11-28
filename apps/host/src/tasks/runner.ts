@@ -23,6 +23,16 @@
  *   (`#wakeMaker`) says nothing of drafting tasks, which no tool here does.
  * - A failure that says "the server" in eta says "the host" here (`RUN_RESTART_TEXT`), as every
  *   sentence of this host's does.
+ * - Every sentence a run ends with is one a page shows (the client's `services/problem-text.ts`):
+ *   what git or the runtime said is in the host's log, never on a timeline. eta's sentences are
+ *   kept where they pass, and the one that names the project's path is without the path.
+ * - A run that is going when its task is made done, cancelled or archived is stopped with the
+ *   reason on its timeline ("The task is cancelled."); eta writes "Stopped by the user." of each.
+ * - What a run's tools say once the run was stopped is not written, though the run's last turn is
+ *   still going for a moment (eta takes a late `finish_task`). And an agent is not changed under a
+ *   run: the edit is refused while the agent works (`agents.update`), and the sessions leave a
+ *   run's session to the run (`sessions/index.ts`).
+ * - `detach` waits no longer than a grace, as the engine's shutdown does.
  */
 import type {
   BoardTaskDetail,
@@ -36,11 +46,13 @@ import type { Conversations } from "../conversations/store";
 import type { MachineRecord } from "../machines";
 import type { Projects } from "../projects";
 import type { AgentMessage } from "@eta/client-contracts";
+import { settlesWithin } from "../conversations/engine";
 import {
   type Live as OpenSession,
   type RunOutcome,
   type SessionRecord,
   type Sessions,
+  Unavailable,
 } from "../sessions";
 import { explain } from "../sessions/failure";
 import { messageOf } from "../store";
@@ -48,7 +60,12 @@ import { workable } from "./status";
 import { executorOf, type TaskRecord, type TaskStore } from "./store";
 import type { TaskBoard, TaskRuns } from "./board";
 import { type RunFailure, type RunRecord, type TaskRunStore } from "./runs";
-import { prepareWorktree, removeWorktree } from "./workspace";
+import {
+  prepareWorktree,
+  removeWorktree,
+  type Worktree,
+  WorktreeFailure,
+} from "./workspace";
 
 /** What a run says when the agent that is to execute the task is not in the registry. */
 function executorGoneText(task: {
@@ -68,6 +85,23 @@ const capitalized = (text: string): string =>
 /** What a run says when the process died under it. */
 const RUN_RESTART_TEXT = "The host restarted before this run finished.";
 
+/** How long `detach` waits for the runs under way, as the engine's shutdown waits for replies. */
+const DETACH_GRACE_MS = 15_000;
+
+/**
+ * What goes on a timeline when only the host's log says why: a run the host itself could not
+ * carry out (not a sentence anyone wrote), and a turn that was stopped by nothing that stops a
+ * run (neither the user nor the host), which says so there.
+ */
+const THE_RUN_FAILED =
+  "The run could not be carried out. Its own words are in the host's log.";
+const STOPPED_OUTSIDE =
+  "The run was stopped before it finished. Why is in the host's log.";
+
+/** What a run's tools say once the run was stopped and is only ending: nothing more is written. `undone` says what was not. */
+const stopped = (undone: string): string =>
+  `this run was stopped, so ${undone}`;
+
 /** What `finish_task` is told. */
 export interface Submission {
   summary: string;
@@ -85,8 +119,6 @@ interface Said {
 interface Live {
   /** The session it works in, once it has one. */
   sessionId?: string | undefined;
-  /** The agent it is, once it has one. */
-  agentId?: string | undefined;
   /** Whether a turn of the session is in flight, which a comment can join. */
   inFlight: boolean;
   /** Comments that arrived when no turn was in flight; they go in with the next. */
@@ -203,7 +235,7 @@ export interface TaskRunnerDeps {
   runs: TaskRunStore;
   agents: { get(agentId: string): AgentSnapshot | undefined };
   /** The one machine this host has: where every run works, and how many at once. */
-  machine: () => MachineRecord | undefined;
+  machine: () => MachineRecord;
   /** The projects tasks work in: their paths, and what the user wrote about them for the agents. */
   projects: {
     get(
@@ -216,7 +248,7 @@ export interface TaskRunnerDeps {
   /** The sessions a run works in: the host's, owned by the task. */
   sessions: Pick<
     Sessions,
-    "forTask" | "open" | "run" | "steer" | "stop" | "refusedOf"
+    "forTask" | "open" | "run" | "steer" | "stop" | "refusedOf" | "runOver"
   >;
   runtimes: {
     get(id: string): Runtime | undefined;
@@ -243,10 +275,10 @@ export interface TaskRunnerDeps {
  * Running tasks: the executor's runs, from the queue to the end. The rules are eta's; what the
  * file's head lists is what is not.
  *
- * - **A run is a row, and the table is the queue.** A run starts when its machine is online with a
- *   free slot (`machine.maxActiveRuns` runs at once) and the task's previous run of its lane has
- *   ended; until then it says which it waits for. `pump` looks at the queue and is called by
- *   everything that can change the answer.
+ * - **A run is a row, and the table is the queue.** A run starts when the machine has a free slot
+ *   (`machine.maxActiveRuns` runs at once) and the task's previous run of its lane has ended; until
+ *   then it says which it waits for. `pump` looks at the queue and is called by everything that
+ *   can change the answer.
  * - **A run that starts the work waits for the task's dependencies** (its first run, a rerun:
  *   `waitsForDeps`). A comment's wake and a mentioned agent's answer do not.
  * - **A run ends with `finish_task`.** The executor calls it to say what it did: the task moves to
@@ -292,7 +324,10 @@ export class TaskRunner implements TaskRuns {
 
   /**
    * Stop starting runs and let the ones under way go: their sessions are told to stop, and they
-   * end as failures that say the host restarted. Resolves when nothing of this runner is going.
+   * end as failures that say the host restarted. Resolves when nothing of this runner is going,
+   * or when the grace is over: what is still going then (a git or a runtime that has not answered)
+   * is left to the next start, which ends its run as the restart's (`recover`), as the engine's
+   * shutdown leaves a reply.
    */
   async detach(): Promise<void> {
     this.#closing = true;
@@ -302,7 +337,7 @@ export class TaskRunner implements TaskRuns {
       if (live.sessionId !== undefined && live.inFlight)
         void this.#deps.sessions.stop(live.sessionId);
     }
-    await Promise.allSettled([...this.#work]);
+    await settlesWithin(Promise.allSettled([...this.#work]), DETACH_GRACE_MS);
   }
 
   /** Runs the last process left going cannot be going: they end, failed. Before anything starts. */
@@ -392,14 +427,17 @@ export class TaskRunner implements TaskRuns {
   /**
    * The task is finished, archived or deleted: take its worktree away if it is clean. A run still
    * winding down is waited for (a minute at most); a failure is only logged, since the files are
-   * only tidied, never needed.
+   * only tidied, never needed. The host going away gives up on the wait: nothing is asked of the
+   * board after it.
    */
   release(
     task: { id: string; projectId: string | null; worktreePath: string | null },
     attempt = 0,
   ): void {
+    if (this.#closing) return;
     if (task.worktreePath === null || task.projectId === null) return;
     if (this.active(task.id) && attempt < 12) {
+      // Asked again in a moment, unless the host went away in it.
       setTimeout(() => this.release(task, attempt + 1), 5000).unref();
       return;
     }
@@ -625,6 +663,7 @@ export class TaskRunner implements TaskRuns {
       throw new Error(
         "you are not answering on this task now, so there is nothing to answer",
       );
+    this.requireGoing(run, "there is nothing to answer");
     const task = this.#task(taskId);
     this.#deps.board.comment(
       task.id,
@@ -634,6 +673,19 @@ export class TaskRunner implements TaskRuns {
     );
     live.reported = true;
     return `Your answer is in the thread of #${task.number}.`;
+  }
+
+  /**
+   * A run's tools write only for a run that is going of its own will. One that was stopped (its
+   * task made done, cancelled or archived; its agent deleted) is in its last turn for a moment
+   * yet, since a runtime takes a stop, and what the model says in it is not written: not a task
+   * moved back to review or onto the board, not a summary posted for an agent that is gone.
+   * Throws what the model is told; `undone` completes the sentence.
+   */
+  requireGoing(run: RunRecord, undone: string): void {
+    const going = run.status === "starting" || run.status === "running";
+    if (going && this.#live.get(run.id)?.stopped === undefined) return;
+    throw new Error(stopped(undone));
   }
 
   /**
@@ -648,6 +700,7 @@ export class TaskRunner implements TaskRuns {
       throw new Error("this run is not going, so there is nothing to finish");
     if (live.reported)
       throw new Error("this run has already finished the task");
+    this.requireGoing(run, "there is nothing to report");
     const task = this.#task(run.taskId);
     const executorId = this.#executorOf(task);
     if (executorId === null)
@@ -774,7 +827,7 @@ export class TaskRunner implements TaskRuns {
     // only answers.
     const run = runs.create(
       task.id,
-      this.#deps.machine()?.id ?? null,
+      this.#deps.machine().id,
       continued?.id ?? null,
       agentId,
       agentId === null && options.continues !== true,
@@ -811,10 +864,10 @@ export class TaskRunner implements TaskRuns {
   }
 
   /**
-   * One look at the queue, oldest first. The order of the reasons is the order of the questions: is
-   * the machine there, is the task's lane free, is what the task waits for resolved, is there a
-   * slot. A run that waits for its dependencies takes no slot, so a later run whose are resolved
-   * starts in its place.
+   * One look at the queue, oldest first. The order of the reasons is the order of the questions:
+   * is the task's lane free, is what the task waits for resolved, is there a slot. The one machine
+   * this host has is there, and online, for as long as the host is. A run that waits for its
+   * dependencies takes no slot, so a later run whose are resolved starts in its place.
    */
   #pass(): void {
     // A comment is such a moment: it is a request for the executor to look at the task again.
@@ -835,21 +888,8 @@ export class TaskRunner implements TaskRuns {
         continue;
       }
       const machine = this.#deps.machine();
-      if (machine === undefined) {
-        const error = "This run has no machine to run on.";
-        if (runs.finish(run.id, "failed", error) !== undefined) {
-          board.runEvent(run.taskId, {
-            kind: "run_failed",
-            runId: run.id,
-            body: error,
-          });
-          this.#waiting.delete(laneKey(laneOf(run)));
-        }
-        continue;
-      }
       let reason: TaskQueueReason | null = null;
-      if (machine.status !== "online") reason = "machine_offline";
-      else if (runs.busy(run)) reason = "task_busy";
+      if (runs.busy(run)) reason = "task_busy";
       else if (gate?.state === "waiting") reason = "waiting_deps";
       else if (runs.activeOn(machine.id) >= machine.maxActiveRuns)
         reason = "machine_full";
@@ -939,11 +979,17 @@ export class TaskRunner implements TaskRuns {
     try {
       ended = (await this.#drive(run, live)).ended;
     } catch (error) {
-      ended = {
-        status: "failed",
-        error: messageOf(error),
-        failure: failureFromThrown(error),
-      };
+      // Nothing here should throw: a run is not left going because something did. What it said
+      // is in the host's log, since it is no sentence of this host's.
+      this.#deps.warn(
+        `[tasks] run ${run.id} of task ${run.taskId} could not be carried out: ${messageOf(error)}`,
+      );
+      ended = { status: "failed", error: THE_RUN_FAILED };
+    } finally {
+      // The run works in its session no more: what its agent's change while it did left for the
+      // session is done now (`Sessions.remodel`, `retireAgent`).
+      if (live.sessionId !== undefined)
+        this.#deps.sessions.runOver(live.sessionId);
     }
     if (live.stopped === "closing")
       ended = { status: "failed", error: RUN_RESTART_TEXT };
@@ -954,6 +1000,14 @@ export class TaskRunner implements TaskRuns {
         status: "interrupted",
         error: live.stopError ?? "Stopped by the user.",
       };
+    // A run's end says why, always. A turn that ended as stopped while nothing here stopped the
+    // run (the user and the host each say so above) is said to be what it is.
+    if (ended.status === "interrupted" && ended.error === undefined) {
+      this.#deps.warn(
+        `[tasks] run ${run.id} of task ${run.taskId} was interrupted: its session's turn was stopped, and nothing here stopped the run`,
+      );
+      ended = { status: "interrupted", error: STOPPED_OUTSIDE };
+    }
     this.#live.delete(run.id);
     const done = this.#deps.runs.finish(
       run.id,
@@ -1024,7 +1078,7 @@ export class TaskRunner implements TaskRuns {
       return {
         ended: {
           status: "failed",
-          error: `${this.#deps.runtimes.label(agent.runtime)}, which ${agent.name} runs on, takes no tools from the host, so it cannot report on a task. Give the task to an agent on another runtime.`,
+          error: `${this.#deps.runtimes.label(agent.runtime)} takes no tools from the host, so an agent on it cannot report on a task. Give the task to an agent on another runtime.`,
         },
       };
 
@@ -1034,18 +1088,20 @@ export class TaskRunner implements TaskRuns {
     if (task.workspaceMode === "worktree") {
       // The base is worked out now: one the task depends on may be done, and its branch gone.
       const { base, why } = board.baseFor(task);
-      const made = await prepareWorktree(this.#deps.git, {
-        projectPath: project.path,
-        projectId: project.id,
-        number: task.number,
-        base,
-        root: this.#deps.dataDir,
-      }).catch((error: unknown) => {
-        if (why === undefined) throw error;
-        throw new Error(
-          `The worktree could not be made: ${why}. (${messageOf(error)})`,
-        );
-      });
+      let made: Worktree;
+      try {
+        made = await prepareWorktree(this.#deps.git, {
+          projectPath: project.path,
+          projectId: project.id,
+          number: task.number,
+          base,
+          root: this.#deps.dataDir,
+        });
+      } catch (error) {
+        return {
+          ended: { status: "failed", error: this.#noWorktree(error, why, run) },
+        };
+      }
       cwd = made.cwd;
       branch = made.branch;
       if (task.worktreePath !== made.path)
@@ -1071,11 +1127,11 @@ export class TaskRunner implements TaskRuns {
       opened = await this.#deps.sessions.open(record, agent, name);
     } catch (error) {
       return {
-        ended: {
-          status: "failed",
-          error: messageOf(error),
-          failure: failureFromThrown(error),
-        },
+        ended: this.#couldNotRun(
+          error,
+          run,
+          this.#deps.runtimes.label(agent.runtime),
+        ),
       };
     }
     // The record the runtime session is on: the one asked for, or a new one if the runtime's own
@@ -1083,7 +1139,6 @@ export class TaskRunner implements TaskRuns {
     const session = opened.record;
     runs.setSession(run.id, session.id, cwd);
     live.sessionId = session.id;
-    live.agentId = agent.id;
     // Whether there is something to carry on from: a session whose runtime side was lost comes
     // back as a new one, and a run with nothing above it is told the whole brief again.
     const carriesOn =
@@ -1119,24 +1174,27 @@ export class TaskRunner implements TaskRuns {
       if (live.stopped !== undefined)
         return { ended: { status: "interrupted" } };
       live.inFlight = true;
-      let outcome: RunOutcome & { record: SessionRecord };
+      let outcome!: RunOutcome & { record: SessionRecord };
+      let notRun: unknown;
       try {
         outcome = await this.#deps.sessions.run(session, agent, prompt, name, {
           go: () => !this.#closing && live.stopped === undefined,
         });
       } catch (error) {
-        return {
-          ended: {
-            status: "failed",
-            error: messageOf(error),
-            failure: failureFromThrown(error),
-          },
-        };
-      } finally {
-        // A steer still being put together lands in `pending` now, for the next turn.
-        live.inFlight = false;
+        notRun = error;
       }
+      // No turn is under way now, whether it ended or could not run: a steer still being put
+      // together lands in `pending`, for the next turn, or, when there is none, for the next run.
+      live.inFlight = false;
       await live.steering;
+      if (notRun !== undefined)
+        return {
+          ended: this.#couldNotRun(
+            notRun,
+            run,
+            this.#deps.runtimes.label(agent.runtime),
+          ),
+        };
       const said = lastSaid(outcome.rows);
       if (said.trim() !== "") live.said = said;
       if (live.stopped !== undefined || outcome.end.status === "aborted")
@@ -1195,6 +1253,45 @@ export class TaskRunner implements TaskRuns {
         },
       };
     }
+  }
+
+  /**
+   * A run whose session could not be opened, or whose turn could not be given, as the timeline
+   * reads it. What the sessions say of a runtime that is not there is a sentence of the host's
+   * own already; what they say of one that would not open a session carries the runtime's words,
+   * which are for the host's log (`Unavailable`).
+   */
+  #couldNotRun(error: unknown, run: RunRecord, label: string): Ended {
+    const said = error instanceof Unavailable && error.cause === undefined;
+    if (!said)
+      this.#deps.warn(
+        `[tasks] run ${run.id} of task ${run.taskId} could not run: ${error instanceof Error ? error.message : messageOf(error)}`,
+      );
+    return {
+      status: "failed",
+      error: said
+        ? messageOf(error)
+        : `${label} could not open the session this run works in. Its own words are in the host's log.`,
+      // Sorted as the runtime's failure is (not installed, not allowed), where it can be.
+      failure: failureFromThrown(
+        error instanceof Unavailable ? (error.cause ?? error) : error,
+      ),
+    };
+  }
+
+  /**
+   * Why the worktree could not be made, as the timeline reads it: what git said is for the
+   * host's log. `why` says where a derived base came from, when the task has one.
+   */
+  #noWorktree(error: unknown, why: string | undefined, run: RunRecord): string {
+    const failure = error instanceof WorktreeFailure ? error : undefined;
+    this.#deps.warn(
+      `[tasks] run ${run.id} of task ${run.taskId}: the worktree could not be made${why === undefined ? "" : ` (${why})`}: ${failure?.said ?? messageOf(error)}`,
+    );
+    if (failure === undefined) return THE_RUN_FAILED;
+    return why === undefined
+      ? failure.message
+      : `The worktree could not be made: ${why}. Git's own words are in the host's log.`;
   }
 
   /** What the executor is told first: the task, the project, where it works, and how it reports. */

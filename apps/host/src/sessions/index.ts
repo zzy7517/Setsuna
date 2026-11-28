@@ -125,7 +125,12 @@ export interface TaskToolServer {
   close(): Promise<void>;
 }
 
-/** The runtime could not be opened or could not take the turn: not installed, not signed in, or it failed to start. */
+/**
+ * The runtime could not be opened or could not take the turn: not installed, not signed in, or it failed to start.
+ *
+ * One with a `cause` wraps what the runtime said after a colon ("… could not open the session: spawn … ENOENT"):
+ * those words are for the host's log, not for a timeline. One without is a sentence of the host's own.
+ */
 export class Unavailable extends Error {
   readonly code = "unavailable" as const;
   constructor(message: string, options?: { cause?: unknown }) {
@@ -398,6 +403,11 @@ export class Live {
   /** A turn is under way. */
   get running(): boolean {
     return this.#turn !== undefined;
+  }
+
+  /** The runtime's process ended: nothing runs in this session again until it is opened anew. */
+  get gone(): boolean {
+    return this.#gone;
   }
 
   /** The model in effect: what the runtime last said, else what it was asked for. */
@@ -714,6 +724,13 @@ export class Sessions {
   /** Processes being let go, by session: the next one waits for them. */
   readonly #lettingGo = new Map<string, Promise<void>>();
   readonly #shown = new Map<string, () => void>();
+  /** The tasks of the sessions shown, by session: what `forgetTask` takes away. */
+  readonly #tasksOf = new Map<string, string>();
+  /**
+   * What a task's session is owed once the run working in it is over, by session: its agent's
+   * model or runtime changed under the run (`remodel`, `retireAgent`).
+   */
+  readonly #owed = new Map<string, () => void>();
   /** What serves the host's tools to a task's session; the task runner's, which is made after this. */
   readonly #taskTools:
     | ((agentId: string, taskId: string) => Promise<TaskToolServer | undefined>)
@@ -765,7 +782,10 @@ export class Sessions {
       earlier !== undefined &&
       !earlier.retired &&
       earlier.taskId === taskId &&
-      earlier.agentId === agent.id;
+      earlier.agentId === agent.id &&
+      // An agent that changed runtime under a run of the task: the session is the old runtime's
+      // until the run is over (`retireAgent`), and the next one opens the agent's.
+      earlier.runtime === agent.runtime;
     if (kept) {
       if (earlier.cwd !== cwd) {
         earlier.cwd = cwd;
@@ -881,14 +901,22 @@ export class Sessions {
 
   /* ---------------------------------------------------------------- running */
 
-  /** The open runtime session for this one: the one already open, resumed, or newly opened. */
+  /**
+   * The open runtime session for this one: the one already open, resumed, or newly opened. One
+   * whose process ended between the turns is let go first, and the conversation is opened again:
+   * what comes back is a session a turn can run in, and the one the caller keeps is the one that
+   * runs (the runtime's own may be gone, and then it is a new session).
+   */
   async open(
     record: SessionRecord,
     agent: AgentSnapshot,
     name: string,
   ): Promise<Live> {
     const open = this.#live.get(record.id);
-    if (open !== undefined) return open;
+    if (open !== undefined) {
+      if (!open.gone) return open;
+      await this.#letGo(open);
+    }
     const opening = this.#opening.get(record.id);
     if (opening !== undefined) return await opening;
     const started = this.#openRuntime(record, agent, name).finally(() =>
@@ -955,12 +983,16 @@ export class Sessions {
 
   /**
    * Let an agent's runtime processes go, stopping any turn under way: it is being taken away, or
-   * changed in how it answers. Resolves when every one of its turns has ended.
+   * changed in how it answers. Resolves when every one of its turns has ended. The sessions in
+   * `keep` are left alone: a run is working in them.
    */
-  async releaseAgent(agentId: string): Promise<void> {
+  async releaseAgent(
+    agentId: string,
+    keep: readonly Live[] = [],
+  ): Promise<void> {
     await Promise.all(
       [...this.#live.values()]
-        .filter((one) => one.record.agentId === agentId)
+        .filter((one) => one.record.agentId === agentId && !keep.includes(one))
         .map((one) => this.#letGo(one)),
     );
   }
@@ -1002,17 +1034,27 @@ export class Sessions {
   /**
    * The agent answers on another runtime now: every side it holds starts over on it. What the
    * old sessions said stays where it is.
+   *
+   * A task's session that a run is working in is left to the run, as eta leaves a busy session to
+   * its next wake: stopped now, the run would be cut short, and retired now, the run's log would
+   * be gone from under it. It is retired when the run is over (`runOver`).
    */
   retireAgent(agentId: string): void {
-    const records = this.#store.all<Row>(
-      `SELECT ${COLUMNS} FROM session WHERE agent_id = ? AND retired = 0`,
-      agentId,
-    );
+    const working = this.#workingOf(agentId);
+    const { sql, ids } = except(working);
+    const records = this.#store
+      .all<Row>(
+        `SELECT ${COLUMNS} FROM session WHERE agent_id = ? AND retired = 0${sql}`,
+        agentId,
+        ...ids,
+      )
+      .map(recordOf);
     this.#store.transaction(() => {
       this.#store.run(
-        "UPDATE session SET retired = 1, updated_at = ? WHERE agent_id = ? AND retired = 0",
+        `UPDATE session SET retired = 1, updated_at = ? WHERE agent_id = ? AND retired = 0${sql}`,
         this.#now(),
         agentId,
+        ...ids,
       );
       // The next wake makes a session on the new runtime and points the member at it.
       this.#store.run(
@@ -1021,27 +1063,100 @@ export class Sessions {
       );
     });
     for (const row of records) this.#hide(String(row.id));
-    for (const record of records.map(recordOf)) this.#changed(record.id);
+    for (const record of records) this.#changed(record.id);
+    for (const one of working)
+      this.#owed.set(one.record.id, () => this.#retire(one));
   }
 
   /**
    * The agent's model changed. Its open processes are let go (when none is answering), so its
-   * sides are opened again on the model; the rows say which.
+   * sides are opened again on the model; the rows say which. A task's session that a run is
+   * working in is left to the run: it takes the model when the run is over (`runOver`), so the
+   * task's next run opens on it.
    */
   async remodel(agentId: string, model: string | null): Promise<void> {
+    const working = this.#workingOf(agentId);
+    const { sql, ids } = except(working);
     this.#store.run(
-      "UPDATE session SET model = ? WHERE agent_id = ? AND retired = 0",
+      `UPDATE session SET model = ? WHERE agent_id = ? AND retired = 0${sql}`,
       model,
       agentId,
+      ...ids,
     );
-    await this.releaseAgent(agentId);
+    for (const one of working)
+      this.#owed.set(one.record.id, () => {
+        // The run's turn may have left the model it ran on in the row: the row says the agent's.
+        this.#store.run(
+          "UPDATE session SET model = ? WHERE id = ?",
+          model,
+          one.record.id,
+        );
+        void this.#letGo(one);
+      });
+    await this.releaseAgent(agentId, working);
   }
 
-  /** Close every open runtime session; turns under way are stopped and end with them. */
+  /**
+   * The run that worked in this task's session is over. What its agent's change (of model, of
+   * runtime) left for the session while the run was under way is done now.
+   */
+  runOver(sessionId: string): void {
+    const owed = this.#owed.get(sessionId);
+    if (owed === undefined) return;
+    this.#owed.delete(sessionId);
+    owed();
+  }
+
+  /**
+   * Close every open runtime session; turns under way are stopped and end with them. What the end
+   * of a run would have done for its session is done here first: no run is left to.
+   */
   async closeAll(): Promise<void> {
+    for (const [sessionId, owed] of [...this.#owed]) {
+      this.#owed.delete(sessionId);
+      owed();
+    }
     await Promise.all(
       [...this.#live.values()].map((live) => this.#letGo(live)),
     );
+  }
+
+  /**
+   * The task is deleted, and the rows of its sessions with it. A runtime process still open for
+   * one (its run ended, and the session was not idle long enough) is let go, and clients stop
+   * following them: there is nothing left for them to read.
+   */
+  forgetTask(taskId: string): void {
+    for (const [id, task] of [...this.#tasksOf])
+      if (task === taskId) this.#hide(id);
+    for (const one of [...this.#live.values()])
+      if (one.record.taskId === taskId) void this.#letGo(one);
+  }
+
+  /**
+   * The task's sessions of an agent that have a turn under way: a run is working in each. What is
+   * done to the agent's other sessions waits for these until the run is over, since it would cut
+   * the run short.
+   */
+  #workingOf(agentId: string): Live[] {
+    return [...this.#live.values()].filter(
+      (one) =>
+        one.record.agentId === agentId &&
+        one.record.taskId !== null &&
+        one.running,
+    );
+  }
+
+  /** Retire a session `retireAgent` left to a run: the row says so, clients stop following it, and what is open for it is let go. */
+  #retire(live: Live): void {
+    this.#store.run(
+      "UPDATE session SET retired = 1, updated_at = ? WHERE id = ?",
+      this.#now(),
+      live.record.id,
+    );
+    this.#hide(live.record.id);
+    this.#changed(live.record.id);
+    void this.#letGo(live);
   }
 
   /* ---------------------------------------------------------------- what a client reads */
@@ -1579,6 +1694,7 @@ export class Sessions {
     // The row is read again each time: what a run changed (the model the runtime named, the
     // reading it kept) is in the row, not in the record this target was shown with.
     const now = (): SessionRecord => this.get(record.id) ?? record;
+    if (record.taskId !== null) this.#tasksOf.set(record.id, record.taskId);
     this.#shown.set(
       record.id,
       publish(this.#wire, `sessions.${record.id}`, {
@@ -1597,6 +1713,7 @@ export class Sessions {
   #hide(sessionId: string): void {
     this.#shown.get(sessionId)?.();
     this.#shown.delete(sessionId);
+    this.#tasksOf.delete(sessionId);
   }
 
   #changed(sessionId: string): void {
@@ -1625,4 +1742,16 @@ function unavailable(
       cause: error,
     },
   );
+}
+
+/** The tail of a statement over some sessions, leaving out the ones named: a run is working in those. */
+function except(sessions: readonly Live[]): { sql: string; ids: string[] } {
+  const ids = sessions.map((one) => one.record.id);
+  return {
+    sql:
+      ids.length === 0
+        ? ""
+        : ` AND id NOT IN (${ids.map(() => "?").join(", ")})`,
+    ids,
+  };
 }

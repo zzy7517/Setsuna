@@ -2,8 +2,13 @@
  * Ported from eta (`apps/eta/src/tasks/workspace.ts`), 0xfe-project/eta at the commit in
  * VENDORED.md, under the MIT license. Changed: not one shell script over a machine's transport but
  * git run in a child process here (`execFile`), since this host has the one machine the task's
- * project is on; the branch is `setsuna/task-<number>`, where eta's is `eta/task-<number>`; and
- * the choice between the two modes (`workspaceChooser`) is `Tasks.workspaceFor` (`index.ts`).
+ * project is on; the branch is `setsuna/task-<number>`, where eta's is `eta/task-<number>`; the
+ * choice between the two modes (`workspaceChooser`) is `Tasks.workspaceFor` (`index.ts`); and
+ * what a failure says is a sentence for a task's timeline (`WorktreeFailure`), where eta's is a
+ * line for its shell: the project's path and git's own words are for the host's log, since a page
+ * shows a failure only when it is a sentence (the client's `services/problem-text.ts`). A git
+ * that is not there is said to be that; eta's one sentence takes it for a project that is no
+ * repository.
  */
 /**
  * Where a task's executor works.
@@ -21,26 +26,61 @@ import { execFile } from "node:child_process";
 import { mkdir, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
+import { branchOf } from "./graph";
 
 const run = promisify(execFile);
 
 const TIMEOUT_MS = 60_000;
 
-/** The branch of a task's worktree. */
-export const branchOf = (number: number): string => `setsuna/task-${number}`;
+/**
+ * Why the worktree could not be made. `message` is a sentence for a task's timeline, written to
+ * the rule a page reads a failure by (the client's `services/problem-text.ts`: it starts with a
+ * letter, and holds no path, no code and nothing git said); `said` is what git said, or what was
+ * asked of it, for the host's log.
+ */
+export class WorktreeFailure extends Error {
+  constructor(
+    message: string,
+    readonly said: string,
+  ) {
+    super(message);
+    this.name = "WorktreeFailure";
+  }
+}
+
+/** A git that is not on the machine: the process could not be started. */
+const NO_GIT =
+  "Git is not installed on this machine, so the worktree could not be made: install git, or let the task work in the project's directory.";
+
+/** A git that answered, and not with what was asked of it. */
+const GIT_REFUSED =
+  "Git did not do what the worktree needed. Its own words are in the host's log.";
 
 /** What a failure of git says: its own last words, or that it could not be asked at all. */
-function saidBy(error: unknown, what: string): Error {
+function failedBy(error: unknown, what: string): WorktreeFailure {
   const failure = error as NodeJS.ErrnoException & {
     stderr?: string;
     code?: number | string;
   };
+  if (failure.code === "ENOENT")
+    return new WorktreeFailure(
+      NO_GIT,
+      `git could not be run: ${failure.message}`,
+    );
   const words = (failure.stderr ?? "").trim();
-  if (words !== "") return new Error(words);
-  if (typeof failure.code === "number")
-    return new Error(`${what} (exit ${failure.code})`);
-  return new Error(`git could not be run: ${failure.message}`);
+  return new WorktreeFailure(
+    GIT_REFUSED,
+    words !== ""
+      ? words
+      : typeof failure.code === "number"
+        ? `${what} (exit ${failure.code})`
+        : `git could not be run: ${failure.message}`,
+  );
 }
+
+/** Whether git's failure says the directory is in no work tree (it exits 128, saying so). */
+const notARepository = (error: unknown): boolean =>
+  /not a git repository/i.test((error as { stderr?: string }).stderr ?? "");
 
 export interface Worktree {
   /** The worktree's root: the path the task shows and the next run finds. */
@@ -79,18 +119,38 @@ export async function prepareWorktree(
   const ask = (args: string[], cwd = input.projectPath) =>
     run(git, ["-C", cwd, ...args], { timeout: TIMEOUT_MS }).catch(
       (error: unknown) => {
-        throw saidBy(error, `could not make the worktree (${args.join(" ")})`);
+        throw failedBy(
+          error,
+          `could not make the worktree (${args.join(" ")})`,
+        );
       },
     );
   if (!(await isDirectory(input.projectPath)))
-    throw new Error(`no such directory: ${input.projectPath}`);
-  const inside = await ask(["rev-parse", "--is-inside-work-tree"]).then(
+    throw new WorktreeFailure(
+      "The project's directory is not there, so the task's worktree could not be made.",
+      `no such directory: ${input.projectPath}`,
+    );
+  // Whether the project is in a work tree. git's own "no" is a directory that is not in one;
+  // any other way the question fails is the failure it is (a git that is not there, that did not
+  // answer in time, that refused the directory).
+  const inside = await run(
+    git,
+    ["-C", input.projectPath, "rev-parse", "--is-inside-work-tree"],
+    { timeout: TIMEOUT_MS },
+  ).then(
     () => true,
-    () => false,
+    (error: unknown) => {
+      if (notARepository(error)) return false;
+      throw failedBy(
+        error,
+        "could not make the worktree (rev-parse --is-inside-work-tree)",
+      );
+    },
   );
   if (!inside)
-    throw new Error(
-      `${input.projectPath} is not a git repository, so its tasks can only run in local mode`,
+    throw new WorktreeFailure(
+      "The project is not a git repository, so its tasks can only run in local mode.",
+      `${input.projectPath} is not a git repository`,
     );
   // The project may be a directory of the repository: the worktree has the same one.
   const prefix = (await ask(["rev-parse", "--show-prefix"])).stdout
@@ -145,7 +205,8 @@ export async function removeWorktree(
   const ask = (args: string[], cwd: string) =>
     run(git, ["-C", cwd, ...args], { timeout: TIMEOUT_MS }).catch(
       (error: unknown) => {
-        throw saidBy(error, "could not remove the worktree");
+        // The files are only tidied, so a failure is only logged: the log wants git's own words.
+        throw new Error(failedBy(error, "could not remove the worktree").said);
       },
     );
   if (!(await isDirectory(input.path))) return "absent";

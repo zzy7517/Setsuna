@@ -36,7 +36,7 @@ import type { Conversations } from "../conversations/store";
 import type { Store } from "../store";
 import { TASK_STATUSES } from "@eta/client-contracts";
 import { assigneeScopeFor, resolveAssignee } from "./assignee";
-import { nameOf, TaskGraph } from "./graph";
+import { branchOf, nameOf, TaskGraph } from "./graph";
 import type { GraphEdge, GraphTask } from "./graph";
 import { viewOf as runViewOf, type TaskRunStore } from "./runs";
 import { finished, workable } from "./status";
@@ -59,7 +59,7 @@ export interface NewTaskInput {
   after?: readonly number[] | undefined;
   /** An earlier task of the batch it is a subtask of, by index; else the batch's parent. */
   under?: number | undefined;
-  /** Where its worktree starts (`#N`, a branch or a commit; empty is HEAD); absent is derived. */
+  /** Where its worktree starts (`#N`, a branch or a commit; never one git would take for an option); absent or empty is derived. */
   base?: string | undefined;
 }
 
@@ -1032,13 +1032,19 @@ export class TaskBoard {
 
   /**
    * A base a task names, resolved: `#N` is that task's `setsuna/task-<N>` branch, so one task can
-   * build on another. A branch or commit is kept as written; an empty base is none at all.
+   * build on another. A branch or commit is kept as written. An empty base is none at all (null),
+   * so where the worktree starts is derived, as for a task that names none (eta keeps the empty
+   * string, which is neither). One git would take for an option of its own is refused.
    */
-  #baseOf(base: string): string {
+  #baseOf(base: string): string | null {
     const trimmed = base.trim();
-    if (trimmed === "") return "";
+    if (trimmed === "") return null;
     const mentioned = /^#?(\d+)$/.exec(trimmed);
-    if (mentioned !== null) return `setsuna/task-${mentioned[1]}`;
+    if (mentioned !== null) return branchOf(Number(mentioned[1]));
+    if (trimmed.startsWith("-"))
+      throw new Error(
+        "a base is a branch, a commit or a task's number (#N), not an option of git",
+      );
     return trimmed;
   }
 
@@ -1170,15 +1176,15 @@ export class TaskBoard {
 
   /**
    * What a write that moved parents owes them. They are above the task that changed, so the news
-   * of it reached them (`#tellOf`); what is left is the runs': a parent done is let go, and the
-   * queue looks again, since what waits on it may start.
+   * of it reached them (`#tellOf`); what is left is the runs': a parent done has its runs
+   * stopped, and the queue looks again, since what waits on it may start. Its worktree, if a run
+   * made it one before it had subtasks, stays until it is archived, as a finished task's does that
+   * was not finished by hand (as in eta).
    */
   #derived(moved: readonly Moved[]): void {
     for (const { id, status } of moved)
-      if (status === "done") {
+      if (status === "done")
         this.#runs?.stop(id, "The task is done: all of its subtasks are.");
-        this.#runs?.release(this.#existing(id));
-      }
     if (moved.length > 0) this.#graphChanged();
   }
 

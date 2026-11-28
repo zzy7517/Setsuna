@@ -142,7 +142,16 @@ describe("migrations", () => {
       "0002-tasks",
       "0003-task-runs",
       "0004-projects",
+      "0005-unused-indexes",
     ]);
+    // The three `0003` made that nothing reads are gone, and the three still read are there.
+    expect(
+      db
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name IN ('task_run', 'session') AND name LIKE 'task_run_%' ORDER BY name",
+        )
+        .all(),
+    ).toEqual([{ name: "task_run_open" }, { name: "task_run_task" }]);
     // Every foreign key is declared against a table that exists, and violations are enforced.
     expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
     expect(() =>

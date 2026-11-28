@@ -139,8 +139,44 @@ export class Agents {
       .map(recordOf);
   }
 
-  /** The agents with a reply in flight, and how it stands. */
+  /**
+   * The agents with work in flight, and how it stands: a reply, or a run of a task that is theirs
+   * (the executor's, or the turn of an agent a user mentioned on the task). A run is work too: the
+   * list shows the agent working, and what would change how it answers waits for the run
+   * (`agents.update`), since its session would have to be opened again under the run.
+   */
   statuses(): Map<string, AgentStatus> {
+    const statuses = this.#replies();
+    for (const agentId of this.running()) {
+      // A reply that waits for the user says so over a run.
+      if (statuses.get(agentId) !== "waiting_for_input")
+        statuses.set(agentId, "working");
+    }
+    return statuses;
+  }
+
+  /**
+   * The agents a run of a task is starting or going for: the executor's (the assignee when one was
+   * named, else the maker), or the turn of an agent a user mentioned on the task.
+   */
+  running(): Set<string> {
+    return new Set(
+      this.#store
+        .all<Row>(
+          `SELECT r.agent_id AS mentioned, COALESCE(t.assignee_agent, t.created_by_agent) AS executor
+             FROM task_run r JOIN task t ON t.id = r.task_id
+            WHERE r.status IN ('starting', 'running')`,
+        )
+        .map(
+          (row) =>
+            (row.mentioned as string | null) ?? (row.executor as string | null),
+        )
+        .filter((id): id is string => typeof id === "string"),
+    );
+  }
+
+  /** The agents with a reply in flight, and how it stands. A run of a task is not a reply: an agent is deleted under its runs, which end with it. */
+  #replies(): Map<string, AgentStatus> {
     const statuses = new Map<string, AgentStatus>();
     for (const row of this.#store.all<Row>(
       "SELECT agent_id, status FROM message WHERE agent_id IS NOT NULL AND status IN ('queued', 'working', 'waiting_for_input', 'stopping')",
@@ -263,7 +299,10 @@ export class Agents {
         this.#now(),
         home.id,
       );
-    return this.view(this.require(agentId), this.#statusOf(agentId));
+    return this.view(
+      this.require(agentId),
+      this.statuses().get(agentId) ?? "idle",
+    );
   }
 
   /**
@@ -272,7 +311,7 @@ export class Agents {
    */
   delete(agentId: string): void {
     this.require(agentId);
-    const status = this.#statusOf(agentId);
+    const status = this.#replies().get(agentId) ?? "idle";
     if (status !== "idle")
       throw new Refusal(
         "busy",
@@ -299,10 +338,6 @@ export class Agents {
       );
       this.#store.run("DELETE FROM agent WHERE id = ?", agentId);
     });
-  }
-
-  #statusOf(agentId: string): AgentStatus {
-    return this.statuses().get(agentId) ?? "idle";
   }
 
   /**

@@ -756,8 +756,11 @@ export class Engine {
   }
 }
 
-/** Whether the promise settles within `ms`. */
-async function settlesWithin(
+/**
+ * Whether the promise settles within `ms`: how long a shutdown waits for what is under way
+ * (here, and for the runs of tasks in `tasks/runner.ts`) before it goes on.
+ */
+export async function settlesWithin(
   promise: Promise<unknown>,
   ms: number,
 ): Promise<boolean> {

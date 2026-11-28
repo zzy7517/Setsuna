@@ -80,6 +80,8 @@ export interface Product {
   engine: Engine;
   views: Views;
   places: Places;
+  /** The sessions the replies and the runs work in. */
+  sessions: Sessions;
   /** The task board: what a client reads and moves by hand, and what runs its tasks. */
   tasks: Tasks;
   /** End the replies a process that went away left in flight, and say so where they were. */
@@ -274,10 +276,15 @@ export function registerProduct(deps: ProductDeps): Product {
         fields.thinkingLevel !== undefined ||
         fields.instructions !== undefined;
       const status = agents.statuses().get(agentId) ?? "idle";
+      // A run of a task is work too: its session would be opened again under the run. The run is
+      // stopped on the task, and an agent is changed once it has.
+      const onATask = agents.running().has(agentId);
       if (answering && status !== "idle")
         throw new Refusal(
           "busy",
-          "the agent is answering; stop its replies first",
+          onATask
+            ? "the agent is working on a task: wait for its run to end, or stop the run on the task"
+            : "the agent is answering; stop its replies first",
           {
             agentId,
             status,
@@ -305,10 +312,12 @@ export function registerProduct(deps: ProductDeps): Product {
     }),
     op(wire, "agents", "delete", async (args) => {
       const agentId = args.string("agentId");
-      const agent = agents.require(agentId);
+      agents.require(agentId);
       // What it has in flight is stopped and has ended before it goes: no reply is written for an
-      // agent that is not there, and no run of a task outlives its agent.
-      tasks.stopAgent(agentId, `Agent ${agent.name} was deleted.`);
+      // agent that is not there, and no run of a task outlives its agent. The reason is the
+      // host's own sentence, not the agent's name: a name is whatever its user wrote, and a page
+      // shows a run's end only when it is a sentence.
+      tasks.stopAgent(agentId, "The agent was deleted.");
       engine.stopAgent(agentId);
       await sessions.releaseAgent(agentId);
       await engine.drained(agentId);
@@ -672,8 +681,15 @@ export function registerProduct(deps: ProductDeps): Product {
 
   offs.push(places.register(), tasks.register());
   // A task that moved says so on its project too: how many of them are done, and when one last
-  // changed. The list is read again and sent only if that changed it.
-  offs.push(tasks.board.onChange(() => wire.pushNow("projects")));
+  // changed. The list is read again and sent only if that changed it. And on the agents: a run
+  // that started or ended is work of an agent's that began or ended (`Agents.statuses`), and the
+  // board is told of both.
+  offs.push(
+    tasks.board.onChange(() => {
+      wire.pushNow("projects");
+      wire.pushNow("agents");
+    }),
+  );
   // Whether the projects there already are sit in git work trees was never asked before this
   // version: asked now, once, and not each time they are listed.
   void projects
@@ -689,6 +705,7 @@ export function registerProduct(deps: ProductDeps): Product {
     engine,
     views,
     places,
+    sessions,
     tasks,
     recover(): void {
       const touched = engine.timeline.failInterrupted(RESTART_TEXT);

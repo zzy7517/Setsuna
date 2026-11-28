@@ -88,9 +88,11 @@ export interface Derived {
 export const nameOf = (task: Pick<GraphTask, "number" | "title">): string =>
   `#${task.number} "${task.title}"`;
 
-/** The branch a task's worktree is made on. */
-const branchOf = (task: Pick<GraphTask, "number">): string =>
-  `setsuna/task-${task.number}`;
+/** What a task's branch is called before the task's number. */
+const BRANCH = "setsuna/task";
+
+/** The branch a task's worktree is made on: named here alone, for the graph, the board, the tools and git (`workspace.ts`). */
+export const branchOf = (number: number): string => `${BRANCH}-${number}`;
 
 /** Why a cycle through the tree is one: said whenever subtasks are part of the question. */
 const TREE_HINT =
@@ -354,7 +356,7 @@ export class TaskGraph {
       return { kind: "none" };
     return target.status === "done"
       ? { kind: "head", task: target }
-      : { kind: "branch", task: target, branch: branchOf(target) };
+      : { kind: "branch", task: target, branch: branchOf(target.number) };
   }
 
   /* ---------------------------------------------------------------- inside */

@@ -290,15 +290,6 @@ export class TaskRunStore {
     this.#store.run("UPDATE task_run SET nudged = 1 WHERE id = ?", id);
   }
 
-  /** The run's transcript moved: it has more to work with than when it started. */
-  touch(id: string, at: number = Date.now()): void {
-    this.#store.run(
-      "UPDATE task_run SET last_event_at = ? WHERE id = ? AND status IN ('queued', 'starting', 'running')",
-      at,
-      id,
-    );
-  }
-
   /** The run ends. Only a run that has not ended can: the second write of a race is dropped. */
   finish(
     id: string,

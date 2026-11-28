@@ -19,6 +19,9 @@
  *   each call, as in eta: a session outlives its runs, since a comment that arrives later wakes
  *   another one in the same session.
  * - The branch is `setsuna/task-<N>`, where eta's is `eta/task-<N>`.
+ * - The tools that write do so only for a run that is going of its own will. One that was stopped
+ *   (its task made done, cancelled or archived; its agent deleted) is in its last turn for a
+ *   moment yet, and what the model says in it is not written; eta takes it.
  * - No `create_subtask` (a task is split from the page, not by its executor), no `list_tasks`,
  *   which nothing tells of, and no tools for a session that is an agent in a conversation (eta's
  *   `conversationTools`): a task is made from the page here.
@@ -43,6 +46,7 @@ import type { HostTool, HostToolResult, ServedMcpTools } from "@botiverse/oar";
 import type { TaskBoard } from "./board";
 import { ARCHIVED_RULE, archivedNote, archivedSaid } from "./archived";
 import type { TaskRunner } from "./runner";
+import { branchOf } from "./graph";
 import { executorOf, type TaskRecord } from "./store";
 
 /** The MCP server the task tools are served under: what a runtime builds its spellings from. */
@@ -51,7 +55,10 @@ export const TOOLS_SERVER = "setsuna";
 /** What the tools need: the board's rules, the runner's, and a name for an agent. */
 export interface TaskToolDeps {
   board: Pick<TaskBoard, "find" | "detail" | "activity" | "update" | "comment">;
-  runner: Pick<TaskRunner, "workingRunOf" | "submit" | "answer">;
+  runner: Pick<
+    TaskRunner,
+    "workingRunOf" | "requireGoing" | "submit" | "answer"
+  >;
   agentOf: (agentId: string) => { name: string } | undefined;
 }
 
@@ -251,7 +258,7 @@ function readingTool(deps: TaskToolDeps): HostTool {
         const timeline = board.activity(detail.id).map(entry).join("\n");
         const where =
           detail.workspace.mode === "worktree"
-            ? `a git worktree${detail.workspace.path === null ? "" : ` at ${detail.workspace.path}`} on branch setsuna/task-${detail.number}`
+            ? `a git worktree${detail.workspace.path === null ? "" : ` at ${detail.workspace.path}`} on branch ${branchOf(detail.number)}`
             : "the project directory";
         const runs = detail.runs
           .map(
@@ -345,6 +352,7 @@ function runTools(
               ? "use finish_task to move the task to review"
               : `moving the task to ${status} is for the user to decide`,
           );
+        runner.requireGoing(workingRun(), "the task was not changed");
         const archived = archivedNotice.before(who.taskId);
         const fields: Record<string, string> = {};
         for (const key of ["title", "description", "status"]) {
@@ -369,7 +377,7 @@ function runTools(
     }),
     handler(input) {
       try {
-        workingRun();
+        runner.requireGoing(workingRun(), "the comment was not posted");
         const archived = archivedNotice.before(who.taskId);
         // Your own comment is not sent back to you, and does not wake the task either.
         board.comment(task().id, stringOf(input, "body") ?? "", actor, {

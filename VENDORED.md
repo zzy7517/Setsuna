@@ -174,7 +174,11 @@ file's header says what it took.
 - `src/sessions/fold.ts` ← the translator, `packages/eta-runtime-oar/src/translate.ts`.
 - `src/sessions/index.ts` ← in its decisions, the oar delegate
   `packages/eta-runtime-oar/src/delegate.ts`; and, for a task's session (`forTask`), the decisions
-  of `apps/eta/src/session-owner.ts` on what a session belongs to.
+  of `apps/eta/src/session-owner.ts` on what a session belongs to. Of Setsuna's own, where eta
+  keeps a busy session to its next wake (`saveAgent`, `applySettings`): a task's session that a run
+  is working in is left to the run when its agent's model or runtime changes, and takes the change
+  when the run is over (`remodel`, `retireAgent`, `runOver`); and a task's sessions are let go and
+  stopped being shown when the task is deleted (`forgetTask`).
 - `src/sessions/context.ts` ← `packages/eta-server/src/session-context.ts`, the usage and turn-end
   cases of the translator, and `packages/eta-runtime-oar/src/claude-context.ts`.
 - `src/sessions/failure.ts` ← in its turn, `describeFailure` of
@@ -204,7 +208,8 @@ the questions an executor may ask the user, the steps block, usage by run, and a
   `usage_counted` (no usage is counted by run). One column is Setsuna's own: `session.task_id`,
   which says a session is a task's. eta files those under a key of their own
   (`apps/eta/src/session-owner.ts`); here the row says it, so nothing that looks a conversation's
-  session up by its conversation finds a task's.
+  session up by its conversation finds a task's. Three indexes of it that no query reads are
+  dropped again by `0005-unused-indexes.sql`; `0003` itself is left as applied.
 - `src/tasks/status.ts` ← `apps/eta/src/tasks/status.ts`, as it is.
 - `src/tasks/graph.ts` ← `apps/eta/src/tasks/graph.ts`; a task's branch is
   `setsuna/task-<number>`, where eta's is `eta/task-<number>`.
@@ -227,16 +232,23 @@ the questions an executor may ask the user, the steps block, usage by run, and a
   several machines. Three of Setsuna's own: a comment sent with files is refused ("this host
   takes no files with a comment") rather than kept without them; the news of a change waits until
   the outermost write is in, so nobody is told of a change that was rolled back (eta tells from
-  inside its nested transactions); and after a write, every task whose page reads the changed one
-  is told of it, whether or not its own status moved (`#readersOf`), where eta tells of a parent
-  only when its status moved, so a parent's page that was open grew stale as its subtasks moved.
+  inside its nested transactions); after a write, every task whose page reads the changed one is
+  told of it, whether or not its own status moved (`#readersOf`), where eta tells of a parent
+  only when its status moved, so a parent's page that was open grew stale as its subtasks moved;
+  and a base a task names that git would take for an option is refused, an empty one being none
+  (eta keeps the empty string, and never derives a base for a task that sent one). A parent made
+  done by its subtasks keeps its worktree until it is archived, as in eta.
 - `src/tasks/workspace.ts` ← `apps/eta/src/tasks/workspace.ts` (`prepareWorktree`,
   `removeWorktree`): not one shell script over a machine's transport but git run in a child
   process here (`execFile`, with the git the host was given), since this host has the one machine
-  the project is on; and the branch is `setsuna/task-<number>`.
+  the project is on; the branch is `setsuna/task-<number>`, named in one place (`graph.ts`); and
+  a failure is a sentence for a task's timeline (`WorktreeFailure`), where eta's is a line for its
+  shell: the project's path and git's own words go to the host's log, and a git that is not there
+  is said to be that (eta's one sentence, of a project that is no repository, is for both).
 - `src/tasks/runner.ts` ← `apps/eta/src/tasks/runner.ts`. The rules are eta's: the queue and its
-  four reasons, the two at once on a machine, how a run ends and when it is reminded, how a
-  comment reaches a run, the continuation against the rerun, a parent that does not run itself,
+  reasons (three of the four: the one machine here is never away or offline), the two at once on a
+  machine, how a run ends and when it is reminded, how a comment reaches a run, the continuation
+  against the rerun, a parent that does not run itself,
   the gate of dependencies, the worktree that stays, and the recovery after a restart. The three
   prompts (a first run, a continuation, an agent that was mentioned) are eta's word for word.
   Changed: a run's session is this host's, a row owned by the task (`sessions/index.ts`) that is
@@ -246,13 +258,20 @@ the questions an executor may ask the user, the steps block, usage by run, and a
   checkout, without the files the project ignores); and what is left out is what its header
   lists — the hooks around a run, usage by run, files with a comment, the failures of several
   machines, and the watch on a session's activity, which eta's Captain reads and nothing here
-  does.
+  does. Four more of Setsuna's own, each in the header too: every sentence a run ends with is one
+  a page shows (the client's rule), with git's and the runtime's words in the host's log; a run
+  that is going when its task is made done, cancelled or archived ends with that on the timeline
+  ("The task is cancelled."), where eta writes "Stopped by the user." of each; what a run's tools
+  say after the run was stopped is not written, though its last turn is still going for a moment
+  (eta takes a late `finish_task`); and `detach` waits no longer than a grace, as the engine's
+  shutdown does.
 - `src/tasks/tools.ts` ← `apps/eta/src/tasks/tools.ts` (the executor's `runTools`, a mentioned
   agent's `mentionedTools`, and the reading they share) and `packages/eta-runtime-kit/src/
   host-tools.ts`. The words a model reads are eta's. Changed: a tool is an oar host tool, served
   with oar's `serveMcpTools`, under the name `mcp__setsuna__<tool>`; a server of its own for each
-  task session; and nothing of `create_subtask`, `list_tasks`, `conversationTools`, the tools that
-  answer a question, or artifacts.
+  task session; the tools that write do so only for a run that is going of its own will, since
+  one that was stopped is in its last turn for a moment yet; and nothing of `create_subtask`,
+  `list_tasks`, `conversationTools`, the tools that answer a question, or artifacts.
 - `src/tasks/index.ts` ← `apps/eta/src/tasks/plugin.ts` and the `workspaceChooser` of
   `apps/eta/src/tasks/workspace.ts`: no cordis, so it is a class that registers on `wire.ts`
   (`Tasks`, made by `product.ts`); the actions of what is not here are not registered (`usage`,

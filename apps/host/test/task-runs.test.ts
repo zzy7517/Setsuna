@@ -5,10 +5,11 @@
  * (oar's `scriptedRuntime`) that calls those tools the way a real one does — over the MCP server
  * its session was opened with — and the repository, its worktrees and its branches are real.
  */
-import type { Runtime } from "@botiverse/oar";
+import { SessionNotFoundError, type Runtime } from "@botiverse/oar";
 import type { ScriptedTurn } from "@botiverse/oar/testing";
 import { scriptedRuntime } from "@botiverse/oar/testing";
 import type {
+  AgentResults,
   AgentView,
   BoardTaskDetail,
   BoardTaskView,
@@ -34,6 +35,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { section, until } from "./client";
+import { reads } from "./sentence";
 import {
   type Turn,
   World,
@@ -257,16 +259,34 @@ const runsOf = (world: World, id: string): TaskRunView[] =>
 const runOf = (world: World, id: string, at = -1): TaskRunView | undefined =>
   runsOf(world, id).at(at);
 
-const logOf = (world: World, id: string): TaskActivityView[] =>
-  section<TaskDetailSections["activity"]>(
-    world.client,
-    `tasks.${id}`,
-    "activity",
-  ) ?? [];
+const logOf = (world: World, id: string): TaskActivityView[] => {
+  const log =
+    section<TaskDetailSections["activity"]>(
+      world.client,
+      `tasks.${id}`,
+      "activity",
+    ) ?? [];
+  // Every run's end on a timeline says why in a sentence a page reads: said here, for each test.
+  for (const entry of log)
+    if (
+      (entry.kind === "run_failed" || entry.kind === "run_interrupted") &&
+      entry.body != null
+    )
+      expect(reads(entry.body), entry.body).toBe(true);
+  return log;
+};
 
 /** The kinds of what happened on a task, oldest first. */
 const kindsOf = (world: World, id: string): string[] =>
   logOf(world, id).map((entry) => entry.kind);
+
+/** How each run of the task ended on its timeline, oldest first: the kind, and why (a failure and a stop say). */
+const endsOf = (world: World, id: string): [string, string | null][] =>
+  logOf(world, id)
+    .filter((entry) =>
+      ["run_completed", "run_failed", "run_interrupted"].includes(entry.kind),
+    )
+    .map((entry) => [entry.kind, entry.body ?? null]);
 
 /** The task's page, once the client follows it. */
 async function page(world: World, id: string) {
@@ -301,7 +321,11 @@ async function runIs(
       read()?.error ?? ""
     })`,
   );
-  return read()!;
+  const ended = read()!;
+  // Why it ended badly, where it says why, is a sentence a page shows. (A run the board
+  // withdrew says nothing of its own: the entry beside it does.)
+  if (ended.error !== null) expect(reads(ended.error), ended.error).toBe(true);
+  return ended;
 }
 
 /** Say a task was an agent's making, as the row of a conversation's tool would read. */
@@ -319,6 +343,53 @@ async function turnUnderWay(world: World, sessionId: string) {
     () => world.core(sessionId)?.running === true,
     "the run's turn to be under way",
   );
+}
+
+/** End a world, however the test ends: stopped once, and its directory taken away when `remove` is asked (once). */
+function endOf(world: World): (remove?: boolean) => Promise<void> {
+  let halted = false;
+  let removed = false;
+  return async (remove = false) => {
+    if (!halted) {
+      halted = true;
+      await world.halt();
+    }
+    if (remove && !removed) {
+      removed = true;
+      rmSync(world.dataDir, { recursive: true, force: true });
+    }
+  };
+}
+
+/**
+ * A `claude` that takes a stop the way a real one does: it says the stop is taken, and the turn
+ * goes on until the model's turn is over, in which the model gets its last calls in. A scripted
+ * one ends the turn the moment it is stopped, so nothing is ever late.
+ */
+function lingering(turn: Turn): Runtime {
+  const base = scriptedRuntime({
+    id: "claude",
+    brand: { name: "Claude Code", icon: null },
+    turn,
+  });
+  return {
+    ...base,
+    session: async (...args: Parameters<Runtime["session"]>) => ({
+      ...(await base.session(...args)),
+      abort: async () => ({ kind: "accepted" as const }),
+    }),
+  } as unknown as Runtime;
+}
+
+/** A runtime that takes this long to open a session. */
+function slowToOpen(runtime: Runtime, ms: number): Runtime {
+  return {
+    ...runtime,
+    session: async (...args: Parameters<Runtime["session"]>) => {
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      return runtime.session(...args);
+    },
+  } as unknown as Runtime;
 }
 
 /* ---------------------------------------------------------------- a place to work */
@@ -471,6 +542,23 @@ const NUDGE =
 
 /** What a run the restart left going is said to have ended with. */
 const REMEMBERED = "The host restarted before this run finished.";
+
+/** Why a run could not work where its task says, as the timeline reads it. */
+const NO_GIT =
+  "Git is not installed on this machine, so the worktree could not be made: install git, or let the task work in the project's directory.";
+const NO_REPOSITORY =
+  "The project is not a git repository, so its tasks can only run in local mode.";
+const GIT_REFUSED =
+  "Git did not do what the worktree needed. Its own words are in the host's log.";
+
+/** Why a run could not start on its runtime, as the timeline reads it. */
+const NOT_INSTALLED = "Claude Code is not installed on this machine";
+const NOT_OPENED =
+  "Claude Code could not open the session this run works in. Its own words are in the host's log.";
+
+/** What a run says when its turn was stopped by nothing that stops a run. */
+const STOPPED_OUTSIDE =
+  "The run was stopped before it finished. Why is in the host's log.";
 
 const claude = (turn: Turn) => runtimeOf("claude", turn, "Claude Code");
 const codex = (turn: Turn) => runtimeOf("codex", turn, "Codex");
@@ -1333,7 +1421,7 @@ describe("the queue", () => {
       expect(await runIs(world, made.id, "failed")).toMatchObject({
         sessionId: null,
         error:
-          "Codex, which Ada runs on, takes no tools from the host, so it cannot report on a task. Give the task to an agent on another runtime.",
+          "Codex takes no tools from the host, so an agent on it cannot report on a task. Give the task to an agent on another runtime.",
       });
       // Nothing was opened for it: no turn, no session.
       expect(ada.told).toEqual([]);
@@ -1591,7 +1679,8 @@ describe("the worktree", () => {
       }
 
       // A git that is not there: the task is still made for a worktree (the machine could not be
-      // asked), and the run fails, saying what it could not do.
+      // asked), and the run fails, saying what it could not do — in a sentence a page reads. What
+      // git said (that there is no such program) is in the host's log alone.
       const far = model(finishes("Never said."));
       const noGit = await yard({
         runtimes: [claude(far.turn)],
@@ -1600,10 +1689,13 @@ describe("the worktree", () => {
       try {
         const made = await noGit.task({ title: "Greet" });
         await page(noGit.world, made.id);
-        // Said as eta says it of a directory git cannot be asked about.
         expect(await runIs(noGit.world, made.id, "failed")).toMatchObject({
-          error: `${noGit.repo} is not a git repository, so its tasks can only run in local mode`,
+          sessionId: null,
+          error: NO_GIT,
         });
+        expect(noGit.world.logs.join("\n")).toMatch(
+          /the worktree could not be made: git could not be run: spawn .* ENOENT/,
+        );
         expect(far.told).toEqual([]);
         expect(heldTask(noGit.world, made.id)).toMatchObject({
           status: "todo",
@@ -1702,28 +1794,55 @@ describe("stopping", () => {
     }
   });
 
-  it("fails the runs of an agent that is deleted, saying why", async () => {
-    const ada = model(holds);
-    const { world, agent, task } = await yard({
-      runtimes: [claude(ada.turn)],
+  it("fails the runs of an agent that is deleted, saying why, and writes no report of theirs", async () => {
+    const stopped = latch();
+    const said: { text: string; refused: boolean }[] = [];
+    const ada = model(async (turn, tools) => {
+      turn.say("Working.");
+      await stopped.wait;
+      // The agent is deleted under the run: the turn goes on for a moment, and the model gets a
+      // report in. It is not written: not on the task, and not in the conversation, for an agent
+      // that is no longer there.
+      said.push(
+        await served(tools).call("finish_task", { summary: "Done, honestly." }),
+      );
+    });
+    const { world, agent, conversation, task } = await yard({
+      runtimes: [lingering(ada.turn)],
     });
     try {
       const made = await task({ title: "Greet" });
       await page(world, made.id);
       const run = await runIs(world, made.id, "running");
-      await world.call("agents", "delete", { agentId: agent.id });
+      await turnUnderWay(world, run.sessionId!);
+      // The runs end at once; the agent goes once its turn has.
+      const deleting = world.call("agents", "delete", { agentId: agent.id });
       expect(await runIs(world, made.id, "failed")).toMatchObject({
         id: run.id,
-        error: "Agent Ada was deleted.",
+        error: "The agent was deleted.",
       });
       expect(logOf(world, made.id)).toContainEqual(
         expect.objectContaining({
           kind: "run_failed",
           runId: run.id,
-          body: "Agent Ada was deleted.",
+          body: "The agent was deleted.",
         }),
       );
+      stopped.open();
+      await deleting;
+      // The run ended with the agent, before the model's report came in: there is nothing to report to.
+      expect(said).toEqual([
+        {
+          text: "no run of this task is going, so there is nothing to report to",
+          refused: true,
+        },
+      ]);
+      expect(
+        logOf(world, made.id).filter((entry) => entry.kind === "comment"),
+      ).toEqual([]);
+      expect(world.timeline(conversation.id)).toEqual([]);
     } finally {
+      stopped.open();
       await world.stop();
     }
   });
@@ -2014,5 +2133,1048 @@ describe("the host's tools", () => {
     } finally {
       await world.stop();
     }
+  });
+});
+
+/* ---------------------------------------------------------------- the agent at work */
+
+describe("the agent at work", () => {
+  it("is shown working while it runs a task, and nothing changes how it answers under the run", async () => {
+    const looked = latch();
+    const ada = model(async (turn, tools) => {
+      await holdsUntil(turn, looked);
+      await finishes("Done, on what it began with.")(turn, tools);
+    });
+    const { world, agent, task } = await yard({ runtimes: [claude(ada.turn)] });
+    try {
+      const made = await task({ title: "Greet", description: "Say hello." });
+      await page(world, made.id);
+      const run = await runIs(world, made.id, "running");
+      await turnUnderWay(world, run.sessionId!);
+      // The list says so as soon as the run starts, with no reply anywhere.
+      await until(
+        () => world.agents()[0]?.status === "working",
+        "the agent to be shown working",
+      );
+
+      // What changes how it answers waits for the run: its session would have to be opened
+      // again under it, and the run would be cut short.
+      for (const fields of [
+        { thinkingLevel: "low" },
+        { model: "claude:opus" },
+        { runtime: "codex" },
+        { instructions: "Answer in French." },
+      ])
+        await expect(
+          world.call("agents", "update", { agentId: agent.id, ...fields }),
+        ).rejects.toThrow(/the agent is working on a task/);
+
+      // What does not change how it answers does not wait.
+      await world.call("agents", "update", {
+        agentId: agent.id,
+        name: "Ada Lovelace",
+      });
+      expect(world.agents()[0]).toMatchObject({
+        name: "Ada Lovelace",
+        status: "working",
+        thinkingLevel: null,
+        model: null,
+      });
+
+      // The run went on all along, and reports as ever.
+      looked.open();
+      expect(await runIs(world, made.id, "completed")).toMatchObject({
+        error: null,
+      });
+      expect(await taskIs(world, made.id, "in_review")).toMatchObject({
+        runStatus: "completed",
+      });
+      await until(
+        () => world.agents()[0]?.status === "idle",
+        "the agent to be shown idle again",
+      );
+      // With nothing going, the change is made.
+      const { agent: after } = await world.call<AgentResults["update"]>(
+        "agents",
+        "update",
+        { agentId: agent.id, thinkingLevel: "low" },
+      );
+      expect(after).toMatchObject({
+        name: "Ada Lovelace",
+        thinkingLevel: "low",
+        status: "idle",
+      });
+    } finally {
+      looked.open();
+      await world.stop();
+    }
+  });
+
+  it("has a run's session left to the run when its agent changes under it, and brought in step once the run is over", async () => {
+    const gates = [latch(), latch()];
+    /** What each turn's session was opened with. */
+    const opened: { model?: string; resume?: string }[] = [];
+    const ada = model(async (turn, tools) => {
+      opened.push({ model: turn.options.model, resume: turn.options.resume });
+      const number = numberOf(turn.input);
+      // A first turn of a task waits; a continuation does not.
+      if (!turn.input.includes(", again."))
+        await holdsUntil(turn, gates[number - 1]!);
+      await finishes(`Done: ${number}.`)(turn, tools);
+    });
+    const { world, agent, task } = await yard({ runtimes: [claude(ada.turn)] });
+    try {
+      const greet = await task({ title: "Greet" });
+      await page(world, greet.id);
+      const first = await runIs(world, greet.id, "running");
+      await turnUnderWay(world, first.sessionId!);
+      const sessions = world.host.product.sessions;
+
+      // The model changes under the run. The turn is not touched, and the run goes on to report.
+      await sessions.remodel(agent.id, "opus");
+      expect(world.core(first.sessionId!)?.running).toBe(true);
+      expect(await runIs(world, greet.id, "running")).toMatchObject({
+        id: first.id,
+      });
+      gates[0]!.open();
+      expect(await runIs(world, greet.id, "completed")).toMatchObject({
+        error: null,
+      });
+      expect(
+        world.host.store.value<string>(
+          "SELECT model FROM session WHERE id = ?",
+          first.sessionId,
+        ),
+      ).toBe("opus");
+
+      // The run over, the session is let go: the task's next run opens it again, where it left
+      // off and on the model.
+      await world.call("tasks", "comment", {
+        taskId: greet.id,
+        body: "Greet in Spanish too.",
+      });
+      const second = await runIs(world, greet.id, "completed", 1);
+      expect(second.sessionId).toBe(first.sessionId);
+      expect(opened).toEqual([
+        { model: undefined, resume: undefined },
+        {
+          model: "opus",
+          resume: world.host.store.value<string>(
+            "SELECT native_id FROM session WHERE id = ?",
+            first.sessionId,
+          ),
+        },
+      ]);
+
+      // The runtime changes under another run: the session stays the run's, and readable, until
+      // the run is over; then it is retired, and the task's next run gets one of its own.
+      const wave = await task({ title: "Wave" });
+      await page(world, wave.id);
+      const waveRun = await runIs(world, wave.id, "running");
+      await turnUnderWay(world, waveRun.sessionId!);
+      await sessions.retireAgent(agent.id);
+      await world.call("sessions", "resync", { session: waveRun.sessionId });
+      expect(world.core(waveRun.sessionId!)?.running).toBe(true);
+      gates[1]!.open();
+      expect(await runIs(world, wave.id, "completed")).toMatchObject({
+        error: null,
+      });
+      await expect(
+        world.call("sessions", "resync", { session: waveRun.sessionId }),
+      ).rejects.toThrow(/no session/);
+      expect(
+        world.host.store.value<number>(
+          "SELECT retired FROM session WHERE id = ?",
+          waveRun.sessionId,
+        ),
+      ).toBe(1);
+      await world.call("tasks", "comment", {
+        taskId: wave.id,
+        body: "Wave in Spanish too.",
+      });
+      const again = await runIs(world, wave.id, "completed", 1);
+      expect(again).toMatchObject({
+        continuesRunId: waveRun.id,
+        workspace: waveRun.workspace,
+      });
+      expect(again.sessionId).not.toBe(waveRun.sessionId);
+      // Told the whole brief again: the new session remembers nothing.
+      expect(opened.slice(2)).toEqual([
+        { model: undefined, resume: undefined },
+        { model: undefined, resume: undefined },
+      ]);
+      expect(ada.told[3]!.input).toBe(
+        `${brief(wave, world.conversations()[0]!, again.workspace!, "setsuna/task-2")}\n\n${commentFrom("the user", 2, "Wave in Spanish too.")}`,
+      );
+    } finally {
+      for (const gate of gates) gate.open();
+      await world.stop();
+    }
+  });
+});
+
+/* ---------------------------------------------------------------- a run that was stopped */
+
+describe("a run that was stopped", () => {
+  it("writes nothing its tools say after the stop, though its turn goes on for a moment", async () => {
+    const stops = [latch(), latch()];
+    /** What the tools answered each run, by task. */
+    const said: Record<
+      number,
+      { name: string; text: string; refused: boolean }[]
+    > = {};
+    const ada = model(async (turn, tools) => {
+      const number = numberOf(turn.input);
+      turn.say("Working.");
+      await stops[number - 1]!.wait;
+      // The stop is in and the turn is still going: the model gets its last calls in.
+      const host = served(tools);
+      for (const [name, args] of [
+        ["finish_task", { summary: "Too late." }],
+        ["comment_task", { body: "One more note." }],
+        ["update_task", { title: "Renamed too late" }],
+      ] as const) {
+        (said[number] ??= []).push({
+          name,
+          ...(await host.call(name, { ...args })),
+        });
+      }
+    });
+    const { world, conversation, task } = await yard({
+      runtimes: [lingering(ada.turn)],
+    });
+    try {
+      const cancelled = await task({ title: "Cancel me" });
+      const away = await task({ title: "Put me away" });
+      for (const one of [cancelled, away]) await page(world, one.id);
+      const cancelledRun = await runIs(world, cancelled.id, "running");
+      const awayRun = await runIs(world, away.id, "running");
+
+      await world.call("tasks", "update", {
+        taskId: cancelled.id,
+        status: "cancelled",
+      });
+      await world.call("tasks", "archive", {
+        taskId: away.id,
+        stopRuns: true,
+      });
+      // Both stops are in, and both runs are still in their last turn.
+      expect(
+        runsOf(world, cancelled.id).at(-1)?.status === "running" &&
+          runsOf(world, away.id).at(-1)?.status === "running",
+      ).toBe(true);
+      for (const stop of stops) stop.open();
+
+      expect(await runIs(world, cancelled.id, "interrupted")).toMatchObject({
+        id: cancelledRun.id,
+        error: "The task is cancelled.",
+      });
+      expect(await runIs(world, away.id, "interrupted")).toMatchObject({
+        id: awayRun.id,
+        error: "The task is archived.",
+      });
+      const late = [
+        {
+          name: "finish_task",
+          text: "this run was stopped, so there is nothing to report",
+          refused: true,
+        },
+        {
+          name: "comment_task",
+          text: "this run was stopped, so the comment was not posted",
+          refused: true,
+        },
+        {
+          name: "update_task",
+          text: "this run was stopped, so the task was not changed",
+          refused: true,
+        },
+      ];
+      expect(said).toEqual({ 1: late, 2: late });
+
+      // Nothing of it reached the board: the task stays cancelled, the other stays away and as
+      // it was named, and no summary went into the conversation.
+      expect(await taskIs(world, cancelled.id, "cancelled")).toMatchObject({
+        title: "Cancel me",
+        runStatus: "interrupted",
+      });
+      expect(heldTask(world, away.id)).toMatchObject({
+        title: "Put me away",
+        runStatus: "interrupted",
+      });
+      expect(heldTask(world, away.id)!.archivedAt).not.toBe(null);
+      expect(
+        (await world.call<TaskResults["list"]>("tasks", "list", {})).tasks.map(
+          (one) => one.id,
+        ),
+      ).not.toContain(away.id);
+      for (const one of [cancelled, away])
+        expect(
+          logOf(world, one.id).filter((entry) => entry.kind === "comment"),
+        ).toEqual([]);
+      expect(world.timeline(conversation.id)).toEqual([]);
+    } finally {
+      for (const stop of stops) stop.open();
+      await world.stop();
+    }
+  });
+
+  it("says so when its turn is stopped by nothing that stops a run, and the task stays where it is", async () => {
+    const ada = model(holds);
+    const { world, task } = await yard({ runtimes: [claude(ada.turn)] });
+    try {
+      const made = await task({ title: "Greet" });
+      await page(world, made.id);
+      const run = await runIs(world, made.id, "running");
+      await turnUnderWay(world, run.sessionId!);
+      // Something else stopped the session's turn under the run, as an agent's change of model
+      // once did: the run did not stop it, and the task did not ask for it.
+      await world.host.product.sessions.stop(run.sessionId!);
+      expect(await runIs(world, made.id, "interrupted")).toMatchObject({
+        id: run.id,
+        error: STOPPED_OUTSIDE,
+      });
+      expect(endsOf(world, made.id)).toEqual([
+        ["run_interrupted", STOPPED_OUTSIDE],
+      ]);
+      expect(world.logs.join("\n")).toMatch(
+        /was interrupted: its session's turn was stopped, and nothing here stopped the run/,
+      );
+      expect(await taskIs(world, made.id, "in_progress")).toMatchObject({
+        runStatus: "interrupted",
+      });
+      // Nothing asks for the run again by itself.
+      expect(runsOf(world, made.id)).toHaveLength(1);
+    } finally {
+      await world.stop();
+    }
+  });
+});
+
+/* ---------------------------------------------------------------- still starting */
+
+describe("a run that is still starting", () => {
+  it("is stopped before its worktree is made, and before its session is open, and is told nothing", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "setsuna-starting-"));
+    try {
+      const real = execFileSync("sh", ["-c", "command -v git"], {
+        encoding: "utf8",
+      }).trim();
+      // A git that takes a moment to make a worktree, and a runtime that takes one to open a
+      // session: a stop can land while the run is still starting.
+      const slow = join(dir, "slow-git");
+      writeFileSync(
+        slow,
+        `#!/bin/sh\n[ "$3" = worktree ] && [ "$4" = add ] && sleep 1\nexec "${real}" "$@"\n`,
+      );
+      chmodSync(slow, 0o755);
+      const ada = model(finishes("Never said."));
+      const { world, project, task } = await yard({
+        runtimes: [slowToOpen(claude(ada.turn), 800)],
+        git: slow,
+      });
+      try {
+        const worktree = (made: BoardTaskDetail) =>
+          join(world.dataDir, "worktrees", project.id, `task-${made.number}`);
+
+        // Stopped by the user while git is still at work.
+        const early = await task({ title: "Stop me early" });
+        await page(world, early.id);
+        const first = await runIs(world, early.id, "starting");
+        await world.call("tasks", "interrupt", {
+          taskId: early.id,
+          runId: first.id,
+        });
+        expect(await runIs(world, early.id, "interrupted")).toMatchObject({
+          id: first.id,
+          error: "Stopped by the user.",
+          sessionId: null,
+          workspace: null,
+        });
+        expect(await taskIs(world, early.id, "todo")).toMatchObject({
+          runStatus: "interrupted",
+        });
+        expect(kindsOf(world, early.id)).toEqual([
+          "created",
+          "run_queued",
+          "run_interrupted",
+        ]);
+
+        // Cancelled while its session is being opened. The worktree is made by then, and named.
+        const opening = await task({ title: "Cancel me while opening" });
+        await page(world, opening.id);
+        const second = await runIs(world, opening.id, "starting");
+        await until(
+          () => existsSync(worktree(opening)),
+          "the worktree to be made",
+        );
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await world.call("tasks", "update", {
+          taskId: opening.id,
+          status: "cancelled",
+        });
+        const stopped = await runIs(world, opening.id, "interrupted");
+        expect(stopped).toMatchObject({
+          id: second.id,
+          error: "The task is cancelled.",
+          workspace: worktree(opening),
+        });
+        expect(stopped.sessionId).not.toBe(null);
+        expect(await taskIs(world, opening.id, "cancelled")).toMatchObject({
+          runStatus: "interrupted",
+        });
+        expect(kindsOf(world, opening.id)).toEqual([
+          "created",
+          "run_queued",
+          "status",
+          "run_interrupted",
+        ]);
+
+        // Neither run reached a model.
+        expect(ada.told).toEqual([]);
+      } finally {
+        await world.stop();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+/* ---------------------------------------------------------------- the host going away */
+
+describe("the host going away", () => {
+  it("ends the runs under way as failures that say the host restarted, before anything is closed", async () => {
+    const gate = latch();
+    const ada = model(async (turn, tools) => {
+      await holdsUntil(turn, gate);
+      await finishes("Never written.")(turn, tools);
+    });
+    const runtimes = [claude(ada.turn)];
+    const before = await yard({ runtimes });
+    const end = endOf(before.world);
+    try {
+      const made = await before.task({ title: "Hold" });
+      await page(before.world, made.id);
+      const run = await runIs(before.world, made.id, "running");
+
+      // Stopped as a signal stops the host: the run ends, saying so, while the board is still
+      // there to be told, and its last report is not taken.
+      await end();
+      expect(before.world.logs.join("\n")).not.toMatch(
+        /could not be settled|could not be carried out/,
+      );
+
+      const after = await yard({
+        runtimes,
+        dataDir: before.world.dataDir,
+        name: "Bob",
+      });
+      try {
+        await page(after.world, made.id);
+        expect(await runIs(after.world, made.id, "failed")).toMatchObject({
+          id: run.id,
+          error: REMEMBERED,
+        });
+        expect(endsOf(after.world, made.id)).toEqual([
+          ["run_failed", REMEMBERED],
+        ]);
+        expect(await taskIs(after.world, made.id, "in_progress")).toMatchObject(
+          {
+            runStatus: "failed",
+          },
+        );
+        expect(runsOf(after.world, made.id)).toHaveLength(1);
+        expect(tasksTold(ada)).toEqual([1]);
+        // The report the stopped run tried to give was not posted anywhere.
+        expect(
+          logOf(after.world, made.id).filter(
+            (entry) => entry.kind === "comment",
+          ),
+        ).toEqual([]);
+      } finally {
+        await after.world.halt();
+      }
+    } finally {
+      gate.open();
+      await end(true);
+    }
+  });
+
+  it("stops waiting to tidy a worktree once the board is closed", async () => {
+    const ada = model(holds);
+    const { world, task } = await yard({ runtimes: [claude(ada.turn)] });
+    const end = endOf(world);
+    try {
+      const made = await task({ title: "Greet" });
+      await page(world, made.id);
+      const run = await runIs(world, made.id, "running");
+      await turnUnderWay(world, run.sessionId!);
+      // Done under the run: the worktree is tidied once the run has wound down, and that is
+      // asked again five seconds later.
+      await world.call("tasks", "update", {
+        taskId: made.id,
+        status: "done",
+      });
+      expect(await runIs(world, made.id, "interrupted")).toMatchObject({
+        error: "The task is done.",
+      });
+      expect(existsSync(run.workspace!)).toBe(true);
+
+      // The host goes away inside that minute. The question is dropped with it, not asked of a
+      // board that is closed (which would be an error nobody catches).
+      await end();
+      await new Promise((resolve) => setTimeout(resolve, 5500));
+    } finally {
+      await end(true);
+    }
+  }, 20_000);
+});
+
+/* ---------------------------------------------------------------- a task carried on */
+
+describe("a task carried on", () => {
+  it("is carried on in a session the runtime no longer has: a new one, told the whole brief again, which the next run goes on in", async () => {
+    let lost = false;
+    let firstTurn: ScriptedTurn | undefined;
+    const ada = model(
+      async (turn, tools) => {
+        firstTurn ??= turn;
+        await finishes("First pass.")(turn, tools);
+      },
+      finishes("Second pass."),
+      finishes("Third pass."),
+    );
+    const inner = claude(ada.turn);
+    const flaky: Runtime = {
+      ...inner,
+      session: (installation, options, context) => {
+        if (options.resume !== undefined && lost) {
+          lost = false;
+          return Promise.reject(
+            new SessionNotFoundError(options.resume, "thread not found", {
+              method: "resume",
+              native: {},
+            }),
+          );
+        }
+        return inner.session(installation, options, context);
+      },
+    };
+    const runtimes = [flaky];
+    const before = await yard({ runtimes });
+    const end = endOf(before.world);
+    try {
+      const made = await before.task({
+        title: "Greet",
+        description: "Say hello.",
+      });
+      await page(before.world, made.id);
+      const first = await runIs(before.world, made.id, "completed");
+      await taskIs(before.world, made.id, "in_review");
+
+      // The runtime's process ends while the host still holds the session open, and the runtime
+      // no longer has the conversation.
+      firstTurn!.exit(1);
+      lost = true;
+      await before.world.call("tasks", "comment", {
+        taskId: made.id,
+        body: "Greet in Spanish too.",
+      });
+      const second = await runIs(before.world, made.id, "completed", 1);
+      expect(second).toMatchObject({
+        continuesRunId: first.id,
+        workspace: first.workspace,
+      });
+      expect(second.sessionId).not.toBe(first.sessionId);
+      expect(before.world.logs.join("\n")).toMatch(/no longer has session/);
+      // Told the whole brief again, then what was said on the task: it remembers nothing.
+      expect(ada.told[1]!.input).toBe(
+        `${brief(made, before.conversation, second.workspace!, "setsuna/task-1")}\n\n${commentFrom("the user", 1, "Greet in Spanish too.")}`,
+      );
+      // The old session is not followed any more; the new one holds this run alone.
+      await expect(
+        before.world.call("sessions", "resync", { session: first.sessionId }),
+      ).rejects.toThrow(/no session/);
+      before.world.client.wire.subscribe(`sessions.${second.sessionId}`);
+      await until(
+        () => before.world.core(second.sessionId!) !== undefined,
+        "the new session's state",
+      );
+      expect(
+        before.world
+          .transcript(second.sessionId!)
+          .map((entry) => entry.message.role),
+      ).toEqual(["user", "assistant"]);
+
+      // What the run made is what the next run continues, across a restart of the host too.
+      before.world.client.close();
+      await end();
+      const after = await yard({
+        runtimes,
+        dataDir: before.world.dataDir,
+        name: "Bob",
+      });
+      try {
+        await page(after.world, made.id);
+        await after.world.call("tasks", "comment", {
+          taskId: made.id,
+          body: "And in French.",
+        });
+        const third = await runIs(after.world, made.id, "completed", 2);
+        expect(third).toMatchObject({
+          continuesRunId: second.id,
+          sessionId: second.sessionId,
+        });
+        expect(ada.told[2]!.input).toBe(
+          `${carryOn(made, second.workspace!, "setsuna/task-1", "in_review", true)}\n\n${commentFrom("the user", 1, "And in French.")}`,
+        );
+      } finally {
+        await after.world.halt();
+      }
+    } finally {
+      await end(true);
+    }
+  });
+});
+
+/* ---------------------------------------------------------------- a mentioned agent */
+
+describe("an agent mentioned on a task", () => {
+  it("has what it said last posted as its answer when it stops without comment_task, and nothing when it said nothing", async () => {
+    const ada = model(async (turn) => {
+      turn.say("Working.");
+      await see(
+        turn,
+        () => turn.steered.some((words) => words.includes("from Grace")),
+        "Grace's answer to reach the executor",
+      );
+      await new Promise<void>((resolve) =>
+        turn.signal.addEventListener("abort", () => resolve(), { once: true }),
+      );
+    });
+    const grace = model(
+      async (turn) => {
+        turn.say("Say hola, and adiós too.");
+      },
+      async () => undefined,
+    );
+    const { world, others, task } = await yard({
+      runtimes: [claude(ada.turn), codex(grace.turn)],
+      others: [{ name: "Grace", runtime: "codex" }],
+    });
+    try {
+      const mention = others[0]!;
+      const made = await task({ title: "Greet", description: "Say hello." });
+      await page(world, made.id);
+      const run = await runIs(world, made.id, "running");
+      await turnUnderWay(world, run.sessionId!);
+
+      // Asked once: it answers in the thread without the tool, and its run is over.
+      await world.call("tasks", "comment", {
+        taskId: made.id,
+        body: "Grace, anything to add?",
+        mentions: [mention.id],
+      });
+      const answer = await runIs(world, made.id, "completed", 1);
+      expect(answer).toMatchObject({ agentId: mention.id, error: null });
+      expect(grace.told).toHaveLength(1);
+      expect(
+        logOf(world, made.id)
+          .filter((entry) => entry.kind === "comment")
+          .map((entry) => [entry.body, entry.actor.kind]),
+      ).toEqual([
+        ["Grace, anything to add?", "user"],
+        ["Say hola, and adiós too.", "agent"],
+      ]);
+
+      // Asked again, in the same session, it says nothing: nothing is posted for it.
+      await world.call("tasks", "comment", {
+        taskId: made.id,
+        body: "Grace, and in French?",
+        mentions: [mention.id],
+      });
+      const again = await runIs(world, made.id, "completed", 2);
+      expect(again).toMatchObject({
+        agentId: mention.id,
+        continuesRunId: answer.id,
+        sessionId: answer.sessionId,
+        error: null,
+      });
+      expect(grace.told).toHaveLength(2);
+      expect(grace.told[1]!.input).toContain(", again.");
+      expect(
+        logOf(world, made.id).filter((entry) => entry.kind === "comment"),
+      ).toHaveLength(3);
+
+      // The task stays the executor's to move.
+      await world.call("tasks", "interrupt", {
+        taskId: made.id,
+        runId: run.id,
+      });
+      expect(await taskIs(world, made.id, "in_progress")).toMatchObject({
+        runStatus: "interrupted",
+      });
+      // The executor heard the answer where it works.
+      expect(ada.told[0]!.steered).toContain(
+        commentFrom("Grace", 1, "Say hola, and adiós too."),
+      );
+    } finally {
+      await world.stop();
+    }
+  });
+});
+
+/* ---------------------------------------------------------------- worktrees */
+
+describe("a worktree that could not be made", () => {
+  it("is said so in a sentence a page reads, with what git said in the host's log alone", async () => {
+    // A project that is no repository, asked for a worktree all the same.
+    const plain = model(finishes("Never said."));
+    const noRepo = await yard({
+      runtimes: [claude(plain.turn)],
+      isRepository: async () => true,
+      plain: true,
+    });
+    try {
+      const made = await noRepo.task({ title: "Greet" });
+      await page(noRepo.world, made.id);
+      expect(await runIs(noRepo.world, made.id, "failed")).toMatchObject({
+        sessionId: null,
+        error: NO_REPOSITORY,
+      });
+      expect(plain.told).toEqual([]);
+      expect(noRepo.world.logs.join("\n")).toContain(
+        `${noRepo.repo} is not a git repository`,
+      );
+    } finally {
+      await noRepo.world.stop();
+    }
+
+    const ada = model(async (turn, tools) => {
+      await finishes(`Done: ${numberOf(turn.input)}.`)(turn, tools);
+    });
+    const { world, repo, task } = await yard({ runtimes: [claude(ada.turn)] });
+    try {
+      const first = await task({ title: "First" });
+      // A base that is no branch of the project.
+      const named = await task({ title: "Named", base: "no-such-branch" });
+      await page(world, first.id);
+      await page(world, named.id);
+      const done = await runIs(world, first.id, "completed");
+      expect(await runIs(world, named.id, "failed")).toMatchObject({
+        sessionId: null,
+        error: GIT_REFUSED,
+      });
+      expect(world.logs.join("\n")).toMatch(
+        /the worktree could not be made: fatal: invalid reference: no-such-branch/,
+      );
+
+      // A base derived from the one task it depends on, which is past review but whose branch
+      // is gone (merged, and cleaned up): said so, with where the base came from.
+      git(repo, "worktree", "remove", done.workspace!);
+      git(repo, "branch", "-D", "setsuna/task-1");
+      const waiting = await task({
+        title: "Waiting",
+        dependsOn: [{ task: "#1" }],
+      });
+      await page(world, waiting.id);
+      expect(await runIs(world, waiting.id, "failed")).toMatchObject({
+        sessionId: null,
+        error:
+          "The worktree could not be made: it starts at setsuna/task-1, the branch of #1 \"First\", the one task it depends on, which is not done. Git's own words are in the host's log.",
+      });
+      expect(world.logs.join("\n")).toMatch(
+        /the worktree could not be made \(it starts at setsuna\/task-1, the branch of #1 "First", the one task it depends on, which is not done\): fatal: invalid reference: setsuna\/task-1/,
+      );
+      // Only the first task's run reached a model.
+      expect(tasksTold(ada)).toEqual([1]);
+    } finally {
+      await world.stop();
+    }
+  });
+});
+
+describe("a parent's worktree", () => {
+  it("stays while the parent is made done by its subtasks, and goes when the parent is archived", async () => {
+    const ada = model(async (turn, tools) => {
+      const cwd = turn.options.cwd!;
+      if (numberOf(turn.input) === 1) {
+        writeFileSync(join(cwd, "parent.txt"), "parent\n");
+        git(cwd, "add", ".");
+        git(cwd, "commit", "--quiet", "-m", "Parent");
+      }
+      await finishes(`Done: ${numberOf(turn.input)}.`)(turn, tools);
+    });
+    const { world, repo, agent, conversation, task } = await yard({
+      runtimes: [claude(ada.turn)],
+    });
+    try {
+      // A task that ran before it was given a subtask has a worktree of its own.
+      const parent = await task({ title: "Parent", description: "Oversee." });
+      await page(world, parent.id);
+      const worktree = (await runIs(world, parent.id, "completed")).workspace!;
+      const { tasks: children } = await world.call<TaskResults["create"]>(
+        "tasks",
+        "create",
+        {
+          parent: parent.id,
+          conversationId: conversation.id,
+          tasks: [{ title: "Child", assignee: agent.id }],
+        },
+      );
+      const child = children[0]!;
+      await page(world, child.id);
+      expect(await runIs(world, child.id, "completed")).toMatchObject({
+        error: null,
+      });
+      expect(await taskIs(world, parent.id, "in_review")).toMatchObject({
+        runStatus: "completed",
+      });
+
+      // The child is accepted, and the parent is done by that: its worktree stays, as a task
+      // finished by hand keeps its own until it is archived.
+      await world.call("tasks", "update", {
+        taskId: child.id,
+        status: "done",
+      });
+      expect(await taskIs(world, parent.id, "done")).toMatchObject({
+        runStatus: "completed",
+      });
+      // No run of it was stopped (it had none going): what the board did was to move it.
+      expect(endsOf(world, parent.id)).toEqual([["run_completed", null]]);
+      expect(worktrees(repo).map((one) => one.path)).toContain(worktree);
+
+      // Archived: the worktree goes, as every finished task's does. The branch stays.
+      await world.call("tasks", "archive", { taskId: parent.id });
+      await until(
+        () => !worktrees(repo).some((one) => one.path === worktree),
+        "the parent's worktree to be taken away",
+      );
+      expect(git(repo, "branch", "--list", "setsuna/task-*")).toMatch(
+        /setsuna\/task-1/,
+      );
+    } finally {
+      await world.stop();
+    }
+  });
+});
+
+/* ---------------------------------------------------------------- a runtime that cannot start a run */
+
+describe("a runtime that cannot start a run", () => {
+  it("is said so in a sentence a page reads: one that is not installed, one that would not open the session", async () => {
+    const ada = model(finishes("Never said."));
+    const base = claude(ada.turn);
+    const missing: Runtime = {
+      ...base,
+      installation: async () => ({ kind: "not_found" }),
+    };
+    const noRuntime = await yard({ runtimes: [missing] });
+    try {
+      const made = await noRuntime.task({ title: "Greet" });
+      await page(noRuntime.world, made.id);
+      expect(await runIs(noRuntime.world, made.id, "failed")).toMatchObject({
+        sessionId: null,
+        error: NOT_INSTALLED,
+      });
+      expect(ada.told).toEqual([]);
+    } finally {
+      await noRuntime.world.stop();
+    }
+
+    // A runtime whose program is not there to be run.
+    const spawn = Object.assign(new Error("spawn claude ENOENT"), {
+      code: "ENOENT",
+    });
+    const wouldNotOpen: Runtime = {
+      ...base,
+      session: async () => {
+        throw spawn;
+      },
+    };
+    const closed = await yard({ runtimes: [wouldNotOpen] });
+    try {
+      const made = await closed.task({ title: "Greet" });
+      await page(closed.world, made.id);
+      const failed = await runIs(closed.world, made.id, "failed");
+      expect(failed).toMatchObject({ sessionId: null, error: NOT_OPENED });
+      // The runtime's own words are in the host's log, and what sort of failure it is on the run.
+      expect(closed.world.logs.join("\n")).toMatch(
+        /could not run: claude could not open the session: spawn claude ENOENT/,
+      );
+      expect(
+        closed.world.host.store.value<string | null>(
+          "SELECT error_code FROM task_run WHERE id = ?",
+          failed.id,
+        ),
+      ).toBe("configuration_missing");
+      expect(ada.told).toEqual([]);
+      // A failure moves the task's status not at all.
+      expect(await taskIs(closed.world, made.id, "todo")).toMatchObject({
+        runStatus: "failed",
+      });
+    } finally {
+      await closed.world.stop();
+    }
+  });
+});
+
+/* ---------------------------------------------------------------- deleting a task */
+
+describe("deleting a task", () => {
+  it("takes a run that waits in the queue with it, and lets go the session of one whose run has ended", async () => {
+    const gates = [latch(), latch()];
+    const ada = model(async (turn, tools) => {
+      const number = numberOf(turn.input);
+      if (number <= 2) await holdsUntil(turn, gates[number - 1]!);
+      await finishes(`Done: ${number}.`)(turn, tools);
+    });
+    const { world, task } = await yard({ runtimes: [claude(ada.turn)] });
+    try {
+      const held = [
+        await task({ title: "Hold one" }),
+        await task({ title: "Hold two" }),
+      ];
+      const waiting = await task({ title: "Waiting" });
+      for (const one of [...held, waiting]) await page(world, one.id);
+      for (const one of held) await runIs(world, one.id, "running");
+      await until(
+        () => runOf(world, waiting.id)?.queueReason === "machine_full",
+        "the third run to wait for the machine",
+      );
+
+      // A run that is going keeps its task from being deleted.
+      await expect(
+        world.call("tasks", "delete", { taskId: held[0]!.id }),
+      ).rejects.toThrow(
+        /a run is working on this task; stop it before deleting/,
+      );
+
+      // A run that only waits does not. It goes with the task, and what was said for it too.
+      await world.call("tasks", "comment", {
+        taskId: waiting.id,
+        body: "Take your time.",
+      });
+      await world.call("tasks", "delete", { taskId: waiting.id });
+      expect(world.host.product.tasks.board.detail(waiting.id)).toBeUndefined();
+      expect(
+        world.host.store.value<number>(
+          "SELECT COUNT(*) FROM task_run WHERE task_id = ?",
+          waiting.id,
+        ),
+      ).toBe(0);
+
+      for (const gate of gates) gate.open();
+      for (const one of held) await runIs(world, one.id, "completed");
+      // Nothing of the deleted task started once the machine was free.
+      expect(tasksTold(ada)).toEqual([1, 2]);
+
+      // A task whose run has ended goes too, and its session with it: the runtime process still
+      // open for it is let go at once, and clients stop following it.
+      const done = await runIs(world, held[0]!.id, "completed");
+      const sessions = world.host.product.sessions;
+      expect(sessions.live(done.sessionId!)).not.toBe(undefined);
+      await world.call("tasks", "delete", { taskId: held[0]!.id });
+      expect(sessions.live(done.sessionId!)).toBe(undefined);
+      expect(sessions.get(done.sessionId!)).toBeUndefined();
+      await expect(
+        world.call("sessions", "resync", { session: done.sessionId }),
+      ).rejects.toThrow(/no session/);
+      // The other task's session is not touched.
+      const kept = await runIs(world, held[1]!.id, "completed");
+      expect(sessions.get(kept.sessionId!)).not.toBe(undefined);
+    } finally {
+      for (const gate of gates) gate.open();
+      await world.stop();
+    }
+  });
+});
+
+/* ---------------------------------------------------------------- where a worktree starts */
+
+describe("where a worktree starts", () => {
+  it("is a branch, a commit or a task's branch, never an option of git; an empty base is none", async () => {
+    const ada = model(finishes("Done."));
+    const { world, task } = await yard({ runtimes: [claude(ada.turn)] });
+    try {
+      for (const base of ["--lock", " --no-checkout", "-b"])
+        await expect(task({ title: "Option", base })).rejects.toThrow(
+          /a base is a branch, a commit or a task's number \(#N\), not an option of git/,
+        );
+      expect(
+        (await world.call<TaskResults["list"]>("tasks", "list", {})).tasks,
+      ).toEqual([]);
+
+      // Empty is none: where the worktree starts is derived, as for a task that names no base.
+      const first = await task({ title: "First" });
+      const empty = await task({
+        title: "Empty",
+        base: "",
+        dependsOn: [{ task: "#1" }],
+      });
+      await page(world, first.id);
+      await page(world, empty.id);
+      await runIs(world, first.id, "completed");
+      await runIs(world, empty.id, "completed");
+      expect(heldTask(world, empty.id)!.workspace.base).toBe("setsuna/task-1");
+      expect(
+        world.host.store.value<string | null>(
+          "SELECT base_branch FROM task WHERE id = ?",
+          empty.id,
+        ),
+      ).toBe(null);
+      expect(ada.told).toHaveLength(2);
+    } finally {
+      await world.stop();
+    }
+  });
+});
+
+/* ---------------------------------------------------------------- how a run says it ended */
+
+describe("how a run says it ended", () => {
+  it("is a sentence a page shows, whatever ended it", () => {
+    const id = "3f2a4d5e-8a7b-4c6d-9e0f-112233445566";
+    const said = [
+      // Could not begin.
+      "The task is gone.",
+      `The agent mentioned on this task (${id}) is not registered.`,
+      `The agent assigned to execute this task (${id}) is not registered (this is the assignee, not the agent that made the task).`,
+      `The agent that made this task and was to execute it (${id}) is not registered.`,
+      "The task's project is gone.",
+      "Codex takes no tools from the host, so an agent on it cannot report on a task. Give the task to an agent on another runtime.",
+      NO_GIT,
+      NO_REPOSITORY,
+      GIT_REFUSED,
+      "The project's directory is not there, so the task's worktree could not be made.",
+      "The worktree could not be made: it starts at setsuna/task-12, the branch of #12 \"A title with, a comma\", the one task it depends on, which is not done. Git's own words are in the host's log.",
+      NOT_INSTALLED,
+      NOT_OPENED,
+      "The run could not be carried out. Its own words are in the host's log.",
+      // Stopped.
+      STOPPED_OUTSIDE,
+      "Stopped by the user.",
+      "The agent was deleted.",
+      "The task is done.",
+      "The task is cancelled.",
+      "The task is archived.",
+      "The task is done: all of its subtasks are.",
+      "The task is cancelled with #12.",
+      // Ended without reporting, or under a restart.
+      "The run ended without calling finish_task.",
+      REMEMBERED,
+    ];
+    for (const sentence of said) expect(reads(sentence), sentence).toBe(true);
+
+    // What the page would not show, and so is not written any more: a path first, a runtime's
+    // own words, an agent's name as its user wrote it.
+    for (const sentence of [
+      "/home/someone/projects/setsuna is not a git repository, so its tasks can only run in local mode",
+      "claude could not open the session: spawn claude ENOENT",
+      "Agent Bob [reviewer] was deleted.",
+      "The worktree could not be made: /data/worktrees/p/task-400 is not a git repository",
+    ])
+      expect(reads(sentence), sentence).toBe(false);
   });
 });
