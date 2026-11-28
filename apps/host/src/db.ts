@@ -1,0 +1,94 @@
+/*
+ * The product's database: one SQLite file, and the migrations that make it.
+ *
+ * Everything the host keeps is in one data directory. The database is not the contract — the
+ * wire protocol is — so the schema can change as long as there is a migration.
+ */
+import { readdirSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+export type DB = DatabaseSync;
+
+/** Open the database: WAL, so reads and one writer do not lock each other out; foreign keys on. */
+export function openDatabase(path: string): DB {
+  const db = new DatabaseSync(path);
+  db.exec("PRAGMA journal_mode = WAL");
+  db.exec("PRAGMA foreign_keys = ON");
+  db.exec("PRAGMA busy_timeout = 5000");
+  return db;
+}
+
+export interface Migration {
+  /** `0001-init`: the file's name without `.sql`. */
+  id: string;
+  sql: string;
+}
+
+/** The migrations in a directory, in numeric order. A malformed name is an error, never skipped. */
+export function loadMigrations(dir: string): Migration[] {
+  const migrations: Migration[] = [];
+  for (const file of readdirSync(dir)) {
+    const match = /^(\d{4})-([a-z0-9-]+)\.sql$/.exec(file);
+    if (match === null) throw new Error(`${dir}: not a migration: ${file}`);
+    migrations.push({
+      id: `${match[1]}-${match[2]}`,
+      sql: readFileSync(join(dir, file), "utf8"),
+    });
+  }
+  const numbers = migrations.map((migration) => migration.id.slice(0, 4));
+  if (new Set(numbers).size !== numbers.length)
+    throw new Error(`${dir}: two migrations claim one number`);
+  return migrations.sort((left, right) => left.id.localeCompare(right.id));
+}
+
+/**
+ * Apply what is not applied yet, each in its own transaction, and record it with a checksum of
+ * its SQL: a migration that changed after it was applied is refused, because what the database
+ * holds was made by the old one.
+ */
+export function applyMigrations(
+  db: DB,
+  migrations: readonly Migration[],
+): string[] {
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS schema_migration (id TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at INTEGER NOT NULL)",
+  );
+  const applied = new Map(
+    db
+      .prepare("SELECT id, checksum FROM schema_migration")
+      .all()
+      .map((row) => [
+        (row as { id: string }).id,
+        (row as { checksum: string }).checksum,
+      ]),
+  );
+  const done: string[] = [];
+  for (const migration of migrations) {
+    const checksum = createHash("sha256").update(migration.sql).digest("hex");
+    const known = applied.get(migration.id);
+    if (known !== undefined) {
+      if (known !== checksum)
+        throw new Error(
+          `migration ${migration.id} changed after it was applied`,
+        );
+      continue;
+    }
+    db.exec("BEGIN");
+    try {
+      db.exec(migration.sql);
+      db.prepare(
+        "INSERT INTO schema_migration (id, checksum, applied_at) VALUES (?, ?, ?)",
+      ).run(migration.id, checksum, Date.now());
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw new Error(
+        `migration ${migration.id}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    done.push(migration.id);
+  }
+  return done;
+}

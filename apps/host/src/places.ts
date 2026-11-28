@@ -1,0 +1,338 @@
+/*
+ * Places: the machine's directories, answered on the machine. What a path is (`~`, a drive, what
+ * is hidden, how it is shortened) is `@eta/places`'s, lifted from eta (MIT; see VENDORED.md); what
+ * is the host's is added here: which directories are projects, and which were used lately.
+ *
+ * This host has one machine, so every op is answered by it: what a daemon would answer over a
+ * link in eta is the same code, in this process.
+ */
+import type {
+  CloneProgress,
+  CloneView,
+  MachinePlaceOp,
+  PlaceListing,
+  PlaceRef,
+  PlaceSearchResult,
+  PlaceResolved,
+  RecentPlace,
+} from "@eta/client-contracts";
+import { Places as MachinePlaces } from "@eta/places";
+import type { Wire } from "./pipe/wire-service";
+import type { ProjectRecord, Projects } from "./projects";
+import type { Store } from "./store";
+import { newId } from "./store";
+import { op, publish, Refusal } from "./wire";
+
+/** The most directories `remember` keeps. */
+const MAX_RECENT = 50;
+/** A clone that ended is shown for this long, then forgotten. */
+const CLONE_SHOWN_MS = 10 * 60_000;
+const RECENT_KEY = "places.recent";
+
+interface Remembered {
+  path: string;
+  usedAt: number;
+}
+
+/** What a directory is to the host: itself, and the project there when there is one. */
+function withProject<T extends { projectId: string | null }>(
+  found: T,
+  project: ProjectRecord | undefined,
+): T {
+  return project === undefined ? found : { ...found, projectId: project.id };
+}
+
+export class Places {
+  readonly #machine: MachinePlaces;
+  readonly #wire: Wire;
+  readonly #store: Store;
+  readonly #projects: Projects;
+  readonly #machineId: string;
+  readonly #warn: (message: string) => void;
+  readonly #clones = new Map<string, CloneView>();
+  readonly #stopping = new Map<string, AbortController>();
+  #recent: Remembered[] = [];
+
+  constructor(options: {
+    store: Store;
+    wire: Wire;
+    projects: Projects;
+    machineId: string;
+    home: string;
+    os: string;
+    warn?: (message: string) => void;
+    /** The git program clones run; a test hands in a scripted one. */
+    git?: string;
+  }) {
+    this.#machine = new MachinePlaces({
+      home: options.home,
+      os: options.os,
+      ...(options.git === undefined ? {} : { git: options.git }),
+    });
+    this.#wire = options.wire;
+    this.#store = options.store;
+    this.#projects = options.projects;
+    this.#machineId = options.machineId;
+    this.#warn = options.warn ?? (() => undefined);
+    const kept = this.#store.get<{ value: unknown }>(
+      "SELECT value FROM setting WHERE key = ?",
+      RECENT_KEY,
+    );
+    if (kept !== undefined) {
+      try {
+        const parsed: unknown = JSON.parse(String(kept.value));
+        if (Array.isArray(parsed))
+          this.#recent = parsed.flatMap((item) => {
+            const one = item as Partial<Remembered>;
+            return typeof one.path === "string" &&
+              typeof one.usedAt === "number"
+              ? [{ path: one.path, usedAt: one.usedAt }]
+              : [];
+          });
+      } catch {
+        // A recent list that cannot be read starts over.
+      }
+    }
+  }
+
+  /** Show the target and answer its actions. What it returns takes both away. */
+  register(): () => void {
+    const machine = this.#machine;
+    const offs = [
+      publish(this.#wire, "places", {
+        recent: () => this.recent(),
+        clones: () => this.#cloneViews(),
+      }),
+      op(this.#wire, "places", "capabilities", async () => ({
+        ...(await machine.capabilities()),
+        // Where a clone goes when nothing else was chosen: the home, which is there.
+        cloneParent: machine.ref(machine.rules.home),
+      })),
+      op(this.#wire, "places", "resolve", async (args) =>
+        machine.resolve(args.string("path")),
+      ),
+      op(this.#wire, "places", "list", async (args) =>
+        this.#listed(await machine.list(args.optionalString("path"))),
+      ),
+      op(this.#wire, "places", "search", async (args) =>
+        this.#found(
+          await machine.search(
+            args.string("query"),
+            args.optionalInteger("limit"),
+          ),
+        ),
+      ),
+      op(this.#wire, "places", "mkdir", async (args) =>
+        machine.mkdir(args.string("parent"), args.string("name")),
+      ),
+      op(this.#wire, "places", "repos", async (args) =>
+        machine.repos(args.string("query")),
+      ),
+      op(this.#wire, "places", "clone", async (args) => {
+        const url = args.string("url");
+        const asked = args.optionalString("protocol");
+        if (asked !== undefined && asked !== "https" && asked !== "ssh")
+          throw new Refusal(
+            "unknown_protocol",
+            `${asked} is not a way to reach a repository`,
+            {
+              protocol: asked,
+            },
+          );
+        const protocol = asked;
+        const parent = await this.directory(args.string("parent"));
+        const target = machine.rules.join(
+          parent,
+          args.optionalString("name") ?? repoName(url),
+        );
+        // Said here, as the call's own failure, and not as a clone that ended at once.
+        if ((await machine.resolve(target)).exists)
+          throw new Refusal(
+            "exists",
+            "there is already something at that path",
+            { path: target },
+          );
+        return { clone: this.#startClone(url, protocol, target) };
+      }),
+      op(this.#wire, "places", "cancelClone", (args) => ({
+        cancelled: this.#cancelClone(args.string("cloneId")),
+      })),
+      op(this.#wire, "places", "remember", async (args) => {
+        this.#remember(await this.directory(args.string("path")));
+        return {};
+      }),
+      // The recent directories a client kept before they lived here: this host has no client that did.
+      op(this.#wire, "places", "importRecent", () => ({ added: 0 })),
+    ];
+    return () => {
+      for (const off of offs) off();
+    };
+  }
+
+  /** A directory that is there, by the machine's rules; a refusal says why it cannot be one. */
+  async directory(raw: string): Promise<string> {
+    return await this.#machine.directory(raw);
+  }
+
+  /** How a path is written for a person. */
+  ref(path: string): PlaceRef {
+    return this.#machine.ref(path);
+  }
+
+  /** Note that a directory was used, putting it first in `recent`. */
+  #remember(path: string): void {
+    const now = Date.now();
+    this.#recent = [
+      { path, usedAt: now },
+      ...this.#recent.filter((one) => one.path !== path),
+    ].slice(0, MAX_RECENT);
+    this.#store.run(
+      "INSERT INTO setting (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+      RECENT_KEY,
+      JSON.stringify(this.#recent),
+      now,
+    );
+    this.#wire.pushNow("places");
+  }
+
+  /** Directories used lately and the projects there are, most recent first. */
+  recent(): RecentPlace[] {
+    const seen = new Map<string, RecentPlace>();
+    for (const one of this.#recent) {
+      if (seen.has(one.path)) continue;
+      seen.set(one.path, this.#recentPlace(one.path, one.usedAt));
+    }
+    // A project never used here counts from when it was made.
+    for (const project of this.#projects.list())
+      if (!seen.has(project.path) && project.machineId === this.#machineId)
+        seen.set(
+          project.path,
+          this.#recentPlace(project.path, project.createdAt, project),
+        );
+    return [...seen.values()].sort((a, b) => b.usedAt - a.usedAt);
+  }
+
+  #recentPlace(
+    path: string,
+    usedAt: number,
+    known?: ProjectRecord,
+  ): RecentPlace {
+    const project = known ?? this.#projects.at(this.#machineId, path);
+    const parent = this.#machine.rules.parent(path);
+    return {
+      ...this.#machine.ref(path),
+      projectId: project?.id ?? null,
+      machineId: this.#machineId,
+      parent: parent === null ? null : this.#machine.ref(parent),
+      usedAt,
+    };
+  }
+
+  #projectAt(path: string): ProjectRecord | undefined {
+    return this.#projects.at(this.#machineId, path);
+  }
+
+  #listed(listing: PlaceListing): PlaceListing {
+    return {
+      ...listing,
+      entries: listing.entries.map((entry) =>
+        withProject(entry, this.#projectAt(entry.path)),
+      ),
+    };
+  }
+
+  #found(found: PlaceSearchResult): PlaceSearchResult {
+    return {
+      ...found,
+      matches: found.matches.map((match) =>
+        withProject(match, this.#projectAt(match.path)),
+      ),
+    };
+  }
+
+  #startClone(
+    url: string,
+    protocol: "https" | "ssh" | undefined,
+    target: string,
+  ): CloneView {
+    const view: CloneView = {
+      id: newId(),
+      machineId: this.#machineId,
+      repo: url,
+      target: this.#machine.ref(target),
+      status: "running",
+      progress: null,
+      failure: null,
+      startedAt: Date.now(),
+      endedAt: null,
+    };
+    const stopping = new AbortController();
+    this.#clones.set(view.id, view);
+    this.#stopping.set(view.id, stopping);
+    this.#wire.pushNow("places");
+    const op: MachinePlaceOp = {
+      op: "clone",
+      url,
+      target,
+      ...(protocol === undefined ? {} : { protocol }),
+    };
+    void this.#machine
+      .serve(op, {
+        signal: stopping.signal,
+        emit: (event) => {
+          view.progress = event as CloneProgress;
+          this.#wire.push("places");
+        },
+      })
+      .then((answer) => {
+        view.status = answer.ok ? "done" : "cancelled";
+        if (!answer.ok) view.failure = answer.failure;
+        view.target = answer.ok ? (answer.value as PlaceRef) : view.target;
+      })
+      .catch((error: unknown) => {
+        view.status = "failed";
+        view.failure = {
+          code: "other",
+          detail: error instanceof Error ? error.message : String(error),
+        };
+      })
+      .finally(() => {
+        view.progress = null;
+        view.endedAt = Date.now();
+        this.#stopping.delete(view.id);
+        this.#wire.pushNow("places");
+        setTimeout(() => {
+          this.#clones.delete(view.id);
+          this.#wire.push("places");
+        }, CLONE_SHOWN_MS).unref();
+      });
+    return structuredClone(view);
+  }
+
+  #cancelClone(cloneId: string): boolean {
+    const view = this.#clones.get(cloneId);
+    if (view === undefined || view.status !== "running") return false;
+    this.#stopping.get(cloneId)?.abort();
+    return true;
+  }
+
+  #cloneViews(): CloneView[] {
+    return [...this.#clones.values()].map((view) => structuredClone(view));
+  }
+
+  /** Clones still running are stopped: the host is going away. */
+  cancelAll(): void {
+    for (const [id, view] of this.#clones)
+      if (view.status === "running") this.#cancelClone(id);
+  }
+}
+
+/** A repository's own name, as the directory a clone of it goes into. */
+function repoName(url: string): string {
+  const tail =
+    url
+      .replaceAll(/[\\/]+$/, "")
+      .split(/[/:]/)
+      .at(-1) ?? "repo";
+  return tail.replace(/\.git$/i, "") || "repo";
+}

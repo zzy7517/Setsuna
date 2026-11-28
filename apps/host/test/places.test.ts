@@ -1,0 +1,168 @@
+/*
+ * Places over the wire: the machine's directories as the machine answers them, with what is the
+ * host's added: which are projects, and which were used lately.
+ */
+import type {
+  MachinePlaceResults,
+  PlacesResults,
+  RecentPlace,
+} from "@eta/client-contracts";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { section, until } from "./client";
+import { CLAUDE, World, registryOf, refused } from "./world";
+
+describe("places", () => {
+  it("lists, searches and makes directories on this machine, and says which are projects", async () => {
+    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    try {
+      const caps = await world.call<PlacesResults["capabilities"]>(
+        "places",
+        "capabilities",
+        {},
+      );
+      expect(caps).toMatchObject({ mkdir: true, flavor: "posix" });
+      expect(caps.home).toBeTruthy();
+      expect(caps.cloneParent.path).toBe(caps.home);
+      // What git and gh can do is answered from the machine, not assumed.
+      expect(typeof caps.git).toBe("boolean");
+      expect(["ready", "signed_out", "missing"]).toContain(caps.gh);
+
+      // A typed path is read by the machine's rules: `~` is the home.
+      const home = await world.call<MachinePlaceResults["resolve"]>(
+        "places",
+        "resolve",
+        { path: "~" },
+      );
+      expect(home).toMatchObject({
+        path: caps.home,
+        exists: true,
+        directory: true,
+      });
+      const missing = await world.call<MachinePlaceResults["resolve"]>(
+        "places",
+        "resolve",
+        {
+          path: join(world.dataDir, "not-there"),
+        },
+      );
+      expect(missing).toMatchObject({ exists: false });
+      await refused(
+        world.call("places", "list", {
+          path: join(world.dataDir, "not-there"),
+        }),
+        "not_found",
+      );
+
+      // One level of a directory: only directories, with the project there when there is one.
+      mkdirSync(join(world.dataDir, "code", "alpha"), { recursive: true });
+      mkdirSync(join(world.dataDir, "code", "beta"));
+      const { project } = await world.project(
+        join(world.dataDir, "code", "alpha"),
+      );
+      const listed = await world.call<MachinePlaceResults["list"]>(
+        "places",
+        "list",
+        {
+          path: join(world.dataDir, "code"),
+        },
+      );
+      expect(
+        listed.entries.map((entry) => [entry.name, entry.projectId]),
+      ).toEqual([
+        ["alpha", project.id],
+        ["beta", null],
+      ]);
+      expect(listed.crumbs.at(-1)?.name).toBe("code");
+      // A typed path is searched where it points: the directories beside where it ends, whose
+      // names match its last part, with the same said of them.
+      const found = await world.call<MachinePlaceResults["search"]>(
+        "places",
+        "search",
+        {
+          query: join(world.dataDir, "code", "al"),
+          limit: 50,
+        },
+      );
+      const hit = found.matches.find((match) => match.name === "alpha");
+      expect(hit).toMatchObject({
+        path: join(world.dataDir, "code", "alpha"),
+        projectId: project.id,
+      });
+      expect(found.truncated).toBe(false);
+
+      // A new directory inside one that is there; a name that is not a name is refused.
+      const made = await world.call<MachinePlaceResults["mkdir"]>(
+        "places",
+        "mkdir",
+        {
+          parent: join(world.dataDir, "code"),
+          name: "gamma",
+        },
+      );
+      expect(made.path).toBe(join(world.dataDir, "code", "gamma"));
+      await refused(
+        world.call("places", "mkdir", {
+          parent: join(world.dataDir, "code"),
+          name: "gamma",
+        }),
+        "exists",
+      );
+      await refused(
+        world.call("places", "mkdir", {
+          parent: join(world.dataDir, "code"),
+          name: "a/b",
+        }),
+        "invalid",
+      );
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("keeps the directories used lately, most recent first, as the host is told of them", async () => {
+    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    try {
+      const a = join(world.dataDir, "a");
+      const b = join(world.dataDir, "b");
+      mkdirSync(a);
+      mkdirSync(b);
+      const recent = () =>
+        section<RecentPlace[]>(world.client, "places", "recent") ?? [];
+      // Nothing was used yet: nothing is recent.
+      await until(
+        () => (world.client.state().targets.places?.version ?? 0) > 0,
+        "places to be followed",
+      );
+      expect(recent()).toEqual([]);
+
+      mkdirSync(join(world.dataDir, "c"));
+      const { project } = await world.project(a);
+      await world.call("places", "remember", { path: a });
+      await world.call("places", "remember", { path: b });
+      // Using `a` again puts it first.
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await world.call("places", "remember", { path: a });
+      const kept = recent();
+      expect(kept.map((one) => one.path)).toEqual([a, b]);
+      expect(kept[0]).toMatchObject({
+        projectId: project.id,
+        machineId: kept[0]!.machineId,
+      });
+      expect(kept[0]!.parent?.path).toBe(world.dataDir);
+      expect(kept[0]!.usedAt).toBeGreaterThanOrEqual(kept[1]!.usedAt);
+      // A project made but never used here still counts, from when it was made.
+      const { project: later } = await world.project(join(world.dataDir, "c"));
+      expect(recent().map((one) => one.path)).toContain(
+        join(world.dataDir, "c"),
+      );
+      expect(
+        recent().find((one) => one.path === join(world.dataDir, "c"))
+          ?.projectId,
+      ).toBe(later.id);
+    } finally {
+      await world.stop();
+    }
+  });
+});

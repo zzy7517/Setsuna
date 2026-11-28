@@ -1,0 +1,819 @@
+/*
+ * Conversations and their timelines, as the host keeps them.
+ *
+ * A conversation is one timeline in one project, with agents taking part. There is no table of
+ * wakes: a wake is a reply row in `message`, which carries its own status and the row that woke it
+ * (`replyToId`). A reply takes its place in the timeline (`seq`) when it is queued and keeps it
+ * while its text arrives, so `revision` grows and `seq` does not.
+ *
+ * The table shape and the reading rules are eta's (`apps/eta/src/conversations/store.ts` and
+ * `timeline.ts`, 0xfe-project/eta, MIT; see VENDORED.md): what counts as unread, where a member
+ * stands, and how a reply a dead process left in flight ends.
+ */
+import type {
+  MessageKind,
+  MessageStatus,
+  MessageView,
+  MemberStatus,
+  MemberView,
+} from "@eta/client-contracts";
+import type { AgentSnapshot } from "../agents";
+import type { ProjectRecord } from "../projects";
+import { type Row, type Store, newId } from "../store";
+import { Refusal } from "../wire";
+
+/** How many agent-to-agent mentions one user message may start, across every branch of replies. */
+export const WAKE_BUDGET = 5;
+
+/** What a reply says when the host went away before it finished. */
+export const RESTART_TEXT = "The host restarted before this reply finished.";
+
+export interface ConversationRecord {
+  id: string;
+  projectId: string;
+  kind: "group" | "captain";
+  name: string;
+  goal: string;
+  decided: string;
+  /** Who a message that names nobody goes to: a member, or none. */
+  stewardId: string | null;
+  archived: boolean;
+  /** How far the user has read; the unread count is the distance past it. */
+  readSeq: number;
+  lastSeq: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Who takes part: the session that holds the agent's side, and how far it has been shown. */
+export interface ParticipantRecord {
+  conversationId: string;
+  agentId: string;
+  sessionId: string | null;
+  lastSeq: number;
+  invitedAt: number;
+}
+
+/** A row of a timeline. The shape is the clients' `MessageView`, so a row is a view. */
+export type MessageRecord = MessageView;
+
+const CONVERSATION_COLUMNS =
+  "id, project_id, kind, name, goal, decided, steward_id, archived, read_seq, last_seq, created_at, updated_at";
+
+const MESSAGE_COLUMNS =
+  "id, conversation_id, seq, kind, author, agent_id, text, thinking, status, revision, mentions, root_message_id, reply_to_id, data, created_at, updated_at";
+
+/** Statuses a reply is in flight in. */
+export const IN_FLIGHT: readonly MessageStatus[] = [
+  "queued",
+  "working",
+  "waiting_for_input",
+  "stopping",
+];
+
+const IN_FLIGHT_SQL = "('queued', 'working', 'waiting_for_input', 'stopping')";
+
+function conversationOf(row: Row): ConversationRecord {
+  return {
+    id: row.id as string,
+    projectId: row.project_id as string,
+    kind: row.kind as ConversationRecord["kind"],
+    name: row.name as string,
+    goal: row.goal as string,
+    decided: row.decided as string,
+    stewardId: (row.steward_id as string | null) ?? null,
+    archived: Number(row.archived) === 1,
+    readSeq: Number(row.read_seq),
+    lastSeq: Number(row.last_seq),
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at),
+  };
+}
+
+function participantOf(row: Row): ParticipantRecord {
+  return {
+    conversationId: row.conversation_id as string,
+    agentId: row.agent_id as string,
+    sessionId: (row.session_id as string | null) ?? null,
+    lastSeq: Number(row.last_seq),
+    invitedAt: Number(row.invited_at),
+  };
+}
+
+function messageOfRow(row: Row): MessageRecord {
+  return {
+    id: row.id as string,
+    conversationId: row.conversation_id as string,
+    seq: Number(row.seq),
+    kind: row.kind as MessageKind,
+    author: row.author as MessageView["author"],
+    agentId: (row.agent_id as string | null) ?? null,
+    text: row.text as string,
+    thinking: row.thinking as string,
+    status: row.status as MessageStatus,
+    revision: Number(row.revision),
+    mentions: JSON.parse((row.mentions as string) || "[]") as string[],
+    rootMessageId: (row.root_message_id as string | null) ?? null,
+    replyToId: (row.reply_to_id as string | null) ?? null,
+    data: JSON.parse((row.data as string) || "{}") as Record<string, unknown>,
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at),
+  };
+}
+
+export interface NewConversation {
+  projectId: string;
+  agentIds: readonly string[];
+  /** One of `agentIds`, or null for none; left out, the first of them. */
+  stewardId?: string | null | undefined;
+  name?: string | undefined;
+}
+
+/**
+ * The conversations: who is in them and what they are called. The rules of making one are eta's
+ * (`groups.ts`): at least one member, a steward who is one of them, and the project's name when
+ * nobody named it.
+ */
+export class Conversations {
+  readonly #store: Store;
+  readonly #now: () => number;
+
+  constructor(store: Store, options: { now?: () => number } = {}) {
+    this.#store = store;
+    this.#now = options.now ?? Date.now;
+  }
+
+  get(id: string): ConversationRecord | undefined {
+    const row = this.#store.get<Row>(
+      `SELECT ${CONVERSATION_COLUMNS} FROM conversation WHERE id = ?`,
+      id,
+    );
+    return row === undefined ? undefined : conversationOf(row);
+  }
+
+  /** A conversation; a refusal names what was asked for. */
+  require(id: string): ConversationRecord {
+    const record = this.get(id);
+    if (record === undefined)
+      throw new Refusal("unknown_conversation", `no conversation is ${id}`, {
+        id,
+      });
+    return record;
+  }
+
+  list(): ConversationRecord[] {
+    return this.#store
+      .all<Row>(
+        `SELECT ${CONVERSATION_COLUMNS} FROM conversation ORDER BY created_at`,
+      )
+      .map(conversationOf);
+  }
+
+  /** Make a conversation in a project. `agentOf` says whether an agent is there to be a member. */
+  create(
+    input: NewConversation,
+    deps: {
+      project: ProjectRecord;
+      agentOf: (agentId: string) => AgentSnapshot | undefined;
+    },
+  ): ConversationRecord {
+    const project = deps.project;
+    const known = [...new Set(input.agentIds)];
+    for (const id of known)
+      if (deps.agentOf(id) === undefined)
+        throw new Refusal("unknown_agent", `no agent is ${id}`, { id });
+    // A conversation nobody is in would be an empty room.
+    if (known.length === 0)
+      throw new Refusal(
+        "no_members",
+        "a conversation needs at least one member",
+      );
+    // An agent's own directory is its own: nobody else's sessions run there.
+    if (
+      project.kind === "agent_home" &&
+      (known.length > 1 || known[0] !== project.ownerAgentId)
+    )
+      throw new Refusal(
+        "not_your_home",
+        "only the agent whose directory this is can be in a conversation here",
+      );
+    const stewardId =
+      (input.stewardId === undefined ? known[0] : input.stewardId) ?? null;
+    if (stewardId !== null && !known.includes(stewardId))
+      throw new Refusal("steward_not_member", "the steward has to be a member");
+    const given = input.name?.trim();
+    // A conversation nobody named takes the project's name: a second one in the same project is a
+    // second row with the same name.
+    const name =
+      given === undefined || given === ""
+        ? project.name !== ""
+          ? project.name
+          : known.map((id) => deps.agentOf(id)?.name ?? "").join(", ")
+        : given;
+    const now = this.#now();
+    const record: ConversationRecord = {
+      id: newId(),
+      projectId: project.id,
+      kind: "group",
+      name,
+      goal: "",
+      decided: "",
+      stewardId,
+      archived: false,
+      readSeq: 0,
+      lastSeq: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.#store.transaction(() => {
+      this.#store.run(
+        "INSERT INTO conversation (id, project_id, kind, name, goal, decided, steward_id, archived, read_seq, last_seq, created_at, updated_at) VALUES (?, ?, 'group', ?, '', '', ?, 0, 0, 0, ?, ?)",
+        record.id,
+        record.projectId,
+        record.name,
+        record.stewardId,
+        record.createdAt,
+        record.updatedAt,
+      );
+      for (const agentId of known) this.#insertMember(record.id, agentId, now);
+    });
+    return record;
+  }
+
+  /** Rename a conversation, say what it is for or what was decided, or put it away (bring it back). */
+  update(
+    id: string,
+    change: {
+      name?: string;
+      goal?: string;
+      decided?: string;
+      archived?: boolean;
+    },
+  ): ConversationRecord {
+    const current = this.require(id);
+    const name = change.name?.trim();
+    if (change.name !== undefined && name === "")
+      throw new Refusal("name_required", "a conversation needs a name");
+    if (
+      name === undefined &&
+      change.goal === undefined &&
+      change.decided === undefined &&
+      change.archived === undefined
+    )
+      return current;
+    this.#store.run(
+      "UPDATE conversation SET name = ?, goal = ?, decided = ?, archived = ?, updated_at = ? WHERE id = ?",
+      name ?? current.name,
+      change.goal ?? current.goal,
+      change.decided ?? current.decided,
+      (change.archived ?? current.archived) ? 1 : 0,
+      this.#now(),
+      id,
+    );
+    return this.require(id);
+  }
+
+  participant(
+    conversationId: string,
+    agentId: string,
+  ): ParticipantRecord | undefined {
+    const row = this.#store.get<Row>(
+      "SELECT conversation_id, agent_id, session_id, last_seq, invited_at FROM participant WHERE conversation_id = ? AND agent_id = ?",
+      conversationId,
+      agentId,
+    );
+    return row === undefined ? undefined : participantOf(row);
+  }
+
+  participants(conversationId: string): ParticipantRecord[] {
+    return this.#store
+      .all<Row>(
+        // In the order they joined; two that joined in one instant keep the order they were written in.
+        "SELECT conversation_id, agent_id, session_id, last_seq, invited_at FROM participant WHERE conversation_id = ? ORDER BY invited_at, rowid",
+        conversationId,
+      )
+      .map(participantOf);
+  }
+
+  /** Add members (all of them or none). The ones already in are left as they are. */
+  invite(
+    conversationId: string,
+    agentIds: readonly string[],
+    deps: {
+      agentOf: (agentId: string) => AgentSnapshot | undefined;
+      project: ProjectRecord;
+    },
+  ): ParticipantRecord[] {
+    const conversation = this.require(conversationId);
+    const known = [...new Set(agentIds)];
+    if (known.length === 0) return this.participants(conversationId);
+    for (const id of known)
+      if (deps.agentOf(id) === undefined)
+        throw new Refusal("unknown_agent", `no agent is ${id}`, { id });
+    if (
+      deps.project.kind === "agent_home" &&
+      known.some((id) => id !== deps.project.ownerAgentId)
+    )
+      throw new Refusal(
+        "not_your_home",
+        "only the agent whose directory this is can be in a conversation here",
+      );
+    const now = this.#now();
+    this.#store.transaction(() => {
+      for (const agentId of known) {
+        const inAlready = this.participant(conversation.id, agentId);
+        if (inAlready === undefined)
+          this.#insertMember(conversation.id, agentId, now);
+      }
+      this.#store.run(
+        "UPDATE conversation SET updated_at = ? WHERE id = ?",
+        now,
+        conversation.id,
+      );
+    });
+    return this.participants(conversationId);
+  }
+
+  /** Take a member out. False when it was not in. */
+  remove(conversationId: string, agentId: string): boolean {
+    const conversation = this.require(conversationId);
+    const now = this.#now();
+    return this.#store.transaction(() => {
+      const { changes } = this.#store.run(
+        "DELETE FROM participant WHERE conversation_id = ? AND agent_id = ?",
+        conversationId,
+        agentId,
+      );
+      // A steward that left is no steward.
+      this.#store.run(
+        "UPDATE conversation SET steward_id = NULL, updated_at = ? WHERE id = ? AND steward_id = ?",
+        now,
+        conversation.id,
+        agentId,
+      );
+      return changes > 0;
+    });
+  }
+
+  /** Who a message that names nobody goes to: a member, or nobody. */
+  setSteward(
+    conversationId: string,
+    agentId: string | null,
+  ): ConversationRecord {
+    const conversation = this.require(conversationId);
+    if (
+      agentId !== null &&
+      this.participant(conversationId, agentId) === undefined
+    )
+      throw new Refusal(
+        "steward_not_member",
+        "the steward has to be a member",
+        { agentId },
+      );
+    this.#store.run(
+      "UPDATE conversation SET steward_id = ?, updated_at = ? WHERE id = ?",
+      agentId,
+      this.#now(),
+      conversation.id,
+    );
+    return this.require(conversationId);
+  }
+
+  /** The session that holds a member's side of the conversation. */
+  setSession(
+    conversationId: string,
+    agentId: string,
+    sessionId: string | null,
+  ): void {
+    this.#store.run(
+      "UPDATE participant SET session_id = ? WHERE conversation_id = ? AND agent_id = ?",
+      sessionId,
+      conversationId,
+      agentId,
+    );
+  }
+
+  /** How far a member has been shown the timeline: what it is told at its next wake comes after. */
+  setSeen(conversationId: string, agentId: string, seq: number): void {
+    this.#store.run(
+      "UPDATE participant SET last_seq = MAX(last_seq, ?) WHERE conversation_id = ? AND agent_id = ?",
+      seq,
+      conversationId,
+      agentId,
+    );
+  }
+
+  /** Move the user's read mark forward to `seq` (never back, never past the newest row). */
+  markRead(conversationId: string, seq: number): void {
+    this.#store.run(
+      "UPDATE conversation SET read_seq = MIN(MAX(read_seq, MAX(?, 0)), last_seq), updated_at = updated_at WHERE id = ?",
+      seq,
+      conversationId,
+    );
+  }
+
+  #insertMember(conversationId: string, agentId: string, now: number): void {
+    this.#store.run(
+      "INSERT INTO participant (conversation_id, agent_id, session_id, last_seq, invited_at) VALUES (?, ?, NULL, 0, ?)",
+      conversationId,
+      agentId,
+      now,
+    );
+  }
+}
+
+/**
+ * What conversations said, in the order it was said.
+ */
+export class Timeline {
+  readonly #store: Store;
+  readonly #now: () => number;
+
+  constructor(store: Store, options: { now?: () => number } = {}) {
+    this.#store = store;
+    this.#now = options.now ?? Date.now;
+  }
+
+  get(id: string): MessageRecord | undefined {
+    const row = this.#store.get<Row>(
+      `SELECT ${MESSAGE_COLUMNS} FROM message WHERE id = ?`,
+      id,
+    );
+    return row === undefined ? undefined : messageOfRow(row);
+  }
+
+  /** Everything past `seq` in a conversation, oldest first. */
+  after(conversationId: string, seq: number): MessageRecord[] {
+    return this.#store
+      .all<Row>(
+        `SELECT ${MESSAGE_COLUMNS} FROM message WHERE conversation_id = ? AND seq > ? ORDER BY seq`,
+        conversationId,
+        seq,
+      )
+      .map(messageOfRow);
+  }
+
+  /** The newest `size` rows, oldest first, and whether older ones exist. */
+  window(
+    conversationId: string,
+    size: number,
+  ): { messages: MessageRecord[]; hasMore: boolean } {
+    const rows = this.#store.all<Row>(
+      `SELECT ${MESSAGE_COLUMNS} FROM message WHERE conversation_id = ? ORDER BY seq DESC LIMIT ?`,
+      conversationId,
+      size + 1,
+    );
+    const hasMore = rows.length > size;
+    return {
+      messages: (hasMore ? rows.slice(0, -1) : rows)
+        .map(messageOfRow)
+        .reverse(),
+      hasMore,
+    };
+  }
+
+  /** The `size` rows before `beforeSeq` (the newest when omitted), oldest first. */
+  page(
+    conversationId: string,
+    beforeSeq: number | undefined,
+    size: number,
+  ): { messages: MessageRecord[]; hasMore: boolean } {
+    const rows =
+      beforeSeq === undefined
+        ? this.#store.all<Row>(
+            `SELECT ${MESSAGE_COLUMNS} FROM message WHERE conversation_id = ? ORDER BY seq DESC LIMIT ?`,
+            conversationId,
+            size + 1,
+          )
+        : this.#store.all<Row>(
+            `SELECT ${MESSAGE_COLUMNS} FROM message WHERE conversation_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?`,
+            conversationId,
+            beforeSeq,
+            size + 1,
+          );
+    const hasMore = rows.length > size;
+    return {
+      messages: (hasMore ? rows.slice(0, -1) : rows)
+        .map(messageOfRow)
+        .reverse(),
+      hasMore,
+    };
+  }
+
+  /** Write a row at the end of the timeline. */
+  append(input: {
+    id?: string;
+    conversationId: string;
+    kind: MessageKind;
+    author: MessageView["author"];
+    agentId?: string | null;
+    text?: string;
+    thinking?: string;
+    /** `done` for a row written straight; a reply starts `queued`. */
+    status?: MessageStatus;
+    mentions?: readonly string[];
+    rootMessageId?: string | null;
+    replyToId?: string | null;
+    data?: Record<string, unknown>;
+  }): MessageRecord {
+    const now = this.#now();
+    const record: MessageRecord = {
+      id: input.id ?? newId(),
+      conversationId: input.conversationId,
+      // The conversation's `last_seq` is where a new row's place is taken, in one statement.
+      seq: 0,
+      kind: input.kind,
+      author: input.author,
+      agentId: input.agentId ?? null,
+      text: input.text ?? "",
+      thinking: input.thinking ?? "",
+      status: input.status ?? "done",
+      revision: 1,
+      mentions: [...(input.mentions ?? [])],
+      rootMessageId: input.rootMessageId ?? null,
+      replyToId: input.replyToId ?? null,
+      data: input.data ?? {},
+      createdAt: now,
+      updatedAt: now,
+    };
+    return this.#store.transaction(() => {
+      const moved = this.#store.run(
+        "UPDATE conversation SET last_seq = last_seq + 1, updated_at = ? WHERE id = ?",
+        now,
+        input.conversationId,
+      );
+      if (moved.changes === 0)
+        throw new Refusal(
+          "unknown_conversation",
+          `no conversation is ${input.conversationId}`,
+        );
+      record.seq = this.#store.value<number>(
+        "SELECT last_seq FROM conversation WHERE id = ?",
+        input.conversationId,
+      )!;
+      this.#store.run(
+        "INSERT INTO message (id, conversation_id, seq, kind, author, agent_id, text, thinking, status, revision, mentions, root_message_id, reply_to_id, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)",
+        record.id,
+        record.conversationId,
+        record.seq,
+        record.kind,
+        record.author,
+        record.agentId,
+        record.text,
+        record.thinking,
+        record.status,
+        JSON.stringify(record.mentions),
+        record.rootMessageId,
+        record.replyToId,
+        JSON.stringify(record.data),
+        record.createdAt,
+        record.updatedAt,
+      );
+      return record;
+    });
+  }
+
+  /** A reply's row, waiting for its turn: its place is taken now and kept while its text arrives. */
+  reply(
+    conversationId: string,
+    agentId: string,
+    trigger: MessageRecord,
+  ): MessageRecord {
+    return this.append({
+      conversationId,
+      kind: "message",
+      author: "agent",
+      agentId,
+      status: "queued",
+      // The wake descends from the user row its trigger does.
+      rootMessageId: trigger.rootMessageId ?? trigger.id,
+      replyToId: trigger.id,
+    });
+  }
+
+  /** Something the host says happened in the conversation (`event` in `data`). */
+  system(
+    conversationId: string,
+    text: string,
+    data: Record<string, unknown>,
+  ): MessageRecord {
+    return this.append({
+      conversationId,
+      kind: "system",
+      author: "system",
+      text,
+      data,
+    });
+  }
+
+  /** Replace what the row carries beyond its text. */
+  setData(id: string, data: Record<string, unknown>): void {
+    this.#store.run(
+      "UPDATE message SET data = ?, revision = revision + 1, updated_at = ? WHERE id = ?",
+      JSON.stringify(data),
+      this.#now(),
+      id,
+    );
+  }
+
+  /** Set the mentions a row names. */
+  setMentions(id: string, mentions: readonly string[]): void {
+    this.#store.run(
+      "UPDATE message SET mentions = ?, revision = revision + 1, updated_at = ? WHERE id = ?",
+      JSON.stringify([...new Set(mentions)]),
+      this.#now(),
+      id,
+    );
+  }
+
+  /** Move a row from one of `from` to `to`; false when it was in none of them. */
+  transition(
+    id: string,
+    from: readonly MessageStatus[],
+    to: MessageStatus,
+  ): boolean {
+    const { changes } = this.#store.run(
+      `UPDATE message SET status = ?, revision = revision + 1, updated_at = ? WHERE id = ? AND status IN (${from.map(() => "?").join(", ")})`,
+      to,
+      this.#now(),
+      id,
+      ...from,
+    );
+    return changes > 0;
+  }
+
+  /** End a reply: its status, its words, and what it keeps. A field left out stays as it was. */
+  finish(
+    id: string,
+    end: {
+      status: MessageStatus;
+      text?: string;
+      thinking?: string;
+      data?: Record<string, unknown>;
+    },
+  ): void {
+    const current = this.get(id);
+    if (current === undefined) return;
+    this.#store.run(
+      "UPDATE message SET status = ?, text = ?, thinking = ?, data = ?, revision = revision + 1, updated_at = ? WHERE id = ?",
+      end.status,
+      end.text ?? current.text,
+      end.thinking ?? current.thinking,
+      JSON.stringify(end.data ?? current.data),
+      this.#now(),
+      id,
+    );
+  }
+
+  /** The replies in flight: in one conversation, or everywhere. Oldest first. */
+  active(conversationId?: string): MessageRecord[] {
+    return conversationId === undefined
+      ? this.#store
+          .all<Row>(
+            `SELECT ${MESSAGE_COLUMNS} FROM message WHERE status IN ${IN_FLIGHT_SQL} ORDER BY created_at`,
+          )
+          .map(messageOfRow)
+      : this.#store
+          .all<Row>(
+            `SELECT ${MESSAGE_COLUMNS} FROM message WHERE conversation_id = ? AND status IN ${IN_FLIGHT_SQL} ORDER BY created_at`,
+            conversationId,
+          )
+          .map(messageOfRow);
+  }
+
+  /** The replies a row woke. */
+  repliesTo(messageId: string): MessageRecord[] {
+    return this.#store
+      .all<Row>(
+        `SELECT ${MESSAGE_COLUMNS} FROM message WHERE reply_to_id = ? ORDER BY seq`,
+        messageId,
+      )
+      .map(messageOfRow);
+  }
+
+  /** How many agent-to-agent wakes descend from a user row: what one message may start is capped. */
+  countWakes(conversationId: string, rootMessageId: string): number {
+    return (
+      this.#store.value<number>(
+        "SELECT COUNT(*) FROM message WHERE conversation_id = ? AND root_message_id = ? AND author = 'agent' AND json_extract(data, '$.wokeBy') = 'mention'",
+        conversationId,
+        rootMessageId,
+      ) ?? 0
+    );
+  }
+
+  /** What a conversation list shows about a timeline. */
+  digest(
+    conversationId: string,
+    readSeq: number,
+  ): { unread: number; preview: string; lastMessageAt: number | null } {
+    // Unread is what an agent said and finished saying: a reply still being written is not read yet.
+    const unread =
+      this.#store.value<number>(
+        "SELECT COUNT(*) FROM message WHERE conversation_id = ? AND seq > ? AND author = 'agent' AND status IN ('done', 'failed', 'stopped')",
+        conversationId,
+        readSeq,
+      ) ?? 0;
+    const last = this.#store.get<Row>(
+      "SELECT created_at FROM message WHERE conversation_id = ? ORDER BY seq DESC LIMIT 1",
+      conversationId,
+    );
+    const spoken = this.#store.get<Row>(
+      "SELECT text FROM message WHERE conversation_id = ? AND author <> 'system' AND text <> '' ORDER BY seq DESC LIMIT 1",
+      conversationId,
+    );
+    return {
+      unread,
+      preview: ((spoken?.text as string | undefined) ?? "")
+        .replaceAll(/\s+/g, " ")
+        .trim()
+        .slice(0, 140),
+      lastMessageAt: last === undefined ? null : Number(last.created_at),
+    };
+  }
+
+  /** Where each member stands in a conversation, by what it has in flight there. */
+  memberActivity(
+    conversationId: string,
+  ): Map<string, Pick<MemberView, "status" | "activeReplyId">> {
+    const activity = new Map<
+      string,
+      Pick<MemberView, "status" | "activeReplyId">
+    >();
+    for (const row of this.active(conversationId)) {
+      if (row.agentId === null) continue;
+      const known = activity.get(row.agentId);
+      if (known && row.status === "queued") continue;
+      const status =
+        known && rank(known.status) > rank(row.status)
+          ? known.status
+          : (row.status as MemberStatus);
+      // Queued turns may follow the running one. Never choose between two live replies.
+      const live =
+        (!known || known.status === "queued") &&
+        (row.status === "working" || row.status === "waiting_for_input");
+      activity.set(
+        row.agentId,
+        live ? { status, activeReplyId: row.id } : { status },
+      );
+    }
+    return activity;
+  }
+
+  /** What each agent is doing anywhere: waiting on the user outranks working. */
+  agentStatuses(): Map<string, "working" | "waiting_for_input"> {
+    const statuses = new Map<string, "working" | "waiting_for_input">();
+    for (const row of this.active()) {
+      if (row.agentId === null) continue;
+      if (row.status === "waiting_for_input")
+        statuses.set(row.agentId, "waiting_for_input");
+      else if (
+        (row.status === "working" || row.status === "stopping") &&
+        !statuses.has(row.agentId)
+      )
+        statuses.set(row.agentId, "working");
+    }
+    return statuses;
+  }
+
+  /**
+   * Replies a dead process left in flight end here: nothing is running them, so they can only be
+   * failures, and saying so is better than a row that says `working` forever. One the user was
+   * stopping is what they asked for: it ends as stopped. Returns the conversations that had one.
+   */
+  failInterrupted(text: string): string[] {
+    const now = this.#now();
+    const touched = new Set<string>();
+    this.#store.transaction(() => {
+      for (const row of this.active()) {
+        const stopped = row.status === "stopping";
+        this.#store.run(
+          "UPDATE message SET status = ?, text = ?, data = ?, revision = revision + 1, updated_at = ? WHERE id = ?",
+          stopped ? "stopped" : "failed",
+          stopped ? row.text : text,
+          JSON.stringify({ ...row.data, code: "restart" }),
+          now,
+          row.id,
+        );
+        touched.add(row.conversationId);
+      }
+    });
+    return [...touched];
+  }
+}
+
+/** Which of two in-flight statuses a member should be shown as. */
+function rank(status: string): number {
+  switch (status) {
+    case "waiting_for_input":
+      return 4;
+    case "working":
+      return 3;
+    case "stopping":
+      return 2;
+    case "queued":
+      return 1;
+    default:
+      return 0;
+  }
+}

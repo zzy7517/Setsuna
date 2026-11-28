@@ -1,0 +1,773 @@
+/*
+ * The engine: who a message wakes, and how a reply runs.
+ *
+ * The rules are eta's (`apps/eta/src/conversations/engine.ts`, 0xfe-project/eta, MIT; see
+ * VENDORED.md), on this host's parts: a reply is a turn of the member's runtime session
+ * (`sessions`), told with a briefing of what it has not seen (`briefing.ts`); what the turn said
+ * is folded into rows on the way (`sessions/fold.ts`) and kept on the reply's row (`reply.ts`)
+ * when it ends.
+ *
+ * - A lane per (conversation, agent): one reply of an agent in flight at a time in a
+ *   conversation, the rest queued behind it in the order they came.
+ * - A `steer` joins the reply in flight instead of starting another; when there is none to join
+ *   (it ended under the message, the runtime takes no steer), the message gets a reply of its own,
+ *   so the words are not lost.
+ *
+ * Changed from eta:
+ * - Nothing is held back. A message whose every reader is busy is a message of the conversation at
+ *   once, with its replies queued behind those in flight. (eta writes it aside as `held` until a
+ *   lane is free; the row ends in the same place either way.)
+ * - An agent wakes another by naming it: `@Name` at the start of a line of its reply. eta gives
+ *   agents a `mention` tool; a runtime reached through oar has its own tools and none of this
+ *   host's, so the name in the text is the mention. The same wake budget caps it.
+ */
+import { routeMessage } from "@eta/client-contracts/routing";
+import type {
+  MessageStatus,
+  MessageView,
+  SendResult,
+} from "@eta/client-contracts";
+import type { AgentSnapshot } from "../agents";
+import { Agents } from "../agents";
+import type { Projects } from "../projects";
+import { Sessions, Unavailable } from "../sessions";
+import { explain } from "../sessions/failure";
+import { type RunOutcome } from "../sessions";
+import { laneKey, messageOf, newId, type Store } from "../store";
+import { Refusal } from "../wire";
+import { briefing } from "./briefing";
+import { replyOf } from "./reply";
+import {
+  type ConversationRecord,
+  Conversations,
+  IN_FLIGHT,
+  type MessageRecord,
+  RESTART_TEXT,
+  Timeline,
+  WAKE_BUDGET,
+} from "./store";
+
+/** What an agent's mention may do, given how many its user message has started. */
+export type BudgetVerdict = "wake" | "wake_last" | "capped";
+
+/**
+ * `spent` counts the mention being judged. The fifth still wakes, with a reminder alongside it;
+ * after that a mention is only context, until the user speaks again and starts a new budget.
+ * (eta's `judgeMention`, MIT.)
+ */
+export function judgeMention(spent: number): BudgetVerdict {
+  if (spent > WAKE_BUDGET) return "capped";
+  return spent === WAKE_BUDGET ? "wake_last" : "wake";
+}
+
+/**
+ * The members a reply names: `@Name` at the start of one of its lines, in any case, the name whole
+ * (so `@Al` is not `@Alice`). The agent itself is never woken by its own reply.
+ */
+export function namedIn(
+  text: string,
+  members: readonly { id: string; name: string }[],
+  self: string,
+): string[] {
+  // A longer name first, so `@Alice Smith` is not read as `@Alice`.
+  const byLength = [...members].sort((a, b) => b.name.length - a.name.length);
+  const ids: string[] = [];
+  for (const line of text.split("\n")) {
+    const trimmed = line.trimStart();
+    if (!trimmed.startsWith("@")) continue;
+    const rest = trimmed.slice(1);
+    const found = byLength.find(
+      (member) =>
+        member.id !== self && member.name !== "" && names(rest, member.name),
+    );
+    if (found !== undefined && !ids.includes(found.id)) ids.push(found.id);
+  }
+  return ids;
+}
+
+/** Whether a text begins with a name, in any case, ending at a word boundary (space, punctuation, the end). */
+function names(text: string, name: string): boolean {
+  if (!text.toLowerCase().startsWith(name.toLowerCase())) return false;
+  const after = text.charAt(name.length);
+  return after === "" || !/[\p{L}\p{N}_]/u.test(after);
+}
+
+/** A reply under way in a lane, and what can be done to it while it is. */
+interface Running {
+  replyId: string;
+  /** The session the turn runs in; it may have moved by the time the turn starts. */
+  sessionId: string;
+  /** Words into the turn; false when the runtime took none. */
+  steer: (sessionId: string, text: string) => Promise<boolean>;
+  /** Stop the turn. */
+  stop: (sessionId: string) => Promise<void>;
+}
+
+export interface SendInput {
+  conversationId: string;
+  text: string;
+  mentions?: readonly string[] | undefined;
+  /** `queue` (the default) waits for the reply in flight and gets one of its own; `steer` joins it. */
+  mode?: "queue" | "steer" | undefined;
+  clientId?: string | undefined;
+  blocks?: readonly (readonly [number, number])[] | undefined;
+  attachments?: readonly string[] | undefined;
+}
+
+export interface EngineDeps {
+  store: Store;
+  agents: Agents;
+  projects: Projects;
+  sessions: Sessions;
+  warn: (message: string) => void;
+  /** What a runtime is called in a sentence (a failed reply names it). */
+  label: (runtimeId: string) => string;
+  /** The conversations whose lists or timelines moved. */
+  changed: (conversationIds: readonly string[]) => void;
+  /** How long a closing host waits for the replies it stopped to end. */
+  stopGraceMs?: number;
+  now?: () => number;
+}
+
+/** Statuses a reply has left for good. */
+const ENDED: ReadonlySet<MessageStatus> = new Set([
+  "done",
+  "failed",
+  "stopped",
+]);
+
+export class Engine {
+  readonly #store: Store;
+  readonly #conversations: Conversations;
+  readonly #timeline: Timeline;
+  readonly #agents: Agents;
+  readonly #projects: Projects;
+  readonly #sessions: Sessions;
+  readonly #warn: (message: string) => void;
+  readonly #label: (runtimeId: string) => string;
+  readonly #changed: (conversationIds: readonly string[]) => void;
+  readonly #stopGraceMs: number;
+  /** The lanes: what each (conversation, agent) still has to run, in order. */
+  readonly #chains = new Map<string, Promise<void>>();
+  /** The reply each lane has under way. */
+  readonly #running = new Map<string, Running>();
+  #closing = false;
+
+  constructor(deps: EngineDeps) {
+    this.#store = deps.store;
+    this.#conversations = new Conversations(deps.store, deps);
+    this.#timeline = new Timeline(deps.store, deps);
+    this.#agents = deps.agents;
+    this.#projects = deps.projects;
+    this.#sessions = deps.sessions;
+    this.#warn = deps.warn;
+    this.#label = deps.label;
+    this.#changed = deps.changed;
+    this.#stopGraceMs = deps.stopGraceMs ?? 8_000;
+  }
+
+  get conversations(): Conversations {
+    return this.#conversations;
+  }
+
+  get timeline(): Timeline {
+    return this.#timeline;
+  }
+
+  /* ---------------------------------------------------------------- send */
+
+  /**
+   * The user says something. The row is written and the wakes are queued before this returns; the
+   * runs happen after it. A `steer` joins an agent that is already answering instead of starting a
+   * second reply, and a retry with the same `clientId` is the same message.
+   */
+  async send(input: SendInput): Promise<SendResult> {
+    const conversation = this.#conversations.require(input.conversationId);
+    // Absent and blank are the same complaint: there is nothing to say.
+    const text = (input.text ?? "").trim();
+    if (text === "")
+      throw new Refusal("empty", "there is nothing in the message to send");
+    if ((input.attachments?.length ?? 0) > 0)
+      throw new Refusal(
+        "no_attachments",
+        "this host cannot take files with a message yet",
+      );
+    if (input.clientId !== undefined) {
+      if (input.clientId === "" || input.clientId.length > 128)
+        throw new Refusal(
+          "bad_client_id",
+          "clientId must be 1 to 128 characters",
+        );
+      const earlier = this.#timeline.get(input.clientId);
+      if (earlier !== undefined) {
+        if (
+          earlier.conversationId !== conversation.id ||
+          earlier.author !== "user"
+        )
+          throw new Refusal(
+            "client_id_taken",
+            `clientId ${input.clientId} is taken`,
+          );
+        return this.#sent(earlier);
+      }
+    }
+    const blocks = input.blocks ?? [];
+    if (
+      !blocks.every(
+        (pair) =>
+          pair.length === 2 && pair.every((n) => Number.isInteger(n) && n >= 0),
+      )
+    )
+      throw new Refusal(
+        "bad_blocks",
+        "blocks are [start, end) pairs of integers",
+      );
+
+    const id = input.clientId ?? newId();
+    const planned: { agentId: string; join: boolean }[] = [];
+    const replies: MessageRecord[] = [];
+    let message!: MessageRecord;
+    this.#store.transaction(() => {
+      const routing = routeMessage(conversation.kind, {
+        members: this.#conversations
+          .participants(conversation.id)
+          .map((one) => one.agentId),
+        mentions: input.mentions ?? [],
+        steward: conversation.stewardId,
+      });
+      for (const agentId of routing.targets)
+        planned.push({
+          agentId,
+          join:
+            input.mode === "steer" && this.#joinable(conversation.id, agentId),
+        });
+      message = this.#timeline.append({
+        id,
+        conversationId: conversation.id,
+        kind: "message",
+        author: "user",
+        text,
+        mentions: routing.named,
+        // A user's message is the root of whatever branch of replies it starts.
+        rootMessageId: id,
+        data: {
+          // The agents it woke, and the ones whose turn it joined: what a briefing says a row was for.
+          woke: planned
+            .filter((target) => !target.join)
+            .map((target) => target.agentId),
+          joined: planned
+            .filter((target) => target.join)
+            .map((target) => target.agentId),
+          // Where the sender's folded pastes sit in `text`, kept as sent and never read.
+          ...(blocks.length === 0 ? {} : { blocks }),
+        },
+      });
+      for (const target of planned)
+        if (!target.join)
+          replies.push(
+            this.#timeline.reply(conversation.id, target.agentId, message),
+          );
+    });
+
+    const joined: string[] = [];
+    for (const target of planned) {
+      if (!target.join) continue;
+      try {
+        await this.#join(conversation, target.agentId, message);
+        joined.push(target.agentId);
+      } catch (error) {
+        // It could not join (the turn ended under it, the session would not take it): answer it as
+        // a reply of its own instead, so the words are not lost.
+        this.#warn(
+          `[conversations] could not steer ${target.agentId}: ${messageOf(error)}`,
+        );
+        replies.push(
+          this.#timeline.reply(conversation.id, target.agentId, message),
+        );
+      }
+    }
+    if (joined.length !== planned.filter((target) => target.join).length)
+      this.#timeline.setData(message.id, {
+        ...message.data,
+        woke: replies.map((reply) => reply.agentId),
+        joined,
+      });
+    for (const reply of replies)
+      this.#schedule(conversation.id, reply.agentId ?? "", reply.id);
+    this.#changed([conversation.id]);
+    return this.#sent(this.#timeline.get(message.id) ?? message);
+  }
+
+  /** What a send did, read back from the rows it wrote: a retried send answers the same. */
+  #sent(message: MessageRecord): SendResult {
+    const replies = this.#timeline.repliesTo(message.id);
+    const joined = Array.isArray(message.data.joined)
+      ? (message.data.joined as string[])
+      : [];
+    return {
+      message,
+      replies,
+      joined,
+      nobody: replies.length === 0 && joined.length === 0,
+    };
+  }
+
+  /** Whether there is a turn to steer: the member's reply is running, and is not being stopped. */
+  #joinable(conversationId: string, agentId: string): boolean {
+    const running = this.#running.get(laneKey(conversationId, agentId));
+    return (
+      running !== undefined &&
+      this.#timeline.get(running.replyId)?.status !== "stopping"
+    );
+  }
+
+  /**
+   * Put a message into the turn an agent is already running. It is told what it has not seen, like
+   * any wake, and the words arrive at the turn's next boundary.
+   */
+  async #join(
+    conversation: ConversationRecord,
+    agentId: string,
+    message: MessageRecord,
+  ): Promise<void> {
+    const agent = this.#agents.require(agentId);
+    const participant = this.#conversations.participant(
+      conversation.id,
+      agentId,
+    );
+    const running = this.#running.get(laneKey(conversation.id, agentId));
+    if (participant?.sessionId == null || running === undefined)
+      throw new Error("there is no turn to join");
+    const told = this.#briefingFor(conversation, participant, message, agent);
+    if (!(await running.steer(participant.sessionId, told.text)))
+      throw new Error("the runtime would not take the words");
+    this.#conversations.setSeen(conversation.id, agentId, told.seen);
+  }
+
+  /* ---------------------------------------------------------------- stop */
+
+  /** Stop one reply, or every reply in flight in a conversation. Returns the rows as they now read. */
+  stop(conversationId: string, messageId?: string): MessageView[] {
+    const conversation = this.#conversations.require(conversationId);
+    const rows =
+      messageId === undefined
+        ? this.#timeline.active(conversationId)
+        : [this.#timeline.get(messageId)].filter(
+            (row): row is MessageRecord =>
+              row !== undefined &&
+              row.conversationId === conversationId &&
+              IN_FLIGHT.includes(row.status),
+          );
+    const stopped = rows.flatMap((row) => this.#stopRow(row));
+    if (stopped.length > 0) this.#changed([conversationId]);
+    return stopped;
+  }
+
+  /**
+   * When every reply of an agent, everywhere, has ended and its lane is empty: what a caller that
+   * takes the agent away waits for, so no reply is written after it is gone.
+   */
+  async drained(agentId: string): Promise<void> {
+    const suffix = `\u0000${agentId}`;
+    for (let guard = 0; guard < 20; guard++) {
+      const chains = [...this.#chains]
+        .filter(([key]) => key.endsWith(suffix))
+        .map(([, chain]) => chain.catch(() => undefined));
+      if (chains.length === 0) return;
+      await Promise.all(chains);
+    }
+  }
+
+  /** Stop everything an agent has in flight, everywhere. */
+  stopAgent(agentId: string): void {
+    const touched = new Set<string>();
+    for (const row of this.#timeline.active()) {
+      if (row.agentId !== agentId) continue;
+      if (this.#stopRow(row).length > 0) touched.add(row.conversationId);
+    }
+    if (touched.size > 0) this.#changed([...touched]);
+  }
+
+  /* ---------------------------------------------------------------- context */
+
+  /**
+   * Start every member's context over. After many compactions a context decays, and the way out
+   * is a new session on the runtime. Refused while a reply is in flight: the run holds its
+   * session. What the members are told next is only what is said after this.
+   */
+  async resetContext(conversationId: string): Promise<number> {
+    const conversation = this.#conversations.require(conversationId);
+    const lane = `${conversation.id}\u0000`;
+    if (
+      this.#timeline.active(conversation.id).length > 0 ||
+      [...this.#chains.keys()].some((key) => key.startsWith(lane))
+    )
+      throw new Refusal(
+        "busy",
+        "a reply is still running here; stop it before clearing the context",
+      );
+    const cleared = await this.#sessions.clearConversation(conversation.id);
+    this.#changed([conversation.id]);
+    return cleared.length;
+  }
+
+  /** A reply stops. One waiting for its turn ends now; one running is told to stop and ends when its run does. */
+  #stopRow(row: MessageRecord): MessageRecord[] {
+    if (
+      row.author !== "agent" ||
+      row.agentId === null ||
+      !IN_FLIGHT.includes(row.status)
+    )
+      return [];
+    if (row.status === "stopping") return [row];
+    if (row.status === "queued") {
+      this.#timeline.transition(row.id, ["queued"], "stopped");
+      return [this.#timeline.get(row.id) ?? row];
+    }
+    this.#timeline.transition(
+      row.id,
+      ["working", "waiting_for_input"],
+      "stopping",
+    );
+    const running = this.#running.get(laneKey(row.conversationId, row.agentId));
+    if (running !== undefined && running.replyId === row.id)
+      void running.stop(running.sessionId);
+    return [this.#timeline.get(row.id) ?? row];
+  }
+
+  /* ---------------------------------------------------------------- running */
+
+  /** Queue a reply behind whatever its member's lane is doing. */
+  #schedule(conversationId: string, agentId: string, replyId: string): void {
+    const key = laneKey(conversationId, agentId);
+    const next = (this.#chains.get(key) ?? Promise.resolve())
+      .then(() => this.#execute(replyId))
+      .catch((error: unknown) => {
+        this.#warn(
+          `[conversations] a reply could not run: ${messageOf(error)}`,
+        );
+      });
+    this.#chains.set(key, next);
+    // A lane with nothing left holds no promise behind.
+    void next.finally(() => {
+      if (this.#chains.get(key) === next) this.#chains.delete(key);
+    });
+  }
+
+  /** Take a member out of a conversation: what it has in flight there is stopped first. */
+  async part(conversationId: string, agentId: string): Promise<boolean> {
+    const key = laneKey(conversationId, agentId);
+    for (const row of this.#timeline.active(conversationId))
+      if (row.agentId === agentId) this.#stopRow(row);
+    await (this.#chains.get(key) ?? Promise.resolve());
+    return this.#conversations.remove(conversationId, agentId);
+  }
+
+  async #execute(replyId: string): Promise<void> {
+    const reply = this.#timeline.get(replyId);
+    // Stopped before its turn, or gone with its conversation: nothing to run.
+    if (reply === undefined || reply.status !== "queued") return;
+    const { conversationId } = reply;
+    const fail = (code: string, text: string): void => {
+      this.#timeline.finish(replyId, {
+        status: "failed",
+        text,
+        data: { ...reply.data, code },
+      });
+    };
+    if (this.#closing) return fail("restart", RESTART_TEXT);
+
+    const conversation = this.#conversations.get(conversationId);
+    const agent =
+      reply.agentId === null ? undefined : this.#agents.get(reply.agentId);
+    const participant =
+      conversation === undefined || agent === undefined
+        ? undefined
+        : this.#conversations.participant(conversationId, agent.id);
+    if (
+      conversation === undefined ||
+      agent === undefined ||
+      participant === undefined
+    )
+      return fail("gone", "The agent is no longer part of this conversation.");
+    const project = this.#projects.get(conversation.projectId);
+    if (project === undefined)
+      return fail("unavailable", "The conversation's project is gone.");
+    const trigger = this.#timeline.get(reply.replyToId ?? "");
+    if (trigger === undefined)
+      return fail("gone", "The message this reply answers is gone.");
+
+    // What it is told is settled before the row says it is working, so one push carries both.
+    const told = this.#briefingFor(conversation, participant, trigger, agent);
+    const session = this.#sessions.ensure(agent, conversation.id, project.path);
+    if (participant.sessionId === null)
+      this.#conversations.setSession(conversation.id, agent.id, session.id);
+
+    const key = laneKey(conversationId, agent.id);
+    const running: Running = {
+      replyId,
+      sessionId: session.id,
+      steer: (sessionId, text) => this.#sessions.steer(sessionId, text),
+      stop: (sessionId) => this.#sessions.stop(sessionId),
+    };
+    this.#running.set(key, running);
+    // A stop that arrived while the lane was waiting for its turn.
+    if (!this.#timeline.transition(replyId, ["queued"], "working")) {
+      this.#running.delete(key);
+      return;
+    }
+    this.#changed([conversationId]);
+    try {
+      // It has been shown everything up to its trigger: what comes after is news to it.
+      this.#conversations.setSeen(conversation.id, agent.id, told.seen);
+      const outcome = await this.#sessions.run(
+        session,
+        this.#snapshot(agent, conversation),
+        told.text,
+        `${agent.name} · ${conversation.name}`,
+        {
+          go: () => this.#timeline.get(replyId)?.status === "working",
+          // The row says where the run starts in the session. The page cannot tell from the
+          // session: its view is sent on a pace of its own, so for a moment after this push the
+          // newest things the view holds are still the last run's.
+          onStart: ({ runFrom, sessionId }) => {
+            running.sessionId = sessionId;
+            const row = this.#timeline.get(replyId);
+            if (row === undefined) return;
+            this.#timeline.setData(replyId, { ...row.data, runFrom });
+            this.#changed([conversationId]);
+          },
+        },
+      );
+      this.#settle(reply, outcome, agent, conversation);
+    } catch (error) {
+      this.#failed(reply, error);
+    } finally {
+      this.#running.delete(key);
+      this.#changed([conversationId]);
+    }
+  }
+
+  /** The turn ended: the reply's row gets its words, and what it keeps of the run. */
+  #settle(
+    reply: MessageRecord,
+    outcome: RunOutcome,
+    agent: AgentSnapshot,
+    conversation: ConversationRecord,
+  ): void {
+    const current = this.#timeline.get(reply.id);
+    // Ended by something else on the way (the host closing): what the run says then is nobody's.
+    if (current === undefined || ENDED.has(current.status)) return;
+    // What the run did with tools, and the order of its steps, stay on the row, so the page draws
+    // it after the run as it did during it.
+    const kept = replyOf(outcome.rows);
+    const activity = {
+      ...(kept.activity.length === 0 ? {} : { activity: kept.activity }),
+      ...(kept.process.length === 0 ? {} : { process: kept.process }),
+    };
+    if (this.#closing && outcome.end.status === "aborted") {
+      this.#timeline.finish(reply.id, {
+        status: "failed",
+        text: kept.text || RESTART_TEXT,
+        thinking: kept.thinking,
+        data: { ...current.data, ...activity, code: "restart" },
+      });
+    } else if (outcome.end.status === "failed") {
+      // The row says why in a sentence a person reads; what the runtime said itself goes to
+      // the log and the row's data (`sessions/failure.ts`).
+      const runtime = this.#label(agent.runtime);
+      const said = explain(outcome.end, runtime);
+      this.#warn(
+        `[conversations] ${agent.name} on ${agent.runtime} failed: ${said.detail}`,
+      );
+      this.#timeline.finish(reply.id, {
+        status: "failed",
+        text: said.text,
+        thinking: kept.thinking,
+        data: {
+          ...current.data,
+          ...activity,
+          code: "run_failed",
+          error: said.detail,
+        },
+      });
+    } else {
+      this.#timeline.finish(reply.id, {
+        status: outcome.end.status === "aborted" ? "stopped" : "done",
+        text: kept.text,
+        thinking: kept.thinking,
+        data: { ...current.data, ...activity },
+      });
+      if (outcome.end.status === "completed")
+        this.#wake(this.#timeline.get(reply.id) ?? reply, agent, conversation);
+    }
+  }
+
+  /** The run could not be made at all: the runtime is not there, or would not open the conversation. */
+  #failed(reply: MessageRecord, error: unknown): void {
+    const current = this.#timeline.get(reply.id);
+    if (current === undefined || ENDED.has(current.status)) return;
+    const said = messageOf(error);
+    if (error instanceof Unavailable)
+      this.#timeline.finish(reply.id, {
+        status: "failed",
+        text: said,
+        data: { ...current.data, code: "unavailable" },
+      });
+    else {
+      this.#warn(`[conversations] a reply could not start: ${said}`);
+      // The same rule as a run that failed (`sessions/failure.ts`): a sentence on the row, the
+      // host's own words in the log and the row's data.
+      this.#timeline.finish(reply.id, {
+        status: "failed",
+        text: "The reply could not be started. Retry, and if it repeats, look at the host's log.",
+        data: { ...current.data, code: "run_failed", error: said },
+      });
+    }
+  }
+
+  /** A reply that names other members wakes them, under the wake budget of the message it descends from. */
+  #wake(
+    reply: MessageRecord,
+    self: AgentSnapshot,
+    conversation: ConversationRecord,
+  ): void {
+    if (reply.status !== "done" || reply.rootMessageId === null) return;
+    const members = this.#conversations
+      .participants(conversation.id)
+      .flatMap((member) => {
+        const agent = this.#agents.get(member.agentId);
+        return agent === undefined ? [] : [{ id: agent.id, name: agent.name }];
+      });
+    const named = namedIn(reply.text, members, self.id);
+    if (named.length === 0) return;
+    const root = reply.rootMessageId;
+    let verdict: BudgetVerdict = "capped";
+    const woken: MessageRecord[] = [];
+    this.#store.transaction(() => {
+      verdict = judgeMention(
+        this.#timeline.countWakes(conversation.id, root) + 1,
+      );
+      if (verdict === "capped") return;
+      // Who it woke, for the next briefing ("to Alice; Alice replied").
+      this.#timeline.setMentions(reply.id, named);
+      this.#timeline.setData(reply.id, { ...reply.data, woke: named });
+      for (const id of named)
+        woken.push(
+          this.#timeline.append({
+            conversationId: conversation.id,
+            kind: "message",
+            author: "agent",
+            agentId: id,
+            status: "queued",
+            rootMessageId: root,
+            replyToId: reply.id,
+            data: { wokeBy: "mention" },
+          }),
+        );
+      if (verdict === "wake_last")
+        this.#timeline.system(
+          conversation.id,
+          `This thread has used its ${WAKE_BUDGET} wake-ups; later mentions stay in the conversation but wake nobody until the user writes again.`,
+          { event: "wake_budget", budget: WAKE_BUDGET },
+        );
+    });
+    for (const row of woken)
+      this.#schedule(conversation.id, row.agentId ?? "", row.id);
+  }
+
+  /* ---------------------------------------------------------------- what an agent is told */
+
+  /**
+   * What the agent is told for this wake, and how far that brings it: the rows it has not seen,
+   * and then the row that woke it.
+   */
+  #briefingFor(
+    conversation: ConversationRecord,
+    participant: { agentId: string; lastSeq: number },
+    trigger: MessageRecord,
+    me: AgentSnapshot,
+  ) {
+    return briefing({
+      conversation: conversation.name,
+      me: me.id,
+      lastSeq: participant.lastSeq,
+      rows: this.#timeline.after(conversation.id, participant.lastSeq),
+      trigger,
+      nameOf: (message) => this.#nameOf(message),
+      agentName: (agentId) =>
+        this.#agents.get(agentId)?.name ?? "another agent",
+    });
+  }
+
+  #nameOf(message: MessageView): string {
+    if (message.author === "user") return "the user";
+    if (message.author === "system") return "system";
+    return this.#agents.get(message.agentId ?? "")?.name ?? "another agent";
+  }
+
+  /** The agent as its session is opened for it: its standing instructions with who it is here in front. */
+  #snapshot(
+    agent: AgentSnapshot,
+    conversation: ConversationRecord,
+  ): AgentSnapshot {
+    const others = this.#conversations
+      .participants(conversation.id)
+      .filter((member) => member.agentId !== agent.id);
+    const header = [
+      `In this conversation you are ${agent.name}. The user, and the other members, address you by that name.`,
+    ];
+    if (others.length > 0) {
+      const first = this.#agents.get(others[0]?.agentId ?? "")?.name ?? "Name";
+      header.push(
+        `To bring a member in, start a line of your reply with @ and their name (as in "@${first}: ..."): they are woken, read your reply, and answer here.`,
+      );
+    }
+    const instructions = agent.instructions.trim();
+    return {
+      ...agent,
+      instructions: [header.join("\n"), instructions]
+        .filter((part) => part !== "")
+        .join("\n\n"),
+    };
+  }
+
+  /* ---------------------------------------------------------------- closing */
+
+  /**
+   * The host is going away. Every reply in flight is stopped and, if it ends within the grace,
+   * keeps what it said; the rest end as interrupted by a restart. Then the runtime processes go.
+   */
+  async shutdown(): Promise<void> {
+    this.#closing = true;
+    const touched = new Set<string>();
+    for (const row of this.#timeline.active()) {
+      // One still waiting for its turn is left for its lane, which ends it as interrupted by the
+      // restart: then the user can send it again from the row.
+      if (row.status === "queued") continue;
+      if (this.#stopRow(row).length > 0) touched.add(row.conversationId);
+    }
+    const drained = Promise.all([...this.#chains.values()]);
+    await settlesWithin(drained, this.#stopGraceMs);
+    for (const id of this.#timeline.failInterrupted(RESTART_TEXT))
+      touched.add(id);
+    if (touched.size > 0) this.#changed([...touched]);
+    await this.#sessions.closeAll();
+  }
+}
+
+/** Whether the promise settles within `ms`. */
+async function settlesWithin(
+  promise: Promise<unknown>,
+  ms: number,
+): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<false>((resolve) => {
+    timer = setTimeout(resolve, ms, false);
+  });
+  try {
+    return await Promise.race([promise.then(() => true as const), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}

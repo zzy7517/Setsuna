@@ -1,0 +1,382 @@
+/*
+ * A host under test: started on a scratch directory, with one real client on it (the client Wire
+ * eta's clients hold, over a real WebSocket) and runtimes whose model is a script (oar's
+ * `scriptedRuntime`: the same records and control semantics as a vendor's, with no binary and no
+ * login). What a page reads from the host is what the tests read through this.
+ */
+import type {
+  Event,
+  EventObserver,
+  RawEvent,
+  RawEventObserver,
+  Runtime,
+  Session,
+} from "@botiverse/oar";
+import { type ScriptedTurn, scriptedRuntime } from "@botiverse/oar/testing";
+import type {
+  AgentResults,
+  AgentView,
+  ConversationArgs,
+  ConversationResults,
+  ConversationSections,
+  ConversationSummary,
+  MessageView,
+  ProjectResults,
+  ProjectView,
+  TimelineSection,
+  TranscriptSection,
+  ViewCore,
+  ViewMessageRow,
+} from "@eta/client-contracts";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect } from "vitest";
+import { type Client, connect, section, until } from "./client";
+import { startHost, type Host, type HostOptions } from "../src/host";
+
+export type Turn = (turn: ScriptedTurn) => void | Promise<void>;
+export type Registry = NonNullable<HostOptions["runtimes"]>;
+export type Send = ConversationArgs["send"];
+export { section, until };
+export type { Client, MessageView };
+
+/** A scripted runtime under a name the clients know, with the brand a page draws. */
+export function runtimeOf(id: string, turn: Turn, brand = id): Runtime {
+  return scriptedRuntime({ id, brand: { name: brand, icon: null }, turn });
+}
+
+/** The registry of a test host: only the runtimes it names. */
+export const registryOf = (...runtimes: readonly Runtime[]): Registry => ({
+  get: (id) => runtimes.find((runtime) => runtime.id === id),
+  list: () => runtimes,
+});
+
+/** A turn that says something, then waits to be told to go on (`release`). */
+export function gated(said = "Working"): { turn: Turn; release: () => void } {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  return {
+    turn: async (turn) => {
+      turn.say(said);
+      await gate;
+      turn.say(" done.");
+    },
+    release,
+  };
+}
+
+/** A turn that says something and then waits to be stopped. */
+export const WAITING: Turn = async (turn) => {
+  turn.say("so far");
+  await new Promise<void>((resolve) =>
+    turn.signal.addEventListener("abort", () => resolve()),
+  );
+};
+
+/** A turn that thinks, runs a tool, and answers. */
+export const LOOKS: Turn = async (turn) => {
+  turn.think("Let me look.");
+  await turn.tool(
+    "Bash",
+    JSON.stringify({ command: "ls" }),
+    () => "a.txt\nb.txt",
+  );
+  turn.say("Here is what I found.");
+};
+
+/** The `claude` runtime, which answers as `LOOKS`. */
+export const CLAUDE = runtimeOf("claude", LOOKS, "Claude Code");
+
+/** A runtime whose session says what a script says, turn by turn, beyond what a scripted turn can: oar's own frames, and a turn's end by any failure class. */
+/** What a script has a runtime say: one of oar's events, without its envelope. */
+export type Say = Record<string, unknown>;
+export type Script = (
+  emit: (event: Say, record?: number) => void,
+  frame: (native: Say, events?: Say[], record?: number) => void,
+) => void | Promise<void>;
+
+/** A runtime whose session says what a script says: oar's frames, and the events read out of them. */
+export function puppet(runtime = "pi") {
+  let observer: EventObserver = () => undefined;
+  let watcher: RawEventObserver = () => undefined;
+  let seq = 0;
+  let script: Script = () => undefined;
+  /** A record's envelope; `record` names the record an event came from (a turn's end is its result's). */
+  const envelope = (record: number | undefined) => ({
+    sessionId: "native-1",
+    agentPath: [],
+    seq: record ?? ++seq,
+    receivedAt: Date.now(),
+  });
+  /** One event oar read out of a frame. */
+  const emit = (event: Say, record?: number) =>
+    observer({ ...event, ...envelope(record) } as unknown as Event);
+  /** One of the runtime's own frames, with the events oar read out of it. */
+  const frame = (native: Say, events: Say[] = [], record?: number) =>
+    watcher({
+      kind: "frame",
+      ...envelope(record),
+      body: { type: String(native.type), native, events },
+    } as unknown as RawEvent);
+  const session = {
+    id: "native-1",
+    // The host asks for the frames first: observers hear a record in the order they came.
+    rawEvents: (next: RawEventObserver) => {
+      watcher = next;
+      return () => undefined;
+    },
+    events: (next: EventObserver) => {
+      observer = next;
+      return () => undefined;
+    },
+    prompt: async () => {
+      setTimeout(() => void script(emit, frame), 0);
+      return { kind: "accepted" as const };
+    },
+    abort: async () => ({
+      kind: "rejected" as const,
+      code: "no_active_turn",
+      reason: "no turn is under way",
+    }),
+    dispose: async () => undefined,
+  };
+  return {
+    runtime: {
+      ...scriptedRuntime({
+        id: runtime,
+        brand: { name: "Puppet", icon: null },
+        turn: () => undefined,
+      }),
+      session: async () => session,
+    } as unknown as Runtime,
+    session: session as unknown as Session,
+    play: (next: Script) => (script = next),
+  };
+}
+
+export interface WorldOptions {
+  runtimes: Registry;
+  /** The same directory an earlier host kept everything in. */
+  dataDir?: string;
+}
+
+/** A host on a scratch directory, with one client on it, and what the host said to its log. */
+export class World {
+  readonly host: Host;
+  readonly client: Client;
+  readonly dataDir: string;
+  readonly logs: string[] = [];
+
+  private constructor(
+    host: Host,
+    client: Client,
+    dataDir: string,
+    logs: string[],
+  ) {
+    this.host = host;
+    this.client = client;
+    this.dataDir = dataDir;
+    this.logs = logs;
+  }
+
+  static async start(options: WorldOptions): Promise<World> {
+    const dataDir =
+      options.dataDir ?? mkdtempSync(join(tmpdir(), "setsuna-test-"));
+    const logs: string[] = [];
+    const host = await startHost({
+      dataDir,
+      port: 0,
+      runtimes: options.runtimes,
+      warn: (message) => logs.push(message),
+    });
+    const client = connect(`${host.url.replace("http://", "ws://")}/ws`);
+    await client.greeted;
+    // As the app's shell does: follow the lists, so what they hold follows the host.
+    for (const target of [
+      "agents",
+      "projects",
+      "conversations",
+      "machines",
+      "places",
+    ])
+      client.wire.subscribe(target);
+    await until(
+      () => (client.state().targets.agents?.version ?? 0) > 0,
+      "the lists to be followed",
+    );
+    return new World(host, client, dataDir, logs);
+  }
+
+  call<T>(target: string, action: string, args?: unknown): Promise<T> {
+    return this.client.wire.call<T>(target, action, args);
+  }
+
+  /** An agent on the `claude` runtime (unless named otherwise). */
+  async agent(name: string, runtime = "claude"): Promise<AgentView> {
+    return (
+      await this.call<AgentResults["create"]>("agents", "create", {
+        name,
+        runtime,
+      })
+    ).agent;
+  }
+
+  /** A directory as a project; the host's own by default. */
+  async project(
+    path: string = this.dataDir,
+  ): Promise<ProjectResults["create"]> {
+    return await this.call<ProjectResults["create"]>("projects", "create", {
+      path,
+    });
+  }
+
+  /** A conversation in a project with these members; the client follows its timeline. */
+  async conversation(
+    projectId: string,
+    agentIds: string[],
+  ): Promise<ConversationSummary> {
+    const { conversation } = await this.call<ConversationResults["create"]>(
+      "conversations",
+      "create",
+      {
+        projectId,
+        agentIds,
+      },
+    );
+    this.client.wire.subscribe(`conversations.${conversation.id}`);
+    return conversation;
+  }
+
+  /** An agent on the host's directory, and a conversation with it alone. */
+  async chat(
+    name = "Ada",
+    runtime?: string,
+  ): Promise<{
+    agent: AgentView;
+    project: ProjectResults["create"];
+    conversation: ConversationSummary;
+  }> {
+    const agent = await this.agent(name, runtime);
+    const project = await this.project();
+    const conversation = await this.conversation(project.project.id, [
+      agent.id,
+    ]);
+    return { agent, project, conversation };
+  }
+
+  send(input: Send): Promise<ConversationResults["send"]> {
+    return this.call<ConversationResults["send"]>(
+      "conversations",
+      "send",
+      input,
+    );
+  }
+
+  /** Wait until a reply row is in a status, and give the row as it then reads. */
+  async settled(
+    conversationId: string,
+    messageId: string,
+    status: string,
+  ): Promise<MessageView> {
+    await until(
+      () => this.row(conversationId, messageId)?.status === status,
+      `reply to be ${status} (it reads ${this.row(conversationId, messageId)?.status})`,
+    );
+    return this.row(conversationId, messageId)!;
+  }
+
+  /** Wait until the member points at a session, follow it, and name it. */
+  async session(conversationId: string, agentId: string): Promise<string> {
+    let id: string | null | undefined;
+    await until(() => {
+      id = this.members(conversationId).find(
+        (member) => member.agentId === agentId,
+      )?.sessionId;
+      return id != null;
+    }, "the member's session");
+    this.client.wire.subscribe(`sessions.${id}`);
+    await until(() => this.core(id!) !== undefined, "the session's state");
+    return id!;
+  }
+
+  /* ---------------------------------------------------------------- what the client holds */
+
+  ops(): string[] {
+    return this.client.state().ops;
+  }
+
+  agents(): AgentView[] {
+    return section<AgentView[]>(this.client, "agents", "list") ?? [];
+  }
+
+  projects(): ProjectView[] {
+    return section<ProjectView[]>(this.client, "projects", "list") ?? [];
+  }
+
+  conversations(): ConversationSummary[] {
+    return (
+      section<ConversationSummary[]>(this.client, "conversations", "list") ?? []
+    );
+  }
+
+  /** The conversation's timeline, oldest first. */
+  timeline(conversationId: string): MessageView[] {
+    return (
+      section<TimelineSection>(
+        this.client,
+        `conversations.${conversationId}`,
+        "timeline",
+      )?.messages ?? []
+    );
+  }
+
+  members(conversationId: string): ConversationSections["members"] {
+    return (
+      section<ConversationSections["members"]>(
+        this.client,
+        `conversations.${conversationId}`,
+        "members",
+      ) ?? []
+    );
+  }
+
+  row(conversationId: string, messageId: string): MessageView | undefined {
+    return this.timeline(conversationId).find((row) => row.id === messageId);
+  }
+
+  core(sessionId: string): ViewCore | undefined {
+    return section<ViewCore>(this.client, `sessions.${sessionId}`, "core");
+  }
+
+  transcript(sessionId: string): ViewMessageRow[] {
+    return (
+      section<TranscriptSection>(
+        this.client,
+        `sessions.${sessionId}`,
+        "transcript",
+      )?.messages ?? []
+    );
+  }
+
+  /* ---------------------------------------------------------------- the end */
+
+  /** Close the client and the host. The directory stays: a test may start another host on it. */
+  async halt(): Promise<void> {
+    this.client.close();
+    await this.host.stop();
+  }
+
+  async stop(): Promise<void> {
+    await this.halt();
+    rmSync(this.dataDir, { recursive: true, force: true });
+  }
+}
+
+/** Assert that a call is refused, and with what code (a page translates the code). */
+export async function refused(
+  call: Promise<unknown>,
+  code: string,
+): Promise<void> {
+  await expect(call).rejects.toMatchObject({ problem: { code } });
+}

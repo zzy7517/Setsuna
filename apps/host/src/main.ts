@@ -1,0 +1,160 @@
+/*
+ * The host's entry: the flags, the startup line, and the signals. Everything it does is `host.ts`;
+ * this only decides what to ask of it and keeps it alive.
+ */
+import { existsSync, readdirSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import process from "node:process";
+import { fileURLToPath } from "node:url";
+import { startupLines } from "./announce";
+import { DEFAULT_PORT, defaultDataDir, startHost, VERSION } from "./host";
+
+interface Flags {
+  port?: number | undefined;
+  hostname?: string | undefined;
+  dataDir?: string | undefined;
+  webDir?: string | undefined;
+  tokenFile?: string | undefined;
+  allowOrigins: string[];
+  help: boolean;
+  version: boolean;
+}
+
+const HELP = `Setsuna host ${VERSION}: agents on runtimes (Claude Code, Codex, ...), in conversations.
+
+  --port <n>            the port to listen on (default ${DEFAULT_PORT}; 0 takes any free one)
+  --host <addr>         the interface to listen on (default 127.0.0.1; beyond loopback the token gate is on)
+  --data-dir <dir>      where everything is kept (default ~/.setsuna)
+  --web-dir <dir>       a built web client to serve at / (default: apps/client/dist/<name> in this checkout)
+  --allow-origin <url>  another origin that may open the socket (repeatable; the dev page's)
+  --token-file <file>   the access token's file (default <data-dir>/access-token)
+  --version
+  --help`;
+
+/** The flags, or what was wrong with them. */
+function parse(argv: readonly string[]): Flags | string {
+  const flags: Flags = { allowOrigins: [], help: false, version: false };
+  const words: Record<string, string> = {};
+  const one = {
+    "--port": "port",
+    "--host": "hostname",
+    "--data-dir": "dataDir",
+    "--web-dir": "webDir",
+    "--token-file": "tokenFile",
+  } as const;
+  for (let at = 0; at < argv.length; at++) {
+    const word = argv[at] ?? "";
+    if (word === "--help" || word === "-h") {
+      flags.help = true;
+      continue;
+    }
+    if (word === "--version" || word === "-v") {
+      flags.version = true;
+      continue;
+    }
+    const equals = word.indexOf("=");
+    const name = equals < 0 ? word : word.slice(0, equals);
+    const value = equals < 0 ? argv[at + 1] : word.slice(equals + 1);
+    if (name === "--allow-origin") {
+      if (value === undefined || value === "") return `${name} needs a URL`;
+      flags.allowOrigins.push(value);
+      if (equals < 0) at += 1;
+      continue;
+    }
+    if (!(name in one)) return `unknown flag: ${word}`;
+    if (value === undefined || value === "") return `${name} needs a value`;
+    words[one[name as keyof typeof one]] = value;
+    if (equals < 0) at += 1;
+  }
+  if (words.port !== undefined && !/^\d+$/.test(words.port))
+    return `--port takes a number, not ${words.port}`;
+  return {
+    port: words.port === undefined ? undefined : Number(words.port),
+    hostname: words.hostname,
+    dataDir: words.dataDir,
+    webDir: words.webDir,
+    tokenFile: words.tokenFile,
+    allowOrigins: flags.allowOrigins,
+    help: flags.help,
+    version: flags.version,
+  };
+}
+
+/**
+ * Where a built web client is, in this checkout, when there is one: `pnpm build:web` has
+ * `nsh package` write it under its name (`apps/client/dist/<name>/`).
+ */
+function builtClient(): string | undefined {
+  const root = resolve(
+    dirname(fileURLToPath(import.meta.url)),
+    "../../../apps/client/dist",
+  );
+  if (!existsSync(root)) return undefined;
+  for (const name of [".", ...readdirSync(root)]) {
+    const dir = resolve(root, name);
+    if (existsSync(resolve(dir, "index.html"))) return dir;
+  }
+  return undefined;
+}
+
+async function main(): Promise<number> {
+  const parsed = parse(process.argv.slice(2));
+  if (typeof parsed === "string") {
+    console.error(`${parsed}\n\n${HELP}`);
+    return 2;
+  }
+  if (parsed.help) {
+    console.log(HELP);
+    return 0;
+  }
+  if (parsed.version) {
+    console.log(VERSION);
+    return 0;
+  }
+  const webDir = parsed.webDir ?? builtClient();
+  const host = await startHost({
+    dataDir: parsed.dataDir ?? defaultDataDir(),
+    ...(parsed.hostname === undefined ? {} : { hostname: parsed.hostname }),
+    ...(parsed.port === undefined ? {} : { port: parsed.port }),
+    ...(webDir === undefined ? {} : { webDir }),
+    ...(parsed.tokenFile === undefined ? {} : { tokenFile: parsed.tokenFile }),
+    allowOrigins: parsed.allowOrigins,
+  });
+  const everywhere = parsed.hostname === "0.0.0.0" || parsed.hostname === "::";
+  for (const line of startupLines({
+    version: VERSION,
+    url: host.url,
+    port: host.port,
+    dataDir: host.dataDir,
+    everywhere,
+    webClient: webDir !== undefined,
+    ...(host.token === undefined ? {} : { token: host.token }),
+    ...(host.tokenFile === undefined ? {} : { tokenFile: host.tokenFile }),
+  }))
+    console.log(line);
+
+  let stopping: Promise<void> | undefined;
+  const stop = (): void => {
+    // A second signal while stopping changes nothing: the first one is finishing.
+    stopping ??= host.stop().then(
+      () => process.exit(0),
+      (error: unknown) => {
+        console.error(error);
+        process.exit(1);
+      },
+    );
+  };
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+  return 0;
+}
+
+void main().then(
+  (code) => {
+    process.exitCode = code;
+  },
+  (error: unknown) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  },
+);

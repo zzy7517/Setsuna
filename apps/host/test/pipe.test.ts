@@ -1,0 +1,364 @@
+/*
+ * The connection rules with no port and no socket library (`pipe/connection.ts`, `wire-service.ts`,
+ * `registry.ts`): hello, calls, order, subscriptions, and what is refused.
+ */
+import type { ServerFrame } from "@eta/client-wire-proto";
+import { describe, expect, it } from "vitest";
+import { createConnection } from "../src/pipe/connection";
+import { createWire } from "../src/pipe/wire-service";
+import { publish, Refusal } from "../src/wire";
+
+type Wire = ReturnType<typeof createWire>;
+
+/** A wire whose frames go out as soon as they are marked (a test has no time to wait out a floor). */
+const now = (): Wire =>
+  createWire({
+    backgroundIntervalMs: 0,
+    focusedIntervalMs: 0,
+    targetBytesPerSecond: 1e12,
+  });
+
+interface Peer {
+  /** What the host sent this client, since the last look. */
+  fresh: () => ServerFrame[];
+  /** `hello`, which came first. */
+  hello: ServerFrame;
+  connection: ReturnType<typeof createConnection>;
+  call: (
+    target: string,
+    action: string,
+    args?: unknown,
+    requestId?: string,
+  ) => Promise<void>;
+}
+
+/**
+ * A host with no port: a wire whose sink hands each client its own frames. `setup` registers
+ * what the host has before a client connects, as a host does before it opens its port.
+ */
+function host(setup: (wire: Wire) => void = () => undefined) {
+  const wire = now();
+  const peers = new Map<number, ServerFrame[]>();
+  wire.attachSink((addressed) => {
+    if (addressed.socketId === undefined) {
+      for (const box of peers.values()) box.push(addressed.frame);
+      return;
+    }
+    peers.get(addressed.socketId)?.push(addressed.frame);
+  });
+  setup(wire);
+  const connect = (id: number): Peer => {
+    const box: ServerFrame[] = [];
+    peers.set(id, box);
+    const connection = createConnection(
+      { id, send: (frame) => box.push(frame) },
+      { wire, mounted: () => [{ name: "one" }] },
+    );
+    const hello = box[0]!;
+    box.length = 0;
+    return {
+      connection,
+      hello,
+      fresh: () => box.splice(0),
+      call: (target, action, args, requestId = `r${id}`) =>
+        connection.handle(
+          JSON.stringify({ op: "call", target, action, requestId, args }),
+        ),
+    };
+  };
+  return { wire, connect };
+}
+
+const tick = (): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, 5));
+
+const states = (frames: ServerFrame[]): ServerFrame[] =>
+  frames.filter((frame) => frame.type === "state");
+
+describe("hello", () => {
+  it("is the first frame, and says what can be called and what the eager targets hold", () => {
+    const { connect } = host((wire) => {
+      wire.handle("things", "make", () => ({ result: 1 }), {
+        description: "Make one.",
+      });
+      publish(wire, "shown", { count: () => 3 }, { eager: true });
+      publish(wire, "quiet", { count: () => 4 });
+    });
+    const peer = connect(7);
+    const hello = peer.hello;
+    if (hello.type !== "hello") throw new Error("hello is not first");
+    expect(hello.heartbeat).toBe(true);
+    expect(hello.mounted).toEqual([{ name: "one" }]);
+    expect(hello.ops).toEqual([
+      {
+        name: "things.make",
+        target: "things",
+        action: "make",
+        description: "Make one.",
+      },
+    ]);
+    // What is eager is in hello, so a page draws before it asks; the rest is asked for.
+    expect(Object.keys(hello.state)).toEqual(["shown"]);
+    expect(hello.state.shown?.sections).toEqual({ count: 3 });
+    expect(hello.state.shown?.revisions.count).toEqual(expect.any(String));
+    // And nothing else came before the client asked.
+    expect(peer.fresh()).toEqual([]);
+  });
+});
+
+describe("calls", () => {
+  it("answers a call with what its handler returns, under the call's own id", async () => {
+    const peer = host((wire) => {
+      wire.handle("things", "make", () => ({ result: { made: true } }));
+    }).connect(7);
+    await peer.call("things", "make", { n: 1 }, "call-1");
+    expect(peer.fresh()).toEqual([
+      { type: "reply", requestId: "call-1", ok: true, result: { made: true } },
+    ]);
+  });
+
+  it("names an unknown call, instead of leaving the client waiting", async () => {
+    const peer = host().connect(7);
+    await peer.call("things", "mak", {}, "call-2");
+    expect(peer.fresh()).toEqual([
+      {
+        type: "reply",
+        requestId: "call-2",
+        ok: false,
+        error: "unknown op: things.mak",
+      },
+    ]);
+  });
+
+  it("carries a refusal's code, so a page can translate it", async () => {
+    const peer = host((wire) => {
+      wire.handle("things", "refuse", () => {
+        throw new Refusal("name_taken", "another is called that", {
+          name: "Ada",
+        });
+      });
+      wire.handle("things", "break", () => {
+        throw new Error("it broke");
+      });
+    }).connect(7);
+    await peer.call("things", "refuse", {}, "a");
+    await peer.call("things", "break", {}, "b");
+    expect(peer.fresh()).toEqual([
+      {
+        type: "reply",
+        requestId: "a",
+        ok: false,
+        error: "another is called that",
+        problem: { code: "name_taken", params: { name: "Ada" } },
+      },
+      { type: "reply", requestId: "b", ok: false, error: "it broke" },
+    ]);
+  });
+
+  it("answers nothing to a call with no id, and says when a frame could not be read", async () => {
+    let made = 0;
+    const peer = host((wire) => {
+      wire.handle("things", "make", () => ({ result: ++made }));
+    }).connect(7);
+    await peer.connection.handle(
+      JSON.stringify({ op: "call", target: "things", action: "make" }),
+    );
+    expect(made).toBe(1);
+    expect(peer.fresh()).toEqual([]);
+    // A frame that is not a frame is an error frame, not a disconnect.
+    for (const raw of ["{not json", "42", "null"]) {
+      await peer.connection.handle(raw);
+      expect(peer.fresh(), raw).toEqual([
+        { type: "error", message: "bad frame" },
+      ]);
+    }
+    // A ping is answered at once, not after the calls before it.
+    await peer.connection.handle(JSON.stringify({ op: "ping" }));
+    expect(peer.fresh()).toEqual([{ type: "pong" }]);
+    expect(made).toBe(1);
+  });
+
+  it("applies a connection's frames in the order they arrived", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const peer = host((wire) => {
+      wire.handle("things", "slow", async () => {
+        await gate;
+        return { result: "slow" };
+      });
+      wire.handle("things", "fast", () => ({ result: "fast" }));
+    }).connect(7);
+    // `send` then `stop`: the stop must not land before the send has been taken.
+    const slow = peer.call("things", "slow", {}, "1");
+    const fast = peer.call("things", "fast", {}, "2");
+    await tick();
+    expect(peer.fresh()).toEqual([]);
+    release();
+    await Promise.all([slow, fast]);
+    expect(peer.fresh()).toEqual([
+      { type: "reply", requestId: "1", ok: true, result: "slow" },
+      { type: "reply", requestId: "2", ok: true, result: "fast" },
+    ]);
+  });
+
+  it("lets a read that may take a while answer out of turn", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const peer = host((wire) => {
+      wire.handle("things", "slow", async () => {
+        await gate;
+        return { result: "slow" };
+      });
+      wire.handle("things", "lookup", async () => ({ result: "looked up" }), {
+        unordered: true,
+      });
+    }).connect(7);
+    const slow = peer.call("things", "slow", {}, "1");
+    await tick();
+    await peer.call("things", "lookup", {}, "2");
+    expect(peer.fresh()).toEqual([
+      { type: "reply", requestId: "2", ok: true, result: "looked up" },
+    ]);
+    release();
+    await slow;
+    expect(peer.fresh()).toEqual([
+      { type: "reply", requestId: "1", ok: true, result: "slow" },
+    ]);
+  });
+
+  it("refuses a second registration under one name, and a name that is not one", () => {
+    const { wire } = host((wire) =>
+      wire.handle("things", "make", () => undefined),
+    );
+    expect(() => wire.handle("things", "make", () => undefined)).toThrow(
+      /already registered/,
+    );
+    expect(() => wire.handle("Bad Name", "make", () => undefined)).toThrow(
+      /invalid target name/,
+    );
+  });
+});
+
+describe("state", () => {
+  it("sends a target's state to whoever subscribed, and only what changed", async () => {
+    let count = 1;
+    const { wire, connect } = host((wire) => {
+      publish(wire, "thing", { count: () => count, fixed: () => "kept" });
+    });
+    const watcher = connect(7);
+    const stranger = connect(8);
+    await watcher.connection.handle(
+      JSON.stringify({ op: "subscribe", target: "thing" }),
+    );
+    // A frame from a subscription carries version 1: to the client, that the copy is followed.
+    expect(states(watcher.fresh())).toEqual([
+      {
+        type: "state",
+        target: "thing",
+        version: 1,
+        snapshot: {
+          sections: { count: 1, fixed: "kept" },
+          revisions: { count: expect.any(String), fixed: expect.any(String) },
+        },
+      },
+    ]);
+    // A change is one frame, with the sections whose content really moved: `count`, not `fixed`.
+    count = 2;
+    wire.pushNow("thing");
+    expect(states(watcher.fresh())).toEqual([
+      {
+        type: "state",
+        target: "thing",
+        version: 1,
+        patch: {
+          sections: { count: 2 },
+          revisions: { count: expect.any(String), fixed: expect.any(String) },
+        },
+      },
+    ]);
+    // Saying it moved when it did not sends nothing.
+    wire.pushNow("thing");
+    expect(watcher.fresh()).toEqual([]);
+    // A client not subscribed was told none of it.
+    expect(stranger.fresh()).toEqual([]);
+
+    // Unsubscribed: nothing more arrives.
+    await watcher.connection.handle(
+      JSON.stringify({ op: "unsubscribe", target: "thing" }),
+    );
+    count = 3;
+    wire.pushNow("thing");
+    expect(watcher.fresh()).toEqual([]);
+    // Following again gets the state whole, as it is now.
+    await watcher.connection.handle(
+      JSON.stringify({ op: "subscribe", target: "thing" }),
+    );
+    expect(states(watcher.fresh())).toEqual([
+      expect.objectContaining({
+        version: 1,
+        snapshot: expect.objectContaining({
+          sections: { count: 3, fixed: "kept" },
+        }),
+      }),
+    ]);
+  });
+
+  it("says a target is missing, rather than leaving a panel blank", async () => {
+    const peer = host().connect(7);
+    await peer.connection.handle(
+      JSON.stringify({ op: "subscribe", target: "nowhere" }),
+    );
+    expect(peer.fresh()).toEqual([
+      { type: "event", target: "nowhere", name: "target:missing", data: null },
+    ]);
+  });
+
+  it("tells a watcher when the target it follows goes away, and a dropped socket is sent nothing", async () => {
+    let count = 0;
+    let off: () => void = () => undefined;
+    const { wire, connect } = host((wire) => {
+      off = publish(wire, "thing", { count: () => count });
+    });
+    const peer = connect(7);
+    await peer.connection.handle(
+      JSON.stringify({ op: "subscribe", target: "thing" }),
+    );
+    expect(states(peer.fresh())).toHaveLength(1);
+    off();
+    expect(peer.fresh()).toEqual([
+      { type: "event", target: "thing", name: "target:missing", data: null },
+    ]);
+    // Registered again: the one still following it is told, from now on.
+    publish(wire, "thing", { count: () => ++count });
+    wire.pushNow("thing");
+    expect(peer.fresh()).toEqual([
+      expect.objectContaining({ type: "state", target: "thing" }),
+    ]);
+    // Gone: nothing after the socket is dropped, and no timer left behind for it.
+    peer.connection.close();
+    wire.pushNow("thing");
+    expect(peer.fresh()).toEqual([]);
+  });
+
+  it("keeps the host up when a section cannot be read", () => {
+    const peer = host((wire) => {
+      publish(
+        wire,
+        "broken",
+        {
+          fine: () => 1,
+          boom: () => {
+            throw new Error("the disk is gone");
+          },
+        },
+        { eager: true },
+      );
+    }).connect(7);
+    const hello = peer.hello;
+    if (hello.type !== "hello") throw new Error("hello is not first");
+    expect(hello.state.broken).toEqual({
+      sections: { error: { message: "the disk is gone" } },
+      revisions: { error: expect.any(String) },
+    });
+  });
+});

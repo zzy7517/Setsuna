@@ -1,0 +1,1218 @@
+/*
+ * The pure rules, read on their own: what a runtime's events fold into (`sessions/fold.ts`), what
+ * a reply keeps of them (`conversations/reply.ts`), who a reply names and what a mention may do
+ * (`conversations/engine.ts`), the effort asked for a thinking level (`runtimes.ts`), and what a
+ * woken agent is told (`conversations/briefing.ts`).
+ */
+import type { Event } from "@botiverse/oar";
+import type {
+  AgentMessage,
+  AssistantMessage,
+  MessageView,
+} from "@eta/client-contracts";
+import { runBlocks, splitReply } from "@eta/client-contracts";
+import { mkdtempSync, rmSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { Agents } from "../src/agents";
+import { briefing } from "../src/conversations/briefing";
+import { judgeMention, namedIn } from "../src/conversations/engine";
+import { replyOf } from "../src/conversations/reply";
+import { Conversations, Timeline } from "../src/conversations/store";
+import { applyMigrations, loadMigrations } from "../src/db";
+import { Machines } from "../src/machines";
+import { Projects } from "../src/projects";
+import { effortFor } from "../src/runtimes";
+import {
+  argumentsOf,
+  emptyUsage,
+  Fold,
+  type RunEnd,
+  usageBetween,
+} from "../src/sessions/fold";
+import { Store } from "../src/store";
+
+/** One oar event, as a session's `events()` hands it over: a body and its envelope. */
+function events(): (
+  body: Record<string, unknown>,
+  agentPath?: string[],
+) => Event {
+  let seq = 0;
+  return (body, agentPath = []) =>
+    ({
+      sessionId: "native-1",
+      agentPath,
+      seq: seq++,
+      receivedAt: 1_700_000_000_000 + seq,
+      ...body,
+    }) as unknown as Event;
+}
+
+const assistant = (rows: AgentMessage[]): AssistantMessage[] =>
+  rows.filter((row): row is AssistantMessage => row.role === "assistant");
+
+describe("what a runtime's events fold into", () => {
+  it("a turn: a thought and a call in one message, the call's result, then the answer", () => {
+    const see = events();
+    const fold = new Fold("claude", "opus", undefined);
+    fold.user("[conversation: room]\nthe user says:\nhi");
+    expect(fold.streaming()).toBeUndefined();
+    fold.see(
+      see({
+        kind: "reasoning",
+        content: { kind: "text", text: "Let me look." },
+      }),
+    );
+    fold.see(
+      see({ kind: "tool_call_started", callId: "c1", tool: "Bash", input: "" }),
+    );
+    // The arguments stream in pieces and arrive whole; the whole is what the call keeps.
+    fold.see(
+      see({
+        kind: "tool_call_input_delta",
+        callId: "c1",
+        delta: '{"command":',
+      }),
+    );
+    fold.see(
+      see({ kind: "tool_call_input", callId: "c1", input: '{"command":"ls"}' }),
+    );
+    // While the call is being made the message is still open: it is what a page streams.
+    const streaming = fold.streaming()!;
+    expect(streaming.content).toEqual([
+      { type: "thinking", thinking: "Let me look." },
+      {
+        type: "toolCall",
+        id: "c1",
+        name: "Bash",
+        arguments: { command: "ls" },
+      },
+    ]);
+    fold.see(
+      see({
+        kind: "tool_call_ended",
+        callId: "c1",
+        content: [
+          { type: "text", text: "a.txt" },
+          { type: "other", value: { n: 1 } },
+        ],
+        result: "ok",
+        exitCode: 0,
+      }),
+    );
+    // The call came back: its message is over and committed, and its result is written.
+    expect(fold.streaming()).toBeUndefined();
+    expect(fold.take().map((row) => row.role)).toEqual([
+      "user",
+      "assistant",
+      "toolResult",
+    ]);
+    fold.see(see({ kind: "text_delta", text: "Here is ", messageId: "m2" }));
+    fold.see(
+      see({ kind: "text_delta", text: "what I found.", messageId: "m2" }),
+    );
+    fold.end({ status: "completed" });
+
+    const rows = fold.take();
+    expect(rows.map((row) => row.role)).toEqual(["assistant"]);
+    const all = assistant(rows);
+    expect(all[0]).toEqual({
+      role: "assistant",
+      content: [{ type: "text", text: "Here is what I found." }],
+      api: "oar-claude",
+      provider: "claude",
+      model: "opus",
+      usage: emptyUsage(),
+      stopReason: "stop",
+      timestamp: expect.any(Number),
+    });
+    expect(fold.take()).toEqual([]);
+  });
+
+  it("writes messages a page reads as it did while they streamed", () => {
+    const see = events();
+    const fold = new Fold("claude", "opus", undefined);
+    fold.user("the briefing");
+    fold.see(
+      see({
+        kind: "reasoning",
+        content: { kind: "text", text: "Let me look." },
+      }),
+    );
+    fold.see(
+      see({
+        kind: "tool_call_started",
+        callId: "c1",
+        tool: "Bash",
+        input: '{"command":"ls"}',
+      }),
+    );
+    const open = fold.streaming()!;
+    // While it runs: a committed row (the briefing), then the message being written.
+    const live = runBlocks(
+      [{ entryId: "e1", seq: 1, at: 1, message: fold.take()[0]! }],
+      open,
+      0,
+    );
+    expect(live.map((block) => block.type)).toEqual(["thinking", "tool"]);
+    expect(live[1]).toMatchObject({
+      status: "running",
+      input: { command: "ls" },
+    });
+    fold.see(
+      see({
+        kind: "tool_call_ended",
+        callId: "c1",
+        content: [{ type: "text", text: "a.txt" }],
+        result: "ok",
+      }),
+    );
+    fold.see(see({ kind: "text_delta", text: "Done.", messageId: "m2" }));
+    fold.end({ status: "completed" });
+    const rows = fold.take();
+    // After it ran: the same steps, the call no longer running, and its result.
+    const done = runBlocks(
+      rows.map((row, at) => ({
+        entryId: `e${at + 2}`,
+        seq: at + 2,
+        at,
+        message: row,
+      })),
+      undefined,
+      0,
+    );
+    expect(done.map((block) => block.type)).toEqual([
+      "thinking",
+      "tool",
+      "text",
+    ]);
+    expect(done[1]).toMatchObject({ status: "completed", output: "a.txt" });
+    expect(splitReply(done)).toMatchObject({
+      answer: [{ type: "text", text: "Done.", id: expect.any(String) }],
+    });
+  });
+
+  it("keeps messages under different ids apart, and merges what belongs to one", () => {
+    const see = events();
+    const fold = new Fold("codex", "o3", undefined);
+    fold.see(see({ kind: "text_delta", text: "One", messageId: "m1" }));
+    fold.see(see({ kind: "text_delta", text: " more", messageId: "m1" }));
+    fold.see(see({ kind: "text_delta", text: "Two", messageId: "m2" }));
+    fold.end({ status: "completed" });
+    expect(assistant(fold.take()).map((row) => row.content)).toEqual([
+      [{ type: "text", text: "One more" }],
+      [{ type: "text", text: "Two" }],
+    ]);
+    // The model the runtime reports is the model written, not the one asked for.
+    const next = new Fold("codex", "asked-for", undefined);
+    next.see(see({ kind: "model", model: "reported" }));
+    next.see(see({ kind: "text_delta", text: "x" }));
+    next.end({ status: "completed" });
+    expect(assistant(next.take())[0]).toMatchObject({ model: "reported" });
+  });
+
+  it("gives a call the turn left behind a result that says so", () => {
+    const endings: { end: RunEnd; reason: string; said: string }[] = [
+      {
+        end: { status: "aborted" },
+        reason: "aborted",
+        said: "The call was stopped with the turn.",
+      },
+      {
+        end: { status: "failed", error: "boom" },
+        reason: "error",
+        said: "The call ended with the failed turn.",
+      },
+      // A turn that ended with a call never answered keeps the message a call-making one.
+      {
+        end: { status: "completed" },
+        reason: "toolUse",
+        said: "The runtime reported no result for this call.",
+      },
+    ];
+    for (const { end, reason, said } of endings) {
+      const see = events();
+      const fold = new Fold("claude", "opus", undefined);
+      fold.see(
+        see({
+          kind: "tool_call_started",
+          callId: "c1",
+          tool: "Bash",
+          input: "ls",
+        }),
+      );
+      fold.see(see({ kind: "text_delta", text: "working" }));
+      fold.end(end);
+      const rows = fold.take();
+      expect(
+        rows.map((row) => row.role),
+        said,
+      ).toEqual(["assistant", "toolResult"]);
+      expect((rows[0] as AssistantMessage).stopReason, said).toBe(reason);
+      expect((rows[0] as AssistantMessage).errorMessage, said).toBe(
+        end.status === "failed" ? end.error : undefined,
+      );
+      expect(rows[1], said).toMatchObject({
+        role: "toolResult",
+        toolCallId: "c1",
+        toolName: "Bash",
+        isError: true,
+        content: [{ type: "text", text: said }],
+      });
+    }
+  });
+
+  it("charges each message what the running total grew by, and nothing when none was reported", () => {
+    const see = events();
+    const fold = new Fold("claude", "opus", undefined);
+    fold.see(see({ kind: "text_delta", text: "first", messageId: "m1" }));
+    // oar counts cache reads and writes as part of its input; the clients count them beside it.
+    fold.see(
+      see({
+        kind: "usage",
+        usage: { tokens: { input: 1000, output: 50, cacheRead: 800 } },
+      }),
+    );
+    fold.see(see({ kind: "text_delta", text: "second", messageId: "m2" }));
+    fold.see(
+      see({
+        kind: "usage",
+        usage: {
+          tokens: { input: 2000, output: 120, cacheRead: 800, cacheWrite: 100 },
+        },
+      }),
+    );
+    fold.end({ status: "completed" });
+    const [first, second] = assistant(fold.take());
+    expect(first?.usage).toMatchObject({
+      input: 200,
+      cacheRead: 800,
+      output: 50,
+      totalTokens: 1050,
+    });
+    expect(second?.usage).toMatchObject({
+      input: 900,
+      cacheWrite: 100,
+      output: 70,
+      totalTokens: 1070,
+    });
+    expect(fold.reported(first!)).toBe(true);
+    // The total the next run of this session starts from.
+    expect(fold.charged).toEqual({
+      input: 2000,
+      output: 120,
+      cacheRead: 800,
+      cacheWrite: 100,
+    });
+
+    const silent = new Fold("claude", "opus", undefined);
+    silent.see(see({ kind: "text_delta", text: "x" }));
+    silent.end({ status: "completed" });
+    const row = assistant(silent.take())[0]!;
+    // A runtime that reported no total said nothing: that is told apart from a zero.
+    expect(row.usage).toEqual(emptyUsage());
+    expect(silent.reported(row)).toBe(false);
+    expect(usageBetween(undefined, undefined)).toBeUndefined();
+    expect(usageBetween(undefined, { input: 0, output: 0 })).toMatchObject({
+      input: 0,
+      output: 0,
+    });
+    // A total that went backwards (a new count) is never a negative charge.
+    expect(
+      usageBetween({ input: 100, output: 10 }, { input: 40, output: 10 }),
+    ).toMatchObject({
+      input: 0,
+      output: 0,
+    });
+  });
+
+  it("keeps a subagent's steps on the call it works inside", () => {
+    const see = events();
+    const fold = new Fold("claude", "opus", undefined);
+    fold.see(
+      see({
+        kind: "tool_call_started",
+        callId: "c1",
+        tool: "Task",
+        input: '{"prompt":"look"}',
+      }),
+    );
+    const child = ["c1"];
+    fold.see(
+      see(
+        {
+          kind: "tool_call_started",
+          callId: "k1",
+          tool: "Read",
+          input: '{"path":"a.ts"}',
+        },
+        child,
+      ),
+    );
+    fold.see(
+      see(
+        {
+          kind: "tool_call_ended",
+          callId: "k1",
+          content: [{ type: "text", text: "export {}" }],
+          result: "ok",
+        },
+        child,
+      ),
+    );
+    fold.see(see({ kind: "text_delta", text: "All good." }, child));
+    // A deeper subagent is flattened into the same steps.
+    fold.see(see({ kind: "text_delta", text: " deeper" }, ["c1", "k1"]));
+    // None of it is a row of the transcript: the root is what the transcript is.
+    expect(fold.take()).toEqual([]);
+    fold.see(
+      see({
+        kind: "tool_call_ended",
+        callId: "c1",
+        content: [{ type: "text", text: "the subagent's result" }],
+        result: "ok",
+        exitCode: null,
+      }),
+    );
+    const rows = fold.take();
+    expect(rows.map((row) => row.role)).toEqual(["assistant", "toolResult"]);
+    expect((rows[0] as AssistantMessage).stopReason).toBe("toolUse");
+    expect((rows[1] as { details: unknown }).details).toEqual({
+      exitCode: null,
+      children: [
+        {
+          kind: "tool",
+          id: "k1",
+          name: "Read",
+          input: '{"path":"a.ts"}',
+          status: "completed",
+          output: "export {}",
+        },
+        { kind: "text", text: "All good. deeper" },
+      ],
+    });
+  });
+
+  it("reads a call's arguments as they were written", () => {
+    expect(argumentsOf(undefined)).toEqual({});
+    expect(argumentsOf("  ")).toEqual({});
+    expect(argumentsOf('{"command":"ls","n":2}')).toEqual({
+      command: "ls",
+      n: 2,
+    });
+    // Not an object, or not JSON: the runtime's words, kept as they are.
+    expect(argumentsOf("[1,2]")).toEqual({ input: "[1,2]" });
+    expect(argumentsOf("list the files")).toEqual({ input: "list the files" });
+    expect(argumentsOf('{"broken":')).toEqual({ input: '{"broken":' });
+  });
+});
+
+describe("what a reply keeps", () => {
+  /** The rows of a run: a briefing, a call and its result, and an answer. */
+  function run(): AgentMessage[] {
+    const see = events();
+    const fold = new Fold("claude", "opus", undefined);
+    fold.user("the briefing");
+    fold.see(
+      see({
+        kind: "reasoning",
+        content: { kind: "text", text: "Let me look." },
+      }),
+    );
+    fold.see(
+      see({
+        kind: "tool_call_started",
+        callId: "c1",
+        tool: "Bash",
+        input: '{"command":"ls"}',
+      }),
+    );
+    fold.see(
+      see({
+        kind: "tool_call_ended",
+        callId: "c1",
+        content: [{ type: "text", text: "a.txt" }],
+        result: "ok",
+      }),
+    );
+    fold.see(see({ kind: "text_delta", text: "The answer.", messageId: "m2" }));
+    fold.end({ status: "completed" });
+    return fold.take();
+  }
+
+  it("the answer is the text at the end; everything before it is the process", () => {
+    const kept = replyOf(run());
+    expect(kept.text).toBe("The answer.");
+    expect(kept.thinking).toBe("Let me look.");
+    expect(kept.process).toEqual([
+      { type: "thinking", text: "Let me look." },
+      { type: "tool", id: "c1" },
+    ]);
+    expect(kept.activity).toEqual([
+      {
+        id: "c1",
+        name: "Bash",
+        input: { command: "ls" },
+        output: "a.txt",
+        status: "completed",
+      },
+    ]);
+    // What the page drew while it ran is what it draws from the row after: the same steps.
+    const live = runBlocks(
+      run().map((row, at) => ({
+        entryId: `e${at}`,
+        seq: at + 1,
+        at,
+        message: row,
+      })),
+      undefined,
+      0,
+    );
+    expect(splitReply(live).steps.map((step) => step.type)).toEqual([
+      "thinking",
+      "tool",
+    ]);
+    expect(kept.process.map((step) => step.type)).toEqual(["thinking", "tool"]);
+  });
+
+  it("words between calls are process; a steer is where it arrived; a failed call says so", () => {
+    const see = events();
+    const fold = new Fold("claude", "opus", undefined);
+    fold.user("the briefing");
+    fold.see(
+      see({ kind: "text_delta", text: "Looking now.", messageId: "m1" }),
+    );
+    fold.see(
+      see({
+        kind: "tool_call_started",
+        callId: "ok",
+        tool: "Read",
+        input: '{"path":"a"}',
+      }),
+    );
+    fold.see(
+      see({ kind: "tool_call_ended", callId: "ok", content: [], result: "ok" }),
+    );
+    fold.user("and also this");
+    fold.see(
+      see({
+        kind: "tool_call_started",
+        callId: "bad",
+        tool: "Bash",
+        input: '{"command":"x"}',
+      }),
+    );
+    fold.see(
+      see({
+        kind: "tool_call_ended",
+        callId: "bad",
+        content: [{ type: "text", text: "command not found" }],
+        result: "failed",
+        exitCode: 127,
+      }),
+    );
+    fold.see(see({ kind: "text_delta", text: "Could not.", messageId: "m2" }));
+    fold.end({ status: "completed" });
+    const kept = replyOf(fold.take());
+    expect(kept.text).toBe("Could not.");
+    expect(kept.process).toEqual([
+      { type: "text", text: "Looking now." },
+      { type: "tool", id: "ok" },
+      { type: "steer" },
+      { type: "tool", id: "bad" },
+    ]);
+    expect(kept.activity).toEqual([
+      { id: "ok", name: "Read", input: { path: "a" }, status: "completed" },
+      {
+        id: "bad",
+        name: "Bash",
+        input: { command: "x" },
+        output: "command not found",
+        status: "failed",
+        details: { exitCode: 127 },
+      },
+    ]);
+  });
+
+  it("cuts what is too long to keep, and says so", () => {
+    const see = events();
+    const fold = new Fold("claude", "opus", undefined);
+    const long = "x".repeat(5_000);
+    fold.see(
+      see({
+        kind: "tool_call_started",
+        callId: "c1",
+        tool: "Write",
+        input: JSON.stringify({
+          content: long,
+          items: Array.from({ length: 150 }, (_, at) => at),
+        }),
+      }),
+    );
+    fold.see(
+      see({
+        kind: "tool_call_ended",
+        callId: "c1",
+        content: [{ type: "text", text: long }],
+        result: "ok",
+      }),
+    );
+    fold.end({ status: "completed" });
+    const call = replyOf(fold.take()).activity[0]!;
+    const input = call.input as { content: string; items: unknown[] };
+    expect(input.content).toBe(`${"x".repeat(600)}… (5000 characters)`);
+    expect(input.items).toHaveLength(101);
+    expect(input.items.at(-1)).toBe("… (50 more)");
+    expect(call.output).toHaveLength(4_000);
+    // A set still too large is said by that alone.
+    const huge = new Fold("claude", "opus", undefined);
+    huge.see(
+      see({
+        kind: "tool_call_started",
+        callId: "c2",
+        tool: "Write",
+        input: JSON.stringify(
+          Object.fromEntries(
+            Array.from({ length: 40 }, (_, at) => [`k${at}`, "y".repeat(590)]),
+          ),
+        ),
+      }),
+    );
+    huge.end({ status: "completed" });
+    expect(replyOf(huge.take()).activity[0]?.input).toEqual({
+      tooLargeToKeep: true,
+    });
+  });
+
+  it("a reply that said nothing has nothing, and a run with no rows is nothing", () => {
+    expect(replyOf([])).toEqual({
+      text: "",
+      thinking: "",
+      process: [],
+      activity: [],
+    });
+    const see = events();
+    const fold = new Fold("claude", "opus", undefined);
+    fold.user("the briefing");
+    fold.end({ status: "failed", error: "auth: not signed in" });
+    const kept = replyOf(fold.take());
+    expect(kept).toEqual({ text: "", thinking: "", process: [], activity: [] });
+  });
+});
+
+describe("who a reply names", () => {
+  const members = [
+    { id: "ada", name: "Ada" },
+    { id: "al", name: "Al" },
+    { id: "alice-smith", name: "Alice Smith" },
+    { id: "bob", name: "Bob" },
+  ];
+
+  it("@Name at the start of a line, the name whole and in any case", () => {
+    expect(namedIn("@Bob: please look.\nI asked Bob.", members, "ada")).toEqual(
+      ["bob"],
+    );
+    expect(
+      namedIn("  @ada speaking\n@BOB, over to you.", members, "ada"),
+    ).toEqual(["bob"]);
+    // The name is whole: `@Al` is not `@Alice Smith`, and `@Bobby` is nobody.
+    expect(namedIn("@Alice Smith: yes.", members, "ada")).toEqual([
+      "alice-smith",
+    ]);
+    expect(namedIn("@Bobby hi", members, "ada")).toEqual([]);
+    // Not at the start of a line, it is not an address.
+    expect(namedIn("I told @Bob already.", members, "ada")).toEqual([]);
+    // An agent is never woken by its own reply, and nobody is named twice.
+    expect(namedIn("@Ada\n@bob and @Bob again", members, "ada")).toEqual([
+      "bob",
+    ]);
+    expect(namedIn("@Nobody there", members, "ada")).toEqual([]);
+    expect(namedIn("@Ada@bob", members, "ada")).toEqual([]);
+  });
+
+  it("a user message may start five wakes; the fifth says it is the last", () => {
+    expect([1, 2, 3, 4].map((spent) => judgeMention(spent))).toEqual([
+      "wake",
+      "wake",
+      "wake",
+      "wake",
+    ]);
+    expect(judgeMention(5)).toBe("wake_last");
+    expect(judgeMention(6)).toBe("capped");
+  });
+});
+
+describe("the effort asked for a thinking level", () => {
+  it("is the level itself where the model takes it", () => {
+    const efforts = ["low", "medium", "high"];
+    expect(effortFor("high", efforts)).toBe("high");
+    expect(effortFor("medium", undefined)).toBe("medium");
+    // A level the model lacks asks for nothing: the runtime runs its own default.
+    expect(effortFor("xhigh", efforts)).toBeUndefined();
+    expect(effortFor(null, efforts)).toBeUndefined();
+    expect(effortFor(null, undefined)).toBeUndefined();
+  });
+
+  it("falls back where there is a near one, and off is the runtime's own word for it", () => {
+    expect(effortFor("minimal", ["low", "medium"])).toBe("low");
+    expect(effortFor("minimal", ["minimal", "low"])).toBe("minimal");
+    expect(effortFor("off", ["none", "low"])).toBe("none");
+    expect(effortFor("off", ["off", "low"])).toBe("off");
+    expect(effortFor("off", ["low", "high"])).toBeUndefined();
+    // A model that lists no off switch is asked for nothing: the runtime's own default.
+    expect(effortFor("off", undefined)).toBeUndefined();
+  });
+});
+
+/** A row of a timeline as the briefing reads one. */
+function row(
+  input: Partial<MessageView> & { id: string; seq: number },
+): MessageView {
+  return {
+    conversationId: "c",
+    kind: "message",
+    author: "user",
+    agentId: null,
+    text: "",
+    thinking: "",
+    status: "done",
+    revision: 1,
+    mentions: [],
+    rootMessageId: null,
+    replyToId: null,
+    data: {},
+    createdAt: 0,
+    updatedAt: 0,
+    ...input,
+  };
+}
+
+describe("what a woken agent is told", () => {
+  const agentName = (id: string): string =>
+    ({ ada: "Ada", bob: "Bob" })[id] ?? "another agent";
+  const nameOf = (message: MessageView): string =>
+    message.author === "user" ? "the user" : agentName(message.agentId ?? "");
+
+  it("the rows it has not seen, as background, and then the row that woke it", () => {
+    const trigger = row({
+      id: "t3",
+      seq: 3,
+      text: "and what about the tests?",
+    });
+    const told = briefing({
+      conversation: "room",
+      me: "bob",
+      lastSeq: 0,
+      rows: [
+        row({ id: "u1", seq: 1, text: "add a login", data: { woke: ["ada"] } }),
+        row({
+          id: "a2",
+          seq: 2,
+          author: "agent",
+          agentId: "ada",
+          text: "Done, login added.",
+          replyToId: "u1",
+        }),
+        trigger,
+      ],
+      trigger,
+      nameOf,
+      agentName,
+    });
+    expect(told.text).toBe(
+      [
+        "[conversation: room]",
+        "Since you last looked:",
+        "- the user: add a login (to Ada; Ada replied)",
+        "- Ada: Done, login added.",
+        "(The above is background: handled already, or not for you. Answer only the message below, unless it asks you to take up something above.)",
+        "",
+        "the user says:",
+        "and what about the tests?",
+      ].join("\n"),
+    );
+    // How far that brings it: everything shown.
+    expect(told.seen).toBe(3);
+  });
+
+  it("its own rows are skipped but counted as seen, and a reply still being written is not passed", () => {
+    const trigger = row({ id: "t5", seq: 5, text: "thanks" });
+    const told = briefing({
+      conversation: "room",
+      me: "ada",
+      lastSeq: 1,
+      rows: [
+        row({
+          id: "a2",
+          seq: 2,
+          author: "agent",
+          agentId: "ada",
+          text: "mine, not news",
+        }),
+        // Still being written: the mark must not move past it, or its text would never be shown.
+        row({
+          id: "b3",
+          seq: 3,
+          author: "agent",
+          agentId: "bob",
+          text: "",
+          status: "working",
+          replyToId: "u1",
+        }),
+        row({ id: "u4", seq: 4, text: "shown now, and shown again" }),
+        trigger,
+      ],
+      trigger,
+      nameOf,
+      agentName,
+    });
+    expect(told.text).toContain("Since you last looked:");
+    expect(told.text).toContain("- Bob is still writing a reply");
+    expect(told.text).toContain("- the user: shown now, and shown again");
+    expect(told.text).not.toContain("mine, not news");
+    expect(told.seen).toBe(2);
+  });
+
+  it("a long backlog is cut to its newest part, and nothing earlier means no background at all", () => {
+    const trigger = row({ id: "t", seq: 200, text: "go" });
+    const rows = Array.from({ length: 150 }, (_, at) =>
+      row({ id: `r${at}`, seq: at + 1, text: `message ${at}` }),
+    );
+    const told = briefing({
+      conversation: "room",
+      me: "bob",
+      lastSeq: 0,
+      rows: [...rows, trigger],
+      trigger,
+      nameOf,
+      agentName,
+    });
+    expect(told.text).toContain("(50 earlier messages left out)");
+    expect(told.text).toContain("- the user: message 149");
+    expect(told.text).not.toContain("- the user: message 49");
+    expect(told.seen).toBe(200);
+    const first = briefing({
+      conversation: "room",
+      me: "bob",
+      lastSeq: 0,
+      rows: [trigger],
+      trigger,
+      nameOf,
+      agentName,
+    });
+    expect(first.text).toBe("[conversation: room]\nthe user says:\ngo");
+    // The trigger itself is shown with the briefing, so it is seen.
+    expect(first.seen).toBe(200);
+  });
+});
+
+describe("the rules of making a conversation", () => {
+  /** A host's records in memory: a machine, agents, and projects, with nothing else running. */
+  function records() {
+    const store = new Store(new DatabaseSync(":memory:"));
+    applyMigrations(
+      store.db,
+      loadMigrations(
+        fileURLToPath(new URL("../src/migrations/", import.meta.url)),
+      ),
+    );
+    const machines = new Machines(store);
+    const primary = machines.seed();
+    const home = mkdtempSync(join(tmpdir(), "setsuna-rules-"));
+    const projects = new Projects(store);
+    const agents = new Agents(store, projects, {
+      primary,
+      home,
+      installed: () => true,
+    });
+    const agentOf = (id: string) => agents.get(id);
+    return {
+      store,
+      agents,
+      projects,
+      agentOf,
+      home,
+      conversations: new Conversations(store),
+      timeline: new Timeline(store),
+      clean: () => rmSync(home, { recursive: true, force: true }),
+    };
+  }
+
+  /** What a rule refuses, by its code. */
+  const codeOf = (work: () => unknown): string => {
+    try {
+      work();
+    } catch (error) {
+      return (
+        (error as { problem?: { code?: string } }).problem?.code ??
+        `not a refusal: ${String(error)}`
+      );
+    }
+    return "nothing";
+  };
+
+  it("a conversation has members, a steward who is one of them, and its project's name", () => {
+    const world = records();
+    try {
+      const ada = world.agents.create({ name: "Ada", runtime: "claude" });
+      const bob = world.agents.create({ name: "Bob", runtime: "codex" });
+      const { record: code } = world.projects.ensure({
+        machineId: ada.machineId!,
+        path: join(world.home, "code"),
+        name: "the-project",
+      });
+      const deps = { agentOf: world.agentOf };
+      // A conversation nobody is in would be an empty room.
+      expect(
+        codeOf(() =>
+          world.conversations.create(
+            { projectId: code.id, agentIds: [] },
+            { ...deps, project: code },
+          ),
+        ),
+      ).toBe("no_members");
+      expect(
+        codeOf(() =>
+          world.conversations.create(
+            { projectId: code.id, agentIds: [ada.id, "nope"] },
+            { ...deps, project: code },
+          ),
+        ),
+      ).toBe("unknown_agent");
+      expect(
+        codeOf(() =>
+          world.conversations.create(
+            { projectId: code.id, agentIds: [ada.id], stewardId: bob.id },
+            { ...deps, project: code },
+          ),
+        ),
+      ).toBe("steward_not_member");
+      // Left out, the steward is the first member, and the name is the project's.
+      const room = world.conversations.create(
+        { projectId: code.id, agentIds: [ada.id, bob.id, ada.id] },
+        { ...deps, project: code },
+      );
+      expect(room).toMatchObject({
+        kind: "group",
+        name: "the-project",
+        stewardId: ada.id,
+        archived: false,
+        lastSeq: 0,
+      });
+      expect(
+        world.conversations
+          .participants(room.id)
+          .map((member) => member.agentId),
+      ).toEqual([ada.id, bob.id]);
+      // A second one in the same project is a second row with the same name.
+      expect(
+        world.conversations.create(
+          { projectId: code.id, agentIds: [bob.id] },
+          { ...deps, project: code },
+        ).name,
+      ).toBe("the-project");
+      // Nobody may be the steward too.
+      expect(
+        world.conversations.create(
+          { projectId: code.id, agentIds: [bob.id], stewardId: null },
+          { ...deps, project: code },
+        ).stewardId,
+      ).toBeNull();
+    } finally {
+      world.clean();
+    }
+  });
+
+  it("an agent's own directory is a conversation with it alone", () => {
+    const world = records();
+    try {
+      const ada = world.agents.create({ name: "Ada", runtime: "claude" });
+      const bob = world.agents.create({ name: "Bob", runtime: "codex" });
+      const home = world.projects.require(ada.homeProjectId);
+      const deps = { agentOf: world.agentOf };
+      // Nobody else's sessions run in an agent's home.
+      expect(
+        codeOf(() =>
+          world.conversations.create(
+            { projectId: home.id, agentIds: [ada.id, bob.id] },
+            { ...deps, project: home },
+          ),
+        ),
+      ).toBe("not_your_home");
+      expect(
+        codeOf(() =>
+          world.conversations.create(
+            { projectId: home.id, agentIds: [bob.id] },
+            { ...deps, project: home },
+          ),
+        ),
+      ).toBe("not_your_home");
+      const chat = world.conversations.create(
+        { projectId: home.id, agentIds: [ada.id] },
+        { ...deps, project: home },
+      );
+      // It is named for the agent, as its home project is.
+      expect(chat.name).toBe("Ada");
+      expect(
+        codeOf(() =>
+          world.conversations.invite(chat.id, [bob.id], {
+            ...deps,
+            project: home,
+          }),
+        ),
+      ).toBe("not_your_home");
+    } finally {
+      world.clean();
+    }
+  });
+
+  it("members come and go, and a steward that leaves is no steward", () => {
+    const world = records();
+    try {
+      const ada = world.agents.create({ name: "Ada", runtime: "claude" });
+      const bob = world.agents.create({ name: "Bob", runtime: "codex" });
+      const { record: code } = world.projects.ensure({
+        machineId: ada.machineId!,
+        path: join(world.home, "code"),
+        name: "code",
+      });
+      const deps = { agentOf: world.agentOf, project: code };
+      const room = world.conversations.create(
+        { projectId: code.id, agentIds: [ada.id] },
+        deps,
+      );
+      expect(
+        world.conversations
+          .invite(room.id, [bob.id, ada.id], deps)
+          .map((member) => member.agentId),
+      ).toEqual([ada.id, bob.id]);
+      expect(world.conversations.remove(room.id, bob.id)).toBe(true);
+      expect(world.conversations.remove(room.id, bob.id)).toBe(false);
+      world.conversations.invite(room.id, [bob.id], deps);
+      world.conversations.setSteward(room.id, bob.id);
+      // A steward that left is no steward.
+      world.conversations.remove(room.id, bob.id);
+      expect(world.conversations.require(room.id).stewardId).toBeNull();
+      expect(
+        codeOf(() => world.conversations.setSteward(room.id, bob.id)),
+      ).toBe("steward_not_member");
+      world.conversations.update(room.id, {
+        name: " Plans ",
+        goal: "ship it",
+        decided: "yes",
+        archived: true,
+      });
+      expect(world.conversations.require(room.id)).toMatchObject({
+        name: "Plans",
+        goal: "ship it",
+        decided: "yes",
+        archived: true,
+      });
+      expect(
+        codeOf(() => world.conversations.update(room.id, { name: "  " })),
+      ).toBe("name_required");
+      expect(codeOf(() => world.conversations.require("nope"))).toBe(
+        "unknown_conversation",
+      );
+    } finally {
+      world.clean();
+    }
+  });
+
+  it("a timeline keeps its order, its in-flight rows, and what each member is doing", () => {
+    const world = records();
+    try {
+      const ada = world.agents.create({ name: "Ada", runtime: "claude" });
+      const bob = world.agents.create({ name: "Bob", runtime: "codex" });
+      const { record: code } = world.projects.ensure({
+        machineId: ada.machineId!,
+        path: join(world.home, "code"),
+        name: "code",
+      });
+      const room = world.conversations.create(
+        { projectId: code.id, agentIds: [ada.id, bob.id] },
+        { agentOf: world.agentOf, project: code },
+      );
+      const t = world.timeline;
+      // Places are taken as rows arrive, and kept while a reply's text does.
+      const first = t.append({
+        conversationId: room.id,
+        kind: "message",
+        author: "user",
+        text: "one",
+        rootMessageId: "u1",
+        id: "u1",
+      });
+      const a1 = t.reply(room.id, ada.id, first);
+      const b1 = t.reply(room.id, bob.id, first);
+      expect([first.seq, a1.seq, b1.seq]).toEqual([1, 2, 3]);
+      expect(a1).toMatchObject({
+        status: "queued",
+        replyToId: "u1",
+        rootMessageId: "u1",
+        text: "",
+        mentions: [],
+      });
+      expect(world.conversations.require(room.id).lastSeq).toBe(3);
+      t.transition(a1.id, ["queued"], "working");
+      // What each member is doing: the one working outranks the one still queued, and the reply
+      // that can be stopped individually is named.
+      expect([...t.memberActivity(room.id)]).toEqual([
+        [ada.id, { status: "working", activeReplyId: a1.id }],
+        [bob.id, { status: "queued" }],
+      ]);
+      expect([...t.agentStatuses()]).toEqual([[ada.id, "working"]]);
+      // Not from a status it is not in.
+      expect(t.transition(b1.id, ["working"], "waiting_for_input")).toBe(false);
+      expect(t.get(b1.id)?.status).toBe("queued");
+      t.transition(b1.id, ["queued"], "waiting_for_input");
+      expect(t.memberActivity(room.id).get(bob.id)).toEqual({
+        status: "waiting_for_input",
+        activeReplyId: b1.id,
+      });
+      // Waiting on the user outranks working, wherever the rows were written.
+      expect(Object.fromEntries(t.agentStatuses())).toEqual({
+        [ada.id]: "working",
+        [bob.id]: "waiting_for_input",
+      });
+      t.finish(a1.id, {
+        status: "done",
+        text: "Ada's answer",
+        thinking: "hm",
+        data: { ...a1.data, process: [] },
+      });
+      expect(t.get(a1.id)).toMatchObject({
+        status: "done",
+        text: "Ada's answer",
+        thinking: "hm",
+        revision: a1.revision + 2,
+      });
+
+      // Reading: everything after a mark, the newest window, a page, what a list shows.
+      expect(t.after(room.id, 2).map((row) => row.seq)).toEqual([3]);
+      expect(t.repliesTo("u1").map((row) => row.agentId)).toEqual([
+        ada.id,
+        bob.id,
+      ]);
+      expect(t.window(room.id, 2)).toMatchObject({
+        hasMore: true,
+        messages: [
+          expect.objectContaining({ seq: 2 }),
+          expect.objectContaining({ seq: 3 }),
+        ],
+      });
+      expect(t.page(room.id, 3, 2)).toMatchObject({
+        hasMore: false,
+        messages: [
+          expect.objectContaining({ seq: 1 }),
+          expect.objectContaining({ seq: 2 }),
+        ],
+      });
+      expect(t.page(room.id, undefined, 1)).toMatchObject({
+        hasMore: true,
+        messages: [expect.objectContaining({ seq: 3 })],
+      });
+      // Unread is what an agent said and finished saying, past the read mark.
+      // When the last row was written, and the last thing said that is not the host's own word.
+      expect(t.digest(room.id, 0)).toEqual({
+        unread: 1,
+        preview: "Ada's answer",
+        lastMessageAt: b1.createdAt,
+      });
+      world.conversations.markRead(room.id, 2);
+      expect(world.conversations.require(room.id).readSeq).toBe(2);
+      expect(t.digest(room.id, 2).unread).toBe(0);
+
+      // What one user message may wake is counted: only what a mention woke counts.
+      expect(t.countWakes(room.id, "u1")).toBe(0);
+      t.append({
+        conversationId: room.id,
+        kind: "message",
+        author: "agent",
+        agentId: ada.id,
+        status: "queued",
+        rootMessageId: "u1",
+        replyToId: a1.id,
+        data: { wokeBy: "mention" },
+      });
+      expect(t.countWakes(room.id, "u1")).toBe(1);
+      expect(
+        codeOf(() =>
+          t.append({
+            conversationId: "nope",
+            kind: "message",
+            author: "user",
+            text: "x",
+          }),
+        ),
+      ).toBe("unknown_conversation");
+    } finally {
+      world.clean();
+    }
+  });
+
+  it("replies a dead process left in flight end as interrupted; one being stopped, as stopped", () => {
+    const world = records();
+    try {
+      const ada = world.agents.create({ name: "Ada", runtime: "claude" });
+      const { record: code } = world.projects.ensure({
+        machineId: ada.machineId!,
+        path: join(world.home, "code"),
+        name: "code",
+      });
+      const room = world.conversations.create(
+        { projectId: code.id, agentIds: [ada.id] },
+        { agentOf: world.agentOf, project: code },
+      );
+      const t = world.timeline;
+      const u = t.append({
+        conversationId: room.id,
+        kind: "message",
+        author: "user",
+        text: "go",
+        rootMessageId: "u",
+        id: "u",
+      });
+      const working = t.reply(room.id, ada.id, u);
+      t.transition(working.id, ["queued"], "working");
+      const queued = t.append({
+        conversationId: room.id,
+        kind: "message",
+        author: "user",
+        text: "again",
+        rootMessageId: "u2",
+        id: "u2",
+      });
+      const waiting = t.reply(room.id, ada.id, queued);
+      const stopping = t.append({
+        conversationId: room.id,
+        kind: "message",
+        author: "user",
+        text: "more",
+        rootMessageId: "u3",
+        id: "u3",
+      });
+      const told = t.reply(room.id, ada.id, stopping);
+      t.transition(told.id, ["queued", "working"], "stopping");
+      expect(t.failInterrupted("The host restarted.")).toEqual([room.id]);
+      expect(t.get(working.id)).toMatchObject({
+        status: "failed",
+        text: "The host restarted.",
+        data: { code: "restart" },
+      });
+      expect(t.get(waiting.id)?.status).toBe("failed");
+      // One the user was stopping is what they asked for.
+      expect(t.get(told.id)).toMatchObject({
+        status: "stopped",
+        data: { code: "restart" },
+      });
+      expect(t.active(room.id)).toEqual([]);
+      expect(t.failInterrupted("again")).toEqual([]);
+    } finally {
+      world.clean();
+    }
+  });
+});

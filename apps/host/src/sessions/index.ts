@@ -1,0 +1,1494 @@
+/*
+ * Sessions: an agent's side of a conversation, as its runtime holds it.
+ *
+ * A session is one runtime conversation (a Claude Code or Codex thread, reached through oar). The
+ * host keeps what the runtime said in it (`session_entry`, in the clients' message shapes), and
+ * what the runtime calls it (`native_id`), so the same conversation continues after a restart or
+ * after an idle process was let go.
+ *
+ * - `Sessions` is the store and the door: which session holds a side of a conversation, opening
+ *   one, and the sections a client reads (`core`, `transcript`, `usage`, `model`).
+ * - `Live` is a runtime session that is open right now: one turn at a time, folded (`fold.ts`) into
+ *   rows as it happens.
+ *
+ * Ported in its decisions from eta's oar delegate (`packages/eta-runtime-oar/src/delegate.ts`,
+ * 0xfe-project/eta, MIT; see VENDORED.md): what a session opens with, the effort asked for a
+ * thinking level, resuming, and letting an idle process go.
+ */
+import {
+  installedSessionCapabilities,
+  SessionNotFoundError,
+  SessionUnavailableError,
+  UnsupportedOptionError,
+  type AvailableInstallation,
+  type ControlOutcome,
+  type Event,
+  type RefusedSessionOptions,
+  type Runtime,
+  type Session,
+  type SessionOptions,
+  type TokenTotals,
+  type TurnOutcome,
+} from "@botiverse/oar";
+import type {
+  AgentMessage,
+  AssistantMessage,
+  ContextReading,
+  GenerationRate,
+  MemberSpend,
+  ThinkingLevel,
+  TranscriptSection,
+  Usage,
+  ViewCore,
+  ViewMessageRow,
+} from "@eta/client-contracts";
+import type { AgentSnapshot } from "../agents";
+import type { Wire } from "../pipe/wire-service";
+import { effortFor, type Runtimes } from "../runtimes";
+import { messageOf, newId, type Row, type Store } from "../store";
+import { publish } from "../wire";
+import { restored, SessionContext, type ContextSaved } from "./context";
+import { emptyUsage, Fold, type RunEnd } from "./fold";
+
+/** Rows of a transcript a client is sent; older ones are paged for with `sessions.history`. */
+export const TRANSCRIPT_WINDOW = 200;
+
+/** A picture is sent with a transcript up to this size; past it the view fetches it. */
+const INLINE_IMAGE_CHARS = 200_000;
+
+/** An idle runtime's process is let go after this long; the next turn resumes the conversation. */
+const IDLE_MS = 10 * 60_000;
+
+/** A stop the runtime does not confirm in this long ends the turn here, and the process with it. */
+const ABORT_GRACE_MS = 15_000;
+
+/** How long after its first output a generation in flight gets its first estimate. */
+const FIRST_RATE_AFTER = 250;
+
+/** The longest wait between two estimates of a generation in flight. */
+const RATE_INTERVAL = 1_000;
+
+/** What the runtime said about a message that makes it longer: text, a thought, a call's input. */
+const OUTPUT: ReadonlySet<string> = new Set([
+  "text_delta",
+  "reasoning",
+  "tool_call_started",
+  "tool_call_input",
+  "tool_call_input_delta",
+]);
+
+/** Rejections that mean there is no turn left to stop. */
+const NOTHING_TO_STOP: ReadonlySet<string> = new Set([
+  "no_active_turn",
+  "runtime_exited",
+  "disposed",
+  "session_released",
+]);
+
+export interface SessionRecord {
+  id: string;
+  agentId: string;
+  conversationId: string | null;
+  runtime: string;
+  /** What the runtime calls it; null until it opens. */
+  nativeId: string | null;
+  cwd: string;
+  /** The model in effect, in the runtime's own names; null until one is asked for or reported. */
+  model: string | null;
+  /** The side moved to another runtime session; this one is only what was said. */
+  retired: boolean;
+  createdAt: number;
+  updatedAt: number;
+  lastSeq: number;
+  /** How full the model's context was when the runtime last said; null until it did. */
+  context: ContextSaved | null;
+}
+
+const COLUMNS =
+  "id, agent_id, conversation_id, runtime, native_id, cwd, model, retired, created_at, updated_at, last_seq, context_used, context_window, context_observed_at, context_model, context_compacted_at, context_reason";
+
+/** The runtime could not be opened or could not take the turn: not installed, not signed in, or it failed to start. */
+export class Unavailable extends Error {
+  readonly code = "unavailable" as const;
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "Unavailable";
+  }
+}
+
+/** The runtime's process ended between turns: the session must be opened again. */
+class Gone extends Error {
+  constructor() {
+    super("the runtime's process ended");
+    this.name = "Gone";
+  }
+}
+
+/** How a turn went, and everything the session gained while it was under way. */
+export interface RunOutcome {
+  end: RunEnd;
+  rows: AgentMessage[];
+}
+
+interface Turn {
+  /** The run's own id, for as long as it runs. */
+  id: string;
+  fold: Fold;
+  rows: AgentMessage[];
+  done: Promise<RunEnd>;
+  settle: (end: RunEnd) => void;
+}
+
+/** A rough count of what a message holds, as eta estimates it: four characters a token. */
+function estimateTokens(message: AssistantMessage): number {
+  let chars = 0;
+  for (const block of message.content) {
+    if (block.type === "text") chars += block.text.length;
+    else if (block.type === "thinking") chars += block.thinking.length;
+    else if (block.type === "toolCall")
+      chars += block.name.length + JSON.stringify(block.arguments).length;
+  }
+  return Math.ceil(chars / 4);
+}
+
+function recordOf(row: Row): SessionRecord {
+  return {
+    id: row.id as string,
+    agentId: row.agent_id as string,
+    conversationId: (row.conversation_id as string | null) ?? null,
+    runtime: row.runtime as string,
+    nativeId: (row.native_id as string | null) ?? null,
+    cwd: row.cwd as string,
+    model: (row.model as string | null) ?? null,
+    retired: Number(row.retired) === 1,
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at),
+    lastSeq: Number(row.last_seq),
+    context:
+      row.context_observed_at === null || row.context_observed_at === undefined
+        ? null
+        : {
+            model: String(row.context_model),
+            used: (row.context_used as number | null) ?? null,
+            window: (row.context_window as number | null) ?? null,
+            observedAt: Number(row.context_observed_at),
+            compactedAt: (row.context_compacted_at as number | null) ?? null,
+            reason: (row.context_reason as ContextSaved["reason"]) ?? null,
+          },
+  };
+}
+
+/** What the row keeps of a reading, as parameters. */
+function contextOf(saved: ContextSaved | null): (string | number | null)[] {
+  return saved === null
+    ? [null, null, null, null, null, null]
+    : [
+        saved.used,
+        saved.window,
+        saved.observedAt,
+        saved.model,
+        saved.compactedAt,
+        saved.reason,
+      ];
+}
+
+function endOf(outcome: TurnOutcome): RunEnd {
+  if (outcome.kind === "completed") return { status: "completed" };
+  if (outcome.kind === "aborted") return { status: "aborted" };
+  return {
+    status: "failed",
+    error: `${outcome.failure}: ${outcome.reason}`,
+    failure: outcome.failure,
+    // Only a sign-in failure says which one it is.
+    ...(outcome.failure === "auth" && outcome.credential !== undefined
+      ? { credential: outcome.credential }
+      : {}),
+  };
+}
+
+/** Whether a failed resume means the runtime no longer has the conversation to continue. */
+function isUnlistedResume(error: unknown): boolean {
+  // Kept but held by another process is another matter, and not this one.
+  return (
+    error instanceof SessionNotFoundError ||
+    (error instanceof SessionUnavailableError && error.reason === "archived")
+  );
+}
+
+function exitText(event: Extract<Event, { kind: "exited" }>): string {
+  const code = event.code === null ? "no exit code" : `code ${event.code}`;
+  return event.reason === undefined
+    ? `the runtime exited (${code})`
+    : `the runtime exited (${code}): ${event.reason}`;
+}
+
+/**
+ * Where a picture is too big to ride along: its bytes are said, not sent (`sessions.image` has it).
+ */
+function withoutPictures<T extends { type: string }>(parts: readonly T[]): T[] {
+  return parts.map((part) => {
+    if (part.type !== "image") return part;
+    const picture = part as T & { data: string; bytes?: number };
+    return picture.data.length <= INLINE_IMAGE_CHARS
+      ? part
+      : ({
+          ...picture,
+          data: "",
+          bytes: Math.floor((picture.data.length * 3) / 4),
+        } as T);
+  });
+}
+
+/** A message as a client is sent it. */
+function viewOf(message: AgentMessage): AgentMessage {
+  if (message.role === "toolResult")
+    return { ...message, content: withoutPictures(message.content) };
+  if (message.role === "user" && Array.isArray(message.content))
+    return { ...message, content: withoutPictures(message.content) };
+  return message;
+}
+
+function viewRow(row: Row): ViewMessageRow {
+  const message = JSON.parse(row.message as string) as AgentMessage;
+  return {
+    entryId: row.entry_id as string,
+    seq: Number(row.seq),
+    at: message.timestamp,
+    message: viewOf(message),
+  };
+}
+
+/** The model's own name out of an agent's `runtime:modelId`. */
+function modelIdOf(model: string | null): string | null {
+  if (model === null) return null;
+  const cut = model.indexOf(":");
+  return cut <= 0 ? model : model.slice(cut + 1);
+}
+
+/** The session as the runtime's own session list shows it, so a person can tell whose it is. */
+function sessionName(name: string): string {
+  const clean = name.replaceAll("\0", "").trim();
+  return clean === "" ? "Setsuna" : clean.slice(0, 80);
+}
+
+/** What this runtime, at this version, refuses at open: what every version refuses and what this one adds. */
+function refusalsOf(
+  runtime: Runtime,
+  installation: AvailableInstallation,
+): RefusedSessionOptions {
+  const declared = runtime.sessionCapabilities;
+  // The helper reads only these members; its parameter asks for a `sessionCapabilities` that a
+  // runtime built without `defineRuntime` may lack.
+  return declared === undefined
+    ? (runtime.refusedSessionOptions ?? {})
+    : (installedSessionCapabilities(runtime as never, installation)
+        .refusedSessionOptions ?? {});
+}
+
+/**
+ * A runtime session that is open: one turn at a time. What the runtime says is folded into rows
+ * as it arrives and handed to `onCommit`; the turn's end is what `prompt` waits for.
+ */
+export class Live {
+  readonly record: SessionRecord;
+  readonly session: Session;
+  /** The conversation was continued, not begun. */
+  readonly resumed: boolean;
+  /** The agent's instructions were given to the runtime as a system prompt when it opened. */
+  readonly instructed: boolean;
+  readonly #warn: (message: string) => void;
+  readonly #onCommit: (live: Live, rows: AgentMessage[], fold: Fold) => void;
+  readonly #onChange: (live: Live) => void;
+  readonly #onIdle: (live: Live) => void;
+  readonly #off: () => void;
+  readonly #offFrames: (() => void) | undefined;
+  #turn: Turn | undefined;
+  /** The running token total the last message was charged up to; a reopened runtime counts anew. */
+  #charged: TokenTotals | undefined;
+  #model: string | null;
+  #gone = false;
+  #idle: ReturnType<typeof setTimeout> | undefined;
+  /** How full the model's context is, as the runtime last said. */
+  readonly #context: SessionContext;
+  /** How fast the model writes: an estimate while a message is being written, else what the last one measured. */
+  #rate: GenerationRate | null = null;
+  #firstOutputAt: number | undefined;
+  #lastOutputAt = 0;
+  #nextEstimateAt = 0;
+  /** The message being written that the rate is measured on. */
+  #measuring: AssistantMessage | undefined;
+
+  constructor(options: {
+    record: SessionRecord;
+    session: Session;
+    resumed: boolean;
+    instructed: boolean;
+    warn: (message: string) => void;
+    onCommit: (live: Live, rows: AgentMessage[], fold: Fold) => void;
+    onChange: (live: Live) => void;
+    onIdle: (live: Live) => void;
+    onContext: (live: Live, saved: ContextSaved) => void;
+  }) {
+    this.record = options.record;
+    this.session = options.session;
+    this.resumed = options.resumed;
+    this.instructed = options.instructed;
+    this.#warn = options.warn;
+    this.#onCommit = options.onCommit;
+    this.#onChange = options.onChange;
+    this.#onIdle = options.onIdle;
+    const record = options.record;
+    this.#model = record.model;
+    this.#context = new SessionContext({
+      session: record.id,
+      runtime: record.runtime,
+      model: () => `${record.runtime}:${this.#model ?? "default"}`,
+      saved: record.context,
+      save: (saved) => options.onContext(this, saved),
+    });
+    // Claude Code's reading is in its turn's result frame: its frames are read, and before the
+    // events oar read out of them (observers hear a record in the order they came).
+    this.#offFrames =
+      record.runtime === "claude"
+        ? options.session.rawEvents((record) => {
+            // As below: a reader must not be taken down by what it told.
+            try {
+              this.#context.frame(record);
+            } catch (error) {
+              options.warn(
+                `[sessions] reading a frame failed: ${messageOf(error)}`,
+              );
+            }
+          })
+        : undefined;
+    this.#off = options.session.events((event) => {
+      // An observer that throws is inside the runtime's reader: it must not take it down.
+      try {
+        this.#see(event);
+      } catch (error) {
+        options.warn(`[sessions] folding an event failed: ${messageOf(error)}`);
+      }
+    });
+    this.#armIdle();
+  }
+
+  /** A turn is under way. */
+  get running(): boolean {
+    return this.#turn !== undefined;
+  }
+
+  /** The model in effect: what the runtime last said, else what it was asked for. */
+  get model(): string | null {
+    return this.#model;
+  }
+
+  /** The assistant message being written, while one is. */
+  streaming(): AgentMessage | undefined {
+    return this.#turn?.fold.streaming();
+  }
+
+  /** How full the model's context is (`context.ts`). */
+  context(): ContextReading {
+    return this.#context.reading();
+  }
+
+  /** How fast the model writes, while a turn is under way and after its first output; null otherwise. */
+  rate(): GenerationRate | null {
+    return this.#rate;
+  }
+
+  /** The section a client reads first: whether something is happening, and what it says so far. */
+  core(): ViewCore {
+    const streaming = this.streaming();
+    return {
+      session: this.record.id,
+      cwd: this.record.cwd,
+      running: this.running,
+      ...(streaming === undefined ? {} : { streaming: viewOf(streaming) }),
+    };
+  }
+
+  /**
+   * Start a turn with these words, and wait for it to end. The words are the transcript's first
+   * user row of the turn: the briefing it began with. `onStart` is told where the turn starts in
+   * the transcript, once the runtime has taken the words.
+   */
+  async prompt(
+    text: string,
+    onStart?: (start: { runFrom: number; sessionId: string }) => void,
+  ): Promise<RunOutcome> {
+    const runFrom = this.record.lastSeq;
+    if (this.#gone) throw new Gone();
+    if (this.#turn !== undefined)
+      throw new Unavailable("the session already has a turn under way");
+    this.#disarmIdle();
+    const fold = new Fold(
+      this.record.runtime,
+      this.#model ?? "",
+      this.#charged,
+    );
+    let settle!: (end: RunEnd) => void;
+    const done = new Promise<RunEnd>((resolve) => (settle = resolve));
+    const turn: Turn = { id: newId(), fold, rows: [], done, settle };
+    this.#turn = turn;
+    // The briefing waits in the fold: it is written only once the runtime has taken it.
+    fold.user(text);
+    this.#onChange(this);
+    let taken: ControlOutcome;
+    try {
+      taken = await this.session.prompt(text);
+    } catch (error) {
+      fold.take();
+      this.#finish(turn, {
+        status: "failed",
+        error: `the runtime could not be reached: ${messageOf(error)}`,
+      });
+      return await this.#outcome(turn);
+    }
+    if (taken.kind === "rejected") {
+      fold.take();
+      this.#finish(turn, {
+        status: "failed",
+        error: `the runtime did not take the prompt (${taken.code}): ${taken.reason}`,
+      });
+    } else {
+      this.#context.start(turn.id);
+      this.#commit(turn);
+      onStart?.({ runFrom, sessionId: this.record.id });
+    }
+    return await this.#outcome(turn);
+  }
+
+  /**
+   * Words into the turn under way. False when there is none or the runtime would not take them:
+   * the caller still owns the words.
+   */
+  async steer(text: string): Promise<boolean> {
+    const turn = this.#turn;
+    if (this.#gone || turn === undefined || this.session.steer === undefined)
+      return false;
+    let taken: ControlOutcome;
+    try {
+      taken = await this.session.steer(text);
+    } catch {
+      return false;
+    }
+    if (taken.kind === "rejected") return false;
+    turn.fold.user(text);
+    this.#commit(turn);
+    this.#onChange(this);
+    return true;
+  }
+
+  /** Stop the turn under way; it ends `aborted`. A session with no turn is left alone. */
+  async abort(): Promise<void> {
+    const turn = this.#turn;
+    if (turn === undefined) return;
+    let code: string | undefined;
+    try {
+      const outcome = await this.session.abort();
+      if (outcome.kind === "rejected") code = outcome.code;
+    } catch (error) {
+      code = error instanceof Error ? error.name : "error";
+    }
+    // The runtime says there is nothing to stop, or nowhere to stop it: the turn is over, here.
+    if (code !== undefined && NOTHING_TO_STOP.has(code)) {
+      this.#finish(turn, { status: "aborted" });
+      return;
+    }
+    if (code !== undefined)
+      this.#warn(
+        `[sessions] the runtime did not confirm the stop (${code}); waiting for the turn to end`,
+      );
+    // A stop nobody confirms must not hold the reply (and its lane) forever.
+    setTimeout(() => {
+      if (this.#turn === turn) this.#finish(turn, { status: "aborted" });
+    }, ABORT_GRACE_MS).unref();
+  }
+
+  /** Let the runtime's process go, after the turn under way (if any) is stopped. */
+  async release(): Promise<void> {
+    const turn = this.#turn;
+    if (turn !== undefined) {
+      await this.abort();
+      await turn.done;
+    }
+    this.#disarmIdle();
+    this.#offFrames?.();
+    this.#off();
+    await this.session.dispose().catch(() => undefined);
+  }
+
+  #see(event: Event): void {
+    // Only the root agent is the transcript; a subagent's steps ride on the call they work in.
+    if (event.agentPath.length > 0) {
+      this.#turn?.fold.see(event);
+      return;
+    }
+    if (event.kind === "model") {
+      if (event.model !== "" && this.#model !== event.model) {
+        this.#model = event.model;
+        this.#context.remodel(event.receivedAt);
+      }
+      // The messages the runtime writes from now on are this model's.
+      this.#turn?.fold.see(event);
+      return;
+    }
+    if (event.kind === "exited") {
+      // The process is gone; whatever it was doing ended with it.
+      this.#gone = true;
+      if (this.#turn !== undefined)
+        this.#finish(this.#turn, { status: "failed", error: exitText(event) });
+      return;
+    }
+    const turn = this.#turn;
+    if (turn === undefined) return;
+    // What the runtime says about the conversation itself (a report, a compaction) is not a row:
+    // it is the context reading.
+    if (event.kind === "usage")
+      this.#context.sample(event.usage.context, event.receivedAt, event.seq);
+    else if (event.kind === "compaction_started")
+      this.#context.compacted(event.receivedAt, false);
+    else if (event.kind === "compaction_ended")
+      this.#context.compacted(event.receivedAt, event.outcome === "completed");
+    if (event.kind === "turn_ended") {
+      // The reading first: the turn's own result is part of what it said about the context.
+      this.#context.ended(
+        event.seq,
+        event.receivedAt,
+        event.outcome.kind === "completed",
+      );
+      this.#finish(turn, endOf(event.outcome));
+      return;
+    }
+    turn.fold.see(event);
+    this.#commit(turn);
+    this.#pace(turn, event);
+    this.#onChange(this);
+  }
+
+  /** Hand what the fold committed since last time to the store, in order. */
+  #commit(turn: Turn): void {
+    const rows = turn.fold.take();
+    // A message that committed is over: how fast it was written is a fact now, not an estimate.
+    for (const row of rows)
+      if (row.role === "assistant" && row === this.#measuring)
+        this.#measure(turn.fold, row);
+    const open = turn.fold.open;
+    if (open !== this.#measuring) {
+      // Another message is being written: its rate is measured anew. Until one is, the last
+      // message's measured rate stands.
+      this.#measuring = open;
+      if (open !== undefined) this.#restart();
+    }
+    if (rows.length === 0) return;
+    turn.rows.push(...rows);
+    this.#onCommit(this, rows, turn.fold);
+  }
+
+  #finish(turn: Turn, end: RunEnd): void {
+    turn.fold.end(end);
+    this.#commit(turn);
+    if (this.#turn !== turn) return;
+    this.#turn = undefined;
+    this.#charged = turn.fold.charged;
+    this.#context.end();
+    this.#restart();
+    turn.settle(end);
+    this.#onChange(this);
+    this.#armIdle();
+  }
+
+  async #outcome(turn: Turn): Promise<RunOutcome> {
+    const end = await turn.done;
+    return { end, rows: turn.rows };
+  }
+
+  /** The generation in flight: an estimate of its rate, once it has written for a moment. */
+  #pace(turn: Turn, event: Event): void {
+    const open = turn.fold.open;
+    if (open === undefined || !OUTPUT.has(event.kind)) return;
+    const now = Date.now();
+    this.#lastOutputAt = now;
+    if (this.#firstOutputAt === undefined) {
+      this.#firstOutputAt = now;
+      this.#nextEstimateAt = now + FIRST_RATE_AFTER;
+      return;
+    }
+    if (now < this.#nextEstimateAt) return;
+    // Each estimate waits as long again as the window it was measured over, up to a second, so
+    // every new number rests on at least twice the output of the last one.
+    const window = now - this.#firstOutputAt;
+    this.#nextEstimateAt = now + Math.min(window, RATE_INTERVAL);
+    this.#rate = {
+      tokensPerSec: (estimateTokens(open) * 1000) / window,
+      basis: "estimate",
+    };
+  }
+
+  /** A message ended that had written: what the runtime reported says how fast it was. */
+  #measure(fold: Fold, message: AssistantMessage): void {
+    if (this.#firstOutputAt === undefined) return;
+    const elapsed = this.#lastOutputAt - this.#firstOutputAt;
+    this.#firstOutputAt = undefined;
+    if (elapsed <= 0) return;
+    // A runtime that reported no output leaves the generation counted from its text.
+    const output = fold.reported(message) ? message.usage.output : 0;
+    this.#rate =
+      output > 0
+        ? { tokensPerSec: (output * 1000) / elapsed, basis: "measured" }
+        : {
+            tokensPerSec: (estimateTokens(message) * 1000) / elapsed,
+            basis: "estimate",
+          };
+  }
+
+  /** Nothing is being written any more: the next message's rate is measured from nothing. */
+  #restart(): void {
+    this.#firstOutputAt = undefined;
+    this.#nextEstimateAt = 0;
+    this.#rate = null;
+  }
+
+  /** Count the idle time from now, until the process is let go. */
+  #armIdle(): void {
+    this.#disarmIdle();
+    if (this.#gone) return;
+    this.#idle = setTimeout(() => {
+      this.#idle = undefined;
+      if (!this.running) this.#onIdle(this);
+    }, IDLE_MS);
+    this.#idle.unref();
+  }
+
+  #disarmIdle(): void {
+    if (this.#idle === undefined) return;
+    clearTimeout(this.#idle);
+    this.#idle = undefined;
+  }
+}
+
+/** What `sessions.history` answers: a page of the transcript, oldest first. */
+export interface SessionHistory {
+  session: string;
+  rows: ViewMessageRow[];
+  hasMore?: boolean;
+}
+
+/**
+ * The sessions the host keeps, and the runtime sessions it has open.
+ */
+export class Sessions {
+  readonly #store: Store;
+  readonly #wire: Wire;
+  readonly #runtimes: Runtimes;
+  readonly #agentOf: (agentId: string) => AgentSnapshot | undefined;
+  readonly #warn: (message: string) => void;
+  readonly #now: () => number;
+  readonly #live = new Map<string, Live>();
+  readonly #opening = new Map<string, Promise<Live>>();
+  /** Processes being let go, by session: the next one waits for them. */
+  readonly #lettingGo = new Map<string, Promise<void>>();
+  readonly #shown = new Map<string, () => void>();
+
+  constructor(
+    store: Store,
+    options: {
+      wire: Wire;
+      runtimes: Runtimes;
+      agentOf: (agentId: string) => AgentSnapshot | undefined;
+      warn: (message: string) => void;
+      now?: () => number;
+    },
+  ) {
+    this.#store = store;
+    this.#wire = options.wire;
+    this.#runtimes = options.runtimes;
+    this.#agentOf = options.agentOf;
+    this.#warn = options.warn;
+    this.#now = options.now ?? Date.now;
+  }
+
+  /** Show every session a conversation's member points at, for clients that follow one. */
+  showAll(): void {
+    for (const row of this.#store.all<Row>(
+      `SELECT ${COLUMNS} FROM session WHERE retired = 0`,
+    ))
+      this.#show(recordOf(row));
+  }
+
+  get(id: string): SessionRecord | undefined {
+    const row = this.#store.get<Row>(
+      `SELECT ${COLUMNS} FROM session WHERE id = ?`,
+      id,
+    );
+    return row === undefined ? undefined : recordOf(row);
+  }
+
+  /** The session that holds an agent's side of a conversation now. */
+  of(agentId: string, conversationId: string): SessionRecord | undefined {
+    const row = this.#store.get<Row>(
+      `SELECT ${COLUMNS} FROM session WHERE agent_id = ? AND conversation_id = ? AND retired = 0`,
+      agentId,
+      conversationId,
+    );
+    return row === undefined ? undefined : recordOf(row);
+  }
+
+  /** That session, made on the agent's first wake in the conversation. */
+  ensure(
+    agent: AgentSnapshot,
+    conversationId: string,
+    cwd: string,
+  ): SessionRecord {
+    const existing = this.of(agent.id, conversationId);
+    if (existing !== undefined) return existing;
+    const now = this.#now();
+    const record: SessionRecord = {
+      id: newId(),
+      agentId: agent.id,
+      conversationId,
+      runtime: agent.runtime,
+      nativeId: null,
+      cwd,
+      model: modelIdOf(agent.model),
+      retired: false,
+      createdAt: now,
+      updatedAt: now,
+      lastSeq: 0,
+      context: null,
+    };
+    this.#store.transaction(() => {
+      this.#insert(record);
+      // A conversation whose side went with its session (its runtime's was gone) points here again.
+      this.#store.run(
+        "UPDATE participant SET session_id = ? WHERE conversation_id = ? AND agent_id = ? AND session_id IS NULL",
+        record.id,
+        conversationId,
+        agent.id,
+      );
+    });
+    this.#show(record);
+    return record;
+  }
+
+  /* ---------------------------------------------------------------- running */
+
+  /** The open runtime session for this one: the one already open, resumed, or newly opened. */
+  async open(
+    record: SessionRecord,
+    agent: AgentSnapshot,
+    name: string,
+  ): Promise<Live> {
+    const open = this.#live.get(record.id);
+    if (open !== undefined) return open;
+    const opening = this.#opening.get(record.id);
+    if (opening !== undefined) return await opening;
+    const started = this.#openRuntime(record, agent, name).finally(() =>
+      this.#opening.delete(record.id),
+    );
+    this.#opening.set(record.id, started);
+    return await started;
+  }
+
+  /**
+   * The turn a reply is: given to the runtime, folded on the way, ended as the runtime ended it.
+   * The record the turn ran in is in the answer: the side may have moved to a new session on the way.
+   *
+   * `go` is asked once the runtime session is open and before it is given the words: a reply that
+   * was stopped while the session was being opened says false there, and nothing is asked of the
+   * runtime.
+   */
+  async run(
+    record: SessionRecord,
+    agent: AgentSnapshot,
+    text: string,
+    name: string,
+    hooks: {
+      go?: () => boolean;
+      onStart?: (start: { runFrom: number; sessionId: string }) => void;
+    } = {},
+  ): Promise<RunOutcome & { record: SessionRecord }> {
+    let first = await this.open(record, agent, name);
+    for (let attempt = 0; ; attempt++) {
+      if (hooks.go !== undefined && !hooks.go())
+        return { end: { status: "aborted" }, rows: [], record: first.record };
+      try {
+        const words =
+          first.instructed || first.resumed
+            ? text
+            : withInstructions(text, agent);
+        return {
+          ...(await first.prompt(words, hooks.onStart)),
+          record: first.record,
+        };
+      } catch (error) {
+        // The process ended between the turns: open the conversation again, and give it the words.
+        if (!(error instanceof Gone) || attempt > 0) throw error;
+        await this.#letGo(first);
+        first = await this.open(record, agent, name);
+      }
+    }
+  }
+
+  /** The runtime session that is open for this one, while one is. */
+  live(recordId: string): Live | undefined {
+    return this.#live.get(recordId);
+  }
+
+  /** Words into the turn of this session, when one is under way and the runtime takes them. */
+  async steer(recordId: string, text: string): Promise<boolean> {
+    return (await this.#live.get(recordId)?.steer(text)) ?? false;
+  }
+
+  /** Stop the turn of this session, when one is under way. */
+  async stop(recordId: string): Promise<void> {
+    await this.#live.get(recordId)?.abort();
+  }
+
+  /**
+   * Let an agent's runtime processes go, stopping any turn under way: it is being taken away, or
+   * changed in how it answers. Resolves when every one of its turns has ended.
+   */
+  async releaseAgent(agentId: string): Promise<void> {
+    await Promise.all(
+      [...this.#live.values()]
+        .filter((one) => one.record.agentId === agentId)
+        .map((one) => this.#letGo(one)),
+    );
+  }
+
+  /**
+   * Start a conversation's sides over, each with an empty context: every session that holds one
+   * is let go and retired, and each member's next wake opens a new one. What was said in them
+   * stays where it is. Names the sessions that were cleared.
+   */
+  async clearConversation(conversationId: string): Promise<string[]> {
+    const live = [...this.#live.values()].filter(
+      (one) => one.record.conversationId === conversationId,
+    );
+    await Promise.all(live.map((one) => this.#letGo(one)));
+    const records = this.#store
+      .all<Row>(
+        `SELECT ${COLUMNS} FROM session WHERE conversation_id = ? AND retired = 0`,
+        conversationId,
+      )
+      .map(recordOf);
+    this.#store.transaction(() => {
+      this.#store.run(
+        "UPDATE session SET retired = 1, updated_at = ? WHERE conversation_id = ? AND retired = 0",
+        this.#now(),
+        conversationId,
+      );
+      this.#store.run(
+        "UPDATE participant SET session_id = NULL WHERE conversation_id = ?",
+        conversationId,
+      );
+    });
+    for (const record of records) {
+      this.#hide(record.id);
+      this.#changed(record.id);
+    }
+    return records.map((record) => record.id);
+  }
+
+  /**
+   * The agent answers on another runtime now: every side it holds starts over on it. What the
+   * old sessions said stays where it is.
+   */
+  retireAgent(agentId: string): void {
+    const records = this.#store.all<Row>(
+      `SELECT ${COLUMNS} FROM session WHERE agent_id = ? AND retired = 0`,
+      agentId,
+    );
+    this.#store.transaction(() => {
+      this.#store.run(
+        "UPDATE session SET retired = 1, updated_at = ? WHERE agent_id = ? AND retired = 0",
+        this.#now(),
+        agentId,
+      );
+      // The next wake makes a session on the new runtime and points the member at it.
+      this.#store.run(
+        "UPDATE participant SET session_id = NULL WHERE agent_id = ?",
+        agentId,
+      );
+    });
+    for (const row of records) this.#hide(String(row.id));
+    for (const record of records.map(recordOf)) this.#changed(record.id);
+  }
+
+  /**
+   * The agent's model changed. Its open processes are let go (when none is answering), so its
+   * sides are opened again on the model; the rows say which.
+   */
+  async remodel(agentId: string, model: string | null): Promise<void> {
+    this.#store.run(
+      "UPDATE session SET model = ? WHERE agent_id = ? AND retired = 0",
+      model,
+      agentId,
+    );
+    await this.releaseAgent(agentId);
+  }
+
+  /** Close every open runtime session; turns under way are stopped and end with them. */
+  async closeAll(): Promise<void> {
+    await Promise.all(
+      [...this.#live.values()].map((live) => this.#letGo(live)),
+    );
+  }
+
+  /* ---------------------------------------------------------------- what a client reads */
+
+  /**
+   * The session, shown to clients: `resync` is how a client that follows one makes sure it is a
+   * target. One that was retired is not followed any more (its side moved to another), and an id
+   * the host never made is an error naming it.
+   */
+  require(id: string): SessionRecord {
+    const record = this.get(id);
+    if (record === undefined || record.retired)
+      throw new Error(`no session is ${id}`);
+    this.#show(record);
+    return record;
+  }
+
+  core(record: SessionRecord): ViewCore {
+    return (
+      this.#live.get(record.id)?.core() ?? {
+        session: record.id,
+        cwd: record.cwd,
+        running: false,
+      }
+    );
+  }
+
+  /** The newest rows of the transcript, oldest first, and how many are before them. */
+  transcript(record: SessionRecord): TranscriptSection {
+    const rows = this.#rows(record.id, undefined, TRANSCRIPT_WINDOW + 1);
+    const hasMore = rows.length > TRANSCRIPT_WINDOW;
+    const kept = (hasMore ? rows.slice(0, -1) : rows).map(viewRow).reverse();
+    return {
+      messages: kept,
+      ...(hasMore ? { messagesBefore: (kept[0]?.seq ?? 1) - 1 } : {}),
+    };
+  }
+
+  /** A page of rows before `beforeSeq` (the newest when omitted), oldest first. */
+  history(
+    record: SessionRecord,
+    beforeSeq?: number,
+    limit?: number,
+  ): SessionHistory {
+    const size = Math.min(Math.max(limit ?? 100, 1), 500);
+    const rows = this.#rows(record.id, beforeSeq, size + 1);
+    const hasMore = rows.length > size;
+    return {
+      session: record.id,
+      rows: (hasMore ? rows.slice(0, -1) : rows).map(viewRow).reverse(),
+      ...(hasMore ? { hasMore: true } : {}),
+    };
+  }
+
+  /** A picture a view left out: the part at `index` of the message entry's content. */
+  image(
+    record: SessionRecord,
+    entryId: string,
+    index: number,
+  ): { mimeType: string; data: string } | undefined {
+    const row = this.#store.get<Row>(
+      "SELECT message FROM session_entry WHERE session_id = ? AND entry_id = ?",
+      record.id,
+      entryId,
+    );
+    if (row === undefined) return undefined;
+    const message = JSON.parse(row.message as string) as AgentMessage;
+    const content =
+      message.role === "user" || message.role === "toolResult"
+        ? message.content
+        : undefined;
+    if (!Array.isArray(content)) return undefined;
+    const part = content[index] as
+      | { type?: string; mimeType?: string; data?: string }
+      | undefined;
+    return part?.type === "image" &&
+      typeof part.mimeType === "string" &&
+      typeof part.data === "string"
+      ? { mimeType: part.mimeType, data: part.data }
+      : undefined;
+  }
+
+  /** What the session cost so far: zero when the runtime has reported nothing. */
+  usage(record: SessionRecord): Usage {
+    const row = this.#store.get<Row>(
+      "SELECT SUM(input) AS input, SUM(output) AS output, SUM(cache_read) AS cache_read, SUM(cache_write) AS cache_write, SUM(reasoning) AS reasoning, SUM(total) AS total FROM usage WHERE session_id = ?",
+      record.id,
+    );
+    const count = (value: unknown): number =>
+      typeof value === "number" ? value : 0;
+    const input = count(row?.input);
+    const output = count(row?.output);
+    const cacheRead = count(row?.cache_read);
+    const cacheWrite = count(row?.cache_write);
+    return {
+      ...emptyUsage(),
+      input,
+      output,
+      cacheRead,
+      cacheWrite,
+      ...(typeof row?.reasoning === "number"
+        ? { reasoning: row.reasoning }
+        : {}),
+      totalTokens: count(row?.total) || input + output + cacheRead + cacheWrite,
+    };
+  }
+
+  /** The model the session runs on, and the thinking level it was asked for. */
+  model(record: SessionRecord): {
+    id: string;
+    thinkingLevel: ThinkingLevel;
+    thinkingAsked: ThinkingLevel | null;
+  } {
+    const model = this.#live.get(record.id)?.model ?? record.model;
+    const asked = (this.#agentOf(record.agentId)?.thinkingLevel ??
+      null) as ThinkingLevel | null;
+    return {
+      id:
+        model === null || model === ""
+          ? `${record.runtime}:default`
+          : `${record.runtime}:${model}`,
+      thinkingLevel: asked ?? "off",
+      thinkingAsked: asked,
+    };
+  }
+
+  /** How full the model's context is (`context.ts`); between runs, and after a restart, the last reading. */
+  context(record: SessionRecord): ContextReading {
+    const live = this.#live.get(record.id);
+    if (live !== undefined) return live.context();
+    const saved = restored(
+      record.context,
+      `${record.runtime}:${record.model ?? "default"}`,
+      this.#now(),
+    );
+    return {
+      session: record.id,
+      source: "oar",
+      ...saved,
+      runId: null,
+      observation: "last-observed",
+    };
+  }
+
+  /**
+   * What the session's messages reported spending, summed: a counter no message reported is
+   * null (never a zero that was not one), and one some reported is marked partial.
+   */
+  spend(record: SessionRecord): MemberSpend {
+    const row = this.#store.get<Row>(
+      "SELECT COUNT(*) AS messages, SUM(input) AS input, SUM(output) AS output, SUM(cache_read) + SUM(cache_write) AS cache, SUM(cache_reported) AS with_cache FROM usage WHERE session_id = ?",
+      record.id,
+    );
+    const count = Number(row?.messages ?? 0);
+    if (count === 0) return { input: null, output: null, cache: null };
+    const cached = Number(row?.with_cache ?? 0);
+    return {
+      input: { value: Number(row?.input ?? 0), coverage: "complete" },
+      output: { value: Number(row?.output ?? 0), coverage: "complete" },
+      cache:
+        cached === 0
+          ? null
+          : {
+              value: Number(row?.cache ?? 0),
+              coverage: cached === count ? "complete" : "partial",
+            },
+    };
+  }
+
+  /** Keep what a reading was, with the session: it is told the same after a restart. */
+  #saveContext(record: SessionRecord, saved: ContextSaved): void {
+    record.context = saved;
+    this.#store.run(
+      "UPDATE session SET context_used = ?, context_window = ?, context_observed_at = ?, context_model = ?, context_compacted_at = ?, context_reason = ? WHERE id = ?",
+      ...contextOf(saved),
+      record.id,
+    );
+  }
+
+  /* ---------------------------------------------------------------- opening a runtime session */
+
+  async #openRuntime(
+    first: SessionRecord,
+    agent: AgentSnapshot,
+    name: string,
+  ): Promise<Live> {
+    // A process being let go still holds the conversation: the next one waits for it to be gone.
+    await this.#lettingGo.get(first.id);
+    const again = this.#live.get(first.id);
+    if (again !== undefined) return again;
+
+    const runtime = this.#runtimes.get(first.runtime);
+    if (runtime === undefined)
+      throw new Unavailable(
+        `${first.runtime} is not a runtime this machine has`,
+      );
+    const installation = await this.#installed(runtime, first);
+    // A level nobody asked for needs no list from the runtime (which can be slow to give one).
+    const askEffort =
+      agent.thinkingLevel === null
+        ? undefined
+        : effortFor(
+            agent.thinkingLevel,
+            await this.#runtimes.effortsFor(first.runtime, first.model),
+          );
+    const options = this.#options(
+      runtime,
+      installation,
+      first,
+      agent,
+      name,
+      askEffort,
+    );
+    let record = first;
+    let session: Session;
+    try {
+      session = await this.#startSession(
+        runtime,
+        installation,
+        options,
+        askEffort,
+        record,
+      );
+    } catch (error) {
+      if (record.nativeId === null || !isUnlistedResume(error))
+        throw unavailable(record, error);
+      this.#warn(
+        `[sessions] ${record.runtime} no longer has session ${record.nativeId}; the conversation starts a new one`,
+      );
+      record = this.#replace(record);
+      const afresh = this.#options(
+        runtime,
+        installation,
+        record,
+        agent,
+        name,
+        askEffort,
+      );
+      session = await this.#startSession(
+        runtime,
+        installation,
+        afresh,
+        askEffort,
+        record,
+      );
+    }
+    const live = new Live({
+      record,
+      session,
+      resumed: record.nativeId !== null,
+      instructed: options.instructed,
+      warn: this.#warn,
+      onCommit: (open, rows, fold) => this.#append(open.record, rows, fold),
+      onChange: (open) => this.#changed(open.record.id),
+      onIdle: (open) => void this.#letGo(open),
+      onContext: (open, saved) => this.#saveContext(open.record, saved),
+    });
+    // What the runtime calls it is how the conversation is continued next time.
+    record.nativeId = session.id;
+    record.updatedAt = this.#now();
+    this.#store.run(
+      "UPDATE session SET native_id = ?, updated_at = ? WHERE id = ?",
+      session.id,
+      record.updatedAt,
+      record.id,
+    );
+    this.#live.set(record.id, live);
+    this.#changed(record.id);
+    return live;
+  }
+
+  /**
+   * What the runtime opens with: the directory, the model, the effort, the conversation to
+   * continue, and the agent's words as a system prompt where the runtime takes one.
+   */
+  #options(
+    runtime: Runtime,
+    installation: AvailableInstallation,
+    record: SessionRecord,
+    agent: AgentSnapshot,
+    name: string,
+    effort: string | undefined,
+  ): { build: (withEffort: boolean) => SessionOptions; instructed: boolean } {
+    const refused = refusalsOf(runtime, installation);
+    const instructions = agent.instructions.trim();
+    const instructed =
+      instructions !== "" && refused.appendSystemPrompt === undefined;
+    const label = refused.name === undefined ? sessionName(name) : undefined;
+    return {
+      instructed,
+      build: (withEffort) => ({
+        cwd: record.cwd,
+        ...(record.model === null ? {} : { model: record.model }),
+        ...(withEffort && effort !== undefined ? { effort } : {}),
+        ...(record.nativeId === null ? {} : { resume: record.nativeId }),
+        // Told on every open, continued or not: a continued conversation that is not told keeps
+        // the words only until its next compaction, and then forgets them.
+        ...(instructed ? { appendSystemPrompt: instructions } : {}),
+        ...(label === undefined ? {} : { name: label }),
+      }),
+    };
+  }
+
+  async #startSession(
+    runtime: Runtime,
+    installation: AvailableInstallation,
+    options: { build: (withEffort: boolean) => SessionOptions },
+    effort: string | undefined,
+    record: SessionRecord,
+  ): Promise<Session> {
+    try {
+      return await runtime.session(installation, options.build(true));
+    } catch (error) {
+      // The model does not take the level (its list was stale, or it said nothing): the turn runs
+      // on the model's own default rather than not at all.
+      const refusedEffort =
+        effort !== undefined &&
+        (error instanceof UnsupportedOptionError
+          ? error.option === "effort"
+          : error instanceof Error && error.message.includes(effort));
+      if (!refusedEffort) throw error;
+      this.#warn(
+        `[sessions] ${record.runtime} would not take effort ${effort}; the session opens on the model's default`,
+      );
+      return await runtime.session(installation, options.build(false));
+    }
+  }
+
+  async #installed(
+    runtime: Runtime,
+    record: SessionRecord,
+  ): Promise<AvailableInstallation> {
+    let found;
+    try {
+      found = await runtime.installation?.();
+    } catch (error) {
+      throw unavailable(record, error);
+    }
+    if (found?.kind === "available") return found;
+    throw new Unavailable(
+      found?.kind === "not_found"
+        ? `${runtime.brand.name} is not installed on this machine`
+        : found === undefined
+          ? `${runtime.brand.name} cannot be looked for on this machine`
+          : `${runtime.brand.name} cannot run here: ${found.reason}`,
+    );
+  }
+
+  /** The side of the conversation moves to a new session: the runtime's own is gone. */
+  #replace(record: SessionRecord): SessionRecord {
+    const now = this.#now();
+    const next: SessionRecord = {
+      ...record,
+      id: newId(),
+      nativeId: null,
+      retired: false,
+      createdAt: now,
+      updatedAt: now,
+      lastSeq: 0,
+      context: null,
+    };
+    this.#store.transaction(() => {
+      this.#store.run(
+        "UPDATE session SET retired = 1, updated_at = ? WHERE id = ?",
+        now,
+        record.id,
+      );
+      this.#insert(next);
+      if (record.conversationId !== null)
+        this.#store.run(
+          "UPDATE participant SET session_id = ? WHERE conversation_id = ? AND agent_id = ?",
+          next.id,
+          record.conversationId,
+          record.agentId,
+        );
+    });
+    this.#hide(record.id);
+    this.#show(next);
+    return next;
+  }
+
+  async #letGo(live: Live): Promise<void> {
+    if (!this.#live.delete(live.record.id)) return;
+    const letting = live
+      .release()
+      .catch((error: unknown) =>
+        this.#warn(
+          `[sessions] letting a runtime go failed: ${messageOf(error)}`,
+        ),
+      )
+      .finally(() => this.#lettingGo.delete(live.record.id));
+    this.#lettingGo.set(live.record.id, letting);
+    this.#changed(live.record.id);
+    await letting;
+  }
+
+  /* ---------------------------------------------------------------- the store */
+
+  #insert(record: SessionRecord): void {
+    this.#store.run(
+      "INSERT INTO session (id, agent_id, conversation_id, runtime, native_id, cwd, model, retired, created_at, updated_at, last_seq, context_used, context_window, context_observed_at, context_model, context_compacted_at, context_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      record.id,
+      record.agentId,
+      record.conversationId,
+      record.runtime,
+      record.nativeId,
+      record.cwd,
+      record.model,
+      record.retired ? 1 : 0,
+      record.createdAt,
+      record.updatedAt,
+      record.lastSeq,
+      ...contextOf(record.context),
+    );
+  }
+
+  /** Write what a turn committed, in order; usage rides with each assistant message that reported it. */
+  #append(
+    record: SessionRecord,
+    rows: readonly AgentMessage[],
+    fold: Fold,
+  ): void {
+    const now = this.#now();
+    this.#store.transaction(() => {
+      let seq = record.lastSeq;
+      for (const row of rows) {
+        this.#store.run(
+          "INSERT INTO session_entry (session_id, seq, entry_id, message, created_at) VALUES (?, ?, ?, ?, ?)",
+          record.id,
+          ++seq,
+          newId(),
+          JSON.stringify(row),
+          row.timestamp,
+        );
+        if (row.role === "assistant") this.#noteUsage(record, row, fold, now);
+      }
+      this.#store.run(
+        "UPDATE session SET last_seq = ?, updated_at = ? WHERE id = ?",
+        seq,
+        now,
+        record.id,
+      );
+      record.lastSeq = seq;
+      record.updatedAt = now;
+    });
+  }
+
+  #noteUsage(
+    record: SessionRecord,
+    message: Extract<AgentMessage, { role: "assistant" }>,
+    fold: Fold,
+    at: number,
+  ): void {
+    if (message.model !== "" && record.model !== message.model) {
+      // The model in effect, as the runtime said it: the default when none was asked for.
+      record.model = message.model;
+      this.#store.run(
+        "UPDATE session SET model = ? WHERE id = ?",
+        message.model,
+        record.id,
+      );
+    }
+    // A runtime that reported no total said nothing: that is no row, never a zero.
+    if (!fold.reported(message)) return;
+    const usage = message.usage;
+    this.#store.run(
+      "INSERT INTO usage (at, session_id, agent_id, conversation_id, provider, model, input, output, cache_read, cache_write, reasoning, total, cache_reported, cost, status, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
+      at,
+      record.id,
+      record.agentId,
+      record.conversationId,
+      record.runtime,
+      message.model,
+      usage.input,
+      usage.output,
+      usage.cacheRead,
+      usage.cacheWrite,
+      usage.reasoning ?? null,
+      usage.totalTokens,
+      fold.reportedCache(message) ? 1 : 0,
+      message.stopReason === "error"
+        ? "error"
+        : message.stopReason === "aborted"
+          ? "aborted"
+          : "ok",
+      message.errorMessage ?? null,
+    );
+  }
+
+  #rows(
+    sessionId: string,
+    beforeSeq: number | undefined,
+    limit: number,
+  ): Row[] {
+    return beforeSeq === undefined
+      ? this.#store.all<Row>(
+          "SELECT seq, entry_id, message FROM session_entry WHERE session_id = ? ORDER BY seq DESC LIMIT ?",
+          sessionId,
+          limit,
+        )
+      : this.#store.all<Row>(
+          "SELECT seq, entry_id, message FROM session_entry WHERE session_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?",
+          sessionId,
+          beforeSeq,
+          limit,
+        );
+  }
+
+  #show(record: SessionRecord): void {
+    if (this.#shown.has(record.id)) return;
+    // The row is read again each time: what a run changed (the model the runtime named, the
+    // reading it kept) is in the row, not in the record this target was shown with.
+    const now = (): SessionRecord => this.get(record.id) ?? record;
+    this.#shown.set(
+      record.id,
+      publish(this.#wire, `sessions.${record.id}`, {
+        core: () => this.core(now()),
+        transcript: () => this.transcript(now()),
+        usage: () => this.usage(now()),
+        model: () => this.model(now()),
+        context: () => this.context(now()),
+        spend: () => this.spend(now()),
+        // How fast the model writes, while a runtime session is open to be asked.
+        rate: () => this.#live.get(record.id)?.rate() ?? null,
+      }),
+    );
+  }
+
+  #hide(sessionId: string): void {
+    this.#shown.get(sessionId)?.();
+    this.#shown.delete(sessionId);
+  }
+
+  #changed(sessionId: string): void {
+    this.#wire.push(`sessions.${sessionId}`);
+  }
+}
+
+/**
+ * The agent's standing instructions, for a runtime that takes no system prompt: said once, at the
+ * start of the conversation, where the runtime's own history keeps them.
+ */
+function withInstructions(text: string, agent: AgentSnapshot): string {
+  const instructions = agent.instructions.trim();
+  return instructions === ""
+    ? text
+    : `[instructions: hold for this whole conversation]\n${instructions}\n[/instructions]\n\n${text}`;
+}
+
+function unavailable(record: SessionRecord, error: unknown): Unavailable {
+  return new Unavailable(
+    `${record.runtime} could not open the session: ${messageOf(error)}`,
+    {
+      cause: error,
+    },
+  );
+}

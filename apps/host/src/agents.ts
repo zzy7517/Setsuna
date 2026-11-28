@@ -1,0 +1,426 @@
+/*
+ * Agents: a configuration, never a container. An agent is a name, standing instructions, and what
+ * answers for it (a runtime and, unless the runtime's default, a model); it owns no sessions and no
+ * conversations. What answers for it is always a runtime reached through oar: Claude Code, Codex,
+ * Pi... This host has no agent loop of its own, so there is no `eta` runtime here.
+ *
+ * An agent also gets a directory of its own, where a chat with it alone lives (see `projects`).
+ */
+import type {
+  AgentFields,
+  AgentRuntime,
+  AgentStatus,
+  AgentView,
+  ProjectView,
+  ThinkingLevel,
+} from "@eta/client-contracts";
+import { isAgentRuntime, isThinkingLevel } from "@eta/client-contracts";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import type { MachineRecord } from "./machines";
+import type { ProjectRecord, Projects } from "./projects";
+import type { Row, Store } from "./store";
+import { newId } from "./store";
+import { Refusal } from "./wire";
+
+export interface AgentRecord {
+  id: string;
+  name: string;
+  instructions: string;
+  persona: string;
+  runtime: string;
+  /** `runtime:modelId` in the runtime's own names; null is the runtime's default. */
+  model: string | null;
+  thinkingLevel: string | null;
+  machineId: string | null;
+  systemRole: "captain" | null;
+  avatarSeed: string | null;
+  avatarSeeds: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** An agent as the run-taking modules read it: what a session opens with. */
+export type AgentSnapshot = Readonly<AgentRecord>;
+
+/** What a validated create or update asks for, every field settled. */
+export interface AgentDraft {
+  name: string;
+  instructions: string;
+  persona: string;
+  runtime: string;
+  model: string | null;
+  thinkingLevel: string | null;
+  machineId: string;
+}
+
+const COLUMNS =
+  "id, name, instructions, persona, runtime, model, thinking_level, machine_id, system_role, avatar_seed, avatar_seeds, created_at, updated_at";
+
+/** A name a list can show in one line. */
+const MAX_NAME = 80;
+
+function recordOf(row: Row): AgentRecord {
+  const seeds = JSON.parse((row.avatar_seeds as string) || "[]");
+  return {
+    id: row.id as string,
+    name: row.name as string,
+    instructions: row.instructions as string,
+    persona: row.persona as string,
+    runtime: row.runtime as string,
+    model: (row.model as string | null) ?? null,
+    thinkingLevel: (row.thinking_level as string | null) ?? null,
+    machineId: (row.machine_id as string | null) ?? null,
+    systemRole: (row.system_role as "captain" | null) ?? null,
+    avatarSeed: (row.avatar_seed as string | null) ?? null,
+    avatarSeeds: Array.isArray(seeds) ? (seeds as string[]) : [],
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at),
+  };
+}
+
+/** Whether a model is written as one of a runtime's: its id, a colon, the model's own name. */
+function isModelOf(runtime: string, model: string): boolean {
+  const cut = model.indexOf(":");
+  return (
+    cut > 0 &&
+    model.slice(0, cut) === runtime &&
+    model.slice(cut + 1).trim() !== ""
+  );
+}
+
+export class Agents {
+  readonly #store: Store;
+  readonly #projects: Projects;
+  readonly #primary: MachineRecord;
+  readonly #home: string;
+  readonly #installed: (runtime: string) => boolean;
+  readonly #now: () => number;
+
+  constructor(
+    store: Store,
+    projects: Projects,
+    deps: {
+      primary: MachineRecord;
+      /** Where the agents' own directories are made. */
+      home: string;
+      /** Whether a runtime is one this machine has (through oar). */
+      installed: (runtime: string) => boolean;
+      now?: () => number;
+    },
+  ) {
+    this.#store = store;
+    this.#projects = projects;
+    this.#primary = deps.primary;
+    this.#home = deps.home;
+    this.#installed = deps.installed;
+    this.#now = deps.now ?? Date.now;
+  }
+
+  get(id: string): AgentRecord | undefined {
+    const row = this.#store.get<Row>(
+      `SELECT ${COLUMNS} FROM agent WHERE id = ?`,
+      id,
+    );
+    return row === undefined ? undefined : recordOf(row);
+  }
+
+  /** An agent: a refusal names what was asked for. */
+  require(id: string): AgentRecord {
+    const record = this.get(id);
+    if (record === undefined)
+      throw new Refusal("unknown_agent", `no agent is ${id}`, { id });
+    return record;
+  }
+
+  list(): AgentRecord[] {
+    return this.#store
+      .all<Row>(`SELECT ${COLUMNS} FROM agent ORDER BY created_at`)
+      .map(recordOf);
+  }
+
+  /** The agents with a reply in flight, and how it stands. */
+  statuses(): Map<string, AgentStatus> {
+    const statuses = new Map<string, AgentStatus>();
+    for (const row of this.#store.all<Row>(
+      "SELECT agent_id, status FROM message WHERE agent_id IS NOT NULL AND status IN ('queued', 'working', 'waiting_for_input', 'stopping')",
+    )) {
+      const agentId = row.agent_id as string;
+      const status: AgentStatus =
+        row.status === "waiting_for_input" ? "waiting_for_input" : "working";
+      if (statuses.get(agentId) !== "waiting_for_input")
+        statuses.set(agentId, status);
+    }
+    return statuses;
+  }
+
+  homeProject(agentId: string): ProjectRecord | undefined {
+    return this.#projects.homeOf(agentId);
+  }
+
+  view(record: AgentRecord, status: AgentStatus = "idle"): AgentView {
+    const home = this.#projects.homeOf(record.id);
+    const homePath = home?.path ?? join(this.#home, record.id);
+    return {
+      id: record.id,
+      name: record.name,
+      instructions: record.instructions,
+      persona: record.persona,
+      runtime: record.runtime as AgentRuntime,
+      model: record.model,
+      thinkingLevel: record.thinkingLevel as ThinkingLevel | null,
+      machineId: record.machineId,
+      // This host has no plugins: an agent runs the runtime's own tools.
+      plugins: [],
+      skippedPlugins: [],
+      systemRole: record.systemRole,
+      avatarSeed: record.avatarSeed,
+      avatarSeeds: record.avatarSeeds,
+      home: homePath,
+      homeProjectId: home?.id ?? "",
+      status,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+    };
+  }
+
+  projectView(agentId: string): ProjectView | undefined {
+    const home = this.#projects.homeOf(agentId);
+    return home === undefined ? undefined : this.#projects.view(home);
+  }
+
+  /** Make an agent, its own directory, and the project that directory is. */
+  create(fields: AgentFields): AgentView {
+    const draft = this.#draft(fields, undefined);
+    const id = newId();
+    const now = this.#now();
+    const home = join(this.#home, id);
+    const record: AgentRecord = {
+      id,
+      name: draft.name,
+      instructions: draft.instructions,
+      persona: draft.persona,
+      runtime: draft.runtime,
+      model: draft.model,
+      thinkingLevel: draft.thinkingLevel,
+      machineId: draft.machineId,
+      systemRole: null,
+      avatarSeed: null,
+      avatarSeeds: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.#store.transaction(() => {
+      mkdirSync(home, { recursive: true });
+      this.#insert(record);
+      // The home project is named for the agent: a chat with it alone is a conversation there,
+      // and so takes the agent's name.
+      this.#projects.home({
+        agentId: id,
+        path: home,
+        name: draft.name,
+        machineId: draft.machineId,
+      });
+    });
+    return this.view(record);
+  }
+
+  /** Change an agent: `avatarSeed` goes to the front of the seeds it wore. */
+  update(
+    agentId: string,
+    fields: Partial<AgentFields>,
+    avatarSeed?: string,
+  ): AgentView {
+    const current = this.require(agentId);
+    const draft = this.#draft(fields, current);
+    const seeds =
+      avatarSeed === undefined
+        ? current.avatarSeeds
+        : [
+            avatarSeed,
+            ...current.avatarSeeds.filter((seed) => seed !== avatarSeed),
+          ].slice(0, 8);
+    this.#store.run(
+      "UPDATE agent SET name = ?, instructions = ?, persona = ?, runtime = ?, model = ?, thinking_level = ?, machine_id = ?, avatar_seed = ?, avatar_seeds = ?, updated_at = ? WHERE id = ?",
+      draft.name,
+      draft.instructions,
+      draft.persona,
+      draft.runtime,
+      draft.model,
+      draft.thinkingLevel,
+      draft.machineId,
+      avatarSeed ?? current.avatarSeed,
+      JSON.stringify(seeds),
+      this.#now(),
+      agentId,
+    );
+    // Its own directory is named for it in the list of projects.
+    const home = this.#projects.homeOf(agentId);
+    if (home !== undefined && home.name !== draft.name)
+      this.#store.run(
+        "UPDATE project SET name = ?, updated_at = ? WHERE id = ?",
+        draft.name,
+        this.#now(),
+        home.id,
+      );
+    return this.view(this.require(agentId), this.#statusOf(agentId));
+  }
+
+  /**
+   * Take an agent away. It stops being any conversation's steward, a chat it was alone in is put
+   * away, and its directory stays on disk (as a project of its own, with those chats).
+   */
+  delete(agentId: string): void {
+    this.require(agentId);
+    const status = this.#statusOf(agentId);
+    if (status !== "idle")
+      throw new Refusal(
+        "busy",
+        "the agent is answering; stop its replies first",
+        {
+          agentId,
+          status,
+        },
+      );
+    this.#store.transaction(() => {
+      const now = this.#now();
+      this.#store.run(
+        "UPDATE conversation SET steward_id = NULL, updated_at = ? WHERE steward_id = ?",
+        now,
+        agentId,
+      );
+      this.#store.run(
+        `UPDATE conversation SET archived = 1, updated_at = ?
+         WHERE archived = 0
+           AND EXISTS (SELECT 1 FROM participant WHERE conversation_id = conversation.id AND agent_id = ?)
+           AND (SELECT COUNT(*) FROM participant WHERE conversation_id = conversation.id) = 1`,
+        now,
+        agentId,
+      );
+      this.#store.run("DELETE FROM agent WHERE id = ?", agentId);
+    });
+  }
+
+  #statusOf(agentId: string): AgentStatus {
+    return this.statuses().get(agentId) ?? "idle";
+  }
+
+  /**
+   * What a create or update asks for, with what cannot be had refused: a runtime this host does
+   * not run, a model that is another runtime's, a machine that is not this one.
+   */
+  #draft(
+    fields: Partial<AgentFields>,
+    current: AgentRecord | undefined,
+  ): AgentDraft {
+    const had = <T>(value: T | undefined, fallback: T): T =>
+      value === undefined ? fallback : value;
+    const name = had(fields.name, current?.name ?? "").trim();
+    if (name === "")
+      throw new Refusal("name_required", "an agent needs a name");
+    if (name.length > MAX_NAME)
+      throw new Refusal(
+        "name_long",
+        `a name is at most ${MAX_NAME} characters`,
+      );
+    // Names are how members address each other in a conversation (`@name`), so two agents do not
+    // share one, whatever the case.
+    const taken = this.#store.get<Row>(
+      "SELECT id FROM agent WHERE lower(name) = lower(?) AND id <> ?",
+      name,
+      current?.id ?? "",
+    );
+    if (taken !== undefined)
+      throw new Refusal(
+        "name_taken",
+        `another agent is already called ${name}`,
+        { name },
+      );
+    const instructions = had(fields.instructions, current?.instructions ?? "");
+    if (had(fields.persona, current?.persona ?? "") !== "")
+      throw new Refusal(
+        "no_persona",
+        "an agent on an external runtime wears no persona card; give it instructions",
+      );
+    const plugins = had(fields.plugins, []);
+    if (plugins.length > 0)
+      throw new Refusal(
+        "no_plugins",
+        "this host has no plugins; an agent runs its runtime's tools",
+        {
+          plugins: plugins.length,
+        },
+      );
+    const runtime = had(fields.runtime, current?.runtime ?? "");
+    if (runtime === "eta")
+      throw new Refusal(
+        "no_loop",
+        "this host has no agent loop of its own: choose a runtime such as Claude Code or Codex",
+      );
+    if (!isAgentRuntime(runtime) || !this.#installed(runtime))
+      throw new Refusal(
+        "unknown_runtime",
+        `this machine has no runtime ${runtime}`,
+        { runtime },
+      );
+    const asked = had(fields.model, current?.model ?? null);
+    // An empty string clears it too, as a form that was emptied sends.
+    const model = asked === null || asked === "" ? null : asked;
+    if (model !== null && !isModelOf(runtime, model))
+      throw new Refusal(
+        "model_mismatch",
+        "a model is written `runtime:modelId`, in that runtime's own names",
+        { runtime },
+      );
+    const thinkingLevel = had(
+      fields.thinkingLevel,
+      current?.thinkingLevel ?? null,
+    );
+    if (thinkingLevel !== null && !isThinkingLevel(thinkingLevel))
+      throw new Refusal(
+        "unknown_level",
+        `${thinkingLevel} is not a thinking level`,
+        {
+          level: thinkingLevel,
+        },
+      );
+    // A runtime runs on the machine it was found on: this one, the primary.
+    const machineId =
+      had(fields.machineId, current?.machineId ?? this.#primary.id) ??
+      this.#primary.id;
+    if (machineId !== this.#primary.id)
+      throw new Refusal(
+        "unknown_machine",
+        "runtimes run on this machine alone",
+        { machineId },
+      );
+    return {
+      name,
+      instructions,
+      persona: "",
+      runtime,
+      model,
+      thinkingLevel,
+      machineId,
+    };
+  }
+
+  #insert(record: AgentRecord): void {
+    this.#store.run(
+      "INSERT INTO agent (id, name, instructions, persona, runtime, model, thinking_level, machine_id, system_role, avatar_seed, avatar_seeds, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      record.id,
+      record.name,
+      record.instructions,
+      record.persona,
+      record.runtime,
+      record.model,
+      record.thinkingLevel,
+      record.machineId,
+      record.systemRole,
+      record.avatarSeed,
+      JSON.stringify(record.avatarSeeds),
+      record.createdAt,
+      record.updatedAt,
+    );
+  }
+}

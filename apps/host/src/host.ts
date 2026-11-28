@@ -1,0 +1,210 @@
+/*
+ * The host: one process, one data directory, one port.
+ *
+ * What it has, in the order it is made:
+ *
+ * - **who may reach it** (`access.ts`): the origin check, and the token gate;
+ * - **what it keeps** (`db.ts`, `migrations/`): one SQLite file, brought up to date;
+ * - **the machine** (`machines.ts`): this one, the primary;
+ * - **the wire** (`pipe/`): what a client can ask for and watch, and how it is sent;
+ * - **the product** (`product.ts`): agents, projects, conversations, sessions and places on
+ *   that wire, with the engine that runs replies on runtimes reached through oar.
+ *
+ * Then the port is opened. Before it is, nothing is reachable: a client never sees a host that is
+ * half made.
+ */
+import { mkdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import process from "node:process";
+import { fileURLToPath } from "node:url";
+import type { Runtime } from "@botiverse/oar";
+import { createAccess } from "./access";
+import { Agents } from "./agents";
+import { applyMigrations, type DB, loadMigrations, openDatabase } from "./db";
+import { createSite } from "./http";
+import { Machines } from "./machines";
+import { createWire } from "./pipe/wire-service";
+import { type PipeServer, servePipe } from "./pipe/serve";
+import { type Product, registerProduct } from "./product";
+import { Projects } from "./projects";
+import { Runtimes } from "./runtimes";
+import { Sessions } from "./sessions";
+import { Store } from "./store";
+
+export const VERSION = "0.1.0";
+
+/** The port the host listens on when none is given (eta's clients look for `8787`). */
+export const DEFAULT_PORT = 8788;
+
+export interface HostOptions {
+  /** Everything the host keeps is in this directory. */
+  dataDir: string;
+  /** A built web client to serve at `/`; `undefined` serves nothing but `/up` and `/version`. */
+  webDir?: string | undefined;
+  /** The interface to listen on. Loopback by default: the pipe runs commands and reads files. */
+  hostname?: string | undefined;
+  /** `0` takes any free one. */
+  port?: number | undefined;
+  /** Giving a token file turns the token gate on (it is on anyway beyond loopback). */
+  tokenFile?: string | undefined;
+  /** Other origins that may open the socket (the dev page's). */
+  allowOrigins?: readonly string[] | undefined;
+  warn?: ((message: string) => void) | undefined;
+  /** The git program clones run; a test hands in a scripted one. */
+  git?: string | undefined;
+  /** A test hands in its own runtimes (a scripted one); by default it is oar's registry. */
+  runtimes?:
+    | { get(id: string): Runtime | undefined; list(): readonly Runtime[] }
+    | undefined;
+}
+
+export interface Host {
+  readonly port: number;
+  /** Where a browser on this machine opens it. */
+  readonly url: string;
+  readonly dataDir: string;
+  /** The token the gate wants, when there is a gate. */
+  readonly token: string | undefined;
+  readonly tokenFile: string | undefined;
+  readonly store: Store;
+  readonly product: Product;
+  /** How many clients are connected. */
+  clients(): number;
+  /** Stop every reply, let the runtimes go, close the port, and close the database. */
+  stop(): Promise<void>;
+}
+
+/** Where a host that was not told otherwise keeps everything. */
+export const defaultDataDir = (): string => join(homedir(), ".setsuna");
+
+export async function startHost(options: HostOptions): Promise<Host> {
+  const warn =
+    options.warn ??
+    ((message: string) =>
+      console.error(`${new Date().toISOString()} ${message}`));
+  const hostname = options.hostname ?? "127.0.0.1";
+  // What the pipe has to say. It is eta's, and says so: here it is this host's own. And a client
+  // may follow a target this host does not have (a client lifted from eta follows Captain's, the
+  // tasks' and the providers' before it knows): it is answered that the target is missing, which
+  // is how it learns what not to draw. Not a fault, so not a line in the log.
+  const pipeWarn = (message: string): void => {
+    if (message.includes("subscribe to a target with no state")) return;
+    warn(message.replace("[eta-server]", "[pipe]"));
+  };
+
+  // What it keeps. The directory is the user's alone: it holds the token too.
+  const dataDir = resolve(options.dataDir);
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const agentsHome = join(dataDir, "agents");
+  mkdirSync(agentsHome, { recursive: true });
+  const access = createAccess({
+    hostname,
+    dataDir,
+    ...(options.tokenFile === undefined
+      ? {}
+      : { tokenFile: options.tokenFile }),
+    ...(options.allowOrigins === undefined
+      ? {}
+      : { allowOrigins: options.allowOrigins }),
+  });
+
+  let db: DB;
+  try {
+    db = openDatabase(join(dataDir, "setsuna.sqlite"));
+  } catch (error) {
+    throw new Error(
+      `${join(dataDir, "setsuna.sqlite")} cannot be opened: is another Setsuna host using it? (${error instanceof Error ? error.message : String(error)})`,
+      { cause: error },
+    );
+  }
+  applyMigrations(
+    db,
+    loadMigrations(fileURLToPath(new URL("./migrations/", import.meta.url))),
+  );
+  const store = new Store(db);
+
+  // The machine, and what a client can reach it through.
+  const machines = new Machines(store);
+  const primary = machines.seed();
+  const wire = createWire({ warn: pipeWarn });
+
+  // The product.
+  const runtimes = new Runtimes(options.runtimes, { warn });
+  const projects = new Projects(store);
+  const agents = new Agents(store, projects, {
+    primary,
+    home: agentsHome,
+    installed: (runtime) => runtimes.has(runtime),
+  });
+  const sessions = new Sessions(store, {
+    wire,
+    runtimes,
+    agentOf: (agentId) => agents.get(agentId),
+    warn,
+  });
+  const product = registerProduct({
+    store,
+    wire,
+    agents,
+    projects,
+    sessions,
+    runtimes,
+    primary,
+    primaryView: machines.view(primary),
+    warn,
+    home: homedir(),
+    os: process.platform,
+    ...(options.git === undefined ? {} : { git: options.git }),
+  });
+  // Replies a process that went away left in flight are ended, as interrupted.
+  product.recover();
+
+  // The port.
+  const site = createSite({
+    ...(options.webDir === undefined ? {} : { dir: options.webDir }),
+    version: VERSION,
+  });
+  let pipe: PipeServer;
+  try {
+    pipe = await servePipe(
+      { wire, mounted: () => [], warn: pipeWarn },
+      {
+        port: options.port ?? DEFAULT_PORT,
+        hostname,
+        authorize: access.authorize,
+        allowOrigin: access.allowedOrigin,
+        fetch: site,
+      },
+    );
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+  // A browser on this machine reaches a wildcard bind through loopback.
+  const shown =
+    hostname === "0.0.0.0" || hostname === "::" ? "127.0.0.1" : hostname;
+  const url = `http://${shown.includes(":") ? `[${shown}]` : shown}:${pipe.port}`;
+
+  return {
+    port: pipe.port,
+    url,
+    dataDir,
+    token: access.token,
+    tokenFile: access.tokenFile,
+    store,
+    product,
+    clients: () => pipe.clients,
+    async stop(): Promise<void> {
+      // Replies first, so each keeps what it said; then the port, so nobody is left waiting on it.
+      await product.engine
+        .shutdown()
+        .catch((error: unknown) => warn(`[host] ${String(error)}`));
+      product.places.cancelAll();
+      await pipe.stop();
+      product.dispose();
+      wire.dispose();
+      db.close();
+    },
+  };
+}
