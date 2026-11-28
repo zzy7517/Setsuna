@@ -1,0 +1,58 @@
+import { useHost } from "./host";
+
+/**
+ * What this host has, as it says itself.
+ *
+ * A host names what can be asked of it (`hello.ops`) and what can be watched (its targets). What
+ * it names nothing of, it does not have: a host without Captain, a task board, routines or plugins
+ * leaves the places these fill out of the app (the sidebar's rows, a panel's tabs, Settings'
+ * sections), as it already leaves out what has no call. Until a host has said hello nothing is
+ * known, so nothing is left out: the workspace is drawn once it has.
+ */
+export interface Features {
+  captain: () => boolean;
+  tasks: () => boolean;
+  /** Questions and approvals waiting for the user (the inbox, Captain's proposals, tasks'). */
+  pending: () => boolean;
+  artifacts: () => boolean;
+  routines: () => boolean;
+  plugins: () => boolean;
+  /** Model providers of the host's own (`providers`, `llm`): eta's built-in runtime has them; a host of external runtimes has none. */
+  models: () => boolean;
+  mcp: () => boolean;
+  externalAgents: () => boolean;
+  /** The host can be upgraded from the app (`upgrade.*`). */
+  upgrade: () => boolean;
+  /** A message can carry files (`conversations.attach`). */
+  attachments: () => boolean;
+}
+
+export function useFeatures(): Features {
+  const host = useHost();
+  const has = (...targets: string[]): boolean => {
+    const state = host.state();
+    return targets.some(
+      (target) =>
+        state.targets[target] !== undefined ||
+        state.ops.some((op) => op.startsWith(`${target}.`)),
+    );
+  };
+  const served =
+    (...targets: string[]) =>
+    (): boolean =>
+      !host.everConnected() || has(...targets);
+  return {
+    captain: served("captain"),
+    tasks: served("tasks"),
+    pending: served("inbox", "captain", "tasks"),
+    artifacts: served("artifacts", "tasks"),
+    routines: served("routines"),
+    plugins: served("plugins", "skills"),
+    models: served("providers", "llm"),
+    mcp: served("mcp"),
+    externalAgents: served("acp"),
+    upgrade: served("upgrade"),
+    attachments: () =>
+      !host.everConnected() || host.can("conversations.attach"),
+  };
+}

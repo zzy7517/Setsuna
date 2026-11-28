@@ -1,0 +1,26 @@
+{
+  "name": "@setsuna/client",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "node ../../scripts/nsh.mjs run App.tsx --target web --port 3000",
+    "dev:native": "node ../../scripts/nsh.mjs run App.tsx",
+    "package:web": "node ../../scripts/nsh.mjs package App.tsx --target web --out dist",
+    "package": "node ../../scripts/nsh.mjs package App.tsx",
+    "serve:web": "node ../../scripts/nsh.mjs package App.tsx --target web --out dist --run --port 3000",
+    "client:check": "node ../../scripts/nsh.mjs check",
+    "client:test": "node ../../scripts/nsh.mjs test",
+    "typecheck": "node ../../scripts/nsh.mjs check",
+    "test": "node ../../scripts/nsh.mjs test"
+  },
+  "dependencies": {
+    "@botiverse/oar": "0.136.0",
+    "@eta/client-contracts": "*",
+    "blobatar": "2.7.0",
+    "es-module-lexer": "2.3.2",
+    "html2canvas-pro": "2.6.4",
+    "jsqr": "^1.4.0",
+    "qrcode-generator": "^2.0.4"
+  },
+  "description": "The Setsuna client: one nsh (TSX) app for web, desktop and phone."
+}

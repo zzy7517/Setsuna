@@ -1,0 +1,16 @@
+<svg width="2000" height="2000" viewBox="0 0 2000 2000" xmlns="http://www.w3.org/2000/svg">
+  <!--
+    Setsuna's mark: a ring with an opening, and a point in the opening. A moment (setsuna) is a
+    point on a circle that does not close.
+
+    This is the icon as the web, Windows, Linux and Android draw it: the plate's corners rounded,
+    the rest transparent. iOS masks a full square itself and takes no alpha channel, so
+    `scripts/client-assets.mjs` squares the plate off for it.
+  -->
+  <rect width="2000" height="2000" rx="440" fill="#16181D"/>
+  <!-- The ring: 3267 around (2π·520), 2380 drawn and 887 open, clockwise from three o'clock; the
+       round ends reach 75 into the opening, which leaves it centred at (1341, 608), where the
+       point sits. -->
+  <circle cx="1000" cy="1000" r="520" fill="none" stroke="#FCFCFC" stroke-width="150" stroke-linecap="round" stroke-dasharray="2380 887"/>
+  <circle cx="1341" cy="608" r="125" fill="#12A594"/>
+</svg>
