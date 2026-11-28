@@ -1,0 +1,36 @@
+{
+  "name": "setsuna",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "24.22.3",
+      "onFail": "download"
+    }
+  },
+  "scripts": {
+    "dev": "pnpm --filter @setsuna/host dev",
+    "dev:client": "pnpm --filter @setsuna/client dev",
+    "build:web": "pnpm --filter @setsuna/client package:web",
+    "start": "pnpm --filter @setsuna/host start",
+    "typecheck:host": "pnpm --filter @setsuna/host typecheck",
+    "typecheck:client": "pnpm --filter @setsuna/client client:check",
+    "check": "pnpm typecheck:host && pnpm typecheck:client",
+    "test": "vitest run",
+    "test:client": "pnpm --filter @setsuna/client test",
+    "format": "dprint fmt",
+    "format:check": "dprint check"
+  },
+  "devDependencies": {
+    "@resvg/resvg-wasm": "^2.6.2",
+    "@types/node": "^24.10.0",
+    "dprint": "^0.60.1",
+    "typescript": "5.9.3",
+    "vitest": "4.1.9"
+  }
+}
