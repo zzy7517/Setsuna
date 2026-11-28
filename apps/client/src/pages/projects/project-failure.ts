@@ -1,3 +1,4 @@
+import { MAX_PROJECT_DESCRIPTION } from "@eta/client-contracts";
 import { WireError } from "@eta/client-contracts/wire";
 import { uiText } from "../../i18n";
 import { problemText } from "../../services/problem-text";
@@ -19,6 +20,9 @@ export function projectFailure(problem: unknown): ProjectFailure {
   const code = refused?.code;
   const params = refused?.params ?? {};
   const name = typeof params.name === "string" ? params.name : "";
+  /** How long a description may be, as the host says; its known limit when it does not. */
+  const max =
+    typeof params.max === "number" ? params.max : MAX_PROJECT_DESCRIPTION;
   const detail = typeof params.detail === "string" ? params.detail : undefined;
   const withDetail = (text: string): ProjectFailure =>
     detail === undefined ? { text } : { text, detail };
@@ -40,7 +44,7 @@ export function projectFailure(problem: unknown): ProjectFailure {
     case "target_inaccessible":
       return withDetail(uiText("projectTargetUnreadable"));
     case "description_too_long":
-      return { text: uiText("projectDescriptionTooLong") };
+      return { text: uiText("projectDescriptionTooLong", { max }) };
     case "no_git":
     case "not_found":
     case "not_directory":

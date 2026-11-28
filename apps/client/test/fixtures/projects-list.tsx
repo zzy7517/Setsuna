@@ -102,6 +102,7 @@ function Fixture() {
           onOpenTask={() => {}}
           onRelatedTask={() => {}}
           onCloseTask={() => {}}
+          onLeaveTasks={() => {}}
           onCreateTask={created.set}
         />
       </View>

@@ -51,8 +51,8 @@ project, in a session of its own on a runtime oar starts.
 ### Copied without a change
 
 - `packages/client-contracts` ← eta's `packages/client-contracts`: byte for byte, tests included,
-  but for two files that have fields of Setsuna's own (`src/product.ts`, `src/tasks.ts`; see “The
-  projects” under the host below).
+  but for three files: two with fields of Setsuna's own (`src/product.ts`, `src/tasks.ts`) and
+  `src/places/github.ts`, which takes no remote helper (see “The projects” under the host below).
 - `packages/client-wire-proto` ← `packages/client-wire-proto`: byte for byte.
 - `packages/places` ← `packages/eta-places`: byte for byte; only the directory is renamed.
 - `dprint.json` ← `dprint.json`: so the client keeps eta's formatting.
@@ -139,7 +139,8 @@ and `src/components/{icons.ts,empty-art.ts}` (the Projects entry, before Tasks, 
 that registers `projects.add`); `src/services/features.ts`; `src/app/workspace.tsx` (the page, and
 a task made from it); `src/pages/tasks/{tasks.tsx,new-task.tsx,task-workspace.tsx}` (the board
 with one project's tasks alone, the Project filter on the Tasks page, and a new task that belongs
-to a project and is not asked for a conversation); `src/i18n/{index.ts,messages/index.ts}`.
+to a project and is not asked for a conversation); `src/i18n/{index.ts,messages/index.ts}` and
+`src/i18n/messages/tasks.ts` (the empty board's sentence, above).
 
 **Not changed, on purpose.** Each is a wire format or a stored key, and renaming one is a
 migration, not a find and replace:
@@ -184,7 +185,8 @@ file's header says what it took.
 - `src/sessions/failure.ts` ← in its turn, `describeFailure` of
   `packages/eta-core/src/kernel/failure.ts`.
 - `src/runtimes.ts` (`effortFor`) ← `packages/eta-runtime-oar/src/models.ts`.
-- `src/places.ts` ← on `@eta/places` (eta's package, whole).
+- `src/places.ts` ← on `@eta/places` (eta's package, whole). Changed: `clone` refuses a `name`
+  that is not one folder's own (a slash or `..` in it), as orca's does; eta took any.
 - `src/machines.ts`, `src/product.ts` ← eta's views (`MachineView`, the product's op names), so a
   client lifted from eta needs no change to call them.
 - `src/http.ts` (a built web client on the port) was written for Setsuna.
@@ -287,12 +289,20 @@ the questions an executor may ask the user, the steps block, usage by run, and a
 header says which.
 
 - `src/git.ts` (new): what a directory is, asked of git in a child process — orca's probing of a
-  repository, and the `git init` and empty first commit of its `repos:create`.
-- `src/projects.ts`: the four passes that find a project already added (orca's `addLocalRepoFromPath`),
-  the tasks' count and the last change of a project, and a description of up to 10,000 characters.
+  repository with its reading of the markers ported (see orca below), and the `git init` and empty
+  first commit of its `repos:create`. `runGit` runs git in an environment of its own, as a process
+  group that is stopped whole when its time runs out; `pathKeys` is a path as typed and as its
+  links resolve.
+- `src/projects.ts`: the four passes that find a project already added (orca's `addLocalRepoFromPath`;
+  the first two and the race check compare normalized keys, the fourth asks git on the spot of a
+  main checkout it never asked), the tasks' count and the last change of a project, and a
+  description of up to 10,000 characters (`MAX_PROJECT_DESCRIPTION`).
 - `src/product.ts`: the ops `projects.add`, `projects.createFresh` and `projects.update`'s
   `description`; `projects.create` (a conversation's directory, eta's op) records whether it is a
-  repository, without merging it to the repository's root as `projects.add` does.
+  repository, without merging it to the repository's root as `projects.add` does. `createFresh`'s
+  name is one folder's own (`folderNameOk`, in `places.ts`: the places' own rule, and no control
+  character, and not `.git`), and a target that is a project already, however its parent is
+  spelled, is the project.
 - `src/migrations/0004-projects.sql`: `project.git` (NULL until git was asked), `project.description`,
   and an index of a task's project.
 - `src/tasks/{board.ts,index.ts}`: a task's `projectId` when it is made from a project's page, and
@@ -304,6 +314,9 @@ header says which.
 - `packages/client-contracts/src/{product,tasks}.ts`: the fields above on `ProjectView`
   (`git`, `description`, `tasks`, `lastActivityAt`), `ProjectActions`, and `projectId` on a board
   task and on `tasks.create`.
+- `packages/client-contracts/src/places/github.ts`: `isCloneable` takes a remote by what git
+  reaches itself (`https`, `http`, `ssh`, `git`, `file`) and no remote helper (`ext::…`, `fd::…`),
+  which git runs a program for; eta took any protocol git-url-parse read.
 
 ### Ported to Node
 
@@ -341,38 +354,76 @@ text is kept whole in `scripts/vendor/orca-LICENSE`:
 > DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-Nothing of orca is vendored. What Setsuna took are **rules**, rewritten in TypeScript in
-`apps/host/src/git.ts`, `apps/host/src/projects.ts` and the projects ops of
-`apps/host/src/product.ts`; each header names the orca file it follows.
+Nothing of orca is vendored. Two kinds are taken from it, in `apps/host/src/git.ts`,
+`apps/host/src/projects.ts` and the projects ops of `apps/host/src/product.ts`; each header names
+the orca file it follows.
+
+**Ported, function for function**, in TypeScript and async where orca is sync: the reading of a
+repository's markers when git cannot say, in `apps/host/src/git.ts`, from
+`src/main/git/repositories/discovery/repo-git-marker-scan.ts` (all paths under `src/main/` and
+`src/shared/`):
+
+| here                   | orca                                                                                                                                      |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `markerRoot`           | `scanGitMarkerSync`                                                                                                                       |
+| `markerAbove`          | `scanGitMarkerAncestorsSync`                                                                                                              |
+| `insideDotGit`         | `isInsideDotGitMarker`                                                                                                                    |
+| `sameEntry`            | `pathsReferToSameEntry`                                                                                                                   |
+| `worktreeMarker`       | `scanWorktreeMarkerSync`                                                                                                                  |
+| `gitDirectoryNamed`    | `parseGitdirFile`, with the two helpers it calls (`shared/git/metadata/gitdir-marker-payload.ts`, `git-metadata-path.ts`) written into it |
+| `isGitDirectory`       | `hasValidGitDirectorySync`                                                                                                                |
+| `isCommonGitDirectory` | `hasValidCommonGitDirectorySync`                                                                                                          |
+| `isBareRepository`     | `hasValidBareRepoMarkerSync`                                                                                                              |
+| `configValue`          | `normalizeGitConfigValue`                                                                                                                 |
+
+The regular expressions and the list of git's false values are the same. Left out: the WSL paths
+`resolveGitMetadataPath` translates for a Windows reader.
+
+**Rules, rewritten:**
 
 - The probing of a directory (`repo-detection.ts`: `inspectGitRepoForRegistration`, `probeGitRepo`,
-  `mainRepoPathFromProbe`, and the marker scan of `repo-git-marker-scan.ts`): `git rev-parse
-  --is-inside-work-tree --is-bare-repository` is a sure answer when the pair is clean, anything
-  else is not sure and the filesystem's own markers are read instead; the root of the work tree is
-  git's `--show-toplevel`; a linked worktree is told by its git directory lying apart from the
-  common one, and is registered as the checkout it belongs to.
-- `normalizeRuntimePathForComparison`: a key to compare paths by (NFC, one separator, no trailing
-  slash, case folded on a Windows root only).
+  `mainRepoPathFromProbe`): `git rev-parse --is-inside-work-tree --is-bare-repository` is a sure
+  answer when the pair is clean, anything else is not sure and the filesystem's own markers are
+  read instead; the root of the work tree is git's `--show-toplevel`; a linked worktree is told by
+  its git directory lying apart from the common one, and its main checkout is found. What is done
+  with that is Setsuna's (`projects.add`'s fourth pass): the worktree is merged into a project
+  only when its main checkout is one already; a main checkout that is not a project leaves the
+  worktree a project of its own, as orca's `addLocalRepoFromPath` leaves it.
+- `normalizeRuntimePathForComparison` (`shared/file-access/cross-platform-path.ts`) → `compareKey`:
+  a key to compare paths by (NFC, one separator, no trailing slash, case folded on a Windows root
+  only); and `getSavedProjectPathKeys` (`repo-clone-path.ts`) → `pathKeys`, a path as typed and as
+  its links resolve, so a project is found again however its parent is spelled.
 - `addLocalRepoFromPath`: a path must exist and be a directory; four passes find a project that is
   already added (the path as typed, the work tree's root, the real path, and the main checkout of
   a linked worktree); a directory that is not a repository is a project too.
-- The git half of `repos:create`: a name that is not empty and has no slash in it, a target that
-  is empty or not there, `git init`, then an empty first commit because a worktree needs a HEAD;
-  the failure that says git has no author is told apart from any other; and on a failure only what
-  was made is removed.
+- The git half of `repos:create` (`src/main/ipc/repos/repo-creation-handlers.ts`): a name that is
+  not empty, has no slash in it and is not `.` or `..`; a target that is empty or not there;
+  `git init`, then an empty first commit because a worktree needs a HEAD; the failure that says
+  git has no author is told apart from any other; and on a failure only what was made is removed.
+- `nonInteractiveGitEnv` (`git-environment/git-process-env.ts`): git's words in English whatever
+  the machine's language, and no prompt of any kind. `ownedPosixGroup`
+  (`process-capture/exec-file-capture.ts`): a git that does not answer in time is stopped with
+  whatever it started.
 
-Changed: git runs in a child process here (`execFile`, with a time limit on each question), not
+Changed: git runs in a child process here (`runGit`, with a time limit on each question), not
 over orca's transport; what orca has for WSL paths and for a Windows host routing to another git
 is left out; and a machine whose git cannot be asked at all says so (`asked`), so “not a
-repository” is told from “nobody knows yet”. Setsuna's own: a project added again is brought back
-from the put away rather than refused, and the user's description of a project, which orca does
-not have.
+repository” is told from “nobody knows yet”. Setsuna's own, beyond orca's: a project added again is
+brought back from the put away rather than refused; the user's description of a project, which
+orca does not have; git's environment has nothing that would point it at another repository
+(`GIT_DIR`, `GIT_WORK_TREE`, …), which orca's does not strip; a name that is `.git` or has a
+control character in it is refused; and `places.clone` (eta's op) refuses a `name` that is not one
+folder's, as orca's clone does.
 
 ## multica — multica-ai/multica, design only
 
 Not vendored, and no line of its code is here: multica is under the Multica License, which is not
 Apache-2.0, so code taken from it could not be published under this repository's licence. What the
-Projects page takes from it is its design: a list with a scope (all, active, archived) and a search
-over names and paths, the one that changed last first, a progress bar and its count; and a
-project's page with the description as what the agents are told, beside its tasks. The page is
-Setsuna's own code, over eta's components and the host's own ops.
+Projects page takes from it is the look of a projects page: a list with a scope and a search, each
+row with its progress and its count; and a project's page with what the agents are told of it,
+beside its tasks. Where the page differs from multica is Setsuna's own choice, not its design:
+multica searches titles only, here names and paths too; multica's scopes are four (all, active,
+closed, archived) and sorted by a column of the user's choice, here three (all, active, archived —
+a project here is only put away or not), the one that changed last always first; multica draws
+progress as a ring, here it is a thin bar. The page is Setsuna's own code, over eta's components
+and the host's own ops.

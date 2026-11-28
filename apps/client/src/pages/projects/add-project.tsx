@@ -143,7 +143,8 @@ export function AddProject(props: {
       currentPage(earlier).kind === "method";
     if (earlier === null || skip) {
       picker.directory.set(undefined);
-      step.set("ways");
+      // To the step the way came from: the create way's picker is opened from its form.
+      step.set(way() === "create" ? "create" : "ways");
     } else picker.flow.set(earlier);
   }
 
@@ -230,7 +231,7 @@ export function AddProject(props: {
         : way() === "clone"
           ? uiText("addProjectClone")
           : way() === "create"
-            ? uiText("addProjectChooseParent")
+            ? uiText("addProjectParentTitle")
             : uiText("addProjectBrowse");
   const field = {
     height: phone() ? control.touch : control.lg,

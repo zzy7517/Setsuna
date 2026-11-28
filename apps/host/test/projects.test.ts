@@ -3,8 +3,8 @@
  * work tree is its root; four passes find the project there already; a directory in no work tree
  * is a project too; a new project is a directory, a repository and a first commit, and nothing is
  * left behind when it cannot be made. And what a project says of its tasks, and of itself for
- * the agents. The repositories are real git, in temporary directories. The first brief that
- * carries a description is `task-runs.test.ts`.
+ * the agents. The repositories are real git, in temporary directories. How git itself is asked
+ * and run is `git.test.ts`; the first brief that carries a description is `task-runs.test.ts`.
  */
 import type {
   BoardTaskView,
@@ -14,9 +14,11 @@ import type {
 } from "@eta/client-contracts";
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -195,6 +197,33 @@ describe("adding a project", () => {
     }
   });
 
+  it("asks git, on the spot, of a checkout it never asked, to find the project a worktree is of", async () => {
+    const { dir, world, add, listed, page, close } = await yard();
+    try {
+      const code = join(dir, "code");
+      repository(code);
+      const linked = join(dir, "linked");
+      git(code, "worktree", "add", "--quiet", "-b", "side", linked);
+      const { project } = await add(code);
+      // A row git never heard of (the host's own asking has not got to it yet): only a checkout
+      // can own a linked worktree, so it is asked now, and keeps the answer.
+      world.host.store.run(
+        "UPDATE project SET git = NULL WHERE id = ?",
+        project.id,
+      );
+      expect(await add(linked)).toMatchObject({
+        existed: true,
+        project: { id: project.id, git: true },
+      });
+      expect((await listed(project.id, (one) => one.git === true)).git).toBe(
+        true,
+      );
+      expect(page()).toHaveLength(1);
+    } finally {
+      await close();
+    }
+  });
+
   it("takes a directory in no work tree as it is", async () => {
     const { dir, add, close } = await yard();
     try {
@@ -343,7 +372,21 @@ describe("a new project", () => {
       mkdirSync(parent);
       await refused(create(parent, ""), "name_required");
       await refused(create(parent, "   "), "name_required");
-      for (const name of ["a/b", "a\\b", ".", ".."])
+      // One folder's name, by the machine's own rule for one: no separator, no control character,
+      // nothing Windows reserves, and never git's own `.git`.
+      for (const name of [
+        "a/b",
+        "a\\b",
+        ".",
+        "..",
+        "a\tb",
+        "a\nb",
+        "a\u0000b",
+        ".git",
+        ".GIT",
+        "con",
+        "a:b",
+      ])
         await refused(create(parent, name), "name_invalid");
       await refused(create(join(dir, "nowhere"), "Ideas"), "not_found");
       expect(page()).toEqual([]);
@@ -371,6 +414,57 @@ describe("a new project", () => {
       expect(existsSync(file)).toBe(true);
     } finally {
       await close();
+    }
+  });
+
+  it("is the project there already, however its parent is spelled", async () => {
+    authorConfig(true);
+    const { dir, create, page, close } = await yard();
+    try {
+      const real = join(dir, "real");
+      mkdirSync(real);
+      const link = join(dir, "link");
+      symlinkSync(real, link);
+      const made = await create(real, "Ideas");
+      // Through a link to the parent: the project there already, not a directory that is not empty.
+      expect(await create(link, "Ideas")).toMatchObject({
+        existed: true,
+        project: { id: made.project.id, path: join(real, "Ideas") },
+      });
+      expect(readdirSync(real)).toEqual(["Ideas"]);
+      expect(page()).toHaveLength(1);
+    } finally {
+      await close();
+    }
+  });
+
+  it("leaves nothing behind when git cannot even begin the repository", async () => {
+    authorConfig(true);
+    const dir = mkdtempSync(join(tmpdir(), "setsuna-projects-"));
+    // A git that fails `init` after starting a repository, and is the machine's own otherwise.
+    const real = execFileSync("sh", ["-c", "command -v git"], {
+      encoding: "utf8",
+    }).trim();
+    const broken = join(dir, "git-no-init");
+    writeFileSync(
+      broken,
+      `#!/bin/sh\nif [ "$1" = init ]; then mkdir -p "$PWD/.git/objects"; echo "init: broken" >&2; exit 1; fi\nexec "${real}" "$@"\n`,
+    );
+    chmodSync(broken, 0o755);
+    const { create, close } = await yard({ git: broken });
+    try {
+      const parent = join(dir, "projects");
+      mkdirSync(parent, { recursive: true });
+      await refused(create(parent, "Broken"), "git_init_failed");
+      expect(existsSync(join(parent, "Broken"))).toBe(false);
+      const given = join(parent, "Given");
+      mkdirSync(given);
+      await refused(create(parent, "Given"), "git_init_failed");
+      expect(existsSync(given)).toBe(true);
+      expect(existsSync(join(given, ".git"))).toBe(false);
+    } finally {
+      await close();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
@@ -462,7 +556,7 @@ describe("what a project says of itself and of its tasks", () => {
   });
 
   it("has the tasks made from its page, and counts the ones on the board", async () => {
-    const { dir, world, add, close } = await yard();
+    const { dir, world, add, listed, close } = await yard();
     try {
       const agent = await world.agent("Ada");
       const notes = join(dir, "notes");
@@ -517,7 +611,6 @@ describe("what a project says of itself and of its tasks", () => {
           tasks: [{ title: "In the chat", assignee: agent.id }],
         })
       ).tasks[0]!;
-
       await counted(2, 0);
       const set = (taskId: string, status: string) =>
         world.call("tasks", "update", { taskId, status });
@@ -539,8 +632,37 @@ describe("what a project says of itself and of its tasks", () => {
         })
       ).tasks[0]!;
       await counted(2, 1);
+      // Archived tasks are not counted; their change is still the project's last one.
+      const before = Date.now();
       await world.call("tasks", "archive", { taskId: more.id });
-      await counted(1, 1);
+      const archived = await counted(1, 1);
+      expect(archived.lastActivityAt).toBeGreaterThanOrEqual(before);
+
+      // Under a parent, the project named is not read: a subtask is where its parent is.
+      const elsewhere = join(dir, "other");
+      mkdirSync(elsewhere);
+      const other = (await add(elsewhere)).project;
+      const parentTask = (
+        await make(world, {
+          projectId: project.id,
+          status: "backlog",
+          tasks: [{ title: "The parent", assignee: agent.id }],
+        })
+      ).tasks[0]!;
+      const child = (
+        await make(world, {
+          projectId: other.id,
+          parent: parentTask.id,
+          tasks: [{ title: "Under it", assignee: agent.id }],
+        })
+      ).tasks[0]!;
+      expect(child).toMatchObject({
+        parentId: parentTask.id,
+        projectId: project.id,
+      });
+      expect(
+        (await listed(other.id, (one) => one.tasks?.total === 0)).tasks?.total,
+      ).toBe(0);
     } finally {
       await close();
     }
@@ -630,6 +752,62 @@ describe("the projects there already are", () => {
       expect(asked(code)).toBe(before_);
     } finally {
       await later.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("are left unasked on a machine with no git, and asked the next time there is", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "setsuna-probe-"));
+    const code = join(dir, "code");
+    repository(code);
+    const notes = join(dir, "notes");
+    mkdirSync(notes);
+    const before = await World.start({
+      runtimes: registryOf(CLAUDE),
+      taskRuns: false,
+    });
+    const repo = await before.project(code);
+    const plain = await before.project(notes);
+    before.host.store.run("UPDATE project SET git = NULL");
+    const dataDir = before.dataDir;
+    await before.halt();
+
+    const stored = (world: World, id: string) =>
+      world.host.store.get<{ git: number | null }>(
+        "SELECT git FROM project WHERE id = ?",
+        id,
+      )?.git;
+    // With no git to ask, what its markers vouch for is kept as a repository, and what they do
+    // not is left unasked, to be asked again.
+    const blind = await World.start({
+      runtimes: registryOf(CLAUDE),
+      taskRuns: false,
+      dataDir,
+      git: join(dir, "no-such-git"),
+    });
+    await until(
+      () => stored(blind, repo.project.id) === 1,
+      "the repository to be known by its markers",
+    );
+    expect(stored(blind, plain.project.id)).toBeNull();
+    expect(
+      blind.projects().find((one) => one.id === plain.project.id)?.git,
+    ).toBe(false);
+    await blind.halt();
+
+    const after = await World.start({
+      runtimes: registryOf(CLAUDE),
+      taskRuns: false,
+      dataDir,
+    });
+    try {
+      await until(
+        () => stored(after, plain.project.id) === 0,
+        "the plain folder to be known as one",
+      );
+      expect(stored(after, repo.project.id)).toBe(1);
+    } finally {
+      await after.stop();
       rmSync(dir, { recursive: true, force: true });
     }
   });

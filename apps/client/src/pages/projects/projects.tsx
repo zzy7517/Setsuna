@@ -2,7 +2,7 @@ import type { ProjectView } from "@eta/client-contracts";
 import type { JSX, Signal, ViewStyle } from "nsh";
 import type { Layout } from "../../components";
 import type { EmptyAction } from "../../components/empty-state";
-import { computed, signal, View } from "nsh";
+import { computed, effect, signal, View } from "nsh";
 import {
   Button,
   colors,
@@ -62,6 +62,10 @@ const searchWidth = 200;
 /**
  * Projects: the list, a project's page over it, and the ways of adding one. Which of the two is
  * shown is the page's own (the address does not say), as it is for a machine in Settings.
+ *
+ * A task opened in a project's page is that page's: it closes when the page goes (the page does
+ * it where it is left from, and here for any other change of the open project), so it does not
+ * stand open in the next project's page.
  */
 export function Projects(props: {
   layout: Layout;
@@ -69,6 +73,8 @@ export function Projects(props: {
   onOpenTask: (id: string) => void;
   onRelatedTask: (id: string) => void;
   onCloseTask: () => void;
+  /** A project's page is left with its task open: the task closes, the related ones under it too. */
+  onLeaveTasks: () => void;
   /** A task is being made for this project, from its page. */
   onCreateTask: (projectId: string) => void;
 }) {
@@ -79,6 +85,15 @@ export function Projects(props: {
   /** The list's search and scope, kept while a project's page is open over the list. */
   const list = { query: signal(""), scope: signal<Scope>("all") };
   const opened = () => host.projects().find((entry) => entry.id === open());
+  /** The project whose page was shown before the last change. */
+  let page = "";
+  effect(() => {
+    const now = open();
+    const left = page;
+    page = now;
+    if (left !== "" && left !== now && props.taskId !== "")
+      props.onLeaveTasks();
+  });
   return (
     <>
       <If
@@ -101,6 +116,7 @@ export function Projects(props: {
             onOpenTask={props.onOpenTask}
             onRelatedTask={props.onRelatedTask}
             onCloseTask={props.onCloseTask}
+            onLeaveTasks={props.onLeaveTasks}
             onCreateTask={() => props.onCreateTask(project().id)}
           />
         )}

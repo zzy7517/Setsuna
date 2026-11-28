@@ -172,7 +172,7 @@ test("the page says it in Chinese with the device", async () => {
     "还没有任务",
     "已归档",
     "全部",
-    "进行中",
+    "未归档",
     "添加项目",
   ])
     expect(texts).toContain(text);

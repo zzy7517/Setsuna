@@ -6,22 +6,34 @@
  *
  * - `inspect` is its `repo-detection.ts` (`inspectGitRepoForRegistration`, `probeGitRepo`,
  *   `mainRepoPathFromProbe`): a clean pair of answers says whether a directory is in a work tree;
- *   anything else is not sure, and the filesystem's own markers are read instead
- *   (`repo-git-marker-scan.ts`, `markerRoot` here). The root of the work tree is git's own word
- *   for it, and a linked worktree is told by its git directory lying apart from the common one.
+ *   anything else is not sure, and the filesystem's own markers are read instead. The root of
+ *   the work tree is git's own word for it, and a linked worktree is told by its git directory
+ *   lying apart from the common one.
+ * - The reading of the markers, "the markers" below, is a port of its `repo-git-marker-scan.ts`
+ *   (in the same directory), function for function: `markerRoot` of `scanGitMarkerSync`,
+ *   `markerAbove` of `scanGitMarkerAncestorsSync`, `insideDotGit` of `isInsideDotGitMarker`,
+ *   `sameEntry` of `pathsReferToSameEntry`, `worktreeMarker` of `scanWorktreeMarkerSync`,
+ *   `gitDirectoryNamed` of `parseGitdirFile` (with the payload and path helpers it calls, from
+ *   orca's `shared/git/metadata`, written in), `isGitDirectory` of `hasValidGitDirectorySync`,
+ *   `isCommonGitDirectory` of `hasValidCommonGitDirectorySync`, `isBareRepository` of
+ *   `hasValidBareRepoMarkerSync`, `configValue` of `normalizeGitConfigValue`. Async where it is
+ *   sync; the WSL paths its path helpers translate are left out.
  * - `compareKey` is its `normalizeRuntimePathForComparison`: a key to compare paths by, never a
  *   path to open. NFC, one kind of separator, no trailing slash; a Windows drive or UNC root
  *   folds case, a POSIX root stays as it is.
  * - `createRepository` is the git half of its `repos:create` (`repo-creation-handlers.ts`): `git
  *   init`, then an empty first commit, because a worktree needs a HEAD.
  *
- * Changed: git runs in a child process here (`execFile`), with a time limit on each question;
- * what orca has for WSL paths and for a Windows host routing to another git is left out; and a
- * machine whose git cannot be asked at all says so (`asked`), so a caller can tell "not a
- * repository" from "nobody knows yet".
+ * Changed: git runs in a child process here, with a time limit on each question (the whole
+ * process group is stopped when it runs out, as orca's `ownedPosixGroup` does), in an environment
+ * of its own (orca's `nonInteractiveGitEnv`): nothing that would point it at another repository
+ * (`GIT_DIR`, `GIT_WORK_TREE`, ...), and its words in English whatever the machine's language, so
+ * what it says can be read. What orca has for WSL paths and for a Windows host routing to another
+ * git is left out; and a machine whose git cannot be asked at all says so (`asked`), so a caller
+ * can tell "not a repository" from "nobody knows yet".
  */
-import { execFile } from "node:child_process";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { spawn, type ChildProcess } from "node:child_process";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
 import {
   basename,
@@ -32,13 +44,112 @@ import {
   resolve,
   sep,
 } from "node:path";
-import { promisify } from "node:util";
 import { Refusal } from "./wire";
-
-const run = promisify(execFile);
 
 /** How long git has to answer a question about a directory. */
 const ASK_MS = 15_000;
+
+/* ---------------------------------------------------------------- running git */
+
+/** What the host's environment says that is not for git: another repository, or a language. */
+const NOT_FOR_GIT =
+  /^(?:GIT_DIR|GIT_WORK_TREE|GIT_INDEX_FILE|GIT_COMMON_DIR|GIT_OBJECT_DIRECTORY|GIT_ALTERNATE_OBJECT_DIRECTORIES|GIT_NAMESPACE|GIT_PREFIX|LANGUAGE|LANG|LC_.*)$/;
+
+/**
+ * Git's environment: the host's without the above, its words in English (orca's
+ * `untranslatedGitOutputEnv`, as `C`, which every machine has), and no prompt of any kind
+ * (orca's `gitCredentialPromptGuardEnv`): nothing here reaches a remote or a credential helper.
+ */
+function gitEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [name, value] of Object.entries(process.env))
+    if (!NOT_FOR_GIT.test(name)) env[name] = value;
+  return {
+    ...env,
+    LC_ALL: "C",
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_ASKPASS: "",
+    SSH_ASKPASS: "",
+    GIT_OPTIONAL_LOCKS: "0",
+  };
+}
+
+/** Git failed: by its own exit code (a number), or before it could answer (`ENOENT`, `ETIMEDOUT`). */
+export interface GitError extends Error {
+  code: number | string;
+  stderr: string;
+}
+
+/**
+ * Git and whatever it started, stopped: the whole process group on POSIX, where it was started
+ * on its own for this; git alone on Windows.
+ */
+function stop(child: ChildProcess): void {
+  if (child.pid === undefined) return;
+  if (process.platform !== "win32") {
+    try {
+      process.kill(-child.pid, "SIGKILL");
+      return;
+    } catch {
+      // The group is gone already.
+    }
+  }
+  child.kill("SIGKILL");
+}
+
+/**
+ * Run git in `cwd`; its stdout when it answers 0, else a `GitError` with what it said. It has
+ * `limit` milliseconds: what a question gets, unless a test gives less.
+ */
+export function runGit(
+  git: string,
+  args: string[],
+  cwd: string,
+  limit = ASK_MS,
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(git, args, {
+      cwd,
+      env: gitEnv(),
+      stdio: ["ignore", "pipe", "pipe"],
+      // On POSIX its own process group, so that a stop takes what it started too.
+      detached: process.platform !== "win32",
+    });
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
+    child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
+    let ended = false;
+    const fail = (code: number | string, message: string): void => {
+      if (ended) return;
+      ended = true;
+      clearTimeout(timer);
+      const error = new Error(message) as GitError;
+      error.code = code;
+      error.stderr = Buffer.concat(err).toString("utf8");
+      reject(error);
+    };
+    const timer = setTimeout(() => {
+      stop(child);
+      fail("ETIMEDOUT", `git ${args[0] ?? ""} did not answer in ${limit} ms`);
+    }, limit);
+    child.on("error", (error: NodeJS.ErrnoException) =>
+      fail(error.code ?? "ENOENT", error.message),
+    );
+    child.on("close", (code) => {
+      if (ended) return;
+      if (code === 0) {
+        ended = true;
+        clearTimeout(timer);
+        resolve(Buffer.concat(out).toString("utf8"));
+      } else
+        fail(
+          code ?? -1,
+          `git ${args.join(" ")} in ${cwd} answered ${code ?? "nothing"}`,
+        );
+    });
+  });
+}
 
 /** What git says of a directory. */
 export interface Repository {
@@ -113,6 +224,21 @@ export const realKey = async (path: string): Promise<string | null> => {
 };
 
 /**
+ * The keys a path is known by, to find the project at it however it is written: as given, and as
+ * its links resolve (a parent that is a link); for a path that is not there yet, by its parent's
+ * links (orca's `getSavedProjectPathKeys`).
+ */
+export async function pathKeys(path: string): Promise<string[]> {
+  const target = await realPath(path);
+  const parent = target === null ? await realPath(dirname(path)) : null;
+  const real =
+    target ?? (parent === null ? null : join(parent, basename(path)));
+  return real === null
+    ? [compareKey(path)]
+    : [...new Set([compareKey(path), compareKey(real)])];
+}
+
+/**
  * Two paths are one entry (a link and what it points at), by what the filesystem says of them:
  * orca's `pathsReferToSameEntry`.
  */
@@ -159,11 +285,11 @@ export async function inspect(path: string, git = "git"): Promise<Repository> {
     cwd = path,
   ): Promise<string | undefined> => {
     try {
-      return (await run(git, args, { cwd, timeout: ASK_MS })).stdout;
+      return await runGit(git, args, cwd);
     } catch (error) {
       // A code that is not a number is a process that did not start (there is no git) or one that
       // was killed (the time ran out). A number is git's own answer, and it is no.
-      if (typeof (error as { code?: unknown }).code !== "number") asked = false;
+      if (typeof (error as GitError).code !== "number") asked = false;
       return undefined;
     }
   };
@@ -381,23 +507,44 @@ function isBareRepository(path: string): boolean {
   return true;
 }
 
-/** A config value as git reads it: its quotes off, a comment after it gone. */
+/** A config value as git reads it: a comment after it gone, its quotes off (orca's `normalizeGitConfigValue`). */
 function configValue(raw: string): string {
-  const value = raw.trim();
-  const quoted = /^(?:"([^"]*)"|'([^']*)')$/.exec(value);
-  return quoted !== null
-    ? (quoted[1] ?? quoted[2] ?? "")
-    : value.replace(/[#;].*$/, "").trim();
+  const unescaped = stripInlineComment(raw).trim().replace(/\"/g, '"');
+  const quoted =
+    unescaped.length >= 2 &&
+    ((unescaped.startsWith('"') && unescaped.endsWith('"')) ||
+      (unescaped.startsWith("'") && unescaped.endsWith("'")));
+  return quoted ? unescaped.slice(1, -1) : unescaped;
+}
+
+/** What comes before a `#` or `;` that is outside quotes (orca's `stripGitConfigInlineComment`). */
+function stripInlineComment(value: string): string {
+  let quote: '"' | "'" | null = null;
+  let escaped = false;
+  for (let i = 0; i < value.length; i++) {
+    const char = value[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (char === "\\") {
+      escaped = true;
+      continue;
+    }
+    if (quote) {
+      if (char === quote) quote = null;
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      continue;
+    }
+    if (char === "#" || char === ";") return value.slice(0, i);
+  }
+  return value;
 }
 
 /* ---------------------------------------------------------------- making one */
-
-/** Why a repository could not be made; each has a code a page can word. */
-export type CreateRefusal =
-  | "no_git"
-  | "git_init_failed"
-  | "git_identity_missing"
-  | "initial_commit_failed";
 
 /** What git says when it has no author to commit as. */
 const NO_AUTHOR =
@@ -432,9 +579,9 @@ export async function createRepository(
   git = "git",
 ): Promise<void> {
   try {
-    await run(git, ["init", "--quiet"], { cwd: dir, timeout: ASK_MS });
+    await runGit(git, ["init", "--quiet"], dir);
   } catch (error) {
-    if ((error as { code?: unknown }).code === "ENOENT")
+    if ((error as GitError).code === "ENOENT")
       throw new Refusal(
         "no_git",
         "git is not installed on this machine, so a new project cannot be made a repository",
@@ -444,13 +591,10 @@ export async function createRepository(
     });
   }
   try {
-    await run(
+    await runGit(
       git,
       ["commit", "--quiet", "--allow-empty", "-m", "Initial commit"],
-      {
-        cwd: dir,
-        timeout: ASK_MS,
-      },
+      dir,
     );
   } catch (error) {
     if (NO_AUTHOR.test(said(error)))
@@ -465,7 +609,3 @@ export async function createRepository(
     );
   }
 }
-
-/** Whether a directory holds a repository's marker: `.git`, a directory or a file. */
-export const hasRepository = (dir: string): boolean =>
-  existsSync(join(dir, ".git"));

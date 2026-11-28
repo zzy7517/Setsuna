@@ -109,6 +109,12 @@ export interface MachineView {
 
 export type ProjectKind = "project" | "agent_home";
 
+/**
+ * The most a project's description may hold: a host refuses a longer one (`description_too_long`,
+ * with `max`), and a field that edits one keeps to it.
+ */
+export const MAX_PROJECT_DESCRIPTION = 10_000;
+
 /** A directory on a machine. Stewards belong to groups, not projects (`ConversationSummary.stewardId`). */
 export interface ProjectView {
   id: string;

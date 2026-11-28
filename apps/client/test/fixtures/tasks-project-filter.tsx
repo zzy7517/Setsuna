@@ -1,10 +1,11 @@
 import type { BoardTaskView, ProjectView } from "@eta/client-contracts";
-import { mount, View, windowSize } from "nsh";
+import { mount, Text, View, windowSize } from "nsh";
 import { Tasks } from "../../src/pages/tasks/tasks";
 import { createHost, Host } from "../../src/services/host";
 
 // The Tasks page over two projects' tasks, one of neither, and one put away: the Project filter
-// keeps one project's tasks, and the archive's count and rows follow it.
+// keeps one project's tasks; the archive lists every project's, whatever the filter. A button
+// takes the site's tasks off the board, for the filter to keep saying which project is chosen.
 const now = Date.now();
 
 const projects: ProjectView[] = [
@@ -89,9 +90,34 @@ function Fixture() {
     },
   }));
   host.call = async <T,>() => undefined as T;
+  const archiveTheSites = () => {
+    const target = host.state().targets.tasks!;
+    host.state.update((state) => ({
+      ...state,
+      targets: {
+        ...state.targets,
+        tasks: {
+          ...target,
+          sections: {
+            ...target.sections,
+            list: (target.sections.list as BoardTaskView[]).filter(
+              (task) => task.projectId !== "p-site",
+            ),
+          },
+        },
+      },
+    }));
+  };
   return (
     <Host.Provider value={host}>
       <View style={{ flex: 1 }}>
+        <View
+          role="button"
+          accessibilityLabel="Archive the site's tasks"
+          onPress={archiveTheSites}
+        >
+          <Text>Archive the site's tasks</Text>
+        </View>
         <Tasks
           layout={windowSize().width < 600 ? "phone" : "desktop"}
           onOpen={() => {}}

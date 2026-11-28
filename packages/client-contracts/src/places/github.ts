@@ -19,11 +19,18 @@ function githubShorthand(value: string) {
     : undefined;
 }
 
+/**
+ * The ways git reaches a repository itself. A remote helper (`ext::…`, `fd::…`) is not one: git
+ * runs what it is told to there, and refuses it unless the user configured it; so is this.
+ * (Setsuna's change to eta's file: eta took any protocol git-url-parse read.)
+ */
+const PROTOCOLS = new Set(["https", "http", "ssh", "git", "file"]);
+
 /** A remote git can clone, as written: `https://…`, `ssh://…`, `git@host:…`, `file://…`. */
 function parsedRemote(value: string) {
   try {
     const parsed = gitUrlParse(value.trim());
-    return parsed.protocols.length > 0 && parsed.protocol !== "github"
+    return parsed.protocols.length > 0 && PROTOCOLS.has(parsed.protocol!)
       ? parsed
       : undefined;
   } catch {

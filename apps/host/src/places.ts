@@ -16,6 +16,8 @@ import type {
   PlaceResolved,
   RecentPlace,
 } from "@eta/client-contracts";
+import { isCloneable } from "@eta/client-contracts";
+import type { PathRules } from "@eta/places";
 import { Places as MachinePlaces } from "@eta/places";
 import type { Wire } from "./pipe/wire-service";
 import type { ProjectRecord, Projects } from "./projects";
@@ -32,6 +34,19 @@ const RECENT_KEY = "places.recent";
 interface Remembered {
   path: string;
   usedAt: number;
+}
+
+/**
+ * A name for one folder a call makes (a new project, a clone): the machine's own rule for what a
+ * folder may be called (`validName`, as `mkdir` has it: no separator, nothing Windows reserves, no
+ * control character), and never git's own `.git`, which would be a repository and no folder.
+ */
+export function folderNameOk(name: string, rules: PathRules): boolean {
+  return (
+    rules.validName(name) &&
+    !/[\u0000-\u001f\u007f-\u009f]/u.test(name) &&
+    !/^\.git$/i.test(name)
+  );
 }
 
 /** What a directory is to the host: itself, and the project there when there is one. */
@@ -130,6 +145,24 @@ export class Places {
       ),
       op(this.#wire, "places", "clone", async (args) => {
         const url = args.string("url");
+        // A name asked for is one folder's name, inside the parent: never a way out of it.
+        const askedName = args.optionalString("name");
+        if (askedName !== undefined && !folderNameOk(askedName, machine.rules))
+          throw new Refusal(
+            "invalid",
+            `a clone's name is one folder's name, not ${JSON.stringify(askedName)}`,
+            { name: askedName },
+          );
+        // Said here, as the call's own failure, and not as a clone that ended at once: a URL git
+        // can clone (no remote helper, which would run what it is told to).
+        if (!isCloneable(url))
+          throw new Refusal(
+            "invalid",
+            `${url} is not a repository git can clone`,
+            {
+              url,
+            },
+          );
         const asked = args.optionalString("protocol");
         if (asked !== undefined && asked !== "https" && asked !== "ssh")
           throw new Refusal(
@@ -141,10 +174,7 @@ export class Places {
           );
         const protocol = asked;
         const parent = await this.directory(args.string("parent"));
-        const target = machine.rules.join(
-          parent,
-          args.optionalString("name") ?? repoName(url),
-        );
+        const target = machine.rules.join(parent, askedName ?? repoName(url));
         // Said here, as the call's own failure, and not as a clone that ended at once.
         if ((await machine.resolve(target)).exists)
           throw new Refusal(
@@ -177,6 +207,11 @@ export class Places {
   /** How a path is written for a person. */
   ref(path: string): PlaceRef {
     return this.#machine.ref(path);
+  }
+
+  /** The machine's rules for its paths and its folders' names. */
+  get rules(): PathRules {
+    return this.#machine.rules;
   }
 
   /** Note that a directory was used, putting it first in `recent`. */

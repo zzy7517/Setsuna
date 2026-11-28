@@ -11,7 +11,7 @@ import type {
   RecentPlace,
 } from "@eta/client-contracts";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { section, until } from "./client";
@@ -180,6 +180,37 @@ describe("places", () => {
         world.call("places", "clone", { url: `file://${origin}`, parent }),
         "exists",
       );
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("refuses a clone whose name is not one folder's, and a URL git would run a program for", async () => {
+    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    try {
+      const parent = join(world.dataDir, "clones");
+      mkdirSync(parent, { recursive: true });
+      // The name asked for is one folder inside the parent: never a way out of it.
+      for (const name of ["../out", "a/b", "a\\b", "..", "."])
+        await refused(
+          world.call("places", "clone", {
+            url: "https://example.com/a/toolkit.git",
+            parent,
+            name,
+          }),
+          "invalid",
+        );
+      expect(existsSync(join(world.dataDir, "out"))).toBe(false);
+      // A remote helper is no repository: git would be told to run a program.
+      await refused(
+        world.call("places", "clone", { url: "ext::sh -c id", parent }),
+        "invalid",
+      );
+      // Nothing ran, and no clone is shown.
+      expect(readdirSync(parent)).toEqual([]);
+      expect(
+        section<CloneView[]>(world.client, "places", "clones") ?? [],
+      ).toEqual([]);
     } finally {
       await world.stop();
     }

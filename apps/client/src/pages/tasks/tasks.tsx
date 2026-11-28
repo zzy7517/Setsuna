@@ -96,7 +96,7 @@ export function Tasks(props: {
    * project of (a host older than this field) is nowhere's. */
   const own = () => props.projectId;
   const inProject = (task: BoardTaskView) => !own() || task.projectId === own();
-  /** The Project filter's choice; the page's own project is not offered there. */
+  /** The Project filter's choice, on the board; the page's own project is not offered there. */
   const inFilter = (task: BoardTaskView) =>
     !project() || task.projectId === project();
   const shown = () =>
@@ -106,15 +106,14 @@ export function Tasks(props: {
     ).filter(inProject);
   const parents = () => shown().filter((entry) => entry.subtasks?.total);
   const archivedCount = () =>
-    host
-      .list<BoardTaskView>("tasks", "archived")
-      .filter(inProject)
-      .filter(inFilter).length;
-  /** The projects with a task on the board, for the Project filter. */
+    host.list<BoardTaskView>("tasks", "archived").filter(inProject).length;
+  /** The projects with a task on the board, for the Project filter; the one chosen stays in it
+   * when its last task leaves the board, so the filter still says which is chosen. */
   const projectsWithTasks = () => {
     const ids = new Set(
       shown().flatMap((task) => (task.projectId ? [task.projectId] : [])),
     );
+    if (project()) ids.add(project());
     return host
       .projects()
       .filter((entry) => entry.kind === "project" && ids.has(entry.id))
@@ -600,16 +599,16 @@ export function Tasks(props: {
           </>
         }
       >
+        {/* None of the board's filters applies here: their triggers are not drawn in this view, and
+            the executor's and the part-of's do not apply either. The search alone narrows it. */}
         <ArchivedTasks
           load={load}
           tablet={tablet()}
           count={archivedCount()}
-          items={shown().filter(
-            (task) =>
-              inFilter(task) &&
-              `${task.title} #${task.number}`
-                .toLowerCase()
-                .includes(query().trim().toLowerCase()),
+          items={shown().filter((task) =>
+            `${task.title} #${task.number}`
+              .toLowerCase()
+              .includes(query().trim().toLowerCase()),
           )}
           query={query()}
           onQuery={query.set}

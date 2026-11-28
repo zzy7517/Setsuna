@@ -165,6 +165,11 @@ export function Workspace(props: {
       void taskPush.leave();
     }
   }
+  /** The page that owned the open task is left (a project's page): no task stays open after it,
+   * and none of the related ones under it is gone back to. */
+  function leaveTasks() {
+    openTask("");
+  }
   /** On a phone, the conversation comes in over the chat list or goes back off it. */
   let leavingChat = "";
   function showConversation(shown: boolean) {
@@ -617,6 +622,7 @@ export function Workspace(props: {
               onOpenTask={openTask}
               onRelatedTask={openRelatedTask}
               onCloseTask={closeTask}
+              onLeaveTasks={leaveTasks}
               onCreateTask={(projectId) => {
                 newTaskProject.set(projectId);
                 newTask.set(true);

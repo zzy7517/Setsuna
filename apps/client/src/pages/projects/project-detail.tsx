@@ -1,6 +1,6 @@
 import type { BoardTaskStatus, ProjectView } from "@eta/client-contracts";
 import type { Layout } from "../../components";
-import { TASK_STATUSES } from "@eta/client-contracts";
+import { MAX_PROJECT_DESCRIPTION, TASK_STATUSES } from "@eta/client-contracts";
 import { effect, signal, View } from "nsh";
 import {
   ActionItem,
@@ -45,6 +45,10 @@ const activityOf = (project: ProjectView) =>
  * A project's page: its name (which can be changed) and where it is; what the user wrote about it
  * for the agents, and how its tasks stand; and, as a tab of its own, the task board with this
  * project's tasks alone (`TaskWorkspace`, as the Tasks page draws it).
+ *
+ * A task opened here is the page's: leaving the page (back, put away, another project opened,
+ * the Overview tab) closes it, so it does not stand beside another project's list, or cover it
+ * on a phone.
  */
 export function ProjectDetail(props: {
   layout: Layout;
@@ -54,6 +58,8 @@ export function ProjectDetail(props: {
   onOpenTask: (id: string) => void;
   onRelatedTask: (id: string) => void;
   onCloseTask: () => void;
+  /** The open task closed, and the related ones under it: the page is left. */
+  onLeaveTasks: () => void;
   onCreateTask: () => void;
 }) {
   const host = useHost();
@@ -73,21 +79,36 @@ export function ProjectDetail(props: {
           .tasks()
           .filter((task) => task.projectId === project().id && !task.archivedAt)
       : [];
-  /** How many of its tasks are on the board and done: the host's count, else the list's. */
-  const onBoard = () => project().tasks?.total ?? tasks().length;
-  const done = () =>
-    project().tasks?.done ??
-    tasks().filter((task) => task.status === "done").length;
+  /**
+   * How many of its tasks are on the board, counted as the host counts them (neither archived
+   * nor cancelled): the host's count, else the list's. The tiles count the same tasks.
+   */
+  const onTheBoard = () =>
+    tasks().filter((task) => task.status !== "cancelled");
+  const onBoard = () => project().tasks?.total ?? onTheBoard().length;
   const counts = () =>
     TASK_STATUSES.map((status) => ({
       status,
-      count: tasks().filter((task) => task.status === status).length,
+      count: onTheBoard().filter((task) => task.status === status).length,
     })).filter((entry) => entry.count > 0 || counted.includes(entry.status));
+  /** The tabs: back to the Overview, the task open in the other one goes with it. */
+  const changeTab = (value: "overview" | "tasks") => {
+    if (value !== "tasks") props.onLeaveTasks();
+    tab.set(value);
+  };
+  /** Off the page, to the list: the task open in it closes, and the related ones under it. */
+  const leave = () => {
+    props.onLeaveTasks();
+    props.onBack();
+  };
 
   /* ---------------------------------------------------------------- what can be changed */
   const saved = () => project().description ?? "";
   const draft = signal(saved());
   const saving = signal(false);
+  /** Why the description was refused: said under it, where it was written. */
+  const draftFailure = signal<ProjectFailure | undefined>(undefined);
+  /** Why anything else on the page was refused: in the dialog that asked, or else under the header. */
   const failure = signal<ProjectFailure | undefined>(undefined);
   const dirty = () => draft() !== saved();
   // What is not being written follows what is saved, as another change of it comes in.
@@ -97,7 +118,7 @@ export function ProjectDetail(props: {
   async function saveDescription() {
     if (!dirty() || saving()) return;
     saving.set(true);
-    failure.set(undefined);
+    draftFailure.set(undefined);
     try {
       await host.optimistic(project().id, { description: draft() }, () =>
         host.call("projects", "update", {
@@ -107,7 +128,7 @@ export function ProjectDetail(props: {
       );
       showToast({ title: uiText("projectDescriptionSaved") });
     } catch (problem) {
-      failure.set(projectFailure(problem));
+      draftFailure.set(projectFailure(problem));
     } finally {
       saving.set(false);
     }
@@ -149,13 +170,15 @@ export function ProjectDetail(props: {
       });
       dialog.set("");
       // Taken out of the list: back to it, where it is under what was put away.
-      if (archived) props.onBack();
+      if (archived) leave();
     } catch (problem) {
       failure.set(projectFailure(problem));
     } finally {
       removing.set(false);
     }
   }
+  /** A failure no dialog asks about (a restoration): said under the header, until it is put away. */
+  const notice = () => (dialog() === "" ? failure() : undefined);
 
   const tabs = () => [
     { value: "overview" as const, label: uiText("projectOverview") },
@@ -173,7 +196,7 @@ export function ProjectDetail(props: {
         layout={props.layout}
         inset={phone() ? undefined : space[16]}
         end={phone() ? space[8] : space[12]}
-        onBack={props.onBack}
+        onBack={leave}
       >
         <View style={{ flex: 1 }} />
         <If when={project().archived}>
@@ -210,6 +233,35 @@ export function ProjectDetail(props: {
           </If>
         </ActionMenu>
       </Header>
+      <If when={notice()}>
+        {(why) => (
+          <View
+            style={{
+              paddingHorizontal: space[8],
+              paddingVertical: space[4],
+              borderBottomWidth: 1,
+              borderColor: c().border,
+              backgroundColor: c().surface,
+            }}
+          >
+            <Callout
+              tone="danger"
+              title={why().text}
+              description={why().detail}
+              actions={
+                <Button
+                  label={uiText("dismissError")}
+                  tone="ghost"
+                  size={control.sm}
+                  labelTone="muted"
+                  hoverTone="ink"
+                  onPress={() => failure.set(undefined)}
+                />
+              }
+            />
+          </View>
+        )}
+      </If>
       <If when={project().archived}>
         <View
           style={{
@@ -230,7 +282,7 @@ export function ProjectDetail(props: {
           options={tabs()}
           value={tab()}
           stretch={phone()}
-          onChange={tab.set}
+          onChange={changeTab}
         />
       </If>
       <If
@@ -273,6 +325,7 @@ export function ProjectDetail(props: {
                   label={uiText("projectDescriptionLabel")}
                   placeholder={uiText("projectDescriptionPlaceholder")}
                   multiline
+                  maxLength={MAX_PROJECT_DESCRIPTION}
                   value={draft()}
                   onChange={draft.set}
                   style={{
@@ -281,7 +334,7 @@ export function ProjectDetail(props: {
                     backgroundColor: c().surface,
                   }}
                 />
-                <If when={failure()}>
+                <If when={draftFailure()}>
                   {(why) => <CalloutLine failure={why()} />}
                 </If>
                 <If when={dirty()}>
@@ -299,7 +352,7 @@ export function ProjectDetail(props: {
                       disabled={saving()}
                       onPress={() => {
                         draft.set(saved());
-                        failure.set(undefined);
+                        draftFailure.set(undefined);
                       }}
                     />
                     <Button
@@ -336,40 +389,44 @@ export function ProjectDetail(props: {
                 />
               </View>
 
-              {/* How its tasks stand */}
-              <View style={{ gap: space[12] }}>
-                <View style={{ ...row, alignItems: "baseline", gap: space[8] }}>
-                  <Label weight={weight.strong}>
-                    {uiText("projectTasksByStatus")}
-                  </Label>
-                  <Label variant="small" tone="muted">
-                    {onBoard()}
-                  </Label>
-                  <View style={{ flex: 1 }} />
-                  <Button
-                    label={uiText("projectSeeTasks")}
-                    tone="ghost"
-                    size={control.md}
-                    onPress={() => tab.set("tasks")}
-                  />
+              {/* How its tasks stand: on a host that has a board */}
+              <If when={features.tasks()}>
+                <View style={{ gap: space[12] }}>
+                  <View
+                    style={{ ...row, alignItems: "baseline", gap: space[8] }}
+                  >
+                    <Label weight={weight.strong}>
+                      {uiText("projectTasksByStatus")}
+                    </Label>
+                    <Label variant="small" tone="muted">
+                      {onBoard()}
+                    </Label>
+                    <View style={{ flex: 1 }} />
+                    <Button
+                      label={uiText("projectSeeTasks")}
+                      tone="ghost"
+                      size={control.md}
+                      onPress={() => changeTab("tasks")}
+                    />
+                  </View>
+                  <View style={{ ...row, flexWrap: "wrap", gap: space[8] }}>
+                    <Each of={counts()} key={(entry) => entry.status}>
+                      {(entry) => (
+                        <StatusTile
+                          status={entry().status}
+                          count={entry().count}
+                          onPress={() => changeTab("tasks")}
+                        />
+                      )}
+                    </Each>
+                  </View>
+                  <If when={onBoard() === 0}>
+                    <Label variant="small" tone="muted">
+                      {uiText("projectNoTasksYet")}
+                    </Label>
+                  </If>
                 </View>
-                <View style={{ ...row, flexWrap: "wrap", gap: space[8] }}>
-                  <Each of={counts()} key={(entry) => entry.status}>
-                    {(entry) => (
-                      <StatusTile
-                        status={entry().status}
-                        count={entry().count}
-                        onPress={() => tab.set("tasks")}
-                      />
-                    )}
-                  </Each>
-                </View>
-                <If when={onBoard() === 0}>
-                  <Label variant="small" tone="muted">
-                    {uiText("projectNoTasksYet")}
-                  </Label>
-                </If>
-              </View>
+              </If>
             </View>
           </SmoothScroll>
         }

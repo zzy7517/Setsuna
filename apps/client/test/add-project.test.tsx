@@ -115,12 +115,20 @@ test("a new project is made by the host under the parent of the place used last,
   await app.waitFor("text:Parent folder");
   expect(app.value("label:Parent folder")).toBe("/home/dev");
   expect(app.enabled("label:Create project")).toBe(false);
+  // "Choose…" opens the folder picker, under a title of its own; Back returns to the form.
+  await app.press("label:Choose…");
+  await app.waitFor("text:Choose a parent folder");
+  await app.press("label:Back");
+  await app.waitFor("text:New project");
+  expect(app.shows("label:Project name")).toBe(true);
 
   // The name is the host's to refuse, by its code; what it said stays under the form.
   await app.type("label:Project name", "bad/name");
   expect(app.enabled("label:Create project")).toBe(true);
   await app.press("label:Create project");
-  await app.waitFor('text:The name cannot contain a slash, or be "." or "..".');
+  await app.waitFor(
+    'text:The name is one folder\'s name: no slash or control character in it, and not ".", ".." or ".git".',
+  );
   expect(app.texts()).not.toContain("Added: p-");
 
   await app.clear("label:Project name");
@@ -165,7 +173,10 @@ test("Back returns to the ways, and Cancel closes without adding anything", asyn
   await app.press("label:Cancel");
   await app.waitUntil(() => !app.shows("text:How do you want to add it?"));
   expect(order(app)).toEqual([]);
-  expect(app.texts()).toContain("Added: ");
+  // The fixture's line of what was added names nothing.
+  expect(app.texts().find((text) => text.startsWith("Added: "))).toBe(
+    "Added: ",
+  );
 });
 
 test("the ways are said in the device's language", async () => {

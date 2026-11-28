@@ -1,6 +1,10 @@
-import type { BoardTaskView, ProjectView } from "@eta/client-contracts";
+import type {
+  BoardTaskDetail,
+  BoardTaskView,
+  ProjectView,
+} from "@eta/client-contracts";
 import { WireError } from "@eta/client-contracts/wire";
-import { mount, signal, Text, View, windowSize } from "nsh";
+import { mount, signal, Storage, Text, View, windowSize } from "nsh";
 import { NotificationHost } from "../../src/components/notifications";
 import { Projects } from "../../src/pages/projects/projects";
 import { NewTask } from "../../src/pages/tasks/new-task";
@@ -9,7 +13,11 @@ import { createHost, Host } from "../../src/services/host";
 // A project's page over two projects and the board's tasks: what the user wrote about it for the
 // agents (saved by `projects.update`, refused when it has a secret in it), how its tasks stand,
 // the board with this project's tasks alone, and a task made there, for the project. A rename, a
-// removal and a restoration change the list the page goes back to.
+// removal and a restoration change the list the page goes back to. The task opened in a page is
+// kept as the workspace keeps it, so the tests see it close when the page is left.
+//
+// Storage `board: "none"` is a host that has no task board; `restore: "fails"` one whose
+// restoration of a project is refused.
 const now = Date.now();
 
 const project = (
@@ -53,7 +61,7 @@ const task = (
   number: number,
   title: string,
   projectId: string | null,
-  status: "todo" | "done" = "todo",
+  status: "todo" | "done" | "cancelled" = "todo",
 ): BoardTaskView =>
   ({
     id: `t${number}`,
@@ -75,14 +83,78 @@ const tasks: BoardTaskView[] = [
   task(2, "Tidy the notes", "p-notes", "done"),
   task(3, "Ship the site", "p-site"),
   task(4, "Orphan", null),
+  // Cancelled: off the board as the host counts it, so off its page's tiles too.
+  task(5, "Drop the hero", "p-site", "cancelled"),
 ];
 
-function Fixture() {
+/** What the host says of a task opened: its note is what its page shows and its card does not. */
+const detail = (number: number, note: string): BoardTaskDetail =>
+  ({
+    id: `t${number}`,
+    number,
+    title: tasks[number - 1]!.title,
+    status: "todo",
+    projectId: tasks[number - 1]!.projectId,
+    createdBy: { kind: "user" },
+    assigneeAgentId: "ada",
+    conversationId: null,
+    runStatus: null,
+    comments: 0,
+    createdAt: now - 60_000,
+    updatedAt: now - 60_000,
+    description: note,
+    artifacts: [],
+    workspace: {
+      mode: "local",
+      base: { kind: "head" },
+      path: null,
+      branch: null,
+    },
+    originConversationId: null,
+    dependents: [],
+    runs: [],
+  }) as unknown as BoardTaskDetail;
+
+/** The board, and what the host says of the tasks the tests open. */
+const board = {
+  tasks: {
+    version: 1,
+    revisions: {},
+    sections: { list: tasks, archived: [] },
+  },
+  "tasks.t1": {
+    version: 1,
+    revisions: {},
+    sections: {
+      task: detail(1, "Every evening, a line a page."),
+      activity: [],
+    },
+  },
+  "tasks.t3": {
+    version: 1,
+    revisions: {},
+    sections: { task: detail(3, "The hero, then the pricing."), activity: [] },
+  },
+};
+
+function Fixture(props: { board: "yes" | "none"; restore: "ok" | "fails" }) {
   const host = createHost();
   const calls = signal<string[]>([]);
   const newTask = signal(false);
   const newTaskProject = signal("");
+  /** The task open in a project's page, and the related ones under it, as the workspace keeps them. */
   const opened = signal("");
+  const openedBefore: string[] = [];
+  const openTask = (id: string) => {
+    openedBefore.length = 0;
+    opened.set(id);
+  };
+  const openRelatedTask = (id: string) => {
+    if (id === opened()) return;
+    if (opened()) openedBefore.push(opened());
+    opened.set(id);
+  };
+  const closeTask = () => opened.set(openedBefore.pop() ?? "");
   const log = (target: string, action: string, args: unknown) =>
     calls.update((lines) => [
       ...lines,
@@ -106,6 +178,7 @@ function Fixture() {
     ops: ["projects.add", "projects.update", "tasks.create"],
     targets: {
       ...state.targets,
+      ...(props.board === "none" ? {} : board),
       agents: {
         version: 1,
         revisions: {},
@@ -117,14 +190,16 @@ function Fixture() {
         },
       },
       projects: { version: 1, revisions: {}, sections: { list: projects } },
-      tasks: {
-        version: 1,
-        revisions: {},
-        sections: { list: tasks, archived: [] },
-      },
       conversations: { version: 1, revisions: {}, sections: { list: [] } },
     },
   }));
+  // A host that has said hello, and (with `board: "none"`) says nothing of tasks.
+  host.everConnected.set(true);
+  if (props.board === "none")
+    host.state.update((state) => ({
+      ...state,
+      ops: state.ops.filter((op) => !op.startsWith("tasks.")),
+    }));
   host.call = async <T,>(target: string, action: string, args?: unknown) => {
     log(target, action, args);
     const input = (args ?? {}) as Record<string, unknown>;
@@ -138,6 +213,8 @@ function Fixture() {
           code: "description_too_long",
           params: { max: 10_000 },
         });
+      if (input.archived === false && props.restore === "fails")
+        throw new Error("the disk is full");
       list(
         current.map((entry) =>
           entry.id === id
@@ -182,10 +259,11 @@ function Fixture() {
         <View style={{ flex: 1 }}>
           <Projects
             layout={layout()}
-            taskId=""
-            onOpenTask={opened.set}
-            onRelatedTask={() => {}}
-            onCloseTask={() => {}}
+            taskId={opened()}
+            onOpenTask={openTask}
+            onRelatedTask={openRelatedTask}
+            onCloseTask={closeTask}
+            onLeaveTasks={() => openTask("")}
             onCreateTask={(projectId) => {
               newTaskProject.set(projectId);
               newTask.set(true);
@@ -196,7 +274,7 @@ function Fixture() {
           <NewTask
             phone={layout() === "phone"}
             projectId={newTaskProject() || undefined}
-            onOpen={opened.set}
+            onOpen={() => {}}
             onClose={() => newTask.set(false)}
           />
         </If>
@@ -206,4 +284,13 @@ function Fixture() {
   );
 }
 
-mount(() => <Fixture />);
+void Storage.getItem("board").then((board) =>
+  Storage.getItem("restore").then((restore) =>
+    mount(() => (
+      <Fixture
+        board={board === "none" ? "none" : "yes"}
+        restore={restore === "fails" ? "fails" : "ok"}
+      />
+    )),
+  ),
+);

@@ -47,7 +47,9 @@ test("the page tells what the project is and how its tasks stand, and saves what
   // A refusal keeps what was written and says why; Cancel puts back what was saved.
   await app.type(description, " A secret.");
   await app.press("label:Save");
-  await app.waitFor("text:The description is too long.");
+  await app.waitFor(
+    "text:The description is too long: at most 10000 characters.",
+  );
   expect(app.value(description)).toBe(
     "Keep it short. Say who runs it. A secret.",
   );
@@ -77,36 +79,158 @@ test("a project with no description and no task says so, as a plain folder", asy
   expect(app.value(description)).toBe("");
   expect(app.shows("label:To do 1")).toBe(true);
   expect(app.shows("label:Completed 0")).toBe(true);
+  // A cancelled task is off the board as the host counts it: no tile of its own, so the tiles
+  // add up to the count by the title.
+  expect(app.shows("label:Cancelled 1")).toBe(false);
+  expect(app.shows("label:Cancelled 0")).toBe(false);
 });
 
-test("the Tasks tab is the board with this project's tasks alone, and a task made there belongs to the project", async () => {
+for (const [width, height] of [
+  [1280, 800],
+  [390, 844],
+] as const) {
+  test(`a task opened in a project's page closes when the page is left, at ${width}`, async () => {
+    const app = await open(fixture, { width, height, locale: "en-US" });
+    const card = (title: string) => `label:${title}`;
+    /** The page's own back, at the start of its header: beside the task's own on a computer, which
+     * stands further right; the leftmost of them. */
+    const pageBack = () => {
+      const at = (index: number) => app.layout(`label:Back >> nth=${index}`)!;
+      return app.count("label:Back") > 1 && at(0).x > at(1).x
+        ? "label:Back >> nth=1"
+        : "label:Back >> nth=0";
+    };
+    const note = "text:Every evening, a line a page.";
+    const otherNote = "text:The hero, then the pricing.";
+    const openedTask = () =>
+      app
+        .texts()
+        .find((text) => text.startsWith("Opened task: "))
+        ?.slice(13);
+    await opened(app);
+    await app.press("label:Tasks");
+    await app.press(card("Write the notes"));
+    await app.waitFor(note);
+    expect(openedTask()).toBe("t1");
+
+    // Back to the Overview: the task goes with the tab, and does not come back with it.
+    await app.press("label:Overview");
+    await app.waitUntil(() => !app.shows(note));
+    expect(openedTask()).toBe("");
+    await app.press("label:Tasks");
+    await app.waitFor("text:Write the notes");
+    expect(app.shows(note)).toBe(false);
+
+    // Open again, and off the page by the header's back: closed, and the next project's board
+    // stands without it.
+    await app.press(card("Write the notes"));
+    await app.waitFor(note);
+    await app.press(pageBack());
+    await app.waitFor("label:Add project");
+    expect(openedTask()).toBe("");
+    await app.press("label:Site");
+    await app.waitFor("text:Tasks by status");
+    await app.press("label:Tasks");
+    await app.waitFor("text:Ship the site");
+    expect(app.shows(note)).toBe(false);
+    expect(app.shows("text:Write the notes")).toBe(false);
+
+    // In again: the board shows, not the task that was open in it before.
+    await app.press(pageBack());
+    await app.press("label:Notes");
+    await app.waitFor("text:Tasks by status");
+    await app.press("label:Tasks");
+    await app.waitFor("text:Write the notes");
+    expect(app.shows(note)).toBe(false);
+  });
+}
+
+test("a project put away with its task open leaves no task open in the list", async () => {
   const app = await open(fixture, {
     width: 1280,
     height: 800,
     locale: "en-US",
   });
-  await opened(app);
+  const note = "text:The hero, then the pricing.";
+  const openedTask = () =>
+    app
+      .texts()
+      .find((text) => text.startsWith("Opened task: "))
+      ?.slice(13);
+  await opened(app, "Site");
   await app.press("label:Tasks");
-  await app.waitFor("text:Write the notes");
-  expect(app.shows("text:Tidy the notes")).toBe(true);
-  expect(app.shows("text:Ship the site")).toBe(false);
-  expect(app.shows("text:Orphan")).toBe(false);
-
-  await app.press("label:New");
-  await app.waitFor("label:Title");
-  // No conversation is asked for: the task is the project's.
-  expect(app.shows("label:In")).toBe(false);
-  await app.type("label:Title", "Sum it up");
-  await app.press("label:Create");
-  await app.waitUntil(() =>
-    app.texts().some((text) => text.startsWith("tasks.create ")),
+  await app.press("label:Ship the site");
+  await app.waitFor(note);
+  await app.press("label:Project actions");
+  await app.waitFor("label:Remove project");
+  await app.press("label:Remove project");
+  await app.waitFor("text:Remove this project?");
+  await app.press("label:Remove project");
+  await app.waitFor("label:Add project");
+  expect(openedTask()).toBe("");
+  expect(app.shows(note)).toBe(false);
+  // Back in the project (from the put away), it is the board that shows, not the task.
+  await app.press("label:Archived");
+  await app.waitFor("text:Site");
+  await app.press("label:Site");
+  await app.waitFor(
+    "text:This project was removed. Restore it to see it in the list again.",
   );
-  const line = calls(app).find((text) => text.startsWith("tasks.create "))!;
-  const args = JSON.parse(line.slice("tasks.create ".length));
-  expect(args.projectId).toBe("p-notes");
-  expect(args.conversationId).toBeUndefined();
-  expect(args.tasks[0]).toMatchObject({ title: "Sum it up", assignee: "ada" });
-  expect(args.status).toBe("todo");
+  expect(app.shows(note)).toBe(false);
+  await app.press("label:Tasks");
+  await app.waitFor("text:Ship the site");
+  expect(app.shows(note)).toBe(false);
+});
+
+test("a restoration that is refused is said under the header, where its menu is, until put away", async () => {
+  const app = await open(fixture, {
+    width: 1280,
+    height: 800,
+    locale: "en-US",
+    storage: { restore: "fails" },
+  });
+  await opened(app);
+  await app.press("label:Project actions");
+  await app.press("label:Remove project");
+  await app.waitFor("text:Remove this project?");
+  await app.press("label:Remove project");
+  await app.waitFor("label:Add project");
+  // Put away, it is still of the list under All: its page again, and the restoration refused.
+  await app.press("label:Notes");
+  await app.waitFor(
+    "text:This project was removed. Restore it to see it in the list again.",
+  );
+  await app.press("label:Project actions");
+  await app.waitFor("label:Restore project");
+  await app.press("label:Restore project");
+  await app.waitFor("text:the disk is full");
+  // Not in the description's place: that stays as it was, with nothing to save.
+  expect(app.shows("label:Save")).toBe(false);
+  expect(app.value(description)).toBe("Keep it short.");
+  await app.press("label:Dismiss error");
+  await app.waitUntil(() => !app.shows("text:the disk is full"));
+  expect(
+    app.shows(
+      "text:This project was removed. Restore it to see it in the list again.",
+    ),
+  ).toBe(true);
+});
+
+test("a host with no task board shows no count of tasks and no tab for them", async () => {
+  const app = await open(fixture, {
+    width: 1280,
+    height: 800,
+    locale: "en-US",
+    storage: { board: "none" },
+  });
+  await app.waitFor("text:Notes");
+  await app.press("label:Notes");
+  await app.waitFor("text:Description");
+  expect(app.shows("text:Tasks by status")).toBe(false);
+  expect(app.shows("label:See the tasks")).toBe(false);
+  expect(app.shows("label:Backlog 0")).toBe(false);
+  expect(app.shows("label:Tasks")).toBe(false);
+  expect(app.shows("label:Overview")).toBe(false);
 });
 
 for (const [width, height] of [

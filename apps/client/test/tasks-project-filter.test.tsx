@@ -30,17 +30,20 @@ test("the Project filter keeps one project's tasks; the search and the archive's
   await app.waitFor("text:Ship the site");
   expect(app.shows("label:Project: All projects")).toBe(true);
 
-  // Another project: its tasks alone, and an archive of its own (here, empty).
+  // Another project: its tasks alone. The archive is not the board's: it counts and lists every
+  // project's, as it does with the executor's and the part-of's filters, whose triggers it does
+  // not draw either.
   await app.press("label:Project: All projects");
   await app.press("label:Site");
   await app.waitFor("label:Project: Site");
   expect(app.shows("text:Ship the site")).toBe(true);
   expect(app.shows("text:Write the notes")).toBe(false);
   expect(app.shows("text:Orphan")).toBe(false);
-  expect(app.shows("label:Archived 0")).toBe(true);
-  await app.press("label:Archived 0");
-  await app.waitFor("text:No archived tasks");
-  await app.press("label:Archived 0");
+  expect(app.shows("label:Archived 1")).toBe(true);
+  await app.press("label:Archived 1");
+  await app.waitFor("text:Old notes");
+  expect(app.shows("text:No archived tasks")).toBe(false);
+  await app.press("label:Back to board");
   await app.waitFor("text:Ship the site");
 
   // Back to every project's.
@@ -49,6 +52,29 @@ test("the Project filter keeps one project's tasks; the search and the archive's
   await app.press("label:All projects");
   await app.waitFor("label:Project: All projects");
   await app.waitFor("text:Orphan");
+});
+
+test("the filter keeps saying which project is chosen when its last task leaves the board", async () => {
+  const app = await open(fixture, {
+    width: 1280,
+    height: 800,
+    locale: "en-US",
+  });
+  await app.waitFor("text:Write the notes");
+  await app.press("label:Project: All projects");
+  await app.waitFor("label:Site");
+  await app.press("label:Site");
+  await app.waitFor("label:Project: Site");
+  await app.press("label:Archive the site's tasks");
+  await app.waitFor("text:No tasks match the filters");
+  // Still Site's, and still offered with the choice marked, so it can be changed.
+  expect(app.shows("label:Project: Site")).toBe(true);
+  expect(app.shows("label:Project: All projects")).toBe(false);
+  await app.press("label:Project: Site");
+  await app.waitFor("label:Site");
+  expect(app.accessibility("label:Site")?.checked).toBe("true");
+  await app.press("label:All projects");
+  await app.waitFor("text:Write the notes");
 });
 
 test("the filter says it in Chinese", async () => {

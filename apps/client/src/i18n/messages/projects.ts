@@ -3,7 +3,7 @@ export const projectsMessages = {
   projectsSearch: ["Search projects", "搜索项目"],
   projectsSearchPlaceholder: ["Name or path", "名称或路径"],
   projectScopeAll: ["All", "全部"],
-  projectScopeActive: ["Active", "进行中"],
+  projectScopeActive: ["Active", "未归档"],
   projectScopeArchived: ["Archived", "已归档"],
   addProject: ["Add project", "添加项目"],
   projectsEmptyTitle: ["No projects yet", "还没有项目"],
@@ -26,7 +26,6 @@ export const projectsMessages = {
   projectProgress: ["{{done}} / {{total}} done", "已完成 {{done}} / {{total}}"],
   projectNoTasks: ["No tasks", "还没有任务"],
   archivedLabel: ["Archived", "已归档"],
-  projectNoActivity: ["No activity yet", "还没有活动"],
 
   /* The three ways of adding one */
   addProjectBrowse: ["Browse for a folder", "浏览目录"],
@@ -51,6 +50,7 @@ export const projectsMessages = {
   ],
   addProjectParent: ["Parent folder", "父目录"],
   addProjectChooseParent: ["Choose…", "选择…"],
+  addProjectParentTitle: ["Choose a parent folder", "选择父目录"],
   addProjectNameLabel: ["Project name", "项目名称"],
   addProjectNamePlaceholder: ["e.g. my-project", "例如：my-project"],
   addProjectCreateButton: ["Create project", "创建项目"],
@@ -60,8 +60,8 @@ export const projectsMessages = {
   /* What a refusal says, by its code (the host's own words are English) */
   projectNameRequired: ["The project needs a name.", "项目需要一个名称。"],
   projectNameInvalid: [
-    'The name cannot contain a slash, or be "." or "..".',
-    '名称不能包含斜杠，也不能是 "." 或 ".."。',
+    'The name is one folder\'s name: no slash or control character in it, and not ".", ".." or ".git".',
+    '名称是一个目录的名字：不能有斜杠或控制字符，也不能是 "."、".." 或 ".git"。',
   ],
   projectTargetNotEmpty: [
     '"{{name}}" already exists at this location and is not empty.',
@@ -87,7 +87,10 @@ export const projectsMessages = {
     "That folder could not be read.",
     "无法读取这个目录。",
   ],
-  projectDescriptionTooLong: ["The description is too long.", "描述太长了。"],
+  projectDescriptionTooLong: [
+    "The description is too long: at most {{max}} characters.",
+    "描述太长了：最多 {{max}} 个字符。",
+  ],
 
   /* The project's page */
   projectOverview: ["Overview", "概述"],

@@ -29,9 +29,9 @@ import type { Args } from "./wire";
 import { type Engine, Engine as EngineClass } from "./conversations/engine";
 import { RESTART_TEXT } from "./conversations/store";
 import { Views } from "./conversations/views";
-import { createRepository, hasRepository } from "./git";
+import { createRepository } from "./git";
 import type { MachineRecord } from "./machines";
-import { Places } from "./places";
+import { Places, folderNameOk } from "./places";
 import { keptOf, type ProjectRecord, type Projects } from "./projects";
 import type { Runtimes } from "./runtimes";
 import type { SessionRecord, Sessions, TaskToolServer } from "./sessions";
@@ -401,24 +401,25 @@ export function registerProduct(deps: ProductDeps): Product {
     /**
      * A new project: a directory of `name` under `parent`, made a repository with one empty
      * commit on it (orca's `repos:create`), then added. The parent is read by the machine's rules
-     * (`~`, a drive); the name is one path segment, never `.` or `..`. A target that is there
-     * already is refused unless it is an empty directory, which is taken as it is; a target that
-     * is a project already is that project. Only what this call made is taken away on a failure.
+     * (`~`, a drive); the name is one folder's name (`folderNameOk`), never git's own `.git`. A
+     * target that is there already is refused unless it is an empty directory, which is taken as
+     * it is; a target that is a project already, however its parent is spelled (a link), is that
+     * project. Only what this call made is taken away on a failure.
      */
     op(wire, "projects", "createFresh", async (args) => {
       onPrimary(args);
       const name = (args.optionalString("name") ?? "").trim();
       if (name === "")
         throw new Refusal("name_required", "a new project needs a name");
-      if (/[\\/]/.test(name) || name === "." || name === "..")
+      if (!folderNameOk(name, places.rules))
         throw new Refusal(
           "name_invalid",
-          'a project\'s name cannot contain a slash, or be "." or ".."',
+          'a project\'s name is one folder\'s name: no separator or control character, not "." or ".." or ".git", and nothing a folder cannot be called',
           { name },
         );
       const parent = await places.directory(args.string("parent"));
       const target = join(parent, name);
-      const known = projects.at(primary.id, target);
+      const known = await projects.atSpellings(primary.id, target);
       if (known !== undefined) {
         const result = added({ record: known, existed: true });
         projectMoved();
@@ -426,7 +427,6 @@ export function registerProduct(deps: ProductDeps): Product {
       }
       const there = await stat(target).catch(() => undefined);
       let made = false;
-      let hadRepository = false;
       if (there === undefined) {
         try {
           await mkdir(target);
@@ -459,34 +459,23 @@ export function registerProduct(deps: ProductDeps): Product {
             `${name} already exists at this location and is not empty`,
             { name, path: target },
           );
-        hadRepository = hasRepository(target);
       }
       try {
         await createRepository(target, deps.git ?? "git");
       } catch (error) {
         // Only what this call made goes: the directory, if it was made here; else the repository
-        // in it, if there was none to begin with.
-        const ours = made
-          ? target
-          : hadRepository
-            ? undefined
-            : join(target, ".git");
-        if (ours !== undefined)
-          await rm(ours, { recursive: true, force: true }).catch(
-            () => undefined,
-          );
+        // it made in the empty directory that was there.
+        await rm(made ? target : join(target, ".git"), {
+          recursive: true,
+          force: true,
+        }).catch(() => undefined);
         throw error;
       }
-      const found = await projects.add({
-        machineId: primary.id,
-        path: target,
-        name,
-      });
+      const result = added(
+        await projects.add({ machineId: primary.id, path: target, name }),
+      );
       projectMoved();
-      return {
-        project: projects.view(found.record),
-        existed: found.existed,
-      };
+      return result;
     }),
     op(wire, "projects", "update", (args) => {
       const project = projects.update(args.string("projectId"), {
@@ -686,7 +675,9 @@ export function registerProduct(deps: ProductDeps): Product {
   // board is told of both.
   offs.push(
     tasks.board.onChange(() => {
-      wire.pushNow("projects");
+      // Paced, not at once: every move on the board is read over the whole task table for the
+      // projects, and a burst of them is one change to a page.
+      wire.push("projects");
       wire.pushNow("agents");
     }),
   );
