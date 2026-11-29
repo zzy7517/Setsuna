@@ -200,6 +200,22 @@ const box: SshHostView = {
   lastTest: null,
 };
 
+/** A host whose key changed since it was trusted: the host stops before signing in, and no retry would mend it. */
+const changedKey: SshFailure = {
+  kind: "host-key",
+  text: "The host's key has changed since it was trusted, so the connection was stopped before signing in.",
+  next: "If the host was rebuilt, forget its old key with ssh-keygen -R as the Details of the host say, then connect again.",
+};
+const vault: SshHostView = {
+  ...base,
+  id: "s-vault",
+  machineId: "m-vault",
+  name: "vault",
+  host: "vault.internal",
+  username: "dev",
+  connection: connection("error", { failure: changedKey, at: now - 15_000 }),
+};
+
 const edgeConfig: SshConfigHostView = {
   alias: "edge",
   hostname: "edge.example",
@@ -285,6 +301,8 @@ const opsOf = (variant: string) =>
 export function sshFakeHost(variant: string): {
   host: ReturnType<typeof createHost>;
   calls: Signal<string[]>;
+  /** For a fake laid over this one: its ops and targets, kept through every publish here. */
+  extra: { ops: string[]; targets: Record<string, unknown> };
 } {
   const host = createHost();
   const phase2 = variant.includes("phase2");
@@ -316,7 +334,7 @@ export function sshFakeHost(variant: string): {
             machineId: `m-${at}`,
             name: `box-${at + 1}`,
           }))
-        : [lab, build, edge, relay, nas, old, broken, box]
+        : [lab, build, edge, relay, nas, old, broken, vault, box]
   ).map(phase2 ? strip : (one) => one);
   let prompt: SshCredentialPrompt | null = null;
   const projects: ProjectView[] = [];
@@ -326,20 +344,26 @@ export function sshFakeHost(variant: string): {
     revisions: {},
     sections: { list: items },
   });
+  /** What another fake lays over this one (its ops and targets), kept through every publish here. */
+  const extra: { ops: string[]; targets: Record<string, unknown> } = {
+    ops: [],
+    targets: {},
+  };
   const publish = () =>
     host.state.update((prev) => ({
       ...prev,
       status: "open",
-      ops: opsOf(variant),
+      ops: [...opsOf(variant), ...extra.ops],
       targets: {
         ...prev.targets,
+        ...extra.targets,
         providers: {
           version: 1,
           revisions: {},
           sections: { config: emptyProviders },
         },
         machines: list([studio]),
-        projects: list(projects),
+        ...(extra.targets.projects ? {} : { projects: list(projects) }),
         ...(withSsh
           ? {
               sshHosts: {
@@ -366,6 +390,12 @@ export function sshFakeHost(variant: string): {
         ...one,
         connection: connection("auth-failed", { failure: refused, at: now }),
       };
+    else if (one.id === "s-vault")
+      // Tried again, it stops before signing in as before: the key is still not the one trusted.
+      next = {
+        ...one,
+        connection: connection("error", { failure: changedKey, at: now }),
+      };
     else
       next = {
         ...one,
@@ -377,11 +407,15 @@ export function sshFakeHost(variant: string): {
     hosts = hosts.map((entry) => (entry.id === id ? next : entry));
     publish();
   }
+  /** How many words were asked of each host: each is asked under an id of its own, as the host does. */
+  const askedOf = new Map<string, number>();
   /** The word ssh waits for while `box` is connected, with "prompt" in the URL. */
   function ask(id: string) {
     const one = hosts.find((entry) => entry.id === id)!;
+    const times = (askedOf.get(id) ?? 0) + 1;
+    askedOf.set(id, times);
     prompt = {
-      id: `p-${id}`,
+      id: times === 1 ? `p-${id}` : `p-${id}-${times}`,
       hostId: id,
       kind: one.name === "nas" ? "password" : "passphrase",
       detail: one.name === "nas" ? "admin@nas.local" : "/home/dev/.ssh/id_box",
@@ -462,10 +496,11 @@ export function sshFakeHost(variant: string): {
       return { host: hosts.find((one) => one.id === input.hostId) } as T;
     }
     if (target === "sshHosts" && action === "submit") {
-      // The word itself, or null to decline it (which ends the attempt as a refused sign-in).
+      // The word itself; null, or nothing, declines it (which ends the attempt as a refused
+      // sign-in), as the host reads an empty word.
       const asked = prompt;
       prompt = null;
-      const declined = input.value === null || input.value === undefined;
+      const declined = !input.value;
       if (asked)
         hosts = hosts.map((entry) =>
           entry.id === asked.hostId
@@ -572,5 +607,5 @@ export function sshFakeHost(variant: string): {
     }
     return {} as T;
   };
-  return { host, calls };
+  return { host, calls, extra };
 }

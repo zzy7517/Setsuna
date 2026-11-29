@@ -26,6 +26,7 @@ import { uiText, useText } from "../../../i18n";
 import { useHost } from "../../../services/host";
 import {
   sshAddress,
+  sshConnectionNotes,
   sshStatus,
   sshVerbLabel,
   type SshTone,
@@ -38,7 +39,7 @@ import { SshDetailsDialog } from "./ssh-details-dialog";
 import { SshHostForm } from "./ssh-host-form";
 
 /** Past this many hosts the count gives way to a filter (orca's list). */
-const filterFrom = 9;
+const filterFrom = 10;
 /** The header's filter box. */
 const filterWidth = { desktop: 160, phone: 120 } as const;
 /** The menu's trigger, over the row's right padding. */
@@ -94,39 +95,6 @@ function StatusWord(props: {
       )}
     </If>
   );
-}
-
-type Stage = NonNullable<SshHostView["connection"]>["stage"];
-
-/** What is being done to bring the connection up, in the host's own stage. */
-function stageLine(stage: Stage, name: string): string | undefined {
-  switch (stage) {
-    case "probing":
-      return uiText("sshStageProbing", { name });
-    case "uploading":
-      return uiText("sshStageUploading", { name });
-    case "updating":
-      return uiText("sshStageUpdating", { name });
-    case "starting":
-      return uiText("sshStageStarting", { name });
-    case "connecting":
-      return uiText("sshStageJoining", { name });
-    default:
-      return undefined;
-  }
-}
-
-/** The lines under a row's name while its connection is being brought up, or tried again. */
-function connectionNotes(host: SshHostView): string[] {
-  const now = host.connection;
-  if (!now) return [];
-  const out: string[] = [];
-  if (now.status === "deploying" || now.status === "connecting") {
-    if (now.stage !== null) out.push(stageLine(now.stage, host.name)!);
-    out.push(uiText("sshStageNote", { name: host.name }));
-  }
-  if (now.status === "reconnecting") out.push(uiText("sshConnectingNote"));
-  return out;
 }
 
 /**
@@ -232,7 +200,7 @@ export function SshHostRow(props: {
     return out;
   };
   const menuLabel = () => uiText("sshHostActions", { name: item().name });
-  const notes = () => connectionNotes(item());
+  const notes = () => sshConnectionNotes(item());
 
   /** The status and the button, together at the end of the row's first line, so what is said under it has the whole width; on a phone, on a line of their own under it. */
   const trailing = () => (
@@ -258,10 +226,18 @@ export function SshHostRow(props: {
       >
         <Button
           label={sshVerbLabel(status().verb)}
+          // Named for the host, as the menu's own Details is told apart from it.
+          accessibilityLabel={
+            status().verb === "details"
+              ? uiText("sshDetailsTitle", { name: item().name })
+              : undefined
+          }
           tone="plain"
           size={control.sm}
           disabled={status().verb === "connecting"}
-          onPress={() => void toggle()}
+          onPress={() =>
+            status().verb === "details" ? dialog.set("details") : void toggle()
+          }
         />
       </View>
     </If>

@@ -96,10 +96,17 @@ export function SshPromptDialog(props: { phone: boolean }) {
     failure.set(undefined);
   });
 
+  /**
+   * Whether the word is still waited for: a key's passphrase or an account's password is not
+   * sent empty (the host would take an empty word for declining, and the sign-in would fail),
+   * while a question's answer may be empty (orca's rule).
+   */
+  const waiting = () => value() === "" && prompt()?.kind !== "verification";
   /** The answer: the word itself, or nothing for declining it. */
   async function submit(word: string | null) {
     const now = prompt();
     if (!now || busy() || !host.can("sshHosts.submit")) return;
+    if (word !== null && waiting()) return;
     busy.set(true);
     failure.set(undefined);
     try {
@@ -168,6 +175,7 @@ export function SshPromptDialog(props: { phone: boolean }) {
         tone="primary"
         size={size}
         busy={busy()}
+        disabled={waiting()}
         onPress={() => void submit(value())}
       />
     </>
@@ -230,6 +238,7 @@ export function SshPromptDialog(props: { phone: boolean }) {
                 tone="primary"
                 size={control.touch}
                 busy={busy()}
+                disabled={waiting()}
                 onPress={() => void submit(value())}
               />
               <Button

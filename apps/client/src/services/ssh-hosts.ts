@@ -52,6 +52,8 @@ export interface SshStatus {
     | "retry"
     | "connecting"
     | "disconnect"
+    /** The host's key changed: trying again would come to the same end, so the row opens the Details, where the way to forget the old key is. */
+    | "details"
     | "none";
   /** A folder can be asked of the host now: it is up, or reached whenever it is asked. */
   ready: boolean;
@@ -118,7 +120,11 @@ export function sshStatus(host: SshHostView, keeps: boolean): SshStatus {
     };
   }
   const status = host.connection?.status ?? "disconnected";
-  const [tone, verb, ready] = standing[status];
+  const [tone, stood, ready] = standing[status];
+  const verb =
+    stood === "retry" && host.connection?.failure?.kind === "host-key"
+      ? "details"
+      : stood;
   return { word: statusWord(status), tone, verb, ready };
 }
 
@@ -133,9 +139,48 @@ export function sshVerbLabel(verb: SshStatus["verb"]): string {
       return uiText("sshRetry");
     case "connecting":
       return uiText("sshConnecting");
+    case "details":
+      return uiText("sshDetails");
     default:
       return uiText("sshDisconnect");
   }
+}
+
+/** What is being done to bring a connection up, in the host's own stage. */
+export function sshStageLine(
+  stage: NonNullable<SshHostView["connection"]>["stage"],
+  name: string,
+): string | undefined {
+  switch (stage) {
+    case "probing":
+      return uiText("sshStageProbing", { name });
+    case "uploading":
+      return uiText("sshStageUploading", { name });
+    case "updating":
+      return uiText("sshStageUpdating", { name });
+    case "starting":
+      return uiText("sshStageStarting", { name });
+    case "connecting":
+      return uiText("sshStageJoining", { name });
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The lines said under an SSH host's name while its connection is being brought up (the stage
+ * it is on, and what that means) or tried again after it dropped. Nothing else has any.
+ */
+export function sshConnectionNotes(host: SshHostView): string[] {
+  const now = host.connection;
+  if (!now) return [];
+  const out: string[] = [];
+  if (now.status === "deploying" || now.status === "connecting") {
+    if (now.stage !== null) out.push(sshStageLine(now.stage, host.name)!);
+    out.push(uiText("sshStageNote", { name: host.name }));
+  }
+  if (now.status === "reconnecting") out.push(uiText("sshConnectingNote"));
+  return out;
 }
 
 /** Whether an SSH host's standing connection is up. */

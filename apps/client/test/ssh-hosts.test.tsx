@@ -70,7 +70,7 @@ test("each host is listed in its group with how it is reached, its key, and how 
     "SSH hosts",
     "Sync ~/.ssh/config",
     "Add host",
-    "8 hosts",
+    "9 hosts",
     // The two groups, the config's first.
     "From ~/.ssh/config",
     "Added by hand",
@@ -108,6 +108,7 @@ test("each host is listed in its group with how it is reached, its key, and how 
     "nas",
     "old-box",
     "broken",
+    "vault",
     "box",
   ].map((name) => shown.indexOf(`\n${name}\n`));
   expect(
@@ -126,6 +127,23 @@ test("each host is listed in its group with how it is reached, its key, and how 
   for (const name of ["lab", "box", "broken"])
     expect(app.shows(`label:Actions for ${name}`)).toBe(true);
   expect(app.shows("label:Add machine")).toBe(false);
+});
+
+test("a host whose key changed offers its Details, where the way to forget the old key is, instead of a retry", async () => {
+  const app = await pane();
+  // Said as every failure is, in the host's sentences; the button is not a retry.
+  expect(
+    app.texts().some((text) => text.startsWith("The host's key has changed")),
+  ).toBe(true);
+  expect(
+    app.texts().some((text) => text.startsWith("If the host was rebuilt")),
+  ).toBe(true);
+  await app.press("label:vault: details >> nth=0");
+  await app.waitUntil(() => app.shows("label:Copy log"));
+  await app.waitUntil(() => count(app, "sshHosts.details") === 1);
+  expect(args(app, "sshHosts.details")).toEqual({ hostId: "s-vault" });
+  expect(count(app, "sshHosts.connect")).toBe(0);
+  await app.waitFor("label:Copy log");
 });
 
 test("Connect brings a connection up; the row follows it and ends with Disconnect", async () => {
@@ -452,9 +470,15 @@ test("the word ssh waits for is asked in a dialog over everything, named for the
   // No way out but the two buttons: the dialog has no close of its own, and Escape and the
   // backdrop decline, as Cancel does.
   expect(app.shows("label:SSH key passphrase >> label:Close")).toBe(false);
-  expect(app.enabled("label:Unlock")).toBe(true);
+  // Unlock waits for the word: an empty one is nothing to send (the host would read it as
+  // declining), from the button or from the Enter key.
+  expect(app.enabled("label:Unlock")).toBe(false);
+  await app.keyboard.press("enter");
+  await app.wait(100);
+  expect(count(app, "sshHosts.submit")).toBe(0);
 
   await app.type("label:Passphrase for /home/dev/.ssh/id_box", "open sesame");
+  expect(app.enabled("label:Unlock")).toBe(true);
   await app.press("label:Unlock");
   await app.waitUntil(() => count(app, "sshHosts.submit") === 1);
   expect(args(app, "sshHosts.submit")).toEqual({
@@ -547,7 +571,7 @@ test("in Chinese", async () => {
     "SSH 主机",
     "同步 ~/.ssh/config",
     "添加主机",
-    "8 台主机",
+    "9 台主机",
     "来自 ~/.ssh/config",
     "手动添加",
     "已连接",
