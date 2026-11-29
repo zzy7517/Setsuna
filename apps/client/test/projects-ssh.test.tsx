@@ -61,7 +61,7 @@ test("a remote project's page says where it is and that nothing starts there, wi
   expect(app.texts()).toContain("Machine");
   expect(app.texts()).toContain("lab");
   expect(app.texts()).toContain(
-    "Tasks can't be started in a project on an SSH host yet.",
+    "This host can't start tasks in a project on an SSH host.",
   );
   expect(app.texts()).not.toContain("No tasks yet.");
 
@@ -70,7 +70,7 @@ test("a remote project's page says where it is and that nothing starts there, wi
   await app.waitFor("label:New");
   expect(app.enabled("label:New")).toBe(false);
   expect(app.texts()).toContain(
-    "Tasks can't be started in a project on an SSH host yet.",
+    "This host can't start tasks in a project on an SSH host.",
   );
   expect(app.shows("label:New task")).toBe(false);
   expect(app.texts()).toContain("Create task in: ");

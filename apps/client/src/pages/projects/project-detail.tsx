@@ -80,8 +80,13 @@ export function ProjectDetail(props: {
   /** The SSH host the project is on, when it is not on this machine. */
   const sshHosts = useSshHosts();
   const remote = () => sshHostOf(sshHosts(), props.project.machineId);
-  /** A host that keeps connections puts its program on the SSH host: groups run there too. */
+  /**
+   * A host that keeps connections puts its program on the SSH host: groups and tasks run there
+   * too, and what the project's description says is read by the agents that take its tasks.
+   */
   const runsThere = () => !remote() || host.can("sshHosts.connect");
+  /** An SSH host this host cannot run anything on: said as it is, not as if one did. */
+  const remoteIdle = () => Boolean(remote()) && !runsThere();
   /** Whether groups can be made at all: the host has the op, and the machine can run them. */
   const withGroups = () => host.can("conversations.create") && runsThere();
   const tab = signal<"overview" | "tasks" | "groups">("overview");
@@ -391,7 +396,7 @@ export function ProjectDetail(props: {
                       </Label>
                       <Label variant="small" tone="muted">
                         {uiText(
-                          remote()
+                          remoteIdle()
                             ? "projectDescriptionHintRemote"
                             : "projectDescriptionHint",
                         )}
@@ -400,7 +405,7 @@ export function ProjectDetail(props: {
                     <If when={!saved() && !dirty()}>
                       <Label variant="small" tone="muted">
                         {uiText(
-                          remote()
+                          remoteIdle()
                             ? "projectDescriptionEmptyRemote"
                             : "projectDescriptionEmpty",
                         )}
@@ -409,7 +414,7 @@ export function ProjectDetail(props: {
                     <Field
                       label={uiText("projectDescriptionLabel")}
                       placeholder={uiText(
-                        remote()
+                        remoteIdle()
                           ? "projectDescriptionPlaceholderRemote"
                           : "projectDescriptionPlaceholder",
                       )}
@@ -520,7 +525,7 @@ export function ProjectDetail(props: {
                       <If when={onBoard() === 0}>
                         <Label variant="small" tone="muted">
                           {uiText(
-                            remote()
+                            remoteIdle()
                               ? "projectRemoteNoTasks"
                               : "projectNoTasksYet",
                           )}
@@ -548,7 +553,7 @@ export function ProjectDetail(props: {
           onOpen={props.onOpenTask}
           onRelatedTask={props.onRelatedTask}
           onClose={props.onCloseTask}
-          canCreate={!remote()}
+          canCreate={runsThere()}
           onCreate={props.onCreateTask}
         />
       </If>
