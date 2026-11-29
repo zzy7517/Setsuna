@@ -422,29 +422,78 @@ and the form's one file under `src/renderer/`:
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `target.ts`: `parseSshHostInput`, `parsePort`, `isValidPort`                                                                                                                    | `src/renderer/src/components/ssh-host-form/ssh-target-draft.ts`: the same functions, as they are (`parseSshUrl`, `parseSshUrlWithInvalidPort`, `decodeSshUrlUsername`, `parseHostAndOptionalPort` written into them)                            |
 | `config.ts`: `parseSshConfig`, `expandSshConfigIncludes`, `loadSshConfig`, `resolveSshConfigHomePath`, `normalizeSshConfigAlias`, `parseSshGOutput`, `expandIdentityFileTokens` | `config/ssh-config-parser.ts`, `config/ssh-config-include-expander.ts`, `config/ssh-config-path-expansion.ts`, `../../shared/remote-runtime/ssh/ssh-config-alias.ts`, `config/ssh-g-config-resolution.ts`, `config/ssh-identity-file-tokens.ts` |
-| `failure.ts`: the kinds, the patterns and the next steps                                                                                                                        | `connection/ssh-connect-failure-next-step.ts` and the patterns of `connection/reconnect/ssh-reconnect-error-classification.ts`                                                                                                                  |
-| `hosts.ts`: the rules                                                                                                                                                           | `../ipc/ssh/ssh-target-crud-handlers.ts` (a host is a record), `ssh:testConnection`, `filesystem/ssh-remote-directory-browse.ts`, `targets/ssh-target-readoption.ts`                                                                            |
+| `failure.ts`: the kinds, the patterns and the next steps                                                                                                                        | `connection/ssh-connect-failure-next-step.ts` and the patterns of `connection/reconnect/ssh-reconnect-error-classification.ts` (`isAuthError`'s rule for "permission denied")                                                                   |
+| `hosts.ts`: the rules                                                                                                                                                           | `../ipc/ssh/ssh-target-crud-handlers.ts` (a host is a record), `ssh:testConnection`, `filesystem/ssh-remote-directory-browse.ts` (the listing's `command ls`), `targets/ssh-target-readoption.ts`                                               |
+| `hosts.ts`: `routeKey`, `proxyOf` and what the import, and the picker, do with them                                                                                             | `targets/ssh-target-identity.ts` (`sshRouteKey`) and `targets/ssh-target-route-resolution.ts` (`findSshRouteDuplicates`, `RESOLVE_CONCURRENCY`), for system `ssh` alone                                                                         |
+| `hosts.ts`: the directory the control sockets go in (`#socketDirectory`)                                                                                                        | `ensurePrivateDirectory` of `system-transport/ssh-control-socket.ts`                                                                                                                                                                            |
 | `run.ts`: the arguments, written out                                                                                                                                            | `system-transport/system-ssh-args.ts` and `system-transport/ssh-control-socket.ts`; nothing copied, and eta's `packages/eta-ssh/src/transport.ts` (batch mode, the key left to OpenSSH, a control socket) as the design                         |
 
 **Ported, function for function:** the parsing of what a person types for a host; the reading of
 `~/.ssh/config` for its concrete aliases (no `*`, `?` or `!` in a pattern, a `Match` block ending
-the one before it, `Include` followed with its tokens expanded); what `ssh -G` prints. The
-regular expressions are the same. Changed: the home directory, the user and the host name that
-the tokens expand to are the caller's to give; and what orca has for Windows' `%ProgramData%`
-and for a `-F` of a divergent home is left out.
+the one before it, `Include` followed with its tokens expanded); what `ssh -G` prints; and the
+reading of the directory the control sockets go in (`lstat`, not `stat`, so a link is not followed;
+a directory, owned by this user, with no permission for group or other). The regular expressions
+are the same. Changed: the home directory, the user and the host name that the tokens expand to
+are the caller's to give; and what orca has for Windows' `%ProgramData%` and for a `-F` of a
+divergent home is left out.
 
-**Rules, rewritten:** a host is a record and nothing more; imported from the config by its
-concrete aliases; tested by connecting once; browsed with one `sh -c` over a directory, a name a
-line; forgotten without a file being touched, its projects kept and claimed back when the same
-host is added again. The failure kinds are orca's six (host key, sign-in, refused, name,
-unreachable, timeout), read from OpenSSH's own stderr rather than ssh2's errors; a key's
+**Rules, rewritten:** a host is a record and nothing more; tested by connecting, each time it is asked; browsed with
+one `sh -c` over a directory, a name a line; forgotten without a file being touched, its projects
+kept and claimed back when the same host is added again. Imported from the config by its concrete
+aliases, and an alias the config does not name refuses the whole import before anything is added;
+two names for one way in are one host, as orca's import tells them apart (`sshRouteKey`:
+the host name whatever its case, the port, the user as spelled, and the proxy with OpenSSH's
+`%h %p %r %n %%` expanded), here for system `ssh` alone: an alias as `ssh -G` resolves it, a host
+that came from the config by the same for its alias, and one described by hand by what its record
+says, which is what ssh is given for it. A route that cannot be read (ssh could not say, or a
+token only ssh expands) never matches another, and the alias is added as the alias says; at most
+four `ssh -G` run at once, each alias once. The picker says an alias is added when a host there is
+already is its way in, by the same key (by its alias alone when `ssh -G` could not say), so that
+it offers to import none that would come to nothing. A control socket is put in the host's directory only while that
+directory is the user's alone, as `ensurePrivateDirectory` reads it: otherwise nothing is shared.
+The failure kinds are orca's six (host key, sign-in, refused, name, unreachable, timeout), read
+from OpenSSH's own stderr rather than ssh2's errors, the sign-in one by `isAuthError`'s rule
+("permission denied" counts only as ssh says it of a sign-in: the ways it offered in brackets, or
+asking to try again, since a proxy command of the user's may print the same words); a key's
 passphrase is the agent's here, so orca's kind for it is folded into the sign-in one; and the
 sentences are this host's, written for a page to show (one line, no code, under 240 characters)
-with a next step for each. Setsuna's own, beyond orca's: a host is a machine too (`machine`, kind
-`ssh`), so a project on it is a machine and a path and the places flow walks it; the script is
-run after `-o UpdateHostKeys=no`, so nothing is ever written to `known_hosts`; and what orca
-puts on the computer it connects to, a server of its own, is not here: a host is reached with
-`ssh` alone, and nothing runs on it.
+with a next step for each.
+
+**Different on purpose:** a connection here only reads a directory, so `-o ClearAllForwardings=yes`,
+`-o ForwardAgent=no`, `-o ForwardX11=no` and `-o PermitLocalCommand=no` go with every call, and the
+forwardings, the agent and the `LocalCommand` of the user's config do not apply to it. orca's
+connection is the user's way of working on the host, and leaves them to the config.
+
+**Setsuna's own, beyond orca's:** a host is a machine too (`machine`, kind `ssh`), so a project on
+it is a machine and a path and the places flow walks it; the script is run after
+`-o UpdateHostKeys=no`, so nothing is ever written to `known_hosts`; and what orca puts on the
+computer it connects to, a server of its own, is not here: a host is reached with `ssh` alone, and
+nothing runs on it. And these rules, each with a test:
+
+- an identity file that a change sends as the record has it is not looked for again (a form sends
+  every field each time it is saved, and a config shared among computers names keys this one may
+  not have); one that is the change is;
+- the user, the jump host and the proxy command take no space or control character (the proxy
+  command: no control character), and a proxy command beside a jump host is refused
+  (`host_invalid`) where the two would be given to ssh, which takes one way in — a host described
+  by hand, or one become so by a change; a host kept as its alias describes it may have both, as
+  its block in the config does;
+- what a host reports of itself is read as anyone's: its home, and the root its git names, count
+  only as a POSIX path of at most 4096 characters with no control character in it (else there is
+  no answer, or the directory asked for), and its system only as a name (`[a-z0-9_.-]{1,32}`);
+- a listing past its cap keeps the folders that are not hidden first, as this machine's does, and
+  says when the host stopped before the end; it looks at 20,000 entries and 2,001 folders at most;
+- a project on a host is found again by the host's own paths, as the host said of itself (POSIX,
+  the case folded only when it says it is a Mac), not by `compareKey`, which is orca's for this
+  machine's paths and knows nothing of the host (`remoteKey`);
+- a call that may wait on a connection is `unordered` on the wire (`pipe/types.ts`), so a host
+  that does not answer holds up nothing else on the same connection; a call that waited re-reads
+  its host before it writes (another client may have changed or forgotten it), and a failure to
+  reach a host is kept for five seconds for the calls that only pass by it — a test of the
+  connection asks every time;
+- a line of `ssh -G`'s output with a NUL in it is not read;
+- `projects.files` is refused for a project on a host, as a task or a conversation is: its files
+  are the host's to read, and the same path here is another computer's.
 
 ## multica — multica-ai/multica, design only
 

@@ -332,7 +332,7 @@ export function ProjectDetail(props: {
                 paddingBottom: space[32],
               }}
             >
-              {/* What the agents are told */}
+              {/* What the agents are told; on an SSH host none is told yet, and the box says so */}
               <View style={{ gap: space[8] }}>
                 <View
                   style={{
@@ -346,17 +346,29 @@ export function ProjectDetail(props: {
                     {uiText("projectDescriptionLabel")}
                   </Label>
                   <Label variant="small" tone="muted">
-                    {uiText("projectDescriptionHint")}
+                    {uiText(
+                      remote()
+                        ? "projectDescriptionHintRemote"
+                        : "projectDescriptionHint",
+                    )}
                   </Label>
                 </View>
                 <If when={!saved() && !dirty()}>
                   <Label variant="small" tone="muted">
-                    {uiText("projectDescriptionEmpty")}
+                    {uiText(
+                      remote()
+                        ? "projectDescriptionEmptyRemote"
+                        : "projectDescriptionEmpty",
+                    )}
                   </Label>
                 </If>
                 <Field
                   label={uiText("projectDescriptionLabel")}
-                  placeholder={uiText("projectDescriptionPlaceholder")}
+                  placeholder={uiText(
+                    remote()
+                      ? "projectDescriptionPlaceholderRemote"
+                      : "projectDescriptionPlaceholder",
+                  )}
                   multiline
                   maxLength={MAX_PROJECT_DESCRIPTION}
                   value={draft()}

@@ -120,6 +120,19 @@ export const projectsMessages = {
     "Nothing yet. What you write here is told to the agents that take this project's tasks.",
     "还没有内容。这里写的话会告诉接手这个项目任务的智能体。",
   ],
+  /* The same three for a project on an SSH host, where no task starts: said as it is, not as if one did. */
+  projectDescriptionPlaceholderRemote: [
+    "Notes on this project, kept with it.",
+    "关于这个项目的备注，跟着项目留着。",
+  ],
+  projectDescriptionHintRemote: [
+    "No task reads this yet: tasks can't be started in a project on an SSH host.",
+    "暂时没有任务会读到它：SSH 主机上的项目还不能开始任务。",
+  ],
+  projectDescriptionEmptyRemote: [
+    "Nothing yet. What you write here is kept with the project; no task reads it yet.",
+    "还没有内容。这里写的话会跟着项目留着，暂时没有任务会读到它。",
+  ],
   projectTasksByStatus: ["Tasks by status", "各状态的任务数"],
   projectSeeTasks: ["See the tasks", "查看任务"],
   projectActions: ["Project actions", "项目操作"],
@@ -131,8 +144,8 @@ export const projectsMessages = {
   projectThisMachine: ["This machine", "本机"],
   projectHostFact: ["Machine", "所在机器"],
   projectRemoteNote: [
-    "This project is on the SSH host {{name}}. Tasks and conversations can only be started in projects on this machine; for now you can browse its folder and keep it in the list.",
-    "这个项目在 SSH 主机 {{name}} 上。任务和对话目前只能在本机的项目里进行；现在可以浏览它的目录，把它留在列表里。",
+    "This project is on the SSH host {{name}}. Here you can rename it, change its description and put it away; tasks and conversations can only be started in projects on this machine.",
+    "这个项目在 SSH 主机 {{name}} 上。这里可以改名、改描述、把它移出列表；任务和对话只能在本机的项目里开始。",
   ],
   projectRemoteNoTasks: [
     "Tasks can't be started in a project on an SSH host yet.",

@@ -66,8 +66,9 @@ test("the section lists each SSH host with how it is reached, its key, and what 
     "admin@nas.local:2222",
     "Key: ssh agent",
     "Failed",
-    "The host's key is not known yet, so the connection was not made.",
-    "Run ssh to the host once in a terminal to trust its key, then test again.",
+    // The host's own two sentences (`apps/host/src/ssh/failure.ts`), as the row shows them.
+    "The host's key is not in your known_hosts file, or it has changed, so the connection was stopped before signing in.",
+    "Run ssh to this host once in a terminal, check the key it shows, and try again.",
   ])
     expect(shown).toContain(text);
   // Each row has its actions; eta's ways of adding a machine are not this host's.
@@ -125,7 +126,9 @@ test("Test connection asks the host to connect once, and the row shows what came
   expect(args(app, "sshHosts.test")).toEqual({ hostId: "s-nas" });
   await app.waitUntil(() => !app.texts().includes("Failed"));
   expect(app.texts().some((text) => text.includes("/volume1"))).toBe(true);
-  expect(app.texts()).not.toContain("The host's key is not known yet");
+  expect(app.texts()).not.toContain(
+    "The host's key is not in your known_hosts",
+  );
   expect(app.texts()).toContain("admin@nas.local:2222");
 });
 
@@ -154,6 +157,96 @@ test("Remove asks first, then forgets the host; nothing else is called", async (
   await app.waitUntil(() => !app.texts().includes("admin@nas.local:2222"));
   expect(args(app, "sshHosts.remove")).toEqual({ hostId: "s-nas" });
   expect(app.texts()).toContain("lab@lab");
+  // One project left with it, said in the singular.
+  await app.waitFor("id:toast");
+  expect(app.texts()).toContain("Forgot nas");
+  expect(app.texts()).toContain(
+    "Its 1 project left the list; it comes back if you add the host again.",
+  );
+});
+
+test("once a host is forgotten, how many of its projects left the list is said", async () => {
+  const app = await machines();
+  await app.press("label:Actions for lab");
+  await app.waitFor("label:Remove");
+  await settled(app, "label:Remove");
+  await app.press("label:Remove");
+  const confirm = "label:Forget this SSH host? >> label:Remove";
+  await app.waitFor(confirm);
+  await settled(app, confirm);
+  await app.press(confirm);
+  await app.waitUntil(() => !app.texts().includes("lab@lab"));
+  await app.waitFor("id:toast");
+  // The count is the host's: it is known once the host is forgotten, and said then.
+  expect(app.texts()).toContain("Forgot lab");
+  expect(app.texts()).toContain(
+    "Its 2 projects left the list; they come back if you add the host again.",
+  );
+});
+
+test("a system is shown as people name the two usual ones, and otherwise as the host said it", async () => {
+  const app = await machines({ urlScheme: "eta://fixture/settings-others" });
+  await app.waitFor("text:SSH hosts");
+  const shown = app.texts().join("\n");
+  expect(shown).toContain("Linux · /home/lab");
+  expect(shown).toContain("macOS · /Users/ada");
+  // Not a guess at what else there is: the host's own word, lower-cased as it keeps it.
+  expect(shown).toContain("freebsd · /home/ada");
+  expect(shown).not.toContain("FreeBSD");
+  // A host not reached yet has no system to show, and none is made up for it.
+  expect(app.texts()).toContain("Key: ssh agent");
+});
+
+test("Advanced says what each of its two fields is", async () => {
+  const app = await machines();
+  await app.press("label:Add SSH host");
+  await app.waitFor("label:Host or alias");
+  // Closed until asked for.
+  expect(
+    app.texts().some((text) => text.includes("ssh runs this command")),
+  ).toBe(false);
+  await app.press("label:Advanced");
+  await app.waitFor("label:Jump host");
+  const shown = app.texts().join("\n");
+  expect(shown).toContain(
+    "ssh runs this command in a shell on this computer when it connects. Paste only one you understand.",
+  );
+  expect(shown).toContain(
+    "Connect through this host instead (ssh -J). Leave the proxy command empty when you use it.",
+  );
+});
+
+test("in Chinese, Advanced says the same", async () => {
+  const app = await machines({ locale: "zh-CN" });
+  await app.press("label:添加 SSH 主机");
+  await app.waitFor("label:主机或别名");
+  await app.press("label:高级");
+  await app.waitFor("label:Jump host");
+  const shown = app.texts().join("\n");
+  expect(shown).toContain(
+    "连接时 ssh 会在本机的 shell 里执行这条命令，只粘贴你看得懂的。",
+  );
+  expect(shown).toContain(
+    "经由这台主机连过去（ssh 的 -J）。用它时不要填 ProxyCommand。",
+  );
+});
+
+test("a proxy command beside a jump host is refused, in the host's own words", async () => {
+  const app = await machines();
+  await app.press("label:Add SSH host");
+  await app.waitFor("label:Host or alias");
+  await app.type("label:Host or alias", "edge");
+  await app.press("label:Advanced");
+  await app.waitFor("label:Jump host");
+  await app.type("label:Proxy command", "nc %h %p");
+  await app.type("label:Jump host", "bastion");
+  await app.press("label:Add host");
+  await app.waitFor(
+    "text:a host is reached through a jump host or through a proxy command, not both",
+  );
+  // The form stays, as it does for anything the host refused.
+  expect(app.shows("label:Host or alias")).toBe(true);
+  expect(app.texts()).not.toContain("edge added");
 });
 
 test("an alias of ~/.ssh/config fills the form in, and the form adds a host", async () => {

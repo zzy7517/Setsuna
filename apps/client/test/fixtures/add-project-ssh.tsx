@@ -160,20 +160,16 @@ function Fixture() {
     const remote =
       input.machineId?.startsWith("m-") && input.machineId !== "m1";
     if (target === "places" && action === "capabilities") {
-      if (input.machineId === "m-nas")
-        // The host's key is not known yet: the host's own two sentences.
-        throw new WireError(
-          "server",
-          "The host's key is not known yet, so the connection was not made. Run ssh to the host once in a terminal to trust its key, then try again.",
-          {
-            code: "ssh_failed",
-            params: {
-              kind: "host-key",
-              detail:
-                "The host's key is not known yet, so the connection was not made. Run ssh to the host once in a terminal to trust its key, then try again.",
-            },
-          },
-        );
+      if (input.machineId === "m-nas") {
+        // The host's key is not known yet: the host's own two sentences, as
+        // `apps/host/src/ssh/failure.ts` writes them (the message is both, the detail too).
+        const said =
+          "The host's key is not in your known_hosts file, or it has changed, so the connection was stopped before signing in. Run ssh to this host once in a terminal, check the key it shows, and try again.";
+        throw new WireError("server", said, {
+          code: "ssh_failed",
+          params: { kind: "host-key", detail: said },
+        });
+      }
       return {
         flavor: "posix",
         home: remote ? "/home/lab" : "/home/dev",

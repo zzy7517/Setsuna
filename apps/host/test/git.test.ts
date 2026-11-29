@@ -236,6 +236,13 @@ describe("what the markers say when git cannot be asked", () => {
         repository: true,
         asked: false,
       });
+      // A quote the config escapes is put back before the value is read (orca's rule):
+      // `\"false\"` is `false` between quotes, not a word of its own.
+      writeFileSync(config, '[core]\n\tbare = \\"false\\"\n');
+      expect(await inspect(bare, NO_GIT)).toMatchObject({
+        repository: false,
+        asked: false,
+      });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

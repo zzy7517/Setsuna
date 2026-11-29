@@ -12,11 +12,12 @@ import { mount, signal, Text, UrlScheme, View, windowSize } from "nsh";
 import { Settings } from "../../src/pages/settings/settings";
 import { createHost, Host } from "../../src/services/host";
 
-// Settings › Machines with two SSH hosts: one from ~/.ssh/config whose connection held, one
-// added by hand whose last connection failed on the host's key. The section is the host's
-// (`sshHosts`): a connection is tested from a row's menu, a host is edited, or forgotten after a
-// word; "Add SSH host" opens a form an alias of the config fills in. A host without the
-// section's op shows none of it, as eta's host does.
+// Settings › Machines with SSH hosts: one from ~/.ssh/config whose connection held, one
+// added by hand whose last connection failed on the host's key, and (with "others" in the URL)
+// two more whose systems are not the two usual ones. The section is the host's (`sshHosts`): a
+// connection is tested from a row's menu, a host is edited, or forgotten after a word; "Add
+// SSH host" opens a form an alias of the config fills in. A host without the section's op shows
+// none of it, as eta's host does.
 const now = Date.now();
 
 const studio: MachineView = {
@@ -77,8 +78,9 @@ const nas: SshHostView = {
     ok: false,
     failure: {
       kind: "host-key",
-      text: "The host's key is not known yet, so the connection was not made.",
-      next: "Run ssh to the host once in a terminal to trust its key, then test again.",
+      // The host's own two sentences, as `apps/host/src/ssh/failure.ts` writes them.
+      text: "The host's key is not in your known_hosts file, or it has changed, so the connection was stopped before signing in.",
+      next: "Run ssh to this host once in a terminal, check the key it shows, and try again.",
     },
   },
   createdAt: now - 1e6,
@@ -95,6 +97,34 @@ const edge: SshConfigHostView = {
   jumpHost: "",
   alreadyAdded: false,
 };
+
+/** Two hosts whose systems are told as the host told them: one not the usual two, one a Mac. */
+const others: SshHostView[] = [
+  {
+    ...nas,
+    id: "s-bsd",
+    machineId: "m-bsd",
+    name: "bsd",
+    host: "bsd.local",
+    port: 22,
+    username: "",
+    home: "/home/ada",
+    os: "freebsd",
+    lastTest: { at: now, ok: true, failure: null },
+  },
+  {
+    ...nas,
+    id: "s-mac",
+    machineId: "m-mac",
+    name: "mac",
+    host: "mac.local",
+    port: 22,
+    username: "",
+    home: "/Users/ada",
+    os: "darwin",
+    lastTest: { at: now, ok: true, failure: null },
+  },
+];
 
 const configHosts: SshConfigHostView[] = [
   {
@@ -126,7 +156,11 @@ function Fixture() {
       ...lines,
       `${target}.${action} ${JSON.stringify(args ?? {})}`,
     ]);
-  let hosts = [lab, nas];
+  let hosts = [
+    lab,
+    nas,
+    ...(UrlScheme.url()?.includes("others") ? others : []),
+  ];
   const projects: ProjectView[] = [];
   const withSsh = !UrlScheme.url()?.includes("plain");
   const list = <T,>(items: T[]) => ({
@@ -201,7 +235,12 @@ function Fixture() {
       const gone = hosts.find((one) => one.id === input.hostId)!;
       hosts = hosts.filter((one) => one.id !== input.hostId);
       publish();
-      return { hostId: gone.id, machineId: gone.machineId, projects: 0 } as T;
+      // How many projects left the list with it: the host's count (two for the lab, one for nas).
+      return {
+        hostId: gone.id,
+        machineId: gone.machineId,
+        projects: gone.id === "s-lab" ? 2 : gone.id === "s-nas" ? 1 : 0,
+      } as T;
     }
     if (target === "sshHosts" && action === "add") {
       // A key file that is not there on this machine is refused.
@@ -210,6 +249,13 @@ function Fixture() {
           code: "identity_missing",
           params: { path: input.identityFile },
         });
+      // Both a proxy command and a jump host: ssh takes one way in, and the host says so itself.
+      if (input.proxyCommand && input.jumpHost)
+        throw new WireError(
+          "server",
+          "a host is reached through a jump host or through a proxy command, not both",
+          { code: "host_invalid" },
+        );
       const added: SshHostView = {
         ...nas,
         id: "s-edge",

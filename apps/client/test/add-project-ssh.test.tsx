@@ -80,7 +80,7 @@ test("a host whose key is not trusted yet says so under the picker", async () =>
   await app.press("label:nas");
   await app.waitFor("label:Browse…");
   await app.waitFor(
-    "text:The host's key is not known yet, so the connection was not made. Run ssh to the host once in a terminal to trust its key, then try again.",
+    "text:The host's key is not in your known_hosts file, or it has changed, so the connection was stopped before signing in. Run ssh to this host once in a terminal, check the key it shows, and try again.",
   );
   // Back is a way out; nothing was listed on the host.
   expect(calls(app).some((line) => line.startsWith("places.list"))).toBe(false);

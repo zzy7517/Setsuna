@@ -117,7 +117,11 @@ export class Places {
     }
   }
 
-  /** Show the target and answer its actions. What it returns takes both away. */
+  /**
+   * Show the target and answer its actions. What it returns takes both away. The three reads
+   * are `unordered` (`pipe/types.ts`): on an SSH host each may wait for a connection, and a
+   * host that does not answer is not to hold up a stop or a subscribe on the same connection.
+   */
   register(): () => void {
     const machine = this.#machine;
     const offs = [
@@ -125,33 +129,52 @@ export class Places {
         recent: () => this.recent(),
         clones: () => this.#cloneViews(),
       }),
-      op(this.#wire, "places", "capabilities", async (args) => {
-        const remote = this.#remote(args);
-        if (remote !== undefined) return await this.#ssh!.capabilities(remote);
-        return {
-          ...(await machine.capabilities()),
-          // Where a clone goes when nothing else was chosen: the home, which is there.
-          cloneParent: machine.ref(machine.rules.home),
-        };
-      }),
-      op(this.#wire, "places", "resolve", async (args) => {
-        const remote = this.#remote(args);
-        return remote === undefined
-          ? machine.resolve(args.string("path"))
-          : this.#ssh!.resolve(remote, args.string("path"));
-      }),
-      op(this.#wire, "places", "list", async (args) => {
-        const remote = this.#remote(args);
-        if (remote === undefined)
+      op(
+        this.#wire,
+        "places",
+        "capabilities",
+        async (args) => {
+          const remote = this.#remote(args);
+          if (remote !== undefined)
+            return await this.#ssh!.capabilities(remote);
+          return {
+            ...(await machine.capabilities()),
+            // Where a clone goes when nothing else was chosen: the home, which is there.
+            cloneParent: machine.ref(machine.rules.home),
+          };
+        },
+        { unordered: true },
+      ),
+      op(
+        this.#wire,
+        "places",
+        "resolve",
+        async (args) => {
+          const remote = this.#remote(args);
+          return remote === undefined
+            ? machine.resolve(args.string("path"))
+            : this.#ssh!.resolve(remote, args.string("path"));
+        },
+        { unordered: true },
+      ),
+      op(
+        this.#wire,
+        "places",
+        "list",
+        async (args) => {
+          const remote = this.#remote(args);
+          if (remote === undefined)
+            return this.#listed(
+              await machine.list(args.optionalString("path")),
+              this.#machineId,
+            );
           return this.#listed(
-            await machine.list(args.optionalString("path")),
-            this.#machineId,
+            await this.#ssh!.listing(remote, args.optionalString("path")),
+            remote,
           );
-        return this.#listed(
-          await this.#ssh!.listing(remote, args.optionalString("path")),
-          remote,
-        );
-      }),
+        },
+        { unordered: true },
+      ),
       op(this.#wire, "places", "search", async (args) => {
         this.#localOnly(args);
         return this.#found(

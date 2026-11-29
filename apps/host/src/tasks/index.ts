@@ -415,8 +415,10 @@ export class Tasks {
               id: named,
             });
           // A task works on this machine, where its executor's runtime runs (`runner.ts`): the
-          // project it would work in, the one named, the parent's or the conversation's, must be
-          // on it. What an SSH host lends is its folders, and no task runs there.
+          // project it would work in must be on it. That is the project `board.make` works in,
+          // taken in its order: the parent's, else the conversation's, else the one named (which
+          // is read when there is neither). What an SSH host lends is its folders, and no task
+          // runs there.
           const parentId =
             parent === undefined
               ? undefined
@@ -427,7 +429,7 @@ export class Tasks {
               : this.#deps.conversations.get(conversationId)?.projectId;
           this.#onThisMachine(
             this.#deps.projects.get(
-              project?.id ?? parentId ?? conversationProject ?? "",
+              parentId ?? conversationProject ?? project?.id ?? "",
             ),
           );
           const owns =

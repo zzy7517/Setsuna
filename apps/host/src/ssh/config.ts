@@ -22,7 +22,8 @@
  * Changed: everything `ssh -G` resolves for a connection is still ssh's (only what a page
  * shows before a host is added is read here); the home directory, the user and the host name
  * the tokens expand to are the caller's to give (a test gives its own); and what orca has for
- * Windows' `%ProgramData%` and for a `-F` of a divergent home is left out.
+ * Windows' `%ProgramData%` and for a `-F` of a divergent home is left out. Of Setsuna's own: a
+ * line of `ssh -G`'s output with a NUL in it is not read.
  */
 import {
   existsSync,
@@ -532,6 +533,8 @@ export function parseSshGOutput(
   for (const line of stdout.split("\n")) {
     const space = line.indexOf(" ");
     if (space === -1) continue;
+    // What ssh prints has no NUL in it: a line with one is not ssh's word, and is not read.
+    if (line.includes("\0")) continue;
     const key = line.substring(0, space).toLowerCase();
     const value = line.substring(space + 1).trim();
     if (key === "identityfile") {

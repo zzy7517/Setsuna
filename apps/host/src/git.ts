@@ -507,9 +507,9 @@ function isBareRepository(path: string): boolean {
   return true;
 }
 
-/** A config value as git reads it: a comment after it gone, its quotes off (orca's `normalizeGitConfigValue`). */
+/** A config value as git reads it: a comment after it gone, its quotes off, a quote it escaped put back (orca's `normalizeGitConfigValue`). */
 function configValue(raw: string): string {
-  const unescaped = stripInlineComment(raw).trim().replace(/\"/g, '"');
+  const unescaped = stripInlineComment(raw).trim().replace(/\\"/g, '"');
   const quoted =
     unescaped.length >= 2 &&
     ((unescaped.startsWith('"') && unescaped.endsWith('"')) ||

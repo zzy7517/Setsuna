@@ -176,8 +176,8 @@ export const machinesMessages = {
   /* SSH hosts: the section, its rows and its dialogs */
   sshHosts: ["SSH hosts", "SSH 主机"],
   sshHostsHint: [
-    "Computers you reach with ssh. Browse their folders and add them as projects; tasks and conversations still run on this machine.",
-    "通过 ssh 连接的机器。可以浏览它们的目录、添加为项目；任务和对话仍然在本机进行。",
+    "Computers you reach with ssh. You can browse their folders and add them as projects; tasks and conversations can't be started on them yet.",
+    "通过 ssh 连接的机器。可以浏览它们的目录、添加为项目；任务和对话还不能在它们上面开。",
   ],
   addSshHost: ["Add SSH host", "添加 SSH 主机"],
   noSshHosts: ["No SSH hosts yet", "还没有 SSH 主机"],
@@ -216,14 +216,21 @@ export const machinesMessages = {
   ],
   sshAdvanced: ["Advanced", "高级"],
   sshProxyCommand: ["Proxy command", "Proxy command"],
+  sshProxyCommandHint: [
+    "ssh runs this command in a shell on this computer when it connects. Paste only one you understand.",
+    "连接时 ssh 会在本机的 shell 里执行这条命令，只粘贴你看得懂的。",
+  ],
   sshJumpHost: ["Jump host", "Jump host"],
+  sshJumpHostHint: [
+    "Connect through this host instead (ssh -J). Leave the proxy command empty when you use it.",
+    "经由这台主机连过去（ssh 的 -J）。用它时不要填 ProxyCommand。",
+  ],
   sshFromConfigPicker: [
     "Fill in from ~/.ssh/config…",
     "从 ~/.ssh/config 填入…",
   ],
   sshNoConfigHosts: ["No hosts in ~/.ssh/config", "~/.ssh/config 里没有主机"],
   sshAlreadyAdded: ["Added", "已添加"],
-  sshFillForm: ["Fill in the form", "填入表单"],
   sshImportAll: ["Import {{count}} not added", "导入未添加的 {{count}} 个"],
   sshConfigKeys: ["Keys in the config: {{keys}}", "配置里的密钥：{{keys}}"],
   sshHostsImported: [
@@ -246,8 +253,14 @@ export const machinesMessages = {
     "{{name}} is forgotten. Nothing on the computer is touched, and its projects leave the list; they come back if you add the host again.",
     "只是忘掉 {{name}}，远端的文件不会动。它的项目会从列表里消失；重新添加这台主机后它们会回来。",
   ],
+  sshHostForgotten: ["Forgot {{name}}", "已忘掉 {{name}}"],
+  /* How many projects left the list with a forgotten host: one, or more than one. */
+  sshRemoveProject: [
+    "Its 1 project left the list; it comes back if you add the host again.",
+    "它的 1 个项目已从列表里消失；重新添加这台主机后会回来。",
+  ],
   sshRemoveProjects: [
-    "Projects that leave the list: {{count}}",
-    "会从列表里消失的项目：{{count}} 个",
+    "Its {{count}} projects left the list; they come back if you add the host again.",
+    "它的 {{count}} 个项目已从列表里消失；重新添加这台主机后会回来。",
   ],
 } as const;

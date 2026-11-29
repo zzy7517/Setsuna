@@ -126,6 +126,9 @@ export function sshTestStatus(host: SshHostView): {
 /**
  * Why the host refused an SSH host, in the user's words: by the code it sent, each is said in
  * the interface's language; a connection's failure is the host's own two sentences (English).
+ * A host not taken (`host_invalid`) is the host's own sentence too: it says which field, and
+ * what is wrong with it (a space or a control character in the user or the jump host, a proxy
+ * command beside a jump host), as no field of the form is marked.
  */
 export function sshFailure(problem: unknown): string {
   const code = problem instanceof WireError ? problem.problem?.code : undefined;
@@ -134,11 +137,6 @@ export function sshFailure(problem: unknown): string {
       return localizedText(
         "Enter a host name or an ssh config alias.",
         "请输入主机名或 ssh config 里的别名。",
-      );
-    case "host_invalid":
-      return localizedText(
-        "That is not a host name, an address or an alias.",
-        "这不是一个主机名、地址或别名。",
       );
     case "port_invalid":
       return localizedText(

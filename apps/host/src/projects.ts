@@ -117,6 +117,19 @@ export function displayPath(path: string, home: string): string {
   return outside ? path : `~/${under}`;
 }
 
+/**
+ * A key to compare a path on an SSH host by, by the host's own rules and not this machine's
+ * (`compareKey`, orca's for this machine, goes by the shape of a path and knows nothing of the
+ * host it is on): a POSIX path, without a trailing slash but a root's, its case folded only
+ * when the host's system is macOS's, where a file system usually folds it. A host that has not
+ * said what it is, or said something else, is read as case-sensitive.
+ */
+export function remoteKey(raw: string, os: string | null | undefined): string {
+  const value = raw.normalize("NFC");
+  const path = value === "/" ? value : value.replace(/\/+$/, "");
+  return os === "darwin" ? path.toLowerCase() : path;
+}
+
 /** What a project's tasks say of it: how many are on the board, how many of those are done, and when one last moved. */
 export interface TaskFacts {
   total: number;
@@ -135,6 +148,17 @@ export const remoteProject = (): Refusal =>
   new Refusal(
     "remote_project",
     "Tasks and conversations can only be started in projects on this machine. This project is on an SSH host.",
+  );
+
+/**
+ * The files of a project that is not on this machine, refused in a sentence of their own, under
+ * the same code: the one of a task speaks of tasks, which says nothing of files. They are on the
+ * host, and the same path here would be another computer's, or nothing.
+ */
+export const remoteProjectFiles = (): Refusal =>
+  new Refusal(
+    "remote_project",
+    "The files of a project on an SSH host are the host's to read, not this machine's.",
   );
 
 /**
@@ -240,6 +264,16 @@ export class Projects {
     return (machine?.home as string | null | undefined) ?? null;
   }
 
+  /** The system an SSH host said it has (`uname -s`, lower-cased); null until it is reached, and for this machine. */
+  #systemOf(machineId: string): string | null {
+    if (!this.#remote(machineId)) return null;
+    const machine = this.#store.get<Row>(
+      "SELECT os FROM machine WHERE id = ?",
+      machineId,
+    );
+    return (machine?.os as string | null | undefined) ?? null;
+  }
+
   /** The project at a path on a machine, when there is one. */
   at(machineId: string, path: string): ProjectRecord | undefined {
     const row = this.#store.get<Row>(
@@ -252,7 +286,8 @@ export class Projects {
 
   /**
    * The project at a path on a machine, compared as paths are compared (`compareKey`: one
-   * spelling of the same characters), not as the row happens to spell it.
+   * spelling of the same characters), not as the row happens to spell it. This machine's paths;
+   * a project on an SSH host is found by the host's own rules (`addRemote`).
    */
   byKey(machineId: string, path: string): ProjectRecord | undefined {
     const exact = this.at(machineId, path);
@@ -392,8 +427,9 @@ export class Projects {
    * A directory on an SSH host as a project, as "Add project" gives one there: the caller
    * asked the host whether the directory is in a work tree, and `path` is the root of it when
    * it is (`ssh/hosts.ts`, `probe`). The links of this machine are no help on another one, so
-   * the project is found again by its path as given (`compareKey`), and a directory in no work
-   * tree is a project too, as it is here.
+   * the project is found again by its path as given, compared by the host's own rules
+   * (`remoteKey`: its paths are POSIX, and their case matters only where the host's system
+   * folds it), and a directory in no work tree is a project too, as it is here.
    */
   addRemote(input: {
     machineId: string;
@@ -401,8 +437,15 @@ export class Projects {
     repository: boolean;
     name?: string | undefined;
   }): { record: ProjectRecord; existed: boolean } {
-    const typed = this.byKey(input.machineId, input.path);
+    const typed = this.at(input.machineId, input.path);
     if (typed !== undefined) return { record: typed, existed: true };
+    const os = this.#systemOf(input.machineId);
+    const key = remoteKey(input.path, os);
+    const same = this.list().find(
+      (one) =>
+        one.machineId === input.machineId && remoteKey(one.path, os) === key,
+    );
+    if (same !== undefined) return { record: same, existed: true };
     const record: ProjectRecord = {
       id: newId(),
       machineId: input.machineId,

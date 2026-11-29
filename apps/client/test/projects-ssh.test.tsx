@@ -23,6 +23,18 @@ test("in Chinese, and on a phone", async () => {
   await app.waitFor("text:Repo");
   expect(app.shows("text:在 lab 上")).toBe(true);
   expect(app.texts()).toContain("~/repo");
+  // The description box of the remote project says, in Chinese, that no task reads it yet.
+  await app.press("label:Repo");
+  await app.waitFor("text:各状态的任务数");
+  expect(app.texts()).toContain(
+    "暂时没有任务会读到它：SSH 主机上的项目还不能开始任务。",
+  );
+  expect(app.texts()).toContain(
+    "还没有内容。这里写的话会跟着项目留着，暂时没有任务会读到它。",
+  );
+  expect(app.texts()).not.toContain(
+    "这个项目的任务开始时，智能体会读到这段话。",
+  );
 });
 
 test("a remote project's page says where it is and that nothing starts there, with New closed", async () => {
@@ -33,7 +45,17 @@ test("a remote project's page says where it is and that nothing starts there, wi
   expect(app.shows("text:on lab")).toBe(true);
   expect(app.shows("text:~/repo")).toBe(true);
   expect(app.texts()).toContain(
-    "This project is on the SSH host lab. Tasks and conversations can only be started in projects on this machine; for now you can browse its folder and keep it in the list.",
+    "This project is on the SSH host lab. Here you can rename it, change its description and put it away; tasks and conversations can only be started in projects on this machine.",
+  );
+  // The description box says that no task reads it yet, not that agents do when a task starts.
+  expect(app.texts()).toContain(
+    "No task reads this yet: tasks can't be started in a project on an SSH host.",
+  );
+  expect(app.texts()).toContain(
+    "Nothing yet. What you write here is kept with the project; no task reads it yet.",
+  );
+  expect(app.texts()).not.toContain(
+    "Agents read this when a task of this project starts.",
   );
   // Which machine it is on is a fact of the page.
   expect(app.texts()).toContain("Machine");
@@ -62,6 +84,13 @@ test("a project on this machine still gets its tasks", async () => {
   expect(app.shows("text:on lab")).toBe(false);
   expect(app.texts()).toContain("Machine");
   expect(app.texts()).toContain("This machine");
+  // The description box is the one for a project tasks are started in.
+  expect(app.texts()).toContain(
+    "Agents read this when a task of this project starts.",
+  );
+  expect(app.texts()).not.toContain(
+    "No task reads this yet: tasks can't be started in a project on an SSH host.",
+  );
   expect(app.texts()).toContain("No tasks in this project yet.");
   await app.press("label:Tasks");
   await app.waitFor("label:New");

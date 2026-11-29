@@ -10,6 +10,7 @@ import {
   row,
 } from "../../../components";
 import { EmptyState } from "../../../components/empty-state";
+import { showToast } from "../../../components/toast";
 import { control, icon, space, weight } from "../../../components/tokens";
 import { uiText } from "../../../i18n";
 import { relativeTime, useHost } from "../../../services/host";
@@ -87,15 +88,11 @@ function metaOf(item: SshHostView) {
     : item.configHost !== null
       ? uiText("sshKeyFromConfig")
       : uiText("sshAgentKey");
-  const facts = [
-    item.os &&
-      (item.os === "darwin"
-        ? "macOS"
-        : item.os === "win32"
-          ? "Windows"
-          : "Linux"),
-    item.home,
-  ].filter(Boolean);
+  // What the host said its system is (`uname -s`, lower-cased), read as people name the two
+  // usual ones; anything else is shown as it came, and nothing is invented for a host not reached.
+  const system = (os: string): string =>
+    os === "linux" ? "Linux" : os === "darwin" ? "macOS" : os;
+  const facts = [item.os && system(item.os), item.home].filter(Boolean);
   return (
     <>
       <Label variant="small" tone="mutedInk" lines={1}>
@@ -337,7 +334,10 @@ function SshHostRow(props: { item: SshHostView; phone: boolean }) {
   );
 }
 
-/** Forgetting a host: what leaves with it, said before it does. */
+/**
+ * Forgetting a host: what leaves with it, said before it does, and how many projects left
+ * once it has (the count is the host's, known only then).
+ */
 function RemoveSshHost(props: {
   item: SshHostView;
   phone: boolean;
@@ -355,7 +355,21 @@ function RemoveSshHost(props: {
       }),
     );
     busy.set(false);
-    if (result !== undefined) props.onClose();
+    if (result === undefined) return;
+    // What left the list with it, in the host's count (known only now): one, or more than one.
+    showToast({
+      title: uiText("sshHostForgotten", { name: props.item.name }),
+      ...(result.projects > 0
+        ? {
+            body: uiText(
+              result.projects === 1 ? "sshRemoveProject" : "sshRemoveProjects",
+              { count: result.projects },
+            ),
+          }
+        : {}),
+      tone: "blue",
+    });
+    props.onClose();
   }
   return (
     <ConfirmDialog

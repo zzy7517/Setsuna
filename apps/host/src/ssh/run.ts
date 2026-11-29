@@ -53,6 +53,11 @@ const SOCKET_PATH_MAX = (process.platform === "darwin" ? 104 : 108) - 18;
  * to read, never a question waiting for a terminal. The host's key is the user's own
  * `known_hosts`', and nothing is ever written to it: an unknown host fails, and ssh is not told
  * to learn the host's other keys either.
+ *
+ * A connection here only reads a directory, so what the user's config would add to a connection
+ * is off: no port forwardings, no agent or X11 to carry over (`ClearAllForwardings`,
+ * `ForwardAgent`, `ForwardX11`), and no `LocalCommand` to run on this computer. (orca leaves
+ * these to the config: its connection is the user's way of working on the host.)
  */
 const FIXED = [
   "-T",
@@ -68,6 +73,14 @@ const FIXED = [
   "ServerAliveInterval=15",
   "-o",
   "ServerAliveCountMax=3",
+  "-o",
+  "ClearAllForwardings=yes",
+  "-o",
+  "ForwardAgent=no",
+  "-o",
+  "ForwardX11=no",
+  "-o",
+  "PermitLocalCommand=no",
 ] as const;
 
 /** One word for a POSIX shell, whatever is in it. */

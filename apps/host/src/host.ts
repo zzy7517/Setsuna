@@ -78,6 +78,8 @@ export interface HostOptions {
         configDir?: string | undefined;
         /** How long a command on a host has; a test gives less. */
         runMs?: number | undefined;
+        /** The time the SSH hosts read; a test moves it (how long a failure is remembered). */
+        now?: (() => number) | undefined;
       }
     | undefined;
 }
@@ -209,6 +211,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
         ? {}
         : { configDir: options.ssh.configDir }),
       ...(options.ssh?.runMs === undefined ? {} : { runMs: options.ssh.runMs }),
+      ...(options.ssh?.now === undefined ? {} : { now: options.ssh.now }),
     }),
   });
   // Replies a process that went away left in flight are ended, as interrupted. (Runs of tasks

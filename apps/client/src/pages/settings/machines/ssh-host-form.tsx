@@ -36,9 +36,11 @@ const dialogHeight = 520;
 /**
  * Add an SSH host, or edit one (after orca's Add SSH host): a name, the host or an ssh config
  * alias, the user, the port, an identity file (empty is the agent's), and under Advanced a
- * proxy command and a jump host. One alias of `~/.ssh/config` fills the form in, as `ssh -G`
- * resolves it; every alias not added yet can be imported at once. Adding connects to nothing:
- * the host's key and the sign-in are tried by "Test connection", on the row.
+ * proxy command and a jump host, each with a word of what it is (a proxy command runs in a
+ * shell on this computer; the two are one way in, not two). One alias of `~/.ssh/config` fills
+ * the form in, as `ssh -G` resolves it; every alias not added yet can be imported at once.
+ * Adding connects to nothing: the host's key and the sign-in are tried by "Test connection",
+ * on the row.
  */
 export function SshHostForm(props: {
   phone: boolean;
@@ -356,6 +358,12 @@ export function SshHostForm(props: {
               {uiText("sshConfigKeys", { keys: configKeys().join(", ") })}
             </Label>
           </If>
+          {/* Above Advanced, not under it: with Advanced open the form is taller than the
+              dialog, and a refusal the host makes of one of its two fields (both ways in at
+              once) would be out of sight when "Add host" seems to do nothing. */}
+          <If when={failure()}>
+            {(why) => <Callout tone="danger" inline title={why()} />}
+          </If>
           <Disclosure.Root open={advanced} onOpenChange={advanced.set}>
             <Disclosure.Trigger
               label={uiText("sshAdvanced")}
@@ -363,9 +371,10 @@ export function SshHostForm(props: {
             />
             <Disclosure.Content>
               <View style={{ gap: space[16], paddingTop: space[8] }}>
+                {/* Each says what it is: a proxy command is run in a shell on this computer, and the two are one way in, not two. */}
                 {fieldBox(
                   uiText("sshProxyCommand"),
-                  undefined,
+                  uiText("sshProxyCommandHint"),
                   <Field
                     label={uiText("sshProxyCommand")}
                     placeholder="nc %h %p"
@@ -376,7 +385,7 @@ export function SshHostForm(props: {
                 )}
                 {fieldBox(
                   uiText("sshJumpHost"),
-                  undefined,
+                  uiText("sshJumpHostHint"),
                   <Field
                     label={uiText("sshJumpHost")}
                     placeholder="user@bastion"
@@ -388,9 +397,6 @@ export function SshHostForm(props: {
               </View>
             </Disclosure.Content>
           </Disclosure.Root>
-          <If when={failure()}>
-            {(why) => <Callout tone="danger" inline title={why()} />}
-          </If>
         </View>
       </SmoothScroll>
       <View

@@ -38,6 +38,7 @@ import {
   type ProjectRecord,
   type Projects,
   remoteProject,
+  remoteProjectFiles,
 } from "./projects";
 import type { Runtimes } from "./runtimes";
 import { type SessionRecord, Sessions, type TaskToolServer } from "./sessions";
@@ -511,12 +512,17 @@ export function registerProduct(deps: ProductDeps): Product {
       projectMoved();
       return { project: projects.view(project) };
     }),
+    // A walk of the project's directory on this machine. A project on an SSH host is refused as
+    // a task in it is, in a sentence of files (`remoteProjectFiles`): its files are on the host,
+    // and reading the same path here would answer of another computer, or of nothing. Found by
+    // id, a project of a host that was forgotten is one still.
     op(
       wire,
       "projects",
       "files",
       (args) => {
         const record = projects.require(args.string("projectId"));
+        if (record.machineId !== primary.id) throw remoteProjectFiles();
         return projects.files(record, args.optionalInteger("limit"));
       },
       { unordered: true },
