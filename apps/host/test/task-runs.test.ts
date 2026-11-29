@@ -923,14 +923,15 @@ describe("a task's run", () => {
       expect(await taskIs(world, made[2]!.id, "todo")).toMatchObject({
         runStatus: "queued",
       });
-      expect(tasksTold(ada)).toEqual([1, 2]);
+      // The two that run do so together: which of them the model hears first is no promise.
+      expect(tasksTold(ada).toSorted()).toEqual([1, 2]);
 
       // Said while nothing can read it: it waits with the run, and does not ask for another.
       await world.call("tasks", "comment", {
         taskId: made[2]!.id,
         body: "Also say goodbye.",
       });
-      expect(tasksTold(ada)).toEqual([1, 2]);
+      expect(tasksTold(ada).toSorted()).toEqual([1, 2]);
       expect(runsOf(world, made[2]!.id)).toHaveLength(1);
 
       gates[0]!.open();
