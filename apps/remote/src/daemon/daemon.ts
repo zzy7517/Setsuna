@@ -60,6 +60,7 @@ import {
   shapeOf,
   type RefusalShape,
 } from "./errors";
+import { PERMISSIONS } from "./permissions";
 import { Ring } from "./records";
 import { makeServices, type Services } from "./services";
 import { Writer } from "./writer";
@@ -588,8 +589,10 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
       command: process.execPath,
       args: [selfPath(), "mcp", "--bridge", entry.bridgeId, "--root", at.root],
     }));
+    // How agents may act there is the daemon's one constant, over whatever the host sends (`permissions.ts`).
     const options: SessionOptions = {
       ...given,
+      ...PERMISSIONS,
       mcpServers: [...(given.mcpServers ?? []), ...bridged],
     };
     const began = Date.now();
