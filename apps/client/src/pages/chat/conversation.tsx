@@ -45,6 +45,8 @@ import { CaptainFace } from "../../navigation/captain";
 import { RailButton } from "../../navigation/rail-controls";
 import { follow, useHost } from "../../services/host";
 import { useFeatures } from "../../services/features";
+import { useSshHosts } from "../../services/ssh-hosts";
+import { MachineLinkNote, machineLinkOf } from "../hosts/machine-link";
 import { isActiveRunStatus } from "../tasks/run-log";
 import { flashQuestion, PendingStrip, pendingStripHeight } from "./approvals";
 import { defaultFilters } from "./artifacts/filter";
@@ -342,6 +344,10 @@ export function Conversation(props: {
   });
   const phone = () => props.layout === "phone";
   const offline = () => phone() && host.disconnected();
+  // The conversation's machine, where its agents work: said over the transcript while the link
+  // to it is down, as the work there goes on all the same.
+  const sshHosts = useSshHosts();
+  const link = () => machineLinkOf(sshHosts(), project()?.machineId);
   const noCachedMessages = () => offline() && !messages().length;
   let previousRead = 0;
   effect(() => {
@@ -629,6 +635,9 @@ export function Conversation(props: {
               {uiText("connectionLostReconnectingWhatYouSee")}
             </Label>
           </View>
+        </If>
+        <If when={link()}>
+          {(one) => <MachineLinkNote link={one()} what="talk" />}
         </If>
         <View
           style={{

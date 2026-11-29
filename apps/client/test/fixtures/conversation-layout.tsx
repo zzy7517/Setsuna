@@ -1,6 +1,8 @@
 import type {
   ConversationSummary,
   MessageView,
+  ProjectView,
+  SshHostView,
   TimelineSection,
 } from "@eta/client-contracts";
 import type { Layout } from "../../src/components";
@@ -139,7 +141,7 @@ function Fixture() {
   const timeline: TimelineSection | undefined =
     scenario === "empty"
       ? { messages: [], hasMore: false, held: [] }
-      : scenario === "short"
+      : scenario === "short" || scenario === "machine-link"
         ? {
             messages: [
               message(1, "user", "ping"),
@@ -153,11 +155,58 @@ function Fixture() {
           : scenario === "captain-review"
             ? captainReviewTimeline()
             : undefined;
+  // "machine-link": the conversation's project is on an SSH host whose link is being brought
+  // back after a drop, said over the transcript.
+  const relay = {
+    id: "s-relay",
+    machineId: "m-relay",
+    name: "relay",
+    host: "relay",
+    port: 22,
+    username: "",
+    identityFile: "",
+    proxyCommand: "",
+    jumpHost: "",
+    configHost: null,
+    source: "manual",
+    home: null,
+    os: null,
+    lastTest: null,
+    createdAt: 0,
+    updatedAt: 0,
+    connection: {
+      status: "reconnecting",
+      stage: null,
+      failure: null,
+      remote: null,
+      attempts: 3,
+      at: 0,
+    },
+  } as SshHostView;
   host.state.update((s) => ({
     ...s,
     status: scenario === "offline" ? "reconnecting" : "open",
+    ...(scenario === "machine-link" ? { ops: [...s.ops, "sshHosts.add"] } : {}),
     targets: {
       ...s.targets,
+      ...(scenario === "machine-link"
+        ? {
+            projects: {
+              sections: {
+                list: [
+                  { id: "project", name: "Website", machineId: "m-relay" },
+                ],
+              },
+              revisions: {},
+              version: 0,
+            },
+            sshHosts: {
+              sections: { list: [relay] },
+              revisions: {},
+              version: 0,
+            },
+          }
+        : {}),
       inbox: {
         sections: {
           list:
