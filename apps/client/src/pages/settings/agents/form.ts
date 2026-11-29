@@ -19,6 +19,7 @@ import { useModels } from "../../../components/model-select";
 import { space } from "../../../components/tokens";
 import { uiText } from "../../../i18n";
 import { useFeatures } from "../../../services/features";
+import { sshUp, useSshHosts } from "../../../services/ssh-hosts";
 import { follow, useHost } from "../../../services/host";
 import { problemText } from "../../../services/problem-text";
 import { askRuntimes, runtimeReason } from "../runtimes/status";
@@ -115,14 +116,21 @@ export function createAgentForm(props: AgentEditorProps) {
   const builtIn = () => features.models();
   follow(() => (features.plugins() ? "plugins" : undefined));
   follow(() => (runtime() === "eta" ? "personas" : undefined));
+  // An SSH host's machine is a choice once its connection is up (the third phase's host keeps
+  // one and puts its program there); a host that reaches its hosts for a command at a time
+  // offers this computer alone, and refuses any other without a word said here.
+  const sshHosts = useSshHosts();
+  follow(() => (host.can("sshHosts.connect") ? "sshHosts" : undefined));
   const machines = () =>
     host
       .list<MachineView>("machines")
-      .filter(
-        (item) =>
-          item.id === machineId() ||
-          item.status === "online" ||
-          item.status === "offline",
+      .filter((item) =>
+        item.kind === "ssh"
+          ? host.can("sshHosts.connect") &&
+            sshHosts().some((one) => one.machineId === item.id && sshUp(one))
+          : item.id === machineId() ||
+            item.status === "online" ||
+            item.status === "offline",
       );
   const showRunsOn = () =>
     isExternalRuntime(runtime()) ||

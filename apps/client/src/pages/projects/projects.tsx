@@ -102,6 +102,10 @@ export function Projects(props: {
   onLeaveTasks: () => void;
   /** A task is being made for this project, from its page. */
   onCreateTask: (projectId: string) => void;
+  /** One of a project's groups opened, as the sidebar opens one. */
+  onOpenConversation: (id: string) => void;
+  /** A group made in a project, from its page. */
+  onNewGroup: (projectId: string) => void;
 }) {
   const host = useHost();
   /** The project whose page is open, by id. */
@@ -145,6 +149,8 @@ export function Projects(props: {
             onCloseTask={props.onCloseTask}
             onLeaveTasks={props.onLeaveTasks}
             onCreateTask={() => props.onCreateTask(project().id)}
+            onOpenConversation={props.onOpenConversation}
+            onNewGroup={() => props.onNewGroup(project().id)}
           />
         )}
       </If>

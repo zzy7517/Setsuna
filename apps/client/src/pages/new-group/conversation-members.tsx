@@ -1,7 +1,14 @@
-import type { MachineView } from "@eta/client-contracts";
-import type { DirectoryChoice } from "./use-place-flow";
+import type { AgentView, MachineView } from "@eta/client-contracts";
 import { View } from "nsh";
-import { Button, colors, grow, Icon, Label, row } from "../../components";
+import {
+  Button,
+  colors,
+  Field,
+  grow,
+  Icon,
+  Label,
+  row,
+} from "../../components";
 import { AgentFace } from "../../components/agent-face";
 import { CheckControl } from "../../components/check-control";
 import { EmptyState } from "../../components/empty-state";
@@ -24,9 +31,22 @@ const memberRowHeight = { phone: 52, desktop: 36 } as const;
 /** The steward's slot at the end of a row, kept when unticked so the columns line up. */
 const stewardColumnWidth = 104;
 
+/**
+ * The members of a new group (after orca's member picker): the agents of the machine the group's
+ * project is on, and no other, each ticked or not; the steward is chosen on a ticked row.
+ */
 export function ConversationMembers(props: {
-  directory: DirectoryChoice;
+  /** The agents that can work in this group: those on the project's machine. */
+  agents: AgentView[];
+  /** The project's machine, as places name it. */
+  machineId: string | undefined;
+  /** What the group works in: the project's name, and where it is. */
+  projectName: string;
+  projectPath: string;
   machineName: string;
+  /** The group's name, typed here; empty lets the host name it. */
+  name: string;
+  onName: (name: string) => void;
   phone: boolean;
   agentIds: string[];
   stewardId: string | null | undefined;
@@ -49,10 +69,32 @@ export function ConversationMembers(props: {
         }}
       >
         <Icon name="folder" size={icon.md} />
-        <Label
-          variant="small"
-          lines={1}
-        >{`${props.directory.name ?? host.projects().find((project) => project.id === props.directory.projectId)?.name ?? props.directory.display} · ${props.machineName}`}</Label>
+        <Label variant="small" lines={1}>
+          {`${props.projectName} · ${props.projectPath} · ${props.machineName}`}
+        </Label>
+      </View>
+      <View
+        style={{
+          paddingHorizontal: space[16],
+          paddingTop: space[12],
+          paddingBottom: space[8],
+          gap: space[4],
+        }}
+      >
+        <Label variant="caption">{uiText("ngName")}</Label>
+        <Field
+          label={uiText("ngName")}
+          placeholder={uiText("ngNamePlaceholder")}
+          value={props.name}
+          onChange={props.onName}
+          style={{
+            height: props.phone ? control.touch : control.lg,
+            paddingHorizontal: space[12],
+            borderWidth: 1,
+            borderColor: c().strong,
+            backgroundColor: c().canvas,
+          }}
+        />
       </View>
       <Label
         tone="muted"
@@ -62,15 +104,12 @@ export function ConversationMembers(props: {
           paddingBottom: space[8],
         }}
       >
-        {localizedText(
-          "Who should work in this conversation?",
-          "谁来参与这次对话？",
-        )}
+        {uiText("ngWho")}
       </Label>
-      <Each of={host.agents()} key={(agent) => agent.id}>
+      <Each of={props.agents} key={(agent) => agent.id}>
         {(agent, index) => {
           const note = () =>
-            onlyOnMachineNote(agent(), props.directory.machineId, machines());
+            onlyOnMachineNote(agent(), props.machineId, machines());
           const disabled = () => note() !== undefined;
           const checked = () =>
             !disabled() && props.agentIds.includes(agent().id);
@@ -156,7 +195,7 @@ export function ConversationMembers(props: {
           );
         }}
       </Each>
-      <If when={!host.agents().length}>
+      <If when={!props.agents.length}>
         <EmptyState
           size="row"
           status={load.shown()}
@@ -166,7 +205,7 @@ export function ConversationMembers(props: {
             retry: load.retry,
             retrying: load.retrying(),
           }}
-          empty={{ title: uiText("createAnAgentFirstInSettings") }}
+          empty={{ title: uiText("ngNoAgents", { name: props.machineName }) }}
           style={{ padding: space[16] }}
         />
       </If>

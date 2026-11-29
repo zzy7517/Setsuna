@@ -109,58 +109,41 @@ test("agent setting subtitle and Captain proposal card omit persona for external
   expect(texts).not.toContain("legacy-hidden");
 });
 
-test("ConversationMembers disables cross-machine external agents with Only on <machine> in en-US and zh-CN", async () => {
+test("ConversationMembers lists the agents of the project's machine alone, in en-US and zh-CN", async () => {
   const en = await openPage("conv-members", "en-US");
   expect(en.enabled("label:PrimaryClaude")).toBe(true);
-  expect(en.enabled("label:DaemonAcp")).toBe(false);
-  expect(en.texts()).toContain("Only on gpu-box");
+  // An agent of another machine is not listed at all, not even closed.
+  expect(en.shows("label:DaemonAcp")).toBe(false);
 
   await en.press("label:Pick gpu-box");
-  await en.waitFor("text:Only on studio");
-  expect(en.enabled("label:PrimaryClaude")).toBe(false);
+  await en.waitFor("label:DaemonAcp");
+  expect(en.shows("label:PrimaryClaude")).toBe(false);
   expect(en.enabled("label:DaemonAcp")).toBe(true);
+  expect(en.texts().some((text) => text.includes("gpu-box"))).toBe(true);
 
   const zh = await openPage("conv-members", "zh-CN");
-  expect(zh.texts()).toContain("仅限 gpu-box");
   await zh.press("label:Pick gpu-box");
-  await zh.waitFor("text:仅限 studio");
+  await zh.waitFor("label:DaemonAcp");
+  expect(zh.shows("label:PrimaryClaude")).toBe(false);
 });
 
-test("NewConversation drops incompatible selections when switching directory machine", async () => {
+test("NewGroup lists a project's machine's agents alone, and another project's when the project changes", async () => {
   const app = await openPage("new-conv");
-  await app.waitFor("text:studio");
-  await app.press("text:studio");
-  await app.waitFor("text:Search directories");
-  await app.press("text:Search directories");
   await app.waitFor("text:Studio App");
-  await app.press("text:Studio App");
-
+  await app.press("label:Studio App");
   await app.waitFor("label:PrimaryClaude");
-  expect(app.enabled("label:DaemonAcp")).toBe(false);
-  expect(app.texts()).toContain("Only on gpu-box");
+  expect(app.shows("label:DaemonAcp")).toBe(false);
 
-  // Pick only PrimaryClaude (toggle Ada off, PrimaryClaude on).
-  await app.press("label:Ada");
-  await app.press("label:PrimaryClaude");
-
-  // Go back to machine picker and switch to gpu-box.
+  // Back to the project step, another host picked above the list, and one of its projects:
+  // its agents alone, and nothing kept of before.
   await app.press("label:Back");
-  await app.waitFor("text:Studio App");
-  await app.press("label:Back");
-  await app.waitFor("text:How do you want to add it?");
-  await app.press("label:Back");
-  await app.waitFor("text:gpu-box");
-  await app.press("text:gpu-box");
-  await app.waitFor("text:Search directories");
-  await app.press("text:Search directories");
-  await app.waitFor("text:GPU Job");
-  await app.press("text:GPU Job");
-
+  await app.press("label:Host");
+  await app.press("label:gpu-box");
+  await app.waitFor("label:GPU Job");
+  await app.press("label:GPU Job");
   await app.waitFor("label:DaemonAcp");
-  expect(app.enabled("label:PrimaryClaude")).toBe(false);
-  expect(app.texts()).toContain("Only on studio");
-  // Previously selected PrimaryClaude is incompatible on gpu-box and was dropped, so Start is disabled.
-  expect(app.enabled("label:Start")).toBe(false);
+  expect(app.shows("label:PrimaryClaude")).toBe(false);
+  expect(app.enabled("label:Start")).toBe(true);
 });
 
 test("InviteAgents disables cross-machine external agents with Only on <machine>", async () => {

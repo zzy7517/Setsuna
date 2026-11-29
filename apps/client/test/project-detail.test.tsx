@@ -326,3 +326,41 @@ test("the page says it in Chinese", async () => {
   expect(app.shows("label:待办 1")).toBe(true);
   expect(app.shows("label:已完成 1")).toBe(true);
 });
+
+test("on a host that makes groups, the page has a Groups tab: this project's groups alone, one opened by a press, and a new one made here", async () => {
+  const app = await open(fixture, {
+    width: 1280,
+    height: 800,
+    locale: "en-US",
+    storage: { talks: "yes" },
+  });
+  await opened(app);
+  await app.press("label:Groups");
+  await app.waitFor("label:Planners");
+  // The one that changed last first; another project's group is not here.
+  expect(app.texts().indexOf("Planners")).toBeLessThan(
+    app.texts().indexOf("Quiet"),
+  );
+  expect(app.shows("label:Elsewhere")).toBe(false);
+  expect(app.texts()).toContain("Ship it Friday");
+  expect(app.texts()).toContain("2 agents");
+  expect(app.texts()).toContain("No messages yet");
+  await app.press("label:Planners");
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.startsWith("Opened group: c-planners")),
+  );
+  await app.press("label:New group");
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.includes("New group in: p-notes")),
+  );
+});
+
+test("on a host without the op, the page has no Groups tab", async () => {
+  const app = await open(fixture, {
+    width: 1280,
+    height: 800,
+    locale: "en-US",
+  });
+  await opened(app);
+  expect(app.shows("label:Groups")).toBe(false);
+});

@@ -147,6 +147,19 @@ export const projectsMessages = {
     "This project is on the SSH host {{name}}. Here you can rename it, change its description and put it away; tasks and conversations can only be started in projects on this machine.",
     "这个项目在 SSH 主机 {{name}} 上。这里可以改名、改描述、把它移出列表；任务和对话只能在本机的项目里开始。",
   ],
+  /** The same, on a host that runs the remote program there: groups are made in it too. */
+  projectRemoteNoteRunning: [
+    "This project is on the SSH host {{name}}: its groups run there, over the SSH connection kept to it.",
+    "这个项目在 SSH 主机 {{name}} 上：群组在那台机器上运行，经留着的那条 SSH 连接。",
+  ],
+  projectTabGroups: ["Groups", "群组"],
+  projectGroupsEmpty: [
+    "No groups in this project yet. A group works in this project's folder, with the agents on its machine.",
+    "这个项目里还没有群组。群组在这个项目的目录里干活，成员是它所在机器上的智能体。",
+  ],
+  projectNewGroup: ["New group", "新建群组"],
+  projectGroupsMembers: ["{{count}} agents", "{{count}} 个智能体"],
+  projectGroupsNoMessages: ["No messages yet", "还没有消息"],
   projectRemoteNoTasks: [
     "Tasks can't be started in a project on an SSH host yet.",
     "SSH 主机上的项目还不能新建任务。",

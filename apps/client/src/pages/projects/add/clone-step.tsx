@@ -23,7 +23,7 @@ import { DownloadProgressBar } from "../../../components/download-progress";
 import { control, opacity, space } from "../../../components/tokens";
 import { uiText } from "../../../i18n";
 import { follow, useHost } from "../../../services/host";
-import { failureText, placeFailure } from "../../new-conversation/place-errors";
+import { failureText, placeFailure } from "../../new-group/place-errors";
 import { FolderBrowser, IconIconButton } from "./folder-browser";
 
 /** The repository's own name in a URL: the last of the path, without `.git`. */

@@ -13,12 +13,13 @@ import { mount, signal, Text, UrlScheme, View } from "nsh";
 import { Button } from "../../src/components";
 import { Proposal } from "../../src/pages/chat/approvals";
 import { InviteAgents } from "../../src/pages/chat/members";
-import { NewConversation } from "../../src/pages/new-conversation";
-import { ConversationMembers } from "../../src/pages/new-conversation/conversation-members";
+import { NewGroup } from "../../src/pages/new-group";
+import { ConversationMembers } from "../../src/pages/new-group/conversation-members";
 import { AgentEditor } from "../../src/pages/settings/agents/editor";
 import { AgentSetting } from "../../src/pages/settings/setting-row";
 import { NewTask } from "../../src/pages/tasks/new-task";
 import { TaskDetail } from "../../src/pages/tasks/task-detail";
+import { agentsOnMachine } from "../../src/services/agent-machine";
 import { createHost, Host } from "../../src/services/host";
 
 const now = Date.now();
@@ -474,8 +475,13 @@ function MembersHarness() {
         }
       />
       <ConversationMembers
-        directory={dir()}
+        agents={agentsOnMachine(agents, dir().machineId, "m-primary")}
+        machineId={dir().machineId}
+        projectName={dir().name}
+        projectPath={dir().display}
         machineName={dir().machineId === "m-primary" ? "studio" : "gpu-box"}
+        name=""
+        onName={() => {}}
         phone={false}
         agentIds={agentIds()}
         stewardId={stewardId()}
@@ -555,7 +561,7 @@ function Page(props: {
       ) : props.page === "conv-members" ? (
         <MembersHarness />
       ) : props.page === "new-conv" ? (
-        <NewConversation layout="desktop" onClose={noop} onOpen={noop} />
+        <NewGroup layout="desktop" onClose={noop} onOpen={noop} />
       ) : props.page === "invite" ? (
         <InviteAgents
           conversationId="c-primary"

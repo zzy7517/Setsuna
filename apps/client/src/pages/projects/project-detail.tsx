@@ -1,4 +1,8 @@
-import type { BoardTaskStatus, ProjectView } from "@eta/client-contracts";
+import type {
+  BoardTaskStatus,
+  ConversationSummary,
+  ProjectView,
+} from "@eta/client-contracts";
 import type { Layout } from "../../components";
 import { MAX_PROJECT_DESCRIPTION, TASK_STATUSES } from "@eta/client-contracts";
 import { effect, signal, View } from "nsh";
@@ -8,8 +12,10 @@ import {
   Button,
   colors,
   Field,
+  focusRing,
   grow,
   Header,
+  Icon,
   Label,
   row,
   SmoothScroll,
@@ -62,6 +68,10 @@ export function ProjectDetail(props: {
   /** The open task closed, and the related ones under it: the page is left. */
   onLeaveTasks: () => void;
   onCreateTask: () => void;
+  /** One of the project's groups opened, as the sidebar opens one. */
+  onOpenConversation: (id: string) => void;
+  /** A group made in this project, from its page. */
+  onNewGroup: () => void;
 }) {
   const host = useHost();
   const c = colors();
@@ -70,11 +80,26 @@ export function ProjectDetail(props: {
   /** The SSH host the project is on, when it is not on this machine. */
   const sshHosts = useSshHosts();
   const remote = () => sshHostOf(sshHosts(), props.project.machineId);
-  const tab = signal<"overview" | "tasks">("overview");
+  /** A host that keeps connections puts its program on the SSH host: groups run there too. */
+  const runsThere = () => !remote() || host.can("sshHosts.connect");
+  /** Whether groups can be made at all: the host has the op, and the machine can run them. */
+  const withGroups = () => host.can("conversations.create") && runsThere();
+  const tab = signal<"overview" | "tasks" | "groups">("overview");
   const dialog = signal<"" | "rename" | "remove">("");
   follow(() => "projects");
-  // The overview counts the board, and the other tab is it.
+  // The overview counts the board, and the other tab is it; the groups tab counts the groups.
   follow(() => (features.tasks() ? "tasks" : undefined));
+  follow(() => (withGroups() ? "conversations" : undefined));
+  /** The groups made in this project, the one that changed last first. */
+  const groups = () =>
+    host
+      .conversations()
+      .filter((one) => one.projectId === props.project.id)
+      .sort(
+        (a, b) =>
+          Number(a.archived) - Number(b.archived) ||
+          (b.lastMessageAt ?? b.updatedAt) - (a.lastMessageAt ?? a.updatedAt),
+      );
   const project = () => props.project;
   /** Its tasks on the board, as the list has them. */
   const tasks = () =>
@@ -96,7 +121,7 @@ export function ProjectDetail(props: {
       count: onTheBoard().filter((task) => task.status === status).length,
     })).filter((entry) => entry.count > 0 || counted.includes(entry.status));
   /** The tabs: back to the Overview, the task open in the other one goes with it. */
-  const changeTab = (value: "overview" | "tasks") => {
+  const changeTab = (value: "overview" | "tasks" | "groups") => {
     if (value !== "tasks") props.onLeaveTasks();
     tab.set(value);
   };
@@ -186,11 +211,24 @@ export function ProjectDetail(props: {
 
   const tabs = () => [
     { value: "overview" as const, label: uiText("projectOverview") },
-    {
-      value: "tasks" as const,
-      label: uiText("projectTasks"),
-      count: onBoard(),
-    },
+    ...(features.tasks()
+      ? [
+          {
+            value: "tasks" as const,
+            label: uiText("projectTasks"),
+            count: onBoard(),
+          },
+        ]
+      : []),
+    ...(withGroups()
+      ? [
+          {
+            value: "groups" as const,
+            label: uiText("projectTabGroups"),
+            count: groups().length,
+          },
+        ]
+      : []),
   ];
   return (
     <View style={{ ...grow, backgroundColor: c().canvas }}>
@@ -305,12 +343,15 @@ export function ProjectDetail(props: {
             }}
           >
             <Label variant="small" tone="muted">
-              {uiText("projectRemoteNote", { name: where().name })}
+              {uiText(
+                runsThere() ? "projectRemoteNoteRunning" : "projectRemoteNote",
+                { name: where().name },
+              )}
             </Label>
           </View>
         )}
       </If>
-      <If when={features.tasks()}>
+      <If when={tabs().length > 1}>
         <Tabs
           options={tabs()}
           value={tab()}
@@ -321,165 +362,183 @@ export function ProjectDetail(props: {
       <If
         when={tab() === "tasks" && features.tasks()}
         else={
-          <SmoothScroll style={grow} scrollbar={false}>
-            <View
-              style={{
-                width: "100%",
-                maxWidth: overviewWidth,
-                gap: space[32],
-                paddingHorizontal: phone() ? space[16] : space[24],
-                paddingTop: space[24],
-                paddingBottom: space[32],
-              }}
-            >
-              {/* What the agents are told; on an SSH host none is told yet, and the box says so */}
-              <View style={{ gap: space[8] }}>
+          <If
+            when={tab() === "groups" && withGroups()}
+            else={
+              <SmoothScroll style={grow} scrollbar={false}>
                 <View
                   style={{
-                    ...row,
-                    alignItems: "baseline",
-                    gap: space[8],
-                    flexWrap: "wrap",
+                    width: "100%",
+                    maxWidth: overviewWidth,
+                    gap: space[32],
+                    paddingHorizontal: phone() ? space[16] : space[24],
+                    paddingTop: space[24],
+                    paddingBottom: space[32],
                   }}
                 >
-                  <Label weight={weight.strong}>
-                    {uiText("projectDescriptionLabel")}
-                  </Label>
-                  <Label variant="small" tone="muted">
-                    {uiText(
-                      remote()
-                        ? "projectDescriptionHintRemote"
-                        : "projectDescriptionHint",
-                    )}
-                  </Label>
-                </View>
-                <If when={!saved() && !dirty()}>
-                  <Label variant="small" tone="muted">
-                    {uiText(
-                      remote()
-                        ? "projectDescriptionEmptyRemote"
-                        : "projectDescriptionEmpty",
-                    )}
-                  </Label>
-                </If>
-                <Field
-                  label={uiText("projectDescriptionLabel")}
-                  placeholder={uiText(
-                    remote()
-                      ? "projectDescriptionPlaceholderRemote"
-                      : "projectDescriptionPlaceholder",
-                  )}
-                  multiline
-                  maxLength={MAX_PROJECT_DESCRIPTION}
-                  value={draft()}
-                  onChange={draft.set}
-                  style={{
-                    height: descriptionHeight,
-                    paddingVertical: space[12],
-                    backgroundColor: c().surface,
-                  }}
-                />
-                <If when={draftFailure()}>
-                  {(why) => <CalloutLine failure={why()} />}
-                </If>
-                <If when={dirty()}>
+                  {/* What the agents are told; on an SSH host none is told yet, and the box says so */}
+                  <View style={{ gap: space[8] }}>
+                    <View
+                      style={{
+                        ...row,
+                        alignItems: "baseline",
+                        gap: space[8],
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <Label weight={weight.strong}>
+                        {uiText("projectDescriptionLabel")}
+                      </Label>
+                      <Label variant="small" tone="muted">
+                        {uiText(
+                          remote()
+                            ? "projectDescriptionHintRemote"
+                            : "projectDescriptionHint",
+                        )}
+                      </Label>
+                    </View>
+                    <If when={!saved() && !dirty()}>
+                      <Label variant="small" tone="muted">
+                        {uiText(
+                          remote()
+                            ? "projectDescriptionEmptyRemote"
+                            : "projectDescriptionEmpty",
+                        )}
+                      </Label>
+                    </If>
+                    <Field
+                      label={uiText("projectDescriptionLabel")}
+                      placeholder={uiText(
+                        remote()
+                          ? "projectDescriptionPlaceholderRemote"
+                          : "projectDescriptionPlaceholder",
+                      )}
+                      multiline
+                      maxLength={MAX_PROJECT_DESCRIPTION}
+                      value={draft()}
+                      onChange={draft.set}
+                      style={{
+                        height: descriptionHeight,
+                        paddingVertical: space[12],
+                        backgroundColor: c().surface,
+                      }}
+                    />
+                    <If when={draftFailure()}>
+                      {(why) => <CalloutLine failure={why()} />}
+                    </If>
+                    <If when={dirty()}>
+                      <View
+                        style={{
+                          ...row,
+                          gap: space[8],
+                          justifyContent: "flex-end",
+                          alignItems: "center",
+                        }}
+                      >
+                        <Button
+                          label={uiText("cancel")}
+                          size={control.md}
+                          disabled={saving()}
+                          onPress={() => {
+                            draft.set(saved());
+                            draftFailure.set(undefined);
+                          }}
+                        />
+                        <Button
+                          label={uiText("save")}
+                          tone="primary"
+                          size={control.md}
+                          busy={saving()}
+                          onPress={() => void saveDescription()}
+                        />
+                      </View>
+                    </If>
+                  </View>
+
+                  {/* What it is */}
                   <View
                     style={{
                       ...row,
-                      gap: space[8],
-                      justifyContent: "flex-end",
-                      alignItems: "center",
+                      gap: space[32],
+                      flexWrap: "wrap",
+                      rowGap: space[16],
                     }}
                   >
-                    <Button
-                      label={uiText("cancel")}
-                      size={control.md}
-                      disabled={saving()}
-                      onPress={() => {
-                        draft.set(saved());
-                        draftFailure.set(undefined);
-                      }}
+                    <Fact
+                      label={uiText("projectType")}
+                      value={
+                        project().git === true
+                          ? uiText("projectKindGit")
+                          : uiText("projectKindFolder")
+                      }
                     />
-                    <Button
-                      label={uiText("save")}
-                      tone="primary"
-                      size={control.md}
-                      busy={saving()}
-                      onPress={() => void saveDescription()}
+                    <Fact
+                      label={uiText("projectActivity")}
+                      value={relativeTime(activityOf(project()))}
                     />
-                  </View>
-                </If>
-              </View>
-
-              {/* What it is */}
-              <View
-                style={{
-                  ...row,
-                  gap: space[32],
-                  flexWrap: "wrap",
-                  rowGap: space[16],
-                }}
-              >
-                <Fact
-                  label={uiText("projectType")}
-                  value={
-                    project().git === true
-                      ? uiText("projectKindGit")
-                      : uiText("projectKindFolder")
-                  }
-                />
-                <Fact
-                  label={uiText("projectActivity")}
-                  value={relativeTime(activityOf(project()))}
-                />
-                <Fact
-                  label={uiText("projectHostFact")}
-                  value={remote()?.name ?? uiText("projectThisMachine")}
-                />
-              </View>
-
-              {/* How its tasks stand: on a host that has a board */}
-              <If when={features.tasks()}>
-                <View style={{ gap: space[12] }}>
-                  <View
-                    style={{ ...row, alignItems: "baseline", gap: space[8] }}
-                  >
-                    <Label weight={weight.strong}>
-                      {uiText("projectTasksByStatus")}
-                    </Label>
-                    <Label variant="small" tone="muted">
-                      {onBoard()}
-                    </Label>
-                    <View style={{ flex: 1 }} />
-                    <Button
-                      label={uiText("projectSeeTasks")}
-                      tone="ghost"
-                      size={control.md}
-                      onPress={() => changeTab("tasks")}
+                    <Fact
+                      label={uiText("projectHostFact")}
+                      value={remote()?.name ?? uiText("projectThisMachine")}
                     />
                   </View>
-                  <View style={{ ...row, flexWrap: "wrap", gap: space[8] }}>
-                    <Each of={counts()} key={(entry) => entry.status}>
-                      {(entry) => (
-                        <StatusTile
-                          status={entry().status}
-                          count={entry().count}
+
+                  {/* How its tasks stand: on a host that has a board */}
+                  <If when={features.tasks()}>
+                    <View style={{ gap: space[12] }}>
+                      <View
+                        style={{
+                          ...row,
+                          alignItems: "baseline",
+                          gap: space[8],
+                        }}
+                      >
+                        <Label weight={weight.strong}>
+                          {uiText("projectTasksByStatus")}
+                        </Label>
+                        <Label variant="small" tone="muted">
+                          {onBoard()}
+                        </Label>
+                        <View style={{ flex: 1 }} />
+                        <Button
+                          label={uiText("projectSeeTasks")}
+                          tone="ghost"
+                          size={control.md}
                           onPress={() => changeTab("tasks")}
                         />
-                      )}
-                    </Each>
-                  </View>
-                  <If when={onBoard() === 0}>
-                    <Label variant="small" tone="muted">
-                      {uiText(
-                        remote() ? "projectRemoteNoTasks" : "projectNoTasksYet",
-                      )}
-                    </Label>
+                      </View>
+                      <View style={{ ...row, flexWrap: "wrap", gap: space[8] }}>
+                        <Each of={counts()} key={(entry) => entry.status}>
+                          {(entry) => (
+                            <StatusTile
+                              status={entry().status}
+                              count={entry().count}
+                              onPress={() => changeTab("tasks")}
+                            />
+                          )}
+                        </Each>
+                      </View>
+                      <If when={onBoard() === 0}>
+                        <Label variant="small" tone="muted">
+                          {uiText(
+                            remote()
+                              ? "projectRemoteNoTasks"
+                              : "projectNoTasksYet",
+                          )}
+                        </Label>
+                      </If>
+                    </View>
                   </If>
                 </View>
-              </If>
-            </View>
-          </SmoothScroll>
+              </SmoothScroll>
+            }
+          >
+            <ProjectGroups
+              phone={phone()}
+              groups={groups()}
+              onOpen={props.onOpenConversation}
+              onNewGroup={props.onNewGroup}
+            />
+          </If>
         }
       >
         <TaskWorkspace
@@ -553,6 +612,90 @@ function Fact(props: { label: string; value: string }) {
       <Label variant="small" tone="mutedInk" lines={1}>
         {props.value}
       </Label>
+    </View>
+  );
+}
+
+/**
+ * The groups made in a project (its Groups tab): each with what was said last in it and who is
+ * in it, opened by a press; a group is made from here too, in this project.
+ */
+function ProjectGroups(props: {
+  phone: boolean;
+  groups: ConversationSummary[];
+  onOpen: (id: string) => void;
+  onNewGroup: () => void;
+}) {
+  const host = useHost();
+  const c = colors();
+  const agentName = (id: string) => host.agent(id)?.name ?? id;
+  return (
+    <View
+      style={{
+        width: "100%",
+        maxWidth: overviewWidth,
+        gap: space[16],
+        paddingHorizontal: props.phone ? space[16] : space[24],
+        paddingTop: space[24],
+        paddingBottom: space[32],
+      }}
+    >
+      <View style={{ ...row, alignItems: "center", gap: space[8] }}>
+        <Button
+          label={uiText("projectNewGroup")}
+          tone="primary"
+          icon="plus"
+          size={props.phone ? control.touch : control.md}
+          onPress={props.onNewGroup}
+        />
+      </View>
+      <If when={props.groups.length === 0}>
+        <Label variant="small" tone="muted">
+          {uiText("projectGroupsEmpty")}
+        </Label>
+      </If>
+      <View style={{ borderWidth: 1, borderColor: c().border }}>
+        <Each of={props.groups} key={(one) => one.id}>
+          {(one, index) => (
+            <View
+              role="button"
+              accessibilityLabel={one().name}
+              accessibilityDescription={one().preview}
+              accessibilityState={{ disabled: one().archived }}
+              onPress={() => props.onOpen(one().id)}
+              hoverStyle={{ backgroundColor: c().selected }}
+              focusVisibleStyle={focusRing(c(), "inset")}
+              style={{
+                ...row,
+                alignItems: "center",
+                minHeight: space[48],
+                paddingHorizontal: space[12],
+                paddingVertical: space[8],
+                gap: space[12],
+                borderTopWidth: index() === 0 ? 0 : 1,
+                borderColor: c().border,
+                cursor: "pointer",
+                opacity: one().archived ? opacity.disabled : 1,
+              }}
+            >
+              <Icon name="folder" size={icon.md} tone="muted" />
+              <View style={{ ...grow, minWidth: 0, gap: space[2] }}>
+                <Label weight={weight.strong} lines={1}>
+                  {one().name}
+                </Label>
+                <Label variant="small" tone="muted" lines={1}>
+                  {one().preview || uiText("projectGroupsNoMessages")}
+                </Label>
+              </View>
+              <Label variant="caption" tone="muted" lines={1}>
+                {uiText("projectGroupsMembers", {
+                  count: one().participants.length,
+                })}
+              </Label>
+            </View>
+          )}
+        </Each>
+      </View>
     </View>
   );
 }

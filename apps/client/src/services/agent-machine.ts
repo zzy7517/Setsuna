@@ -44,3 +44,27 @@ export function onlyOnMachineNote(
     return localizedText("Pinned to another machine", "固定在其他机器");
   return localizedText(`Only on ${label}`, `仅限 ${label}`);
 }
+
+/**
+ * The machine an agent is on, as the third phase counts it: the one it is pinned to, and this
+ * computer (`primaryId`) for one that says nothing (eta's own runtime, or an older host's row).
+ */
+export function machineOfAgent(
+  agent: AgentMachineRef,
+  primaryId: string | undefined,
+): string | undefined {
+  return agent.machineId ?? primaryId;
+}
+
+/**
+ * The agents that can work in a project on `machineId`: those on the same machine as the
+ * project, and no other (a group works in one folder on one machine).
+ */
+export function agentsOnMachine<T extends AgentMachineRef>(
+  agents: readonly T[],
+  machineId: string | undefined,
+  primaryId: string | undefined,
+): T[] {
+  const machine = machineId ?? primaryId;
+  return agents.filter((agent) => machineOfAgent(agent, primaryId) === machine);
+}

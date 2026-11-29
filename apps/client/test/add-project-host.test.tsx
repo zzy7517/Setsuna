@@ -135,7 +135,7 @@ test("a folder on an SSH host is browsed with the same browser, and added on tha
   await app.waitUntil(() => !app.shows("label:lab"));
   await app.press("label:Browse folder…");
   await app.waitFor("label:proj");
-  expect(app.texts()).toContain("Opens as a project on this host · ~");
+  expect(app.texts()).toContain("Opens as a project on lab · ~");
   expect(args(app, "places.list")).toEqual({ machineId: "m-lab", files: true });
   await enter(app, "proj");
   await enter(app, "x");
@@ -215,7 +215,7 @@ test("on a phone the host is chosen in a sheet, the connection is drawn as a pag
   expect(app.shows("text:⏎")).toBe(false);
   await app.press("label:Browse folder…");
   await app.waitFor("label:projects");
-  expect(app.texts()).toContain("Opens as a project on this host · ~");
+  expect(app.texts()).toContain("Opens as a project on box · ~");
 });
 
 test("in Chinese the connection is drawn in the host's words too", async () => {
@@ -257,7 +257,7 @@ test("a way the menu opened on a host that is not up waits for the connection on
   await app.press("label:Unlock");
   await app.waitUntil(() => count(app, "places.list") === 1);
   expect(args(app, "places.list")).toEqual({ machineId: "m-box", files: true });
-  expect(app.texts()).toContain("Opens as a project on this host · ~");
+  expect(app.texts()).toContain("Opens as a project on box · ~");
   // The start was shown for the connection: Cancel comes back to it, with the ways open.
   await app.press("label:Cancel");
   await app.waitFor("text:OTHER WAYS TO ADD");
