@@ -93,12 +93,17 @@ export interface PlaceCrumb {
   path: string;
 }
 
-/** A directory inside one being listed. Names only: no file is listed or read. */
+/**
+ * A directory inside one being listed; a file too, where a listing was asked for with `files`
+ * (Setsuna's own, after orca's host browser). Names only: no file is read here.
+ */
 export interface PlaceEntry extends PlaceRef {
   name: string;
+  /** Absent is a directory. A file is never a project, and a page does not offer it as one. */
+  kind?: "file";
   /** Hidden by the machine's own convention: a dot name, or a Windows system directory or link. */
   hidden: boolean;
-  /** It holds a `.git`: a code repository. */
+  /** It holds a `.git`: a code repository. Never of a file. */
   git: boolean;
   /** The project at this path on this machine, when there is one (filled in by the host). */
   projectId: string | null;
@@ -210,8 +215,11 @@ export interface PlacesArgs {
   capabilities: { machineId?: string };
   /** Normalize a typed path by the machine's rules: `~`, drives, backslashes. */
   resolve: { machineId?: string; path: string };
-  /** One level; the machine's home when `path` is absent. */
-  list: { machineId?: string; path?: string };
+  /**
+   * One level; the machine's home when `path` is absent. Directories only, unless `files` asks
+   * for the files beside them too (Setsuna's own): directories first, then the files.
+   */
+  list: { machineId?: string; path?: string; files?: boolean };
   search: { machineId?: string; query: string; limit?: number };
   /** A new directory `name` inside `parent`; neither may be a path the machine cannot hold. */
   mkdir: { machineId?: string; parent: string; name: string };
@@ -259,7 +267,7 @@ export interface PlacesResults {
 export type MachinePlaceOp =
   | { op: "capabilities" }
   | { op: "resolve"; path: string }
-  | { op: "list"; path?: string }
+  | { op: "list"; path?: string; files?: boolean }
   | { op: "search"; query: string; limit?: number }
   | { op: "mkdir"; parent: string; name: string }
   | { op: "repos"; query: string }

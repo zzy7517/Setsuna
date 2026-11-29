@@ -696,11 +696,19 @@ export type MachineCall = {
 
 /* ---------------------------------------------------------------- sshHosts */
 
-/** The SSH hosts of Setsuna's own (after orca's): a computer reached with `ssh`, whose folders can be walked and added as projects. */
+/**
+ * The SSH hosts of Setsuna's own (after orca's): a computer reached with `ssh`, whose folders can
+ * be walked and added as projects and, once connected, where agents run (the third phase's; a host
+ * of the second connects for a command at a time and has no `connection` to show).
+ */
 export const SSH_HOST_ACTIONS = [
   "add",
   "update",
   "remove",
+  "connect",
+  "disconnect",
+  "submit",
+  "details",
   "test",
   "configHosts",
   "resolveConfigHost",
@@ -735,6 +743,76 @@ export interface SshHostTest {
 }
 
 /**
+ * How the host's standing connection to an SSH host is (after orca's `SshConnectionStatus`).
+ * `connecting` is signing in and bringing it up, `deploying` is putting Setsuna's remote program
+ * on the computer first; `connected` is up and kept up. `reconnecting` is trying again after it
+ * dropped, `reconnection-failed` is having given up trying, and the user's `connect` starts
+ * again. `auth-failed` is a sign-in that was refused: nothing is retried until the user asks.
+ */
+export type SshConnectionStatus =
+  | "disconnected"
+  | "connecting"
+  | "deploying"
+  | "connected"
+  | "reconnecting"
+  | "auth-failed"
+  | "reconnection-failed"
+  | "error";
+
+/** What is being done to bring a connection up, each in its turn. */
+export type SshConnectionStage =
+  /** Asking the computer what it has: its system, a Node to run the program, room for it. */
+  | "probing"
+  /** Putting Setsuna's remote program there. */
+  | "uploading"
+  /** Putting this host's version there in place of another. */
+  | "updating"
+  /** Starting it. */
+  | "starting"
+  /** Joining it. */
+  | "connecting";
+
+/** What the program on the computer said of itself and of the computer, once connected. */
+export interface SshRemoteInfo {
+  /** The content hash of the program running there, as the host names its own. */
+  version: string;
+  nodeVersion: string;
+  platform: string;
+  arch: string;
+  /** `glibc`, `musl` or `darwin`; null when it did not say. */
+  libc: string | null;
+}
+
+/** Where the host's connection to an SSH host stands. */
+export interface SshConnection {
+  status: SshConnectionStatus;
+  /** What is being done, while the status is `connecting` or `deploying`; else null. */
+  stage: SshConnectionStage | null;
+  /** Why it is not up: the last attempt's failure, as a test's is told. Null when none failed. */
+  failure: SshFailure | null;
+  remote: SshRemoteInfo | null;
+  /** The reconnects tried in a row since it dropped, given up at the host's limit. */
+  attempts: number;
+  /** When the status last changed. */
+  at: number;
+}
+
+/**
+ * A word ssh is waiting for, asked of the user while a connection is being made (after orca's
+ * passphrase dialog). One is asked at a time; it is asked through `sshHosts.submit`, and is
+ * declined when nobody answers by `expiresAt`.
+ */
+export interface SshCredentialPrompt {
+  id: string;
+  hostId: string;
+  /** A key's passphrase, the account's password, or a question the server asked. */
+  kind: "passphrase" | "password" | "verification";
+  /** What it is for: the key's path, `user@host`, or the server's question as it put it. */
+  detail: string;
+  expiresAt: number;
+}
+
+/**
  * An SSH host. It is a machine too (`machineId`: projects and places name it), of the kind
  * `ssh`. Nothing here is a secret: the identity file is named by its path, and a key's words and
  * passphrases are the ssh agent's to have.
@@ -765,6 +843,11 @@ export interface SshHostView {
   home: string | null;
   os: string | null;
   lastTest: SshHostTest | null;
+  /**
+   * The host's standing connection, on a host that keeps one. Absent from one that reaches its
+   * hosts for a command at a time: there is nothing to connect or to show.
+   */
+  connection?: SshConnection;
   createdAt: number;
   updatedAt: number;
 }
@@ -828,6 +911,28 @@ export interface SshHostArgs {
    * recorded: they leave the lists, and come back if the same host is added again.
    */
   remove: { hostId: string };
+  /**
+   * Bring the connection up and keep it up: sign in, asking the user for what is not to be had
+   * without a word of theirs (`SshCredentialPrompt`); put Setsuna's remote program on the computer
+   * when it is not there or is another version; start it. The call returns at once, the host
+   * `connecting`, and how it goes is read off the host's `connection` in `sshHosts.list`: a
+   * failure is shown there, not thrown. A host that is up already, or being brought up, is left
+   * as it is.
+   */
+  connect: { hostId: string };
+  /**
+   * Take the connection down and stop keeping it up. What the agents on that computer were doing
+   * for this host is stopped first (their runs end as interrupted); the program the host put
+   * there stays for the next time.
+   */
+  disconnect: { hostId: string };
+  /**
+   * The answer to the prompt asked (the `sshHosts` section `prompt`): the word itself, or null to
+   * decline it, which ends that attempt as a refused sign-in.
+   */
+  submit: { promptId: string; value: string | null };
+  /** What the host kept of its dealings with the host, for a page's Details. */
+  details: { hostId: string };
   /** Connect once, with the shortest of commands, and keep what came of it. */
   test: { hostId: string };
   configHosts: Record<string, never>;
@@ -845,6 +950,11 @@ export interface SshHostResults {
     /** The projects that left the lists with it. */
     projects: number;
   };
+  connect: { host: SshHostView };
+  disconnect: { host: SshHostView };
+  submit: Record<string, never>;
+  /** `log` is the last of what the host kept, the oldest line first; empty when it kept none. */
+  details: { host: SshHostView; log: string };
   test: { host: SshHostView };
   configHosts: {
     hosts: SshConfigHostView[];
@@ -862,9 +972,11 @@ export type SshHostCall = {
   };
 }[SshHostAction];
 
-/** `sshHosts`: one section, sent with the `hello`. */
+/** `sshHosts`: `list` is sent with the `hello`; `prompt` comes and goes. */
 export interface SshHostSections {
   list: SshHostView[];
+  /** The word ssh is waiting for, on a host that keeps connections; null when it is waiting for none. */
+  prompt?: SshCredentialPrompt | null;
 }
 
 /* ------------------------------------------------------------------ upgrade */
@@ -1035,8 +1147,24 @@ export const PROJECT_ACTIONS = [
   "createFresh",
   "update",
   "files",
+  "scanNested",
 ] as const;
 export type ProjectAction = (typeof PROJECT_ACTIONS)[number];
+
+/** A repository found inside a directory, by where it is on the machine. */
+export interface NestedRepository {
+  path: string;
+  /** The last of the path: what a list calls it. */
+  name: string;
+}
+
+export interface NestedScan {
+  /** The directory asked of is a repository itself: it is the project, and nothing below it was looked at. */
+  itself: boolean;
+  repositories: NestedRepository[];
+  /** It stopped at its depth or at its count before it had seen everything. */
+  truncated: boolean;
+}
 
 export interface ProjectArgs {
   /**
@@ -1087,6 +1215,15 @@ export interface ProjectArgs {
    * files come first; `limit` (default 2000, at most 5000) caps the list.
    */
   files: { projectId: string; limit?: number };
+  /**
+   * The git repositories inside a directory (Setsuna's own, after orca's scan before an import):
+   * looked for breadth-first, links not followed, and not inside a repository once one is found;
+   * down to the third directory and up to the hundredth repository, `truncated` saying when it
+   * stopped at either. `itself` says the directory is a repository: then it is the project, and
+   * nothing below it is looked at. The directory has to be one (`not_found`, `not_directory`); on
+   * an SSH host, that host has to be connected (`not_connected`).
+   */
+  scanNested: { path: string; machineId?: string };
 }
 export interface ProjectResults {
   /** `existed` when the machine already had a project at that path: that one is returned. */
@@ -1098,6 +1235,7 @@ export interface ProjectResults {
   update: { project: ProjectView };
   /** `truncated` when more files exist than were returned. */
   files: { files: string[]; truncated: boolean };
+  scanNested: NestedScan;
 }
 export type ProjectCall = {
   [A in ProjectAction]: Omit<CallFrame, "target" | "action" | "args"> & {
