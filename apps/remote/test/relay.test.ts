@@ -5,7 +5,13 @@
  * both ways; with no daemon it says so in the sentinel's place and goes.
  */
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -69,12 +75,12 @@ async function fakeDaemon(): Promise<{
   };
 }
 
-/** The relay's process, its stdio the channel. */
-async function relay(root: string) {
+/** The relay's process, its stdio the channel; `more` is for the guard's times. */
+async function relay(root: string, more: string[] = []) {
   const bundle = await built();
   const child = spawn(
     process.execPath,
-    [bundle.relay, "connect", "--root", root],
+    [bundle.relay, "connect", "--root", root, ...more],
     {
       stdio: ["pipe", "pipe", "pipe"],
     },
@@ -162,6 +168,53 @@ describe("the relay", { timeout: 60_000 }, () => {
     expect(gone.code).toBe(2);
     expect(run.out().toString()).toBe(`${SENTINEL_REFUSED} no-daemon ENOENT\n`);
     expect(run.err()).toBe("");
+  });
+
+  it("goes when the daemon's process is gone, though its socket is still open", async () => {
+    // The ends the relay watches for never came: the daemon's process died without closing its
+    // end of the socket. Its pid file names a process that is gone, and the guard ends the relay.
+    const daemon = await fakeDaemon();
+    const root = join(daemon.socketPath, "..", "..");
+    const dead = spawn(process.execPath, ["-e", "process.exit(0)"]);
+    await new Promise((resolve) => dead.on("exit", resolve));
+    writeFileSync(
+      join(root, "run", "agent-1.pid"),
+      `${dead.pid} 1 ${"0".repeat(64)}\n`,
+    );
+    const run = await relay(root, ["--guard-ms", "50"]);
+    await until(() => daemon.peers.length === 1, "the relay to join");
+    const gone = await run.exit;
+    expect(gone.code).toBe(1);
+    expect(run.err()).toContain("the daemon is gone");
+    await daemon.close();
+  });
+
+  it("goes when nothing is heard from the daemon for long enough, and stays while it speaks", async () => {
+    const daemon = await fakeDaemon();
+    const root = join(daemon.socketPath, "..", "..");
+    // A daemon that says nothing: the relay takes silence for its being gone.
+    const quiet = await relay(root, ["--guard-ms", "50", "--silent-ms", "300"]);
+    await until(() => daemon.peers.length === 1, "the relay to join");
+    const gone = await quiet.exit;
+    expect(gone.code).toBe(1);
+    expect(quiet.err()).toContain("nothing heard from the daemon");
+    // A daemon that keeps speaking (its keepalive, every few seconds): the relay stays.
+    const speaking = await relay(root, [
+      "--guard-ms",
+      "50",
+      "--silent-ms",
+      "300",
+    ]);
+    await until(() => daemon.peers.length === 2, "the second relay to join");
+    const beat = encodeFrame(FrameType.KeepAlive, 1, 0, "");
+    const pulse = setInterval(() => daemon.peers[1]!.write(beat), 100);
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    clearInterval(pulse);
+    expect(speaking.child.exitCode).toBeNull();
+    speaking.child.stdin!.end();
+    const stayed = await speaking.exit;
+    expect(stayed.code).toBe(0);
+    await daemon.close();
   });
 
   it("is small: a few kilobytes, and nothing of oar in it", async () => {

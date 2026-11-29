@@ -10,9 +10,25 @@ import { paths } from "./self";
 async function main(): Promise<void> {
   const root = process.argv.indexOf("--root");
   const timeout = process.argv.indexOf("--timeout-ms");
+  const guard = process.argv.indexOf("--guard-ms");
+  const silent = process.argv.indexOf("--silent-ms");
   const end = await runRelay({
     paths: paths(root === -1 ? undefined : process.argv[root + 1]),
     ...(timeout === -1 ? {} : { timeoutMs: Number(process.argv[timeout + 1]) }),
+    ...(process.argv.includes("--no-guard")
+      ? { guard: false }
+      : guard === -1 && silent === -1
+        ? {}
+        : {
+            guard: {
+              ...(guard === -1
+                ? {}
+                : { intervalMs: Number(process.argv[guard + 1]) }),
+              ...(silent === -1
+                ? {}
+                : { silentMs: Number(process.argv[silent + 1]) }),
+            },
+          }),
   });
   if (end.code !== 0 && !end.why.startsWith("refused"))
     process.stderr.write(`setsuna-remote connect: ${end.why}\n`);

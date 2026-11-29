@@ -10,14 +10,18 @@
  * the write's `drain`, so the relay never holds more than the socket buffers in flight.
  *
  * It owns nothing. When the SSH channel closes (stdin's end, stdout's error, a signal) it goes,
- * and the daemon and every session stay as they were.
+ * and the daemon and every session stay as they were. Those ends are watched for; and, in case
+ * none of them comes (a channel left half open, a daemon whose socket is open but whose process
+ * is gone), a guard looks each second at what would make the relay an orphan: its ssh session
+ * gone (its parent is not the one it had), the daemon's process gone, or nothing heard from the
+ * daemon for a minute. Any of them ends it.
  *
  * It is the small entry of the program: it imports the framing and nothing of oar, and runs
  * in a few milliseconds where the daemon's start reads the login shell.
  */
 import { createConnection, type Socket } from "node:net";
 import { encodeFrame, FrameType, SENTINEL, SENTINEL_REFUSED } from "./protocol";
-import { paths, ownProcess, type Paths } from "./self";
+import { paths, ownProcess, safeRead, type Paths } from "./self";
 
 export interface RelayOptions {
   readonly paths?: Paths;
@@ -25,7 +29,34 @@ export interface RelayOptions {
   readonly timeoutMs?: number;
   readonly input?: NodeJS.ReadableStream;
   readonly output?: NodeJS.WritableStream;
+  /**
+   * The guard against an orphan relay: how often it looks, and how long the daemon may say
+   * nothing (it speaks at least every keepalive). False leaves the relay to the ends alone.
+   */
+  readonly guard?:
+    | { readonly intervalMs?: number; readonly silentMs?: number }
+    | false;
 }
+
+/** How often the guard looks, and the silence it takes for a daemon gone. */
+const GUARD_MS = 1_000;
+const SILENT_MS = 60_000;
+
+/** The pid the daemon's pid file names, when it names one; null when there is none to read. */
+function daemonPid(at: Paths): number | null {
+  const first = safeRead(at.pidFile).trim().split(/\s+/)[0];
+  return /^\d+$/.test(first ?? "") ? Number(first) : null;
+}
+
+/** Whether a process is living (another user's is, as far as this one can tell). */
+const living = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 /** What the relay ended in. */
 export type RelayEnd =
@@ -121,6 +152,39 @@ export async function runRelay(options: RelayOptions = {}): Promise<RelayEnd> {
   input.on("error", () => {
     socket.destroy();
     end({ why: "stdin error", code: 1 });
+  });
+  // The guard: what is watched above is watched here again, in case the ends never come.
+  const guard = options.guard === false ? undefined : (options.guard ?? {});
+  const daemon = daemonPid(options.paths ?? paths());
+  let heard = Date.now();
+  socket.on("data", () => (heard = Date.now()));
+  const watch =
+    guard === undefined
+      ? undefined
+      : setInterval(() => {
+          if (settled) return;
+          const silentMs = guard.silentMs ?? SILENT_MS;
+          const sshGone =
+            (options.input === undefined || process.stdin === options.input) &&
+            own.ppid !== null &&
+            process.ppid !== own.ppid;
+          const daemonGone = daemon !== null && !living(daemon);
+          const silent = Date.now() - heard > silentMs;
+          if (!sshGone && !daemonGone && !silent) return;
+          output.end();
+          socket.destroy();
+          end({
+            why: sshGone
+              ? "the ssh session is gone"
+              : daemonGone
+                ? "the daemon is gone"
+                : `nothing heard from the daemon for ${Math.round(silentMs / 1000)} s`,
+            code: 1,
+          });
+        }, guard?.intervalMs ?? GUARD_MS);
+  watch?.unref();
+  void ended.promise.then(() => {
+    if (watch !== undefined) clearInterval(watch);
   });
   output.on("error", () => {
     // EPIPE: ssh is gone and nobody reads what the daemon sends.
