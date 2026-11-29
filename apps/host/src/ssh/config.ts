@@ -510,7 +510,7 @@ export function loadSshConfig(
 
 /* ---------------------------------------------------------------- ssh -G */
 
-/** What `ssh -G` says of an alias: the few things a host record keeps. */
+/** What `ssh -G` says of an alias: the few things a host record keeps, and what a connection is to make of the host's key. */
 export interface SshResolvedConfig {
   hostname: string;
   user: string;
@@ -518,6 +518,14 @@ export interface SshResolvedConfig {
   identityFiles: string[];
   proxyCommand: string;
   proxyJump: string;
+  /**
+   * The files the host's key is looked for in, as the config says of them
+   * (`userknownhostsfile`, several on one line): none of them for `none`, null when ssh did not
+   * say, where OpenSSH's own default is read for the user.
+   */
+  knownHostsFiles: string[] | null;
+  /** What ssh is to make of a key it does not know (`stricthostkeychecking`); OpenSSH 10 prints `true` for yes and `false` for no. */
+  strictHostKeyChecking: "ask" | "accept-new" | "yes" | "no";
 }
 
 /**
@@ -553,6 +561,10 @@ export function parseSshGOutput(
     const raw = map.get(name);
     return raw && raw !== "none" ? raw : "";
   };
+  const known = (map.get("userknownhostsfile") ?? "").trim();
+  const strict = (map.get("stricthostkeychecking") ?? "ask")
+    .trim()
+    .toLowerCase();
   return {
     hostname: map.get("hostname") ?? "",
     user: map.get("user") ?? "",
@@ -560,6 +572,18 @@ export function parseSshGOutput(
     identityFiles,
     proxyCommand: proxy("proxycommand"),
     proxyJump: proxy("proxyjump"),
+    knownHostsFiles: !map.has("userknownhostsfile")
+      ? null
+      : known === "" || known.toLowerCase() === "none"
+        ? []
+        : known.split(/\s+/).filter(Boolean),
+    strictHostKeyChecking: ["true", "yes"].includes(strict)
+      ? "yes"
+      : ["false", "no", "off"].includes(strict)
+        ? "no"
+        : strict === "accept-new"
+          ? "accept-new"
+          : "ask",
   };
 }
 
