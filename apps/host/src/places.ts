@@ -163,13 +163,18 @@ export class Places {
         "list",
         async (args) => {
           const remote = this.#remote(args);
+          const files = args.optionalBoolean("files") === true;
           if (remote === undefined)
             return this.#listed(
-              await machine.list(args.optionalString("path")),
+              await machine.list(args.optionalString("path"), files),
               this.#machineId,
             );
           return this.#listed(
-            await this.#ssh!.listing(remote, args.optionalString("path")),
+            await this.#ssh!.listing(
+              remote,
+              args.optionalString("path"),
+              files,
+            ),
             remote,
           );
         },
@@ -344,11 +349,14 @@ export class Places {
     return this.#projects.at(machineId, path);
   }
 
+  /** The host's part of a listing: which entries are projects. A file never is one, whatever lies at its path. */
   #listed(listing: PlaceListing, machineId: string): PlaceListing {
     return {
       ...listing,
       entries: listing.entries.map((entry) =>
-        withProject(entry, this.#projectAt(machineId, entry.path)),
+        entry.kind === "file"
+          ? entry
+          : withProject(entry, this.#projectAt(machineId, entry.path)),
       ),
     };
   }

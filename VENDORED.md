@@ -54,7 +54,10 @@ project, in a session of its own on a runtime oar starts.
   but for three files: two with fields of Setsuna's own (`src/product.ts`, `src/tasks.ts`) and
   `src/places/github.ts`, which takes no remote helper (see “The projects” under the host below).
 - `packages/client-wire-proto` ← `packages/client-wire-proto`: byte for byte.
-- `packages/places` ← `packages/eta-places`: byte for byte; only the directory is renamed.
+- `packages/places` ← `packages/eta-places`: byte for byte, the directory renamed, but for
+  `Places.list`, which takes a flag of Setsuna's own (`files`, after orca's host browser) and then
+  names the files beside the directories too: the directories first, both under the one cap, a file
+  as `kind: "file"` and never a repository.
 - `dprint.json` ← `dprint.json`: so the client keeps eta's formatting.
 - `scripts/vendor/` ← eta's `scripts/client-icons.ts`, `scripts/nsh-client.ts` and `LICENSE`: the
   originals, kept beside the Node ports for reference (`ETA_COMMIT` names the commit). orca's
@@ -307,6 +310,8 @@ header says which.
   name is one folder's own (`folderNameOk`, in `places.ts`: the places' own rule, and no control
   character, and not `.git`), and a target that is a project already, however its parent is
   spelled, is the project.
+- `places.list` names the files beside the directories too when asked (`files`), on this
+  machine and on an SSH host.
 - `src/migrations/0004-projects.sql`: `project.git` (NULL until git was asked), `project.description`,
   and an index of a task's project.
 - `src/tasks/{board.ts,index.ts}`: a task's `projectId` when it is made from a project's page, and

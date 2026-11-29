@@ -263,14 +263,31 @@ export class Places {
     return found.filter((root): root is string => root !== undefined);
   }
 
-  async list(raw?: string): Promise<PlaceListing> {
+  /**
+   * One level of `path`, its home when none is named: the directories, each said to hold a `.git`
+   * or not. With `files`, the files beside them too, after them (Setsuna's own, after orca's host
+   * browser): everything that is not a directory, a link to a file with it. The listing's cap is
+   * one for both, so a directory is never left out for a file; within each kind the ones not
+   * hidden are kept first, so the cap cuts what the list does not show by default.
+   */
+  async list(raw?: string, files = false): Promise<PlaceListing> {
     const path = await this.directory(raw ?? "~");
     const all = await this.#entries(path, true);
     const directories = all.filter(
       (entry) => entry.kind === "directory" || entry.kind === "link-directory",
     );
+    const beside = files
+      ? all.filter(
+          (entry) => entry.kind === "file" || entry.kind === "link-other",
+        )
+      : [];
     // Visible ones first, so a cap cuts what the list does not show by default.
     directories.sort(
+      (a, b) =>
+        Number(this.#hidden(a)) - Number(this.#hidden(b)) ||
+        byName(a.name, b.name),
+    );
+    beside.sort(
       (a, b) =>
         Number(this.#hidden(a)) - Number(this.#hidden(b)) ||
         byName(a.name, b.name),
@@ -288,14 +305,30 @@ export class Places {
         };
       }),
     );
-    entries.sort((a, b) => byName(a.name, b.name));
+    for (const entry of beside.slice(0, MAX_LISTED - kept.length)) {
+      const at = this.rules.join(path, entry.name);
+      entries.push({
+        ...this.ref(at),
+        name: entry.name,
+        kind: "file",
+        hidden: this.#hidden(entry),
+        git: false,
+        projectId: null,
+      });
+    }
+    // By name within each kind, the directories first.
+    entries.sort(
+      (a, b) =>
+        Number(a.kind === "file") - Number(b.kind === "file") ||
+        byName(a.name, b.name),
+    );
     const parent = this.rules.parent(path);
     return {
       ...this.ref(path),
       parent: parent === null ? null : this.ref(parent),
       crumbs: this.rules.crumbs(path),
       entries,
-      truncated: directories.length > MAX_LISTED,
+      truncated: directories.length + beside.length > MAX_LISTED,
       drives: await this.#drives(),
     };
   }
@@ -620,7 +653,7 @@ export class Places {
       case "resolve":
         return await this.resolve(op.path);
       case "list":
-        return await this.list(op.path);
+        return await this.list(op.path, op.files === true);
       case "search":
         return await this.search(op.query, op.limit);
       case "mkdir":

@@ -102,7 +102,7 @@ export type SshHostsOptions = SshOptions & {
 const MAX_LABEL = 200;
 /** The most a directory may list, as `@eta/places` lists of this machine. */
 const MAX_LISTED = 1000;
-/** The most directories a listing reads of a host, and the most entries it looks at for them: past either, the host says there is more. */
+/** The most folders, and the most files, a listing reads of a host, and the most entries it looks at for them: past any, the host says there is more. */
 const MAX_READ = 2001;
 const MAX_LOOKED = 20_000;
 /** How long a host that could not be reached is not asked again by a call that only passes by it. */
@@ -982,12 +982,17 @@ export class SshHosts {
   }
 
   /**
-   * One level of a directory on the host, its home when none is named: the directories only,
-   * each said to hold a `.git` or not, as this machine's are (`@eta/places`). A name with a
-   * newline in it is not listed as itself. Past the cap the ones not hidden come first, as they
-   * do here (`Places.list`): what is left out is what the list does not show by default.
+   * One level of a directory on the host, its home when none is named: the folders, each said
+   * to hold a `.git` or not, as this machine's are (`@eta/places`); with `files`, what is beside
+   * them that is not a folder too, after them, under the same cap. A name with a newline in it
+   * is not listed as itself. Past the cap the ones not hidden come first, as they do here
+   * (`Places.list`): what is left out is what the list does not show by default.
    */
-  async listing(machineId: string, raw?: string): Promise<PlaceListing> {
+  async listing(
+    machineId: string,
+    raw?: string,
+    files = false,
+  ): Promise<PlaceListing> {
     const record = this.requireMachine(machineId);
     const rules = await this.rules(record);
     const resolved = rules.resolve(raw ?? "~");
@@ -998,41 +1003,56 @@ export class SshHosts {
       );
     const path = resolved.path;
     // The statuses are 3 nothing there, 4 not a directory, 5 not to be entered. `command ls`
-    // is the system's own, not an alias (orca's writing). The loop runs in a subshell (a
-    // pipeline), so what it has to say is printed: `more` when it stopped before the end.
+    // is the system's own, not an alias (orca's writing). The loop runs in a subshell (the last
+    // part of a pipeline), so what it has to say is printed: `more` when it stopped before the
+    // end. The folders are counted apart from the files, so that one kind never keeps the other
+    // from being read. What is not a folder counts as a file only when asked for and when it is
+    // there: a piece of a name with a newline in it is nothing.
     const run = await this.command(
       record,
       [
         `d=${shellQuote(path)}`,
+        `w=${files ? 1 : 0}`,
         'if [ ! -e "$d" ] && [ ! -L "$d" ]; then exit 3; fi',
         'if [ ! -d "$d" ]; then exit 4; fi',
         'cd "$d" 2>/dev/null || exit 5',
         "[ -r . ] || exit 5",
         `printf '%s\\n' ${shellQuote(FENCE)}`,
-        "n=0; e=0",
-        "command ls -1A 2>/dev/null | while IFS= read -r f; do",
-        `  e=$((e+1)); [ "$e" -gt ${MAX_LOOKED} ] && { printf 'more\\n'; break; }`,
-        '  [ -d "$f" ] || continue',
-        `  n=$((n+1)); [ "$n" -gt ${MAX_READ} ] && { printf 'more\\n'; break; }`,
-        '  if [ -e "$f/.git" ]; then printf "dg %s\\n" "$f"; else printf "d %s\\n" "$f"; fi',
-        "done",
+        "command ls -1A 2>/dev/null | {",
+        "  n=0; m=0; e=0; o=0",
+        "  while IFS= read -r f; do",
+        `    e=$((e+1)); if [ "$e" -gt ${MAX_LOOKED} ]; then o=1; break; fi`,
+        '    if [ -d "$f" ]; then',
+        `      n=$((n+1)); if [ "$n" -gt ${MAX_READ} ]; then o=1; continue; fi`,
+        '      if [ -e "$f/.git" ]; then printf "dg %s\\n" "$f"; else printf "d %s\\n" "$f"; fi',
+        '    elif [ "$w" = 1 ] && { [ -e "$f" ] || [ -L "$f" ]; }; then',
+        `      m=$((m+1)); if [ "$m" -gt ${MAX_READ} ]; then o=1; continue; fi`,
+        '      printf "f %s\\n" "$f"',
+        "    fi",
+        "  done",
+        "  if [ \"$o\" = 1 ]; then printf 'more\\n'; fi",
+        "}",
       ].join("\n"),
     );
     const lines = afterFence(run.stdout);
     // The host stopped before the end: there is more than it said.
     const more = lines.at(-1) === "more";
-    const found: { name: string; git: boolean }[] = [];
+    const found: { name: string; git: boolean; file: boolean }[] = [];
     for (const line of more ? lines.slice(0, -1) : lines) {
-      // `d name`, or `dg name` for one that holds a `.git`.
+      // `d name` for a folder, `dg name` for one that holds a `.git`, `f name` for a file.
       const git = line.startsWith("dg ");
-      if (!git && !line.startsWith("d ")) continue;
-      found.push({ name: line.slice(git ? 3 : 2), git });
+      const file = !git && line.startsWith("f ");
+      if (!git && !file && !line.startsWith("d ")) continue;
+      found.push({ name: line.slice(git ? 3 : 2), git, file });
     }
-    // The ones not hidden first, so the cap cuts what the list hides by default.
+    // The folders before the files; within each, the ones not hidden first, so the cap cuts
+    // what the list hides by default.
     found.sort(
       (left, right) =>
+        Number(left.file) - Number(right.file) ||
         Number(left.name.startsWith(".")) -
-          Number(right.name.startsWith(".")) || byName(left, right),
+          Number(right.name.startsWith(".")) ||
+        byName(left, right),
     );
     const entries: PlaceEntry[] = found.slice(0, MAX_LISTED).map((one) => {
       const at = rules.join(path, one.name);
@@ -1040,12 +1060,19 @@ export class SshHosts {
         path: at,
         display: rules.display(at),
         name: one.name,
+        // A file is never a project, and holds no repository.
+        ...(one.file ? { kind: "file" as const } : {}),
         hidden: one.name.startsWith("."),
         git: one.git,
         projectId: null,
       };
     });
-    entries.sort(byName);
+    // As they are shown here: by name within each kind, the folders first.
+    entries.sort(
+      (left, right) =>
+        Number(left.kind === "file") - Number(right.kind === "file") ||
+        byName(left, right),
+    );
     const parent = rules.parent(path);
     return {
       path,

@@ -2088,6 +2088,181 @@ describe("on the host", () => {
     }
   });
 
+  it("names the files beside the folders when asked for them, after the folders, and never as projects", async () => {
+    const { home, lab, test, world, ssh, addProject, close } = await yard(
+      {},
+      usual,
+    );
+    try {
+      const { host } = await lab();
+      await test(host.id);
+      const machineId = host.machineId;
+      // A link to a file is a file; so is a link to nothing, which is not a folder.
+      symlinkSync(join(home, "notes.txt"), join(home, "link.txt"));
+      symlinkSync(join(home, "nowhere"), join(home, "broken.txt"));
+      writeFileSync(join(home, ".bashrc"), "");
+      // A name with a newline in it is two pieces to the script, and neither is listed as a
+      // file: a piece that is nothing there is not one.
+      writeFileSync(join(home, "two\nlines.txt"), "");
+      const asked = (args: Record<string, unknown> = {}) =>
+        world.call<PlaceListing>("places", "list", {
+          machineId,
+          files: true,
+          ...args,
+        });
+      const listed = await asked();
+      expect(
+        listed.entries.map((one) => [
+          one.name,
+          one.kind,
+          one.git,
+          one.hidden,
+          one.display,
+          one.projectId,
+        ]),
+      ).toEqual([
+        [".config", undefined, false, true, "~/.config", null],
+        ["my docs", undefined, false, false, "~/my docs", null],
+        ["repo", undefined, true, false, "~/repo", null],
+        ["srv", undefined, false, false, "~/srv", null],
+        [".bashrc", "file", false, true, "~/.bashrc", null],
+        ["broken.txt", "file", false, false, "~/broken.txt", null],
+        ["link.txt", "file", false, false, "~/link.txt", null],
+        ["notes.txt", "file", false, false, "~/notes.txt", null],
+      ]);
+      expect(listed.truncated).toBe(false);
+      // The script is told once that files are wanted, as a number, and asks of each entry
+      // whether it is a folder before it asks what else it is.
+      const command = ssh.connections().at(-1)!.at(-1)!;
+      expect(command).toContain("w=1");
+      expect(command).toContain(
+        'elif [ "$w" = 1 ] && { [ -e "$f" ] || [ -L "$f" ]; }',
+      );
+      // Asked of without `files`, a file is not listed, and the script is told so too.
+      const directories = await world.call<PlaceListing>("places", "list", {
+        machineId,
+      });
+      expect(directories.entries.map((one) => one.name)).toEqual([
+        ".config",
+        "my docs",
+        "repo",
+        "srv",
+      ]);
+      expect(ssh.connections().at(-1)!.at(-1)).toContain("w=0");
+      // Inside a folder, the same: a link to a folder is a folder, as it was before.
+      writeFileSync(join(home, "my docs", "a.txt"), "");
+      symlinkSync(
+        join(home, "my docs", "a.txt"),
+        join(home, "my docs", "to-a"),
+      );
+      symlinkSync(join(home, "repo"), join(home, "my docs", "to-repo"));
+      const inside = await asked({ path: "~/my docs" });
+      expect(
+        inside.entries.map((one) => [one.name, one.kind, one.git]),
+      ).toEqual([
+        ["to-repo", undefined, true],
+        ["a.txt", "file", false],
+        ["to-a", "file", false],
+      ]);
+      // A file where a project's folder was is not the project: the project stays as it was.
+      const { project } = await addProject(machineId, "~/srv/site");
+      expect(project.path).toBe(join(home, "srv", "site"));
+      rmSync(join(home, "srv", "site"), { recursive: true, force: true });
+      writeFileSync(join(home, "srv", "site"), "");
+      const nowAFile = await asked({ path: "~/srv" });
+      expect(
+        nowAFile.entries.map((one) => [one.name, one.kind, one.projectId]),
+      ).toEqual([["site", "file", null]]);
+      expect(
+        world.projects().find((one) => one.id === project.id),
+      ).toBeDefined();
+    } finally {
+      await close();
+    }
+  });
+
+  it("lists, with the files, what is not hidden first when there is more than a list may hold, the folders before the files", async () => {
+    const { home, lab, test, world, ssh, close } = await yard({}, (home) => {
+      // 300 folders and 1,700 files: 2,000 entries, each kind under what the host reads.
+      for (let at = 0; at < 200; at += 1) {
+        mkdirSync(join(home, `shown-${String(at).padStart(4, "0")}`));
+        writeFileSync(join(home, `file-${String(at).padStart(4, "0")}`), "");
+      }
+      for (let at = 0; at < 100; at += 1) {
+        mkdirSync(join(home, `.hidden-${String(at).padStart(4, "0")}`));
+        writeFileSync(join(home, `.secret-${String(at).padStart(4, "0")}`), "");
+      }
+      for (let at = 200; at < 1100; at += 1)
+        writeFileSync(join(home, `file-${String(at).padStart(4, "0")}`), "");
+      for (let at = 100; at < 600; at += 1)
+        writeFileSync(join(home, `.secret-${String(at).padStart(4, "0")}`), "");
+    });
+    try {
+      const { host } = await lab();
+      await test(host.id);
+      const listed = await world.call<PlaceListing>("places", "list", {
+        machineId: host.machineId,
+        files: true,
+      });
+      expect(listed.truncated).toBe(true);
+      expect(listed.entries).toHaveLength(1000);
+      // Every folder is there; then 700 files, the ones not hidden: the 1,000 left out are
+      // files, the 600 hidden ones first.
+      const folders = listed.entries.filter((one) => one.kind === undefined);
+      const files = listed.entries.filter((one) => one.kind === "file");
+      expect(folders).toHaveLength(300);
+      expect(folders.filter((one) => one.hidden)).toHaveLength(100);
+      expect(files).toHaveLength(700);
+      expect(files.filter((one) => one.hidden)).toHaveLength(0);
+      expect(files.every((one) => one.name.startsWith("file-"))).toBe(true);
+      // The host read both kinds apart, so the files kept no folder from being read, and said
+      // there is more.
+      expect(ssh.connections().at(-1)!.at(-1)).toContain("m=$((m+1))");
+      // Shown by name within each kind.
+      expect(folders.map((one) => one.name)).toEqual(
+        [...folders.map((one) => one.name)].sort(),
+      );
+      expect(files.map((one) => one.name)).toEqual(
+        [...files.map((one) => one.name)].sort(),
+      );
+    } finally {
+      await close();
+    }
+  }, 15_000);
+
+  it("reads a folder's files apart from its folders, each to its own cap, and says there is more", async () => {
+    const { home, lab, test, world, close } = await yard(
+      { runMs: 15_000 },
+      (home) => {
+        // Files sorted after every folder by their names, more than a listing reads: the folders
+        // that come after them in `ls`'s order are read still.
+        mkdirSync(join(home, "aaa"));
+        for (let at = 0; at < 2_050; at += 1)
+          writeFileSync(join(home, `fff-${String(at).padStart(6, "0")}`), "");
+        mkdirSync(join(home, "zzz"));
+      },
+    );
+    try {
+      const { host } = await lab();
+      await test(host.id);
+      const listed = await world.call<PlaceListing>("places", "list", {
+        machineId: host.machineId,
+        files: true,
+      });
+      expect(
+        listed.entries
+          .filter((one) => one.kind === undefined)
+          .map((one) => one.name),
+      ).toEqual(["aaa", "zzz"]);
+      expect(listed.entries.filter((one) => one.kind === "file")).toHaveLength(
+        998,
+      );
+      expect(listed.truncated).toBe(true);
+    } finally {
+      await close();
+    }
+  }, 30_000);
+
   it("resolves a typed path there, and does on it only what is reading", async () => {
     const { home, lab, test, world, close } = await yard({}, usual);
     try {

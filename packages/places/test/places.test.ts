@@ -3,7 +3,14 @@
  * both sets of rules are exercised wherever the tests run.
  */
 import type { PlaceRunner, RunResult } from "../src";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -157,6 +164,95 @@ describe("list", () => {
     });
     await expect(places.list("/home/ada")).rejects.toMatchObject({
       failure: { code: "invalid" },
+    });
+  });
+
+  it("with `files`, lists the files beside the directories, after them, and never as repositories", async () => {
+    const at = await home();
+    await dirs(at, ["Developer/eta/.git", "Developer/notes"]);
+    await writeFile(join(at, "Developer/readme.txt"), "x");
+    await writeFile(join(at, "Developer/.env"), "x");
+    // A link to a file is a file; so is a link to nothing, which is not a directory.
+    await symlink(
+      join(at, "Developer/readme.txt"),
+      join(at, "Developer/link.txt"),
+    );
+    await symlink(
+      join(at, "Developer/nowhere"),
+      join(at, "Developer/broken.txt"),
+    );
+    await symlink(join(at, "Developer/notes"), join(at, "Developer/all-notes"));
+    const places = new Places({ home: at, os: "linux", run: programs().run });
+    const listing = await places.list("~/Developer", true);
+    // Shown by name within each kind, the directories first.
+    expect(
+      listing.entries.map((e) => [e.name, e.kind, e.hidden, e.git]),
+    ).toEqual([
+      ["all-notes", undefined, false, false],
+      ["eta", undefined, false, true],
+      ["notes", undefined, false, false],
+      [".env", "file", true, false],
+      ["broken.txt", "file", false, false],
+      ["link.txt", "file", false, false],
+      ["readme.txt", "file", false, false],
+    ]);
+    expect(listing.entries.find((e) => e.name === "readme.txt")).toEqual({
+      path: join(at, "Developer/readme.txt"),
+      display: "~/Developer/readme.txt",
+      name: "readme.txt",
+      kind: "file",
+      hidden: false,
+      git: false,
+      projectId: null,
+    });
+    // No file is a project's own: nothing of a kind is said of a directory.
+    expect(listing.entries.filter((e) => e.kind === undefined)).toHaveLength(3);
+    expect(listing.truncated).toBe(false);
+    // Asked of without `files`, the same directory lists what it always did.
+    expect(
+      (await places.list("~/Developer")).entries.map((entry) => entry.name),
+    ).toEqual(["all-notes", "eta", "notes"]);
+    // As a machine is asked of it, the flag travels with the op.
+    const served = await places.serve({
+      op: "list",
+      path: "~/Developer",
+      files: true,
+    });
+    expect(served).toEqual({ ok: true, value: listing });
+  });
+
+  it("with `files`, keeps to the listing's cap, the directories first and the hidden last", async () => {
+    const at = await home();
+    await dirs(at, ["many/a", "many/b"]);
+    for (let i = 0; i < 999; i += 1)
+      await writeFile(join(at, "many", `f${String(i).padStart(4, "0")}`), "x");
+    await writeFile(join(at, "many", ".hidden"), "x");
+    const places = new Places({ home: at, os: "linux", run: programs().run });
+    const listing = await places.list("~/many", true);
+    // 2 directories and 1000 files: 1002 entries, 2 past the cap. The hidden file is left out
+    // first, then the one before it in the order of the cap.
+    expect(listing.entries).toHaveLength(1000);
+    expect(listing.entries.slice(0, 2).map((entry) => entry.name)).toEqual([
+      "a",
+      "b",
+    ]);
+    expect(
+      listing.entries.slice(2).every((entry) => entry.kind === "file"),
+    ).toBe(true);
+    expect(listing.entries.map((entry) => entry.name)).not.toContain(".hidden");
+    expect(listing.entries.at(-1)?.name).toBe("f0997");
+    expect(listing.truncated).toBe(true);
+    // The cap is cut where the list hides by default: within a listing, shown by name.
+    expect(
+      listing.entries
+        .slice(2)
+        .map((entry) => entry.name)
+        .every((name, i, all) => i === 0 || all[i - 1]! <= name),
+    ).toBe(true);
+    // Without `files`, nothing of the files is said, and the cap is not reached.
+    expect(await places.list("~/many")).toMatchObject({
+      truncated: false,
+      entries: [{ name: "a" }, { name: "b" }],
     });
   });
 });

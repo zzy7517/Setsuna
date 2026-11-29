@@ -11,7 +11,14 @@ import type {
   RecentPlace,
 } from "@eta/client-contracts";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { section, until } from "./client";
@@ -120,6 +127,78 @@ describe("places", () => {
         }),
         "invalid",
       );
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("names the files beside the directories when asked, after them, and a file is never a project", async () => {
+    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    try {
+      const code = join(world.dataDir, "code");
+      mkdirSync(join(code, "alpha"), { recursive: true });
+      mkdirSync(join(code, "beta"));
+      writeFileSync(join(code, "readme.md"), "# Code\n");
+      writeFileSync(join(code, ".env.local"), "A=1\n");
+      // A link to a file is a file; a project is made of a directory that is then a file.
+      symlinkSync(join(code, "readme.md"), join(code, "link.md"));
+      const { project } = await world.project(join(code, "alpha"));
+      rmSync(join(code, "alpha"), { recursive: true });
+      writeFileSync(join(code, "alpha"), "not a directory any more\n");
+      // Without `files`, a file is not listed, and the listing is as it was.
+      const directories = await world.call<MachinePlaceResults["list"]>(
+        "places",
+        "list",
+        { path: code },
+      );
+      expect(
+        directories.entries.map((entry) => [entry.name, entry.kind]),
+      ).toEqual([["beta", undefined]]);
+      // With `files`: the directories first, then the files by name.
+      const listed = await world.call<MachinePlaceResults["list"]>(
+        "places",
+        "list",
+        { path: code, files: true },
+      );
+      expect(
+        listed.entries.map((entry) => [
+          entry.name,
+          entry.kind,
+          entry.git,
+          entry.hidden,
+          entry.projectId,
+        ]),
+      ).toEqual([
+        ["beta", undefined, false, false, null],
+        [".env.local", "file", false, true, null],
+        // What was a project's path is a file: a page is not offered it as one.
+        ["alpha", "file", false, false, null],
+        ["link.md", "file", false, false, null],
+        ["readme.md", "file", false, false, null],
+      ]);
+      expect(listed.truncated).toBe(false);
+      expect(listed.crumbs.at(-1)?.name).toBe("code");
+      // A directory that is a project still says so.
+      mkdirSync(join(code, "gamma"), { recursive: true });
+      const made = await world.project(join(code, "gamma"));
+      const withProject = await world.call<MachinePlaceResults["list"]>(
+        "places",
+        "list",
+        { path: code, files: true },
+      );
+      expect(
+        withProject.entries.map((entry) => [entry.name, entry.projectId]),
+      ).toEqual([
+        ["beta", null],
+        ["gamma", made.project.id],
+        [".env.local", null],
+        ["alpha", null],
+        ["link.md", null],
+        ["readme.md", null],
+      ]);
+      expect(
+        world.projects().find((one) => one.id === project.id),
+      ).toBeDefined();
     } finally {
       await world.stop();
     }
