@@ -118,8 +118,12 @@ export function Settings(
     acpMachines(machines()).find((item) => acpWritable(item, acpLists()));
   const editAcp = (machineId: string, agentId: string) =>
     acpForm.set({ machineId, agentId });
+  // An SSH host is a machine to the host too (it runs agents), but it has its own page: the
+  // Machines page is this computer and the daemons, as it was.
   const offlineMachines = () =>
-    machines().filter((item) => item.status === "offline");
+    machines().filter(
+      (item) => item.kind !== "ssh" && item.status === "offline",
+    );
   const sectionCount = (name: SettingsSection) =>
     (name === "Agents"
       ? host.people().length
@@ -340,7 +344,7 @@ export function Settings(
               </If>
               <If when={current() === "Machines"}>
                 <Machines
-                  machines={machines()}
+                  machines={machines().filter((item) => item.kind !== "ssh")}
                   layout={props.layout}
                   onTask={props.onTask}
                   onBack={() => section.set(undefined)}
