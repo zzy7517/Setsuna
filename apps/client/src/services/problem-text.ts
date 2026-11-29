@@ -1,5 +1,7 @@
 import { WireError } from "@eta/client-contracts/wire";
 import { uiText } from "../i18n";
+import { machineRefusal, machineRefusalText } from "./machine-refusal";
+import type { RefusalNames } from "./machine-refusal";
 
 // What the user reads when something fails (#378): never the raw message ("connection closed",
 // "not connected", ECONNRESET, a status code, a stack). The raw text goes to the console and is
@@ -43,12 +45,18 @@ function timeoutProblem(problem: unknown): boolean {
 
 /**
  * A failure in the user's words: the connection, a wait that ran out, a host's own sentence as it
- * wrote it, or a plain "it did not go through" for a code, a stack or anything else raw. Where a
- * failure is caught, `logProblem` keeps the raw text in the console.
+ * wrote it, or a plain "it did not go through" for a code, a stack or anything else raw. The
+ * third phase's refusals of another machine are said by their code, with the names `names` has.
+ * Where a failure is caught, `logProblem` keeps the raw text in the console.
  */
-export function problemText(problem: unknown): string {
+export function problemText(
+  problem: unknown,
+  names: RefusalNames = {},
+): string {
   const raw = problemDetail(problem);
   if (raw === "") return "";
+  const refused = machineRefusalText(problem, names);
+  if (refused !== undefined) return refused;
   if (offlineProblem(problem)) return uiText("problemOffline");
   if (timeoutProblem(problem)) return uiText("problemTimeout");
   return readable(raw) ? raw : uiText("problemOther");
@@ -59,7 +67,10 @@ export function problemHasDetail(problem: unknown): boolean {
   const raw = problemDetail(problem);
   return (
     raw !== "" &&
-    (offlineProblem(problem) || timeoutProblem(problem) || !readable(raw))
+    (machineRefusal(problem) !== undefined ||
+      offlineProblem(problem) ||
+      timeoutProblem(problem) ||
+      !readable(raw))
   );
 }
 
@@ -73,8 +84,16 @@ export function logProblem(problem: unknown): void {
  * Only what adds to a reason already shown ("The run failed."): the host's own words, or the
  * connection or a timeout; nothing for a raw code, which goes to the console instead.
  */
-export function problemReason(problem: unknown): string {
-  if (!problemHasDetail(problem)) return problemText(problem);
+export function problemReason(
+  problem: unknown,
+  names: RefusalNames = {},
+): string {
+  if (!problemHasDetail(problem)) return problemText(problem, names);
+  const refused = machineRefusalText(problem, names);
+  if (refused !== undefined) {
+    logProblem(problem);
+    return refused;
+  }
   logProblem(problem);
   const raw = problemDetail(problem);
   return readable(raw) || offlineProblem(problem) || timeoutProblem(problem)

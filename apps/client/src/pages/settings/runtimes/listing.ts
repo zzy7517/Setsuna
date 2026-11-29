@@ -35,7 +35,8 @@ type Account =
   | { state: "ready"; account: AgentRuntimeAccount }
   | { state: "error"; message: string };
 
-const messageOf = (error: unknown) => problemText(error);
+const messageOf = (host: ReturnType<typeof useHost>, error: unknown) =>
+  problemText(error, host.names);
 
 /**
  * Every machine's runtimes, from the list the agent editor reads (`agents.runtimes`, one call per
@@ -65,7 +66,7 @@ export function createRuntimeListing() {
       set(lists, machine.id, await askRuntimes(host, askedId(machine), fresh));
       if (fresh) set(errors, machine.id, undefined);
     } catch (error) {
-      if (fresh) set(errors, machine.id, messageOf(error));
+      if (fresh) set(errors, machine.id, messageOf(host, error));
       else set(lists, machine.id, null);
     }
   }
@@ -114,7 +115,7 @@ export function createRuntimeListing() {
         (error: unknown) =>
           set<Account>(accounts, key, {
             state: "error",
-            message: messageOf(error),
+            message: messageOf(host, error),
           }),
       );
   }

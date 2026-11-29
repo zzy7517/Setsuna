@@ -5,7 +5,9 @@ import type {
   CaptainIdentitySection,
   ConversationSummary,
   InteractionView,
+  MachineView,
   ProjectView,
+  SshHostView,
   UpgradeCheckView,
 } from "@eta/client-contracts";
 import type {
@@ -32,7 +34,9 @@ import {
   UrlScheme,
 } from "nsh";
 import { connect } from "websocket";
-import { formatLocale } from "../i18n";
+import { formatLocale, uiText } from "../i18n";
+import { machineOfAgent } from "./agent-machine";
+import type { RefusalNames } from "./machine-refusal";
 import {
   logProblem,
   problemDetail,
@@ -357,6 +361,33 @@ export function createHost(options: HostOptions = {}) {
     return wire.call<T>(target, action, args, options);
   }
 
+  /** This computer, as the machines list names it by id. */
+  const primaryId = () =>
+    list<MachineView>("machines").find((one) => one.kind === "primary")?.id;
+  /**
+   * The names the third phase's refusals are said with, from the client's own lists, read as one
+   * is worded (an agent by the agents list, a machine by the machines list; this computer as the
+   * pickers call it).
+   */
+  const names: RefusalNames = {
+    agent: (id) =>
+      untracked(() => {
+        const one = list<AgentView>("agents").find((agent) => agent.id === id);
+        return one
+          ? { name: one.name, machineId: machineOfAgent(one, primaryId()) }
+          : undefined;
+      }),
+    machine: (id) =>
+      untracked(() => {
+        if (id === primaryId()) return uiText("sshHostThisComputer");
+        return (
+          list<MachineView>("machines").find((one) => one.id === id)?.name ??
+          list<SshHostView>("sshHosts").find((one) => one.machineId === id)
+            ?.name
+        );
+      }),
+  };
+
   async function action<T>(work: () => Promise<T>): Promise<T | undefined> {
     error.set("");
     errorDetail.set("");
@@ -364,7 +395,7 @@ export function createHost(options: HostOptions = {}) {
       return await work();
     } catch (problem) {
       logProblem(problem);
-      error.set(problemText(problem));
+      error.set(problemText(problem, names));
       errorDetail.set(problemHasDetail(problem) ? problemDetail(problem) : "");
       return undefined;
     }
@@ -416,6 +447,7 @@ export function createHost(options: HostOptions = {}) {
     /** Reconnect now if the connection is down, else check the one that looks open. */
     wake: () => wire?.wake(),
     can: (op: string) => state().ops.includes(op),
+    names,
     agents: () => list<AgentView>("agents"),
     people: () =>
       list<AgentView>("agents").filter((agent) => !agent.systemRole),

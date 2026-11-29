@@ -16,6 +16,9 @@ function Fixture() {
   const open = signal<"" | "new" | "alpha">("");
   // With "agent" in the URL, the agent creator instead of the group dialog.
   const creator = variant.includes("agent");
+  // With "refuse-eta" in the URL, a button asks for what the host refuses, through the host's
+  // `action` (the error bar's path), and the error is written out.
+  const refusing = variant.includes("refuse-eta");
   const opened = signal<string[]>([]);
   const width = windowSize().width;
   const layout = (): Layout =>
@@ -38,6 +41,20 @@ function Fixture() {
             label="New group in alpha"
             onPress={() => open.set("alpha")}
           />
+          <If when={refusing}>
+            <Button
+              label="Make an eta agent on lab"
+              onPress={() =>
+                void host.action(() =>
+                  host.call("agents", "create", {
+                    name: "Eta on lab",
+                    runtime: "eta",
+                    machineId: "m-lab",
+                  }),
+                )
+              }
+            />
+          </If>
         </View>
       </Screen.Provider>
       <If when={open() !== ""}>
@@ -53,6 +70,7 @@ function Fixture() {
       </If>
       <SshPromptDialog phone={layout() === "phone"} />
       <Text>{`Opened: ${opened().join(",")}`}</Text>
+      <Text>{host.error()}</Text>
       <Text>{calls().join("\n")}</Text>
     </Host.Provider>
   );

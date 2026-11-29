@@ -144,6 +144,52 @@ test("what the host refuses is said, and the dialog stays with its members", asy
   expect(opened(app)).toBe("");
 });
 
+/** To the members of alpha's group, and Start pressed: what the host then says is awaited. */
+async function refusedBy(scheme: string, locale: "en-US" | "zh-CN" = "en-US") {
+  const app = await start({ urlScheme: scheme, locale });
+  await app.press("label:Alpha");
+  await app.waitFor("label:Ada");
+  await app.press(locale === "zh-CN" ? "label:开始" : "label:Start");
+  return app;
+}
+
+test("the third phase's refusals are said with the names the lists have: the agent, the machine", async () => {
+  // The host says LabClaude is on lab, not where the project is: by its code, not its words.
+  const other = await refusedBy("eta://fixture/refuse-other");
+  await other.waitUntil(() =>
+    other
+      .texts()
+      .includes("LabClaude runs on lab, not on the project's machine."),
+  );
+  expect(other.texts().some((text) => /m-lab|m-studio/.test(text))).toBe(false);
+  expect(other.shows("label:Ada")).toBe(true);
+  // A machine the lists have is named; one they do not have is "that machine".
+  const offline = await refusedBy("eta://fixture/refuse-offline");
+  await offline.waitUntil(() =>
+    offline.texts().includes("lab isn't connected. Try again once it is."),
+  );
+  const unknown = await refusedBy("eta://fixture/refuse-unknown");
+  await unknown.waitUntil(() =>
+    unknown
+      .texts()
+      .includes("That machine isn't connected. Try again once it is."),
+  );
+  expect(unknown.texts().some((text) => text.includes("m-nope"))).toBe(false);
+});
+
+test("the third phase's refusals are said in Chinese too", async () => {
+  const other = await refusedBy("eta://fixture/refuse-other", "zh-CN");
+  await other.waitUntil(() =>
+    other
+      .texts()
+      .includes("LabClaude 在 lab 上运行，不在这个项目所在的机器上。"),
+  );
+  const offline = await refusedBy("eta://fixture/refuse-offline", "zh-CN");
+  await offline.waitUntil(() =>
+    offline.texts().includes("lab 没有连接，连上后再试一次。"),
+  );
+});
+
 test("in Chinese", async () => {
   const app = await start({ locale: "zh-CN" });
   expect(app.texts()).toContain(
@@ -165,4 +211,20 @@ test("on a phone the two steps are a sheet, with a finger's rows", async () => {
   expect(app.shows("label:LabClaude")).toBe(false);
   await app.press("label:Back");
   await app.waitFor("text:Add project…");
+});
+
+test("through the error bar's path too: the built-in runtime on an SSH host, said by its name", async () => {
+  const app = await page({ urlScheme: "eta://fixture/refuse-eta" });
+  await app.press("label:Make an eta agent on lab");
+  await app.waitUntil(() =>
+    app
+      .texts()
+      .includes(
+        "eta (built-in) can't run on lab. Choose a CLI installed there.",
+      ),
+  );
+  // The host's own words are the detail, not the sentence.
+  expect(
+    app.texts().some((text) => text.includes("eta cannot run on m-lab")),
+  ).toBe(false);
 });
