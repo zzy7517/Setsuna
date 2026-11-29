@@ -31,6 +31,7 @@ import { Projects } from "./projects";
 import { Runtimes } from "./runtimes";
 import { type Product, type TaskToolsHook, registerProduct } from "./product";
 import { Sessions } from "./sessions";
+import type { Timings } from "./ssh/connection";
 import { SshHosts } from "./ssh/hosts";
 import { Store } from "./store";
 
@@ -82,6 +83,8 @@ export interface HostOptions {
         resolveMs?: number | undefined;
         /** The time the SSH hosts read; a test moves it (how long a failure is remembered). */
         now?: (() => number) | undefined;
+        /** How long the connections wait, as a test shortens it (`ssh/connection.ts`'s `Timings`). */
+        timings?: Partial<Timings> | undefined;
       }
     | undefined;
 }
@@ -217,6 +220,9 @@ export async function startHost(options: HostOptions): Promise<Host> {
         ? {}
         : { resolveMs: options.ssh.resolveMs }),
       ...(options.ssh?.now === undefined ? {} : { now: options.ssh.now }),
+      ...(options.ssh?.timings === undefined
+        ? {}
+        : { timings: options.ssh.timings }),
     }),
   });
   // Replies a process that went away left in flight are ended, as interrupted. (Runs of tasks

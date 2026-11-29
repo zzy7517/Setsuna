@@ -7,12 +7,16 @@
  * browsed with one `sh -c` over the directory (`ssh-remote-directory-browse.ts`), and forgotten
  * without a file being touched, its projects remembered and claimed back when the same host is
  * added again (`ssh-target-readoption.ts`). What orca puts on the computer it connects to, a
- * server of its own, is not here: a host is reached with `ssh` alone.
+ * server of its own, is not here yet: a host is reached with `ssh` alone.
  *
- * A host is a machine too (`machine`, kind `ssh`): a project is a machine and a path. Each
- * command is one `ssh` child process (`run.ts`), the script passed through `sh -c` with every
- * path quoted (`shellQuote`); what the script prints is read after a fence, so a login banner
- * is not mistaken for an answer.
+ * A host is a machine too (`machine`, kind `ssh`): a project is a machine and a path. A command
+ * is one `ssh` child process (`run.ts`), the script passed through `sh -c` with every path
+ * quoted (`shellQuote`); what the script prints is read after a fence, so a login banner is not
+ * mistaken for an answer. Once the user asks for a host to be connected (`connect`), a connection
+ * is kept up to it (`ssh/connection.ts`), the commands go over it, and how it stands is on the
+ * host's `connection`. A word ssh needs is asked of the user through the page (`ssh/askpass.ts`,
+ * the `prompt` section), and the host's key is taken the first time and refused when changed
+ * (`ssh/knownhosts.ts`).
  *
  * The calls that may wait on a network are registered `unordered` (`pipe/types.ts`): a host that
  * does not answer holds up nothing else on the same connection, not a stop and not a subscribe.
@@ -26,18 +30,28 @@ import type {
   PlaceResolved,
   SshConfigHostResolved,
   SshConfigHostView,
+  SshCredentialPrompt,
   SshFailure,
   SshHostView,
 } from "@eta/client-contracts";
 import { PathRules } from "@eta/places";
-import { existsSync, lstatSync, mkdirSync, statSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  statSync,
+} from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, posix } from "node:path";
+import { dirname, isAbsolute, join, posix } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Wire } from "../pipe/wire-service";
 import type { Projects } from "../projects";
 import type { Row, Store } from "../store";
 import { newId } from "../store";
 import { Args, op, publish, Refusal } from "../wire";
+import { Askpass, type Channel, type Word } from "./askpass";
 import {
   configWorld,
   loadSshConfig,
@@ -45,12 +59,15 @@ import {
   parseSshGOutput,
   type SshConfigHost,
 } from "./config";
+import { type LinkDeps, Links, TIMINGS, type Timings } from "./connection";
 import { SshRefused, UNREADABLE } from "./failure";
+import { KnownHosts } from "./knownhosts";
 import {
   CONFIG_MS,
   configArgs,
   CONNECTION_FAILED,
   failureOfRun,
+  type HostKeys,
   remoteCommand,
   RESOLVE_MS,
   type SshOptions,
@@ -96,6 +113,8 @@ export type SshHostsOptions = SshOptions & {
   /** Where `~/.ssh/config` is read: the user's `~/.ssh` unless a test says another. */
   configDir?: string | undefined;
   now?: (() => number) | undefined;
+  /** How long things wait, as a test shortens them; `connection.ts`'s are the defaults. */
+  timings?: Partial<Timings> | undefined;
 };
 
 /** The most a name may be long. */
@@ -117,6 +136,9 @@ const RESOLVE_CONCURRENCY = 4;
 const CONTROL = /[\s\u0000-\u001f\u007f]/;
 /** What the script prints first: an answer comes after it, a banner before it. */
 const FENCE = "@@setsuna@@";
+/** The most a host's Details keep, in lines and in characters, the oldest line going first. */
+const MAX_KEPT = 300;
+const MAX_KEPT_CHARS = 64 * 1024;
 
 const COLUMNS =
   "id, machine_id, label, host, port, username, identity_file, proxy_command, jump_host, config_host, source, created_at, updated_at, last_test_at, last_test_ok, last_test_kind, last_test_text, last_test_next";
@@ -131,6 +153,15 @@ interface Fields {
   jumpHost: string;
 }
 
+/** A word ssh is waiting for, as the page is shown it and as it is answered. */
+interface Asking {
+  record: SshHostRecord;
+  channel: Channel;
+  word: Word;
+  /** The word as the page is shown it: made when its turn comes. */
+  prompt: SshCredentialPrompt | null;
+}
+
 export class SshHosts {
   readonly #store: Store;
   readonly #wire: Wire;
@@ -139,13 +170,31 @@ export class SshHosts {
   readonly #now: () => number;
   /** Where the control sockets go, under the data directory. */
   readonly #socketDir: string;
+  /** Where ssh is told to ask a word of the user (`askpass.ts`); the helper and its sockets live in the same private directory. */
+  readonly #askpass: Askpass;
+  /** What ssh is told of each host's key (`knownhosts.ts`): the host's own file and the user's. */
+  readonly #known: KnownHosts;
+  /** The kept connection of each host (`connection.ts`). */
+  readonly #links: Links;
   /** What each host said of itself, by record, for as long as the record is as it was. */
   readonly #facts = new Map<string, Promise<RemoteFacts>>();
-  /** The last time a host could not be reached, by record, for `FAILED_MS`: for the calls that pass by it. */
+  /** The last time a host that could not be reached, by record, for `FAILED_MS`: for the calls that pass by it. */
   readonly #failed = new Map<
     string,
     { route: SshRoute; at: number; failure: SshRefused }
   >();
+  /** What is kept of the dealings with each host, for its Details: the oldest line first. */
+  readonly #kept = new Map<string, string[]>();
+  /** How long things wait (`connection.ts`'s `Timings`), a test shortening them. */
+  readonly #timings: Timings;
+  /** The word asked of the user now, one at a time; `#queue` holds those ssh waits on behind it. */
+  #shown:
+    | (Asking & {
+        prompt: SshCredentialPrompt;
+        timer: ReturnType<typeof setTimeout>;
+      })
+    | null = null;
+  readonly #queue: Asking[] = [];
 
   constructor(
     store: Store,
@@ -161,6 +210,45 @@ export class SshHosts {
     this.#warn = options.warn;
     this.#now = options.now ?? Date.now;
     this.#socketDir = join(options.dataDir, "ssh");
+    this.#timings = { ...TIMINGS, ...options.timings };
+    this.#askpass = new Askpass({
+      dir: () => this.#socketDirectory(),
+      // Not `new URL("./askpass-helper.mjs", import.meta.url)`: a bundler turns that into an
+      // import of the file, and the helper is a program of its own.
+      source: pathToFileURL(
+        join(dirname(fileURLToPath(import.meta.url)), "askpass-helper.mjs"),
+      ),
+    });
+    this.#known = new KnownHosts({
+      file: join(this.#socketDir, "known_hosts"),
+      program: () => this.#program(),
+      options,
+      world: () => this.#world(),
+    });
+    this.#links = new Links({
+      store,
+      program: () => this.#program(),
+      options,
+      socketDir: () => this.#socketDirectory(),
+      known: this.#known,
+      open: async (record) => await this.#open(record),
+      now: this.#now,
+      timings: this.#timings,
+      probe: async (record, run) => {
+        // What the connection learned of the host over itself is kept as any asking's is, so
+        // that the first browse does not ask again.
+        const asked = this.#askFacts(record, run);
+        this.#facts.set(record.id, asked);
+        asked.catch(() => {
+          if (this.#facts.get(record.id) === asked)
+            this.#facts.delete(record.id);
+        });
+        await asked;
+      },
+      moved: () => this.#wire.pushNow("sshHosts"),
+      note: (record, line) => this.#note(record, line),
+      warn: options.warn,
+    });
   }
 
   /* ---------------------------------------------------------------- records */
@@ -222,11 +310,16 @@ export class SshHosts {
   /**
    * The refusal for what only a connected host can do (`projects.scanNested` on its folders):
    * the machine has to be an SSH host's (`unknown_machine`), and the host has to be connected
-   * (`not_connected`, as the contracts say of it). Until this host keeps connections, that is
-   * every SSH host.
+   * (`not_connected`, as the contracts say of it). The scan of a host's folders over the kept
+   * connection is the third step's; until it is here, a connected host says it cannot (`unsupported`).
    */
   notConnected(machineId: string): Refusal {
-    this.requireMachine(machineId);
+    const record = this.requireMachine(machineId);
+    if (this.#links.get(record).status === "connected")
+      return new Refusal(
+        "unsupported",
+        "looking through the folders of that SSH host for repositories is not here yet",
+      );
     return new Refusal(
       "not_connected",
       "that SSH host is not connected, so its folders cannot be looked through",
@@ -253,6 +346,8 @@ export class SshHosts {
       home: (machine?.home as string | null | undefined) ?? null,
       os: (machine?.os as string | null | undefined) ?? null,
       lastTest: record.lastTest,
+      // How the host's connection stands: of a host never connected, disconnected since it was added.
+      connection: this.#links.get(record).view(),
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
     };
@@ -328,6 +423,7 @@ export class SshHosts {
       // remembered of it, say nothing of this (a connection asked of it before may answer after).
       this.#facts.delete(forgotten.id);
       this.#failed.delete(forgotten.id);
+      this.#links.forget(forgotten.id);
       this.#store.run(
         "UPDATE machine SET home = NULL, os = NULL WHERE id = ?",
         forgotten.machineId,
@@ -471,7 +567,9 @@ export class SshHosts {
     if (moved) {
       this.#facts.delete(id);
       this.#failed.delete(id);
-      // Another computer, or another way to it: what it said of itself is not known.
+      // Another computer, or another way to it: what it said of itself is not known, and the
+      // connection kept to the old way is nothing.
+      this.#links.forget(id);
       this.#store.run(
         "UPDATE machine SET home = NULL, os = NULL WHERE id = ?",
         current.machineId,
@@ -499,6 +597,8 @@ export class SshHosts {
     );
     this.#facts.delete(id);
     this.#failed.delete(id);
+    this.#links.forget(id);
+    this.#kept.delete(id);
     return { hostId: id, machineId: record.machineId, projects };
   }
 
@@ -916,21 +1016,29 @@ export class SshHosts {
     );
   }
 
-  async #askFacts(record: SshHostRecord): Promise<RemoteFacts> {
+  /**
+   * Ask the host what it says of itself, with `run` (one `ssh` of the command's own by default;
+   * over the kept connection when the connection is being made). What the host prints is read as
+   * anyone's: a home that is not a POSIX path, or too long to be one, is no answer, and the try
+   * that asked is not one trying again would mend.
+   */
+  async #askFacts(
+    record: SshHostRecord,
+    run: (script: string) => Promise<SshRun> = (script) =>
+      this.run(record, script),
+  ): Promise<RemoteFacts> {
     const script = [
       `printf '%s\\n' ${shellQuote(FENCE)}`,
       `printf 'home=%s\\n' "\${HOME:-$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6)}"`,
       `printf 'os=%s\\n' "$(uname -s 2>/dev/null)"`,
       "if command -v git >/dev/null 2>&1; then printf 'git=yes\\n'; else printf 'git=no\\n'; fi",
     ].join("\n");
-    const run = await this.run(record, script);
-    const lines = afterFence(run.stdout);
-    // What a host prints is read as anyone's: a home that is not a POSIX path, or too long to be
-    // one, is no answer.
+    const answered = await run(script);
+    const lines = afterFence(answered.code === 0 ? answered.stdout : "");
     const home = reportedPath(
       lines.find((line) => line.startsWith("home="))?.slice(5),
     );
-    if (home === null) throw new SshRefused(UNREADABLE);
+    if (home === null) throw new SshRefused(UNREADABLE, false);
     const facts: RemoteFacts = {
       home,
       os: reportedOs(lines.find((line) => line.startsWith("os="))?.slice(3)),
@@ -1157,37 +1265,71 @@ export class SshHosts {
   /* ---------------------------------------------------------------- running */
 
   /**
-   * Run a script on the host through `sh -c`. A connection that did not hold, or a sign-in
-   * that was refused, is refused with the host's sentence and its next step (`SshRefused`,
-   * `ssh_failed`); a command that ran and failed returns as it ended, for the caller to read.
+   * Run a script on the host through `sh -c`. Over the kept connection when the host is
+   * connected, waiting while one is being made; else one `ssh` of its own, as the second phase
+   * ran them. A connection that did not hold, or a sign-in that was refused, is refused with the
+   * host's sentence and its next step (`SshRefused`, `ssh_failed`); a command that ran and
+   * failed returns as it ended, for the caller to read.
    */
   async run(record: SshHostRecord, script: string): Promise<SshRun> {
-    // A host that came from the config unchanged is dialed by its alias alone.
-    const byAlias =
-      record.source === "ssh-config" &&
-      record.configHost !== null &&
-      record.configHost === record.host;
-    const args = [
-      ...sshArgs(this.routeOf(record), {
-        ...this.#options,
-        socketDir: this.#socketDirectory(),
-        explicit: !byAlias,
-      }),
-      remoteCommand(script),
-    ];
+    const link = this.#links.get(record);
+    return await link.run(script, {
+      over: () => this.#told(record, link.command(script)),
+      once: () => this.#once(record, script),
+    });
+  }
+
+  /**
+   * One command in one `ssh` (`sshArgs`), as the second phase ran them: a word ssh needs is
+   * asked of the user on the way (`#open`), and the command's time is not spent on the answer.
+   */
+  async #once(record: SshHostRecord, script: string): Promise<SshRun> {
+    const byAlias = byAliasOf(record);
+    const route = this.routeOf(record);
+    const keys = await this.#known.keys(route, byAlias);
+    const channel = await this.#open(record);
     try {
-      const run = await runSsh(
-        this.#program(),
-        args,
-        this.#options.runMs ?? RUN_MS,
+      const args = [
+        ...sshArgs(route, {
+          ...this.#options,
+          socketDir: this.#socketDirectory(),
+          explicit: !byAlias,
+          keys,
+          ...(channel === undefined ? {} : { asking: channel.env }),
+        }),
+        remoteCommand(script),
+      ];
+      return await this.#told(
+        record,
+        runSsh(this.#program(), args, this.#options.runMs ?? RUN_MS, channel),
       );
-      if (run.code === CONNECTION_FAILED)
-        throw this.#refused(failureOfRun(run), run.stderr);
-      return run;
+    } finally {
+      channel?.close();
+    }
+  }
+
+  /**
+   * How a run ended, as a call is told: ssh's own failure (its status 255) or its trouble, as a
+   * refusal with the host's sentence; a command that ran, as it ended.
+   */
+  async #told(record: SshHostRecord, run: Promise<SshRun>): Promise<SshRun> {
+    try {
+      const answered = await run;
+      if (answered.code === CONNECTION_FAILED)
+        throw this.#refused(
+          record,
+          failureOfRun(answered, this.#known.own),
+          answered.stderr,
+        );
+      return answered;
     } catch (error) {
       if (error instanceof SshRefused) throw error;
       if ((error as SshRunError).kind === undefined) throw error;
-      throw this.#refused(failureOfRun(error as SshRunError), "");
+      throw this.#refused(
+        record,
+        failureOfRun(error as SshRunError, this.#known.own),
+        "",
+      );
     }
   }
 
@@ -1217,11 +1359,12 @@ export class SshHosts {
   }
 
   /**
-   * Where the control sockets go: the directory of the host's own under the data directory,
-   * made when it is not there. It is used only while it is the user's alone (as orca's
-   * `ensurePrivateDirectory` reads it): a directory and not a link, owned by this user, with no
-   * permission for group or other. A socket in it is a way into a session of the user's, so a
-   * directory anyone else could reach is left alone, and nothing is shared then.
+   * Where the control sockets go, and the askpass helper with them: the directory of the host's
+   * own under the data directory, made when it is not there. It is used only while it is the
+   * user's alone (as orca's `ensurePrivateDirectory` reads it): a directory and not a link,
+   * owned by this user, with no permission for group or other. A socket in it is a way into a
+   * session of the user's, so a directory anyone else could reach is left alone, and nothing is
+   * shared then, nothing asked there.
    */
   #socketDirectory(): string | undefined {
     try {
@@ -1230,12 +1373,18 @@ export class SshHosts {
       // the kind, the owner and the permissions are read of the directory itself.
       const uid = process.getuid?.();
       const stat = lstatSync(this.#socketDir);
-      return uid !== undefined &&
-        stat.isDirectory() &&
-        stat.uid === uid &&
-        (stat.mode & 0o77) === 0
-        ? this.#socketDir
-        : undefined;
+      if (
+        uid === undefined ||
+        !stat.isDirectory() ||
+        stat.uid !== uid ||
+        (stat.mode & 0o77) !== 0
+      )
+        return undefined;
+      // The host's own `known_hosts` is there before ssh writes a key to it: the user's alone to
+      // read, as a file of the host's is (ssh would make it as anyone's).
+      const known = this.#known.own;
+      if (!existsSync(known)) closeSync(openSync(known, "wx", 0o600));
+      return this.#socketDir;
     } catch {
       // Not made, or not to be read: without the directory no connection is shared.
       return undefined;
@@ -1243,12 +1392,162 @@ export class SshHosts {
   }
 
   /** The refusal a page shows for a host that could not be reached, and the line the log keeps. */
-  #refused(failure: SshFailure, stderr: string): SshRefused {
-    this.#warn(
-      `[ssh] connection failed (${failure.kind})${stderr.trim() === "" ? "" : `: ${lastLines(stderr)}`}`,
-    );
+  #refused(
+    record: SshHostRecord,
+    failure: SshFailure,
+    stderr: string,
+  ): SshRefused {
+    const said = `[ssh] connection failed (${failure.kind})${lastLines(stderr)}`;
+    this.#warn(said);
+    this.#note(record, said);
     return new SshRefused(failure);
   }
+
+  /* ---------------------------------------------------------------- connection */
+
+  /**
+   * Bring the connection up and keep it up (`Link.connect`): how it goes is read off the host's
+   * `connection`, never thrown. A host that is up already, or being brought up, is left as it
+   * is. `unsupported` where no connection can be kept (no directory of the user's own for the
+   * socket).
+   */
+  connect(id: string): SshHostRecord {
+    const record = this.require(id);
+    const link = this.#links.get(record);
+    if (!link.supported)
+      throw new Refusal(
+        "unsupported",
+        "a connection cannot be kept to that SSH host from here: there is no directory of the user's own to keep it in",
+      );
+    link.connect();
+    return record;
+  }
+
+  /** Take the connection down and stop keeping it up (`Link.disconnect`). */
+  async disconnect(id: string): Promise<SshHostRecord> {
+    const record = this.require(id);
+    await this.#links.get(record).disconnect();
+    return record;
+  }
+
+  /** The word ssh is waiting for, asked of the user now; null when it waits for none. */
+  prompt(): SshCredentialPrompt | null {
+    return this.#shown === null ? null : { ...this.#shown.prompt };
+  }
+
+  /** What is kept of the dealings with a host, for its Details. */
+  details(id: string): { host: SshHostView; log: string } {
+    const record = this.require(id);
+    return {
+      host: this.view(record),
+      log: (this.#kept.get(record.id) ?? []).join("\n"),
+    };
+  }
+
+  /** A channel for a ssh of this host that may ask a word; nothing can be asked where there is none. */
+  async #open(record: SshHostRecord): Promise<Channel | undefined> {
+    const channel = await this.#askpass.open();
+    if (channel === undefined) return undefined;
+    channel.onAsk = (word) => {
+      this.#note(record, `ssh asked for a ${word.kind} (${word.detail})`);
+      this.#queue.push({ record, channel, word, prompt: null });
+      this.#show();
+    };
+    // The ssh that asked is gone: a word of its waiting is nothing now.
+    channel.onClose = () => this.#forgotten(channel);
+    return channel;
+  }
+
+  /** The word to ask of the user now, one at a time: the next ssh is waiting for. */
+  #show(): void {
+    if (this.#shown !== null) return;
+    const next = this.#queue.shift();
+    if (next === undefined) {
+      // The last one ended.
+      this.#wire.pushNow("sshHosts");
+      return;
+    }
+    const shown = {
+      ...next,
+      prompt: {
+        id: newId(),
+        hostId: next.record.id,
+        kind: next.word.kind,
+        detail: next.word.detail,
+        expiresAt: this.#now() + this.#timings.askMs,
+      },
+      timer: setTimeout(() => {
+        this.#note(next.record, "nobody answered in time");
+        this.#settle(null);
+      }, this.#timings.askMs),
+    };
+    shown.timer.unref?.();
+    this.#shown = shown;
+    this.#note(next.record, "asked of the user");
+    this.#wire.pushNow("sshHosts");
+  }
+
+  /**
+   * The answer to the word asked (`submit`): the word itself, or null to decline it, which
+   * ends that attempt as a refused sign-in. A word that is not being waited for is refused.
+   */
+  submit(promptId: string, value: string | null | undefined): void {
+    if (this.#shown === null || this.#shown.prompt.id !== promptId)
+      throw new Refusal(
+        "unknown_prompt",
+        "that word is not being waited for: it was answered, or its time ran out",
+      );
+    // An empty word is no word: declined.
+    this.#settle(
+      value === null || value === undefined || value === "" ? null : value,
+    );
+  }
+
+  #settle(value: string | null): void {
+    const shown = this.#shown;
+    if (shown === null) return;
+    this.#shown = null;
+    clearTimeout(shown.timer);
+    this.#note(shown.record, value === null ? "declined" : "answered");
+    shown.word.answer(value);
+    this.#wire.pushNow("sshHosts");
+    this.#show();
+  }
+
+  #forgotten(channel: Channel): void {
+    for (let at = this.#queue.length - 1; at >= 0; at -= 1)
+      if (this.#queue[at]!.channel === channel) this.#queue.splice(at, 1);
+    if (this.#shown === null || this.#shown.channel !== channel) return;
+    const shown = this.#shown;
+    this.#shown = null;
+    clearTimeout(shown.timer);
+    this.#note(shown.record, "ssh went while its word was waited for");
+    this.#wire.pushNow("sshHosts");
+    this.#show();
+  }
+
+  /** A line for the Details of a host: the last few hundred, the oldest first, of no secret. */
+  #note(record: SshHostRecord, line: string): void {
+    const kept = this.#kept.get(record.id) ?? [];
+    kept.push(`${new Date(this.#now()).toISOString().slice(11, 19)} ${line}`);
+    let size = kept.reduce((sum, one) => sum + one.length, 0);
+    while (kept.length > 1 && (kept.length > MAX_KEPT || size > MAX_KEPT_CHARS))
+      size -= kept.shift()!.length;
+    this.#kept.set(record.id, kept);
+  }
+
+  /** Every connection is taken down, and what was asked of the user is ended: the host is stopping. */
+  dispose(): void {
+    this.#links.dispose();
+    const shown = this.#shown;
+    if (shown !== null) {
+      this.#shown = null;
+      clearTimeout(shown.timer);
+      shown.word.answer(null);
+    }
+    this.#queue.length = 0;
+  }
+
   /* ---------------------------------------------------------------- the wire */
 
   /** Show the target and answer its actions. What it returns takes both away. */
@@ -1259,10 +1558,11 @@ export class SshHosts {
       this.#wire.push("places");
     };
     const offs = [
+      // The list is sent with the `hello`; the word ssh waits for comes and goes.
       publish(
         this.#wire,
         "sshHosts",
-        { list: () => this.views() },
+        { list: () => this.views(), prompt: () => this.prompt() },
         { eager: true },
       ),
       op(this.#wire, "sshHosts", "add", (args) => {
@@ -1297,6 +1597,29 @@ export class SshHosts {
         moved();
         return removed;
       }),
+      // Bringing a connection up returns at once: how it goes is read off the host's
+      // `connection`, never thrown. Taking it down may wait for what runs on the host to stop.
+      op(this.#wire, "sshHosts", "connect", (args) => {
+        const record = this.connect(args.string("hostId"));
+        this.#wire.pushNow("sshHosts");
+        return { host: this.view(record) };
+      }),
+      op(
+        this.#wire,
+        "sshHosts",
+        "disconnect",
+        async (args) => ({
+          host: this.view(await this.disconnect(args.string("hostId"))),
+        }),
+        { unordered: true },
+      ),
+      op(this.#wire, "sshHosts", "submit", (args) => {
+        this.submit(args.string("promptId"), args.nullableString("value"));
+        return {};
+      }),
+      op(this.#wire, "sshHosts", "details", (args) => ({
+        ...this.details(args.string("hostId")),
+      })),
       // The calls that may wait on a connection are `unordered` (`pipe/types.ts`): a host that
       // does not answer holds up nothing else on the same connection. Each of them waits for a
       // connection only (`test` writes what came of it, and re-reads its host before it does).
@@ -1331,6 +1654,8 @@ export class SshHosts {
     ];
     return () => {
       for (const off of offs) off();
+      // The host is stopping: nothing it holds is kept.
+      this.dispose();
     };
   }
 
@@ -1489,6 +1814,15 @@ function recordOf(row: Row): SshHostRecord {
                   },
           },
   };
+}
+
+/** A host that came from the config unchanged is dialed by its alias alone. */
+function byAliasOf(record: SshHostRecord): boolean {
+  return (
+    record.source === "ssh-config" &&
+    record.configHost !== null &&
+    record.configHost === record.host
+  );
 }
 
 /** What a host is called: the name given, else `user@host`, else the host. */
