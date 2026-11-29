@@ -40,6 +40,7 @@ import * as oar from "@botiverse/oar";
 import * as kernel from "@botiverse/oar/kernel";
 import type { ControlOutcome, Session, SessionOptions } from "@botiverse/oar";
 import type { MachinePlaceOp } from "@eta/client-contracts";
+import type { ProjectFilesOp } from "../project-files";
 import {
   encodeFrame,
   encodeJson,
@@ -1285,7 +1286,7 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
         const callId = text(params, "callId");
         const reply = await services.places(
           callId,
-          params.op as MachinePlaceOp,
+          params.op as MachinePlaceOp | ProjectFilesOp,
           {
             emit: (event) => notify(client, "places.event", { callId, event }),
           },

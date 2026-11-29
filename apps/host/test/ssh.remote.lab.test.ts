@@ -989,6 +989,12 @@ describe.skipIf(LAB === undefined)(
           "add",
           { machineId: host.machineId, path: "~/repo" },
         );
+        // The project's files, as the composer's path menu asks for them: read there, by the program.
+        expect(
+          await s.world.call<ProjectResults["files"]>("projects", "files", {
+            projectId: project.id,
+          }),
+        ).toEqual({ files: [".setsuna-script-cli.json"], truncated: false });
         // A conversation in the project: the reply is the fake's, read from the machine's session.
         const conversation = await s.world.conversation(project.id, [far.id]);
         const { replies } = await s.world.send({

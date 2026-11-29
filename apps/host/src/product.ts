@@ -41,7 +41,6 @@ import {
   keptOf,
   type ProjectRecord,
   type Projects,
-  remoteProjectFiles,
 } from "./projects";
 import type { Runtimes } from "./runtimes";
 import { type SessionRecord, Sessions, type TaskToolServer } from "./sessions";
@@ -691,18 +690,23 @@ export function registerProduct(deps: ProductDeps): Product {
       projectMoved();
       return { project: projects.view(project) };
     }),
-    // A walk of the project's directory on this machine. A project on an SSH host is refused as
-    // a task in it is, in a sentence of files (`remoteProjectFiles`): its files are on the host,
-    // and reading the same path here would answer of another computer, or of nothing. Found by
-    // id, a project of a host that was forgotten is one still.
+    // A walk of the project's directory: on this machine, here; on an SSH host, there, by the
+    // remote program (`ssh/hosts.ts`, `files`), which asks nothing of ssh when none is joined.
+    // The same path on this machine would answer of another computer, or of nothing, so it is
+    // never read for a host's project. Found by id, a project of a host that was forgotten is one
+    // still.
     op(
       wire,
       "projects",
       "files",
-      (args) => {
+      async (args) => {
         const record = projects.require(args.string("projectId"));
-        if (record.machineId !== primary.id) throw remoteProjectFiles();
-        return projects.files(record, args.optionalInteger("limit"));
+        const limit = args.optionalInteger("limit");
+        if (record.machineId === primary.id)
+          return await projects.files(record, limit);
+        // Refused before anything is asked of ssh when no program is joined.
+        ssh.requireProgram(record.machineId);
+        return await ssh.files(record.machineId, record.path, limit);
       },
       { unordered: true },
     ),

@@ -593,8 +593,10 @@ cannot run it is still reached with `ssh` alone. And these rules, each with a te
   reach a host is kept for five seconds for the calls that only pass by it — a test of the
   connection asks every time;
 - a line of `ssh -G`'s output with a NUL in it is not read;
-- `projects.files` is refused for a project on a host: its files are the host's to read, and
-  the same path here is another computer's. A task or a conversation there is not refused (the
+- `projects.files` of a project on a host is read there, by the remote program over the kept
+  connection, which walks the directory as the host walks its own (`apps/remote/src/project-files.ts`);
+  nothing is asked of a host whose program is not joined, and the same path here is never read
+  for it. A task or a conversation there is not refused (the
   third phase's fourth step): whoever is to work in a project is to run on the machine it is on,
   and the host refuses it as `agent_other_machine` otherwise, naming the agent's machine; and
   nothing is asked of a host that is not linked (`machine_offline`) before anything is written;
@@ -693,7 +695,10 @@ is ended. (`apps/host/src/ssh/deploy.ts` asks a login shell for Node the same wa
 - the places of the machine are answered by `@eta/places` and the repositories by
   `@setsuna/reposcan`, the same code the host answers with here; git runs in a child process
   there, with no variable of the host's environment that names another repository and nothing
-  that could prompt;
+  that could prompt; a project's files are one walk for both ends (`src/project-files.ts`): the
+  host walks its own with it, and the daemon answers the one op of `places.serve` that is the
+  host's own and not `@eta/places`'s (`files`) with it, so the composer's path menu reads the
+  same wherever the project is;
 - the CLI's MCP server for the host's tools (`src/mcp-shim.ts`) is a pipe with a name in it: it
   knows no tool and holds no secret, and outlives the host's connection on purpose, a call left
   hanging answered with an error at once;

@@ -45,6 +45,7 @@ import type {
   SshRemoteSession,
 } from "@eta/client-contracts";
 import { PathRules } from "@eta/places";
+import type { ProjectFilesOp } from "@setsuna/remote/project-files";
 import {
   closeSync,
   existsSync,
@@ -690,7 +691,10 @@ export class SshHosts {
   }
 
   /** A machine's answer of its own (`ok: false` being its failure), turned into the refusal this machine's would throw. */
-  #place(program: RemoteProgram, op: MachinePlaceOp): Promise<unknown> {
+  #place(
+    program: RemoteProgram,
+    op: MachinePlaceOp | ProjectFilesOp,
+  ): Promise<unknown> {
     return program
       .request<MachinePlaceReply>("places.serve", { callId: newId(), op })
       .then((reply) => {
@@ -720,6 +724,24 @@ export class SshHosts {
     } catch (error) {
       throw this.#unreached(error);
     }
+  }
+
+  /**
+   * The files of a directory of the machine, walked there as this machine walks a project's
+   * (`@setsuna/remote/project-files`): the one op of `places.serve` that is this host's own and
+   * not `@eta/places`'s, answered by the remote program (`daemon/services.ts`).
+   */
+  async files(
+    machineId: string,
+    path: string,
+    limit?: number,
+  ): Promise<{ files: string[]; truncated: boolean }> {
+    const program = this.requireProgram(machineId);
+    return (await this.#place(program, {
+      op: "files",
+      path,
+      ...(limit === undefined ? {} : { limit }),
+    })) as { files: string[]; truncated: boolean };
   }
 
   /** The repositories inside a folder of the machine, found there by the same scan as here (`@setsuna/reposcan`). */

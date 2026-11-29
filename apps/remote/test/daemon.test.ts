@@ -21,6 +21,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -486,6 +487,61 @@ describe("the daemon", { timeout: 90_000 }, () => {
       ok: false,
       failure: { code: expect.stringMatching(/^(exists|other)$/) },
     });
+    client.end();
+  });
+
+  it("walks a directory's files for the host as the host walks its own: shallow ones first, what a project holds without being it left out, a link to a folder followed, and one past the cap saying so", async () => {
+    const one = await daemon();
+    const client = await Client.open(one.paths.socket);
+    const dir = join(one.dir, "files");
+    mkdirSync(join(dir, "src", "deep"), { recursive: true });
+    mkdirSync(join(dir, "node_modules", "x"), { recursive: true });
+    for (const path of [
+      "README.md",
+      "src/main.ts",
+      "src/deep/a.ts",
+      "node_modules/x/i.js",
+    ])
+      writeFileSync(join(dir, path), "");
+    symlinkSync(join(dir, "src"), join(dir, "link"));
+    const walk = (path: string, limit?: number) =>
+      client.ask<{
+        ok: boolean;
+        value?: { files: string[]; truncated: boolean };
+      }>("places.serve", {
+        callId: "files-1",
+        op: { op: "files", path, ...(limit === undefined ? {} : { limit }) },
+      });
+    expect((await walk(dir)).value).toEqual({
+      files: [
+        "README.md",
+        "link/main.ts",
+        "src/main.ts",
+        "link/deep/a.ts",
+        "src/deep/a.ts",
+      ],
+      truncated: false,
+    });
+    // One past the cap says there is more, without walking the rest.
+    expect((await walk(dir, 2)).value).toEqual({
+      files: ["README.md", "link/main.ts"],
+      truncated: true,
+    });
+    // What cannot be read is as if empty; a path that is not absolute is not the host's to ask.
+    expect((await walk(join(dir, "nowhere"))).value).toEqual({
+      files: [],
+      truncated: false,
+    });
+    await client.refuse(
+      "places.serve",
+      { callId: "files-2", op: { op: "files", path: "relative/to/nowhere" } },
+      ErrorCode.bad_request,
+    );
+    await client.refuse(
+      "places.serve",
+      { callId: "files-3", op: { op: "files", path: dir, limit: 1.5 } },
+      ErrorCode.bad_request,
+    );
     client.end();
   });
 
