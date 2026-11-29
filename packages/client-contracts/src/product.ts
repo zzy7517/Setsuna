@@ -540,6 +540,15 @@ export interface AgentFields {
  *   program is not running on it.
  * - `runtime_not_on_machine` (`{ runtime, machineId }`): the built-in `"eta"` runtime on an SSH
  *   host: the host's own loop has no directory to read there. Only an external runtime is.
+ * - `machine_fixed` (`{ agentId, machineId }`): an agent's machine was to be changed. It is not:
+ *   its directory, its chats and its sessions are on the machine it was made on. Another agent is
+ *   made on the other machine instead.
+ * - `unknown_runtime` (`{ runtime, machineId? }`): the runtime is not one the machine has, as
+ *   the machine's own inventory says (`machineId` absent when it is this computer's). On an SSH
+ *   host what may be named is what that machine has, which is not only what a client knows the
+ *   names of (`AgentRuntime`): a page leaves out what it cannot draw.
+ * - `unknown_session` (`{ sessionId }`): `sshHosts.stopSession` names a session the machine
+ *   does not have.
  *
  * A page keeps these from being sent as far as it can: it offers the agents of the project's
  * machine alone, and offers no SSH host that is not up. The host refuses them all the same.
