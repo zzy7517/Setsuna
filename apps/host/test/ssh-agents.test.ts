@@ -1,0 +1,491 @@
+/*
+ * Agents, conversations and tasks on an SSH machine, as the fake `ssh` of `sshyard.ts` stands for
+ * one (the third phase's fourth step): an agent made on the machine, with its directory there; a
+ * conversation in the machine's project, its reply read from the machine's session; a task run in
+ * a worktree made there, reporting through the bridge; a run that goes on while the host is down
+ * and is taken up by the host that starts after; and a disconnect that interrupts nothing, with
+ * the session ended from the page at last.
+ *
+ * The program runs on the "host" for real, under the scratch home, and its sessions run the
+ * scripted CLI (`apps/remote/test/fixtures/`), never a real one. The machine's inventory is not
+ * asked here (it would run every CLI's `--version` on this computer): that is asked of a real one,
+ * on a machine that has none (`ssh.remote.lab.test.ts`).
+ */
+import { execFileSync } from "node:child_process";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type {
+  AgentResults,
+  AgentView,
+  ConversationResults,
+  SshHostResults,
+  TaskResults,
+} from "@eta/client-contracts";
+import { refused, section, until, type World } from "./world";
+import { reads } from "./sentence";
+import { usual, yard } from "./sshyard";
+import { describe, expect, it } from "vitest";
+
+interface Run {
+  status: string;
+  error: string | null;
+  session_id: string | null;
+  reported: number;
+}
+
+/** The newest run of a task, as the host keeps it. */
+const runOf = (world: World, taskId: string): Run | undefined =>
+  world.host.store.get(
+    "SELECT status, error, session_id, reported FROM task_run WHERE task_id = ? ORDER BY created_at DESC LIMIT 1",
+    taskId,
+  ) as Run | undefined;
+
+/** Wait until the newest run of a task has a status, and give it. */
+const runIs = async (
+  world: World,
+  taskId: string,
+  status: string,
+): Promise<Run> => {
+  await until(
+    () => runOf(world, taskId)?.status === status,
+    `the run of the task to be ${status} (it reads ${runOf(world, taskId)?.status}: ${runOf(world, taskId)?.error ?? ""})`,
+    60_000,
+  );
+  return runOf(world, taskId)!;
+};
+
+/** An agent on the machine, as a page makes one. */
+const farAgent = async (
+  world: World,
+  machineId: string,
+  name = "Far",
+): Promise<AgentView> =>
+  (
+    await world.call<AgentResults["create"]>("agents", "create", {
+      name,
+      runtime: "scripted",
+      machineId,
+    })
+  ).agent;
+
+/** What a message's text blocks say. */
+const saidOf = (message: unknown): string => {
+  const content = (message as { content?: unknown } | undefined)?.content;
+  return Array.isArray(content)
+    ? content
+        .map((block: { type: string; text?: string }) =>
+          block.type === "text" ? (block.text ?? "") : "",
+        )
+        .join("")
+    : "";
+};
+
+/** What a followed session says: its rows, and the message being written (in its core). */
+const textOf = (world: World, sessionId: string): string =>
+  [
+    ...world.transcript(sessionId).map((row) => saidOf(row.message)),
+    saidOf(world.core(sessionId)?.streaming),
+  ].join("\n");
+
+/** The pieces the scripted CLI said so far, in the order they were read. */
+const pieces = (world: World, sessionId: string): number[] =>
+  [...textOf(world, sessionId).matchAll(/piece (\d+)\/\d+/g)].map((one) =>
+    Number(one[1]),
+  );
+
+const sessionsOf = (world: World, hostId: string) =>
+  world
+    .call<SshHostResults["sessions"]>("sshHosts", "sessions", { hostId })
+    .then((one) => one.sessions);
+
+/** Wait until a host's connection is in a status, on a host that is up. */
+const standing = (
+  world: World,
+  hostId: string,
+  status: string,
+): Promise<void> =>
+  until(
+    () =>
+      world.sshHosts().find((one) => one.id === hostId)?.connection?.status ===
+      status,
+    `the connection to be ${status}`,
+  );
+
+/** Make the scripted CLI's turns long, from a file in the repository the worktree checks out. */
+const longTurns = (repo: string, count: number): void => {
+  writeFileSync(
+    join(repo, ".setsuna-script-cli.json"),
+    JSON.stringify({ TICK_MS: 150, COUNT: count }),
+  );
+  for (const args of [
+    ["add", "."],
+    ["commit", "--quiet", "-m", "Knobs"],
+  ])
+    execFileSync("git", [
+      "-C",
+      repo,
+      "-c",
+      "user.name=Tests",
+      "-c",
+      "user.email=tests@example.invalid",
+      ...args,
+    ]);
+};
+
+describe("agents and tasks on an SSH machine", { timeout: 180_000 }, () => {
+  it("makes an agent there with its directory, reads a conversation's reply from there, and runs a task in a worktree made there", async () => {
+    const lab = await yard({ runs: true }, usual);
+    const { world, addProject, close } = lab;
+    try {
+      const { host } = await lab.lab();
+      await lab.connect(host.id);
+      await lab.standing(host.id, "connected");
+      const { project } = await addProject(host.machineId, "~/repo");
+      const far = await farAgent(world, host.machineId);
+      // Its directory is on the machine, under the program's root, and its home project is there.
+      expect(far.machineId).toBe(host.machineId);
+      expect(far.home).toBe(
+        join(lab.home, ".setsuna-remote", "agents", far.id),
+      );
+      expect(existsSync(far.home)).toBe(true);
+      expect(far.homeProjectId).not.toBe("");
+      expect(
+        world.projects().find((one) => one.id === far.homeProjectId),
+      ).toMatchObject({ machineId: host.machineId, path: far.home });
+      // The machine is listed with its build.
+      const machines = section<
+        { id: string; kind: string; status: string; build: string | null }[]
+      >(world.client, "machines", "list");
+      expect(machines?.find((one) => one.id === host.machineId)).toMatchObject({
+        kind: "ssh",
+        status: "online",
+        build: "current",
+      });
+
+      // A conversation in the machine's project, and a reply read from its session.
+      const conversation = await world.conversation(project.id, [far.id]);
+      const { replies } = await world.send({
+        conversationId: conversation.id,
+        text: "Say something from over there.",
+      });
+      expect(replies).toHaveLength(1);
+      const row = await world.settled(conversation.id, replies[0]!.id, "done");
+      expect(row.text).toContain("piece 8/8");
+      const session = await world.session(conversation.id, far.id);
+      expect(world.core(session)).toMatchObject({ cwd: project.path });
+      expect(world.transcript(session).map((one) => one.message.role)).toEqual([
+        "user",
+        "assistant",
+      ]);
+      // The machine's session, as the page lists them: the host's own, by its record.
+      const native = world.host.store.value<string>(
+        "SELECT native_id FROM session WHERE id = ?",
+        session,
+      );
+      expect(await sessionsOf(world, host.id)).toEqual([
+        {
+          sessionId: native,
+          hostId: session,
+          runtimeId: "scripted",
+          cwd: project.path,
+          live: true,
+          startedAt: expect.any(Number),
+        },
+      ]);
+
+      // A task in that project: a worktree is made there, the run reports through the bridge,
+      // and the task moves to review.
+      const made = await world.call<TaskResults["create"]>("tasks", "create", {
+        projectId: project.id,
+        tasks: [
+          {
+            title: "Tidy",
+            description: "Put things in order.",
+            assignee: far.id,
+          },
+        ],
+      });
+      const task = made.tasks[0]!;
+      const run = await runIs(world, task.id, "completed");
+      expect(run).toMatchObject({ error: null, reported: 1 });
+      expect(run.session_id).not.toBeNull();
+      await until(
+        () =>
+          world.host.store.value<string>(
+            "SELECT status FROM task WHERE id = ?",
+            task.id,
+          ) === "in_review",
+        "the task to be in review",
+      );
+      const worktree = world.host.store.value<string>(
+        "SELECT worktree_path FROM task WHERE id = ?",
+        task.id,
+      );
+      expect(worktree).toBe(
+        join(lab.home, ".setsuna-remote", "worktrees", project.id, "task-1"),
+      );
+      expect(existsSync(worktree!)).toBe(true);
+      await world.follow(`sessions.${run.session_id!}`);
+      await until(
+        () => pieces(world, run.session_id!).length === 8,
+        "the whole turn on the page",
+        10_000,
+      );
+      expect(pieces(world, run.session_id!)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+      expect(textOf(world, run.session_id!)).toContain(
+        "Task #1 is now [in_review]",
+      );
+      // The conversation's session and the task's are both on the machine.
+      const after = await sessionsOf(world, host.id);
+      expect(after).toHaveLength(2);
+      expect(after.map((one) => one.hostId).sort()).toEqual(
+        [session, run.session_id!].sort(),
+      );
+    } finally {
+      await close();
+    }
+  });
+
+  it("reads a run on through the connection's death, and through the host's own restart, to its end", async () => {
+    const lab = await yard({ runs: true }, usual);
+    const { world, addProject } = lab;
+    let next: World | undefined;
+    try {
+      // A turn of the scripted CLI that outlasts a reconnection and a restart.
+      longTurns(join(lab.home, "repo"), 100);
+      const { host } = await lab.lab();
+      await lab.connect(host.id);
+      await lab.standing(host.id, "connected");
+      const { project } = await addProject(host.machineId, "~/repo");
+      const far = await farAgent(world, host.machineId);
+      const made = await world.call<TaskResults["create"]>("tasks", "create", {
+        projectId: project.id,
+        tasks: [
+          { title: "Long", description: "Take your time.", assignee: far.id },
+        ],
+      });
+      const task = made.tasks[0]!;
+      await until(
+        () => runOf(world, task.id)?.session_id != null,
+        "the run's session",
+      );
+      const sessionId = runOf(world, task.id)!.session_id!;
+      await world.follow(`sessions.${sessionId}`);
+      await until(
+        () => pieces(world, sessionId).length >= 3,
+        "the first pieces",
+        20_000,
+      );
+
+      // The connection dies: the session is the machine's, and the transcript goes on without a gap.
+      lab.ssh.drop();
+      await lab.standing(host.id, "reconnecting");
+      await lab.standing(host.id, "connected");
+      await until(
+        () => pieces(world, sessionId).length >= 12,
+        "pieces after the reconnection",
+        20_000,
+      );
+      expect(runOf(world, task.id)?.status).toBe("running");
+
+      // The host stops under the run, and starts again on the same directory: the connection the
+      // user asked for is brought up again, the run is taken up from where the transcript stood,
+      // and it ends as the run it was.
+      const before = pieces(world, sessionId);
+      await world.halt();
+      next = await lab.again();
+      await standing(next, host.id, "connected");
+      await next.follow(`sessions.${sessionId}`);
+      const run = await runIs(next, task.id, "completed");
+      expect(run).toMatchObject({
+        error: null,
+        reported: 1,
+        session_id: sessionId,
+      });
+      // The page's view of a session is paced: it has the whole turn a moment after the run ended.
+      await until(
+        () => pieces(next!, sessionId).length === 100,
+        "the whole turn on the page",
+        10_000,
+      );
+      const read = pieces(next, sessionId);
+      expect(read).toEqual(Array.from({ length: 100 }, (_value, at) => at + 1));
+      expect(read.slice(0, before.length)).toEqual(before);
+      await until(
+        () =>
+          next!.host.store.value<string>(
+            "SELECT status FROM task WHERE id = ?",
+            task.id,
+          ) === "in_review",
+        "the task to be in review",
+      );
+      expect(
+        (await sessionsOf(next, host.id)).map((one) => one.hostId),
+      ).toEqual([sessionId]);
+    } finally {
+      await next?.stop();
+      await lab.stopDaemon();
+      rmSync(lab.dir, { recursive: true, force: true });
+    }
+  });
+
+  it("interrupts nothing by a disconnect, shows the session that goes on, and ends it from the page", async () => {
+    const lab = await yard({ runs: true }, usual);
+    const { world, addProject, close } = lab;
+    try {
+      longTurns(join(lab.home, "repo"), 600);
+      const { host } = await lab.lab();
+      await lab.connect(host.id);
+      await lab.standing(host.id, "connected");
+      const { project } = await addProject(host.machineId, "~/repo");
+      const far = await farAgent(world, host.machineId);
+      const made = await world.call<TaskResults["create"]>("tasks", "create", {
+        projectId: project.id,
+        tasks: [
+          {
+            title: "Longer",
+            description: "Take your time.",
+            assignee: far.id,
+          },
+        ],
+      });
+      const task = made.tasks[0]!;
+      await until(
+        () => runOf(world, task.id)?.session_id != null,
+        "the run's session",
+      );
+      const sessionId = runOf(world, task.id)!.session_id!;
+      await world.follow(`sessions.${sessionId}`);
+      await until(
+        () => pieces(world, sessionId).length >= 3,
+        "the first pieces",
+        20_000,
+      );
+      const native = world.host.store.value<string>(
+        "SELECT native_id FROM session WHERE id = ?",
+        sessionId,
+      )!;
+
+      // Taken down by the user: the program keeps running there, the turn goes on, and the run is
+      // still a run.
+      await lab.disconnect(host.id);
+      await lab.standing(host.id, "disconnected");
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(runOf(world, task.id)?.status).toBe("running");
+      // Connected again, the session is there to be seen, and the transcript has what was said
+      // meanwhile, without a gap.
+      await lab.connect(host.id);
+      await lab.standing(host.id, "connected");
+      expect(await sessionsOf(world, host.id)).toEqual([
+        expect.objectContaining({
+          sessionId: native,
+          hostId: sessionId,
+          live: true,
+        }),
+      ]);
+      await until(
+        () => pieces(world, sessionId).length >= 8,
+        "pieces read on after the reconnection",
+        20_000,
+      );
+      const seen = pieces(world, sessionId);
+      expect(seen).toEqual(
+        Array.from({ length: seen.length }, (_value, at) => at + 1),
+      );
+      // Ended from the page: the run is stopped as the user stopped it, the session ends there,
+      // and the program, with nothing alive in it, ends by itself.
+      await world.call("sshHosts", "stopSession", {
+        hostId: host.id,
+        sessionId: native,
+      });
+      const run = await runIs(world, task.id, "interrupted");
+      expect(run.session_id).toBe(sessionId);
+      expect(run.error).toBe("The session was ended from the SSH host's page.");
+      expect(reads(run.error!)).toBe(true);
+      expect((await lab.details(host.id)).log).toContain(
+        `the session ${native.slice(0, 8)} on the machine was ended from here`,
+      );
+      // What the machine still keeps of it is over; ended again, it is nothing to do. A session
+      // that is not there is refused as such.
+      expect((await sessionsOf(world, host.id)).every((one) => !one.live)).toBe(
+        true,
+      );
+      await world.call("sshHosts", "stopSession", {
+        hostId: host.id,
+        sessionId: native,
+      });
+      await refused(
+        world.call("sshHosts", "stopSession", {
+          hostId: host.id,
+          sessionId: "no-such-session",
+        }),
+        "unknown_session",
+      );
+      // With nothing alive in it, the program goes as the connection is taken down.
+      await lab.disconnect(host.id);
+      const pidFile = join(lab.home, ".setsuna-remote", "run", "agent-1.pid");
+      await until(() => !existsSync(pidFile), "the daemon to stop", 30_000);
+      expect((await lab.details(host.id)).log).toContain(
+        "the remote program stopped: no session was alive in it",
+      );
+    } finally {
+      await close();
+    }
+  });
+
+  it("refuses a message for a conversation on a machine that is away, and reads nothing of it", async () => {
+    const lab = await yard({}, usual);
+    const { world, addProject, close } = lab;
+    try {
+      const { host } = await lab.lab();
+      await lab.connect(host.id);
+      await lab.standing(host.id, "connected");
+      const { project } = await addProject(host.machineId, "~/repo");
+      const far = await farAgent(world, host.machineId);
+      const conversation = await world.conversation(project.id, [far.id]);
+      await lab.disconnect(host.id);
+      await lab.standing(host.id, "disconnected");
+      await refused(
+        world.send({ conversationId: conversation.id, text: "Anyone there?" }),
+        "machine_offline",
+      );
+      expect(world.timeline(conversation.id)).toEqual([]);
+      // An agent of this machine's cannot join, whatever stands.
+      await lab.connect(host.id);
+      await lab.standing(host.id, "connected");
+      const ada = await world.agent("Ada");
+      await refused(
+        world.call<ConversationResults["invite"]>("conversations", "invite", {
+          conversationId: conversation.id,
+          agentId: ada.id,
+        }),
+        "agent_other_machine",
+      );
+      expect(world.members(conversation.id)).toHaveLength(1);
+      // An agent's machine does not change, and the built-in runtime is never on an SSH host.
+      await refused(
+        world.call("agents", "update", { agentId: far.id, machineId: null }),
+        "machine_fixed",
+      );
+      await refused(
+        world.call("agents", "create", {
+          name: "Eta",
+          runtime: "eta",
+          machineId: host.machineId,
+        }),
+        "runtime_not_on_machine",
+      );
+      // A runtime the machine has not.
+      await refused(
+        world.call("agents", "create", {
+          name: "None",
+          runtime: "no-such",
+          machineId: host.machineId,
+        }),
+        "unknown_runtime",
+      );
+    } finally {
+      await close();
+    }
+  });
+});

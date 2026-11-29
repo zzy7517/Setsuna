@@ -29,17 +29,20 @@
 import type {
   MachinePlaceOp,
   MachinePlaceReply,
+  MachineView,
   NestedScan,
   PlaceCapabilities,
   PlaceEntry,
   PlaceFailure,
   PlaceListing,
+  PlaceRef,
   PlaceResolved,
   SshConfigHostResolved,
   SshConfigHostView,
   SshCredentialPrompt,
   SshFailure,
   SshHostView,
+  SshRemoteSession,
 } from "@eta/client-contracts";
 import { PathRules } from "@eta/places";
 import {
@@ -94,6 +97,7 @@ import {
   shellQuote,
   sshArgs,
 } from "./run";
+import { RemoteRuntimes } from "./runtimes";
 import { DEFAULT_PORT, hostOf, isValidPort, parseSshHostInput } from "./target";
 
 /** A host as it is kept. Nothing here is a secret: the identity file is a path. */
@@ -226,6 +230,12 @@ export class SshHosts {
   >();
   /** What is kept of the dealings with each host, for its Details: the oldest line first. */
   readonly #kept = new Map<string, string[]>();
+  /** Each machine's runtimes as thin clients of its remote program (`ssh/runtimes.ts`), by machine. */
+  readonly #runtimes = new Map<string, RemoteRuntimes>();
+  /** Told whenever how a host stands moved: a run that waited for a machine looks again. */
+  readonly #moved = new Set<() => void>();
+  /** Told before a session is ended from the page (`stopSession`), by the machine's id of it: the run that works in it is stopped as the user stopped it. */
+  readonly #stoppers = new Set<(sessionId: string) => void>();
   /** How long things wait (`connection.ts`'s `Timings`), a test shortening them. */
   readonly #timings: Timings;
   /** The word asked of the user now, one at a time; `#queue` holds those ssh waits on behind it. */
@@ -281,6 +291,11 @@ export class SshHosts {
       ...(remote.pollMs === undefined ? {} : { pollMs: remote.pollMs }),
       ...(remote.remote === undefined ? {} : { remote: remote.remote }),
       joined: (hostId, program) => {
+        // The machine's runtimes speak over this client from now on, before the sessions are
+        // attached again: the first record replayed is fed to the mirrors too.
+        const record = this.get(hostId);
+        if (record !== undefined)
+          this.runtimes(record.machineId).joinedBy(program);
         for (const method of [
           "session.record",
           "session.closed",
@@ -328,7 +343,19 @@ export class SshHosts {
         return this.#deployer.bringUp(record.id, link, machine);
       },
       stopping: (record, program) => this.#stopping(record, program),
-      moved: () => this.#wire.pushNow("sshHosts"),
+      moved: () => {
+        this.#wire.pushNow("sshHosts");
+        this.#wire.pushNow("machines");
+        // A handler must not take the link down: what it had to say is for the log.
+        for (const handler of [...this.#moved])
+          try {
+            handler();
+          } catch (error) {
+            this.#warn(
+              `[ssh] told of a host moving, a reader failed: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          }
+      },
       note: (record, line) => this.#note(record, line),
       warn: options.warn,
     });
@@ -406,6 +433,178 @@ export class SshHosts {
     return () => {
       watchers.delete(handler);
     };
+  }
+
+  /**
+   * The runtimes of a machine, as thin clients of its remote program (`ssh/runtimes.ts`): made
+   * on the first asking, and the same from then on, so that what they hold (the streams of the
+   * machine's sessions) outlives a connection.
+   */
+  runtimes(machineId: string): RemoteRuntimes {
+    let runtimes = this.#runtimes.get(machineId);
+    if (runtimes === undefined) {
+      runtimes = new RemoteRuntimes(machineId, {
+        warn: this.#warn,
+        now: this.#now,
+      });
+      this.#runtimes.set(machineId, runtimes);
+      const program = this.program(machineId);
+      if (program !== null) runtimes.joinedBy(program);
+    }
+    return runtimes;
+  }
+
+  /** The machine's runtimes; `machine_offline` as the contract tells of it when the machine is not linked. */
+  requireRuntimes(machineId: string): RemoteRuntimes {
+    const runtimes = this.runtimes(machineId);
+    runtimes.require();
+    return runtimes;
+  }
+
+  /** Whether a machine is linked right now: connected, with the remote program running on it. */
+  online(machineId: string): boolean {
+    return this.program(machineId) !== null;
+  }
+
+  /**
+   * How a machine stands for what waits on it: linked now; being made, or made again (its
+   * connection coming up, its program being put there); or down (taken down, refused, or failed),
+   * which is what a machine that is not this host's is too.
+   */
+  standing(machineId: string): "online" | "trying" | "down" {
+    const record = this.byMachine(machineId);
+    if (record === undefined) return "down";
+    if (this.#joined(record) !== null) return "online";
+    const status = this.#links.get(record).status;
+    return status === "connecting" ||
+      status === "reconnecting" ||
+      status === "deploying"
+      ? "trying"
+      : "down";
+  }
+
+  /** Told before a session is ended from the page, by the machine's id of it; what it returns stops that. */
+  onStopSession(handler: (sessionId: string) => void): () => void {
+    this.#stoppers.add(handler);
+    return () => {
+      this.#stoppers.delete(handler);
+    };
+  }
+
+  /** Told whenever how a host stands moved (it came up, went, or is being made); what it returns stops that. */
+  onChange(handler: () => void): () => void {
+    this.#moved.add(handler);
+    return () => {
+      this.#moved.delete(handler);
+    };
+  }
+
+  /**
+   * The connections the host that stopped was asked to keep up, brought up again now: the
+   * machines where agents run are linked before anything is asked of them, and what runs there
+   * is read on (`tasks/runner.ts`). A host forgotten since is not there to be brought up.
+   */
+  resume(): void {
+    for (const hostId of this.#links.keptAtStart) {
+      const record = this.get(hostId);
+      if (record === undefined) continue;
+      this.#note(record, "brought up again: the host was asked to keep it up");
+      try {
+        this.connect(hostId);
+      } catch (error) {
+        this.#note(
+          record,
+          `it could not be brought up again: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+    this.#wire.pushNow("sshHosts");
+  }
+
+  /** The SSH machines as `machines.list` shows them (`machines.ts`): online while their program runs, and of its build. */
+  machineViews(): MachineView[] {
+    return this.list().map((record) => this.machineView(record));
+  }
+
+  machineView(record: SshHostRecord): MachineView {
+    const machine = this.#store.get<Row>(
+      "SELECT name, fingerprint, home, os, max_active_runs, created_at, last_seen_at FROM machine WHERE id = ?",
+      record.machineId,
+    );
+    const program = this.#joined(record);
+    const connection = this.#links.get(record).view();
+    const up = program !== null;
+    return {
+      id: record.machineId,
+      kind: "ssh",
+      name: machine === undefined ? nameOf(record) : String(machine.name),
+      status: up ? "online" : "offline",
+      fingerprint: (machine?.fingerprint as string | null | undefined) ?? null,
+      home: (machine?.home as string | null | undefined) ?? null,
+      os: (machine?.os as string | null | undefined) ?? null,
+      maxActiveRuns: Number(machine?.max_active_runs ?? 1),
+      createdAt: Number(machine?.created_at ?? record.createdAt),
+      lastSeenAt:
+        machine === undefined || machine.last_seen_at === null
+          ? up
+            ? this.#now()
+            : null
+          : Number(machine.last_seen_at),
+      // What the program said of itself: its build is the machine's version.
+      version: program?.hello.sha256 ?? null,
+      platform:
+        program === null
+          ? null
+          : `${program.hello.platform}-${program.hello.arch}`,
+      install: null,
+      protocol: program?.hello.protocol ?? null,
+      updateError: null,
+      tailnetNode: null,
+      build:
+        program === null
+          ? null
+          : connection.program?.status === "update-pending"
+            ? "outdated"
+            : "current",
+    };
+  }
+
+  /**
+   * Make an agent's own directory on its machine, under the program's root there
+   * (`~/.setsuna-remote/agents/<agent>`): where a chat with it alone works. Refused as a place on
+   * the machine is when it is not linked.
+   */
+  async agentHome(machineId: string, agentId: string): Promise<PlaceRef> {
+    this.requireRuntimes(machineId);
+    const home = this.requireProgram(machineId).hello.home;
+    const root = posix.join(home, ".setsuna-remote");
+    const make = async (parent: string, name: string): Promise<PlaceRef> => {
+      const made = await this.serve(machineId, { op: "mkdir", parent, name });
+      if (made.ok) return made.value as PlaceRef;
+      throw new Refusal(
+        "create_directory_failed",
+        `${posix.join(parent, name)} could not be made on the host`,
+        {
+          path: posix.join(parent, name),
+          detail: made.failure.detail ?? made.failure.code,
+        },
+      );
+    };
+    // The agents' directory under the root is made once: there again is not a failure.
+    const agents = posix.join(root, "agents");
+    const had = await this.serve(machineId, {
+      op: "mkdir",
+      parent: root,
+      name: "agents",
+    });
+    if (!had.ok && had.failure.code !== "exists") {
+      throw new Refusal(
+        "create_directory_failed",
+        `${agents} could not be made on the host`,
+        { path: agents, detail: had.failure.detail ?? had.failure.code },
+      );
+    }
+    return await make(agents, agentId);
   }
 
   /** The client of the remote program joined over a machine's connection (`ssh/remote.ts`); null when none is: not connected, or a machine that cannot run it. */
@@ -623,6 +822,55 @@ export class SshHosts {
 
   views(): SshHostView[] {
     return this.list().map((one) => this.view(one));
+  }
+
+  /**
+   * The sessions the remote program has on a computer (`daemon.status`): those the host opened,
+   * named by its own record of them, and any it finds there and does not know, as one left by a
+   * host that ran on another data directory.
+   */
+  async sessions(hostId: string): Promise<SshRemoteSession[]> {
+    const record = this.require(hostId);
+    const had = await this.requireRuntimes(record.machineId).sessionsOf();
+    return had.map((one) => ({
+      sessionId: one.sessionId,
+      // What the machine was told the session is for: the host's record of it, where there is one.
+      hostId:
+        one.hostId !== null &&
+        this.#store.get("SELECT id FROM session WHERE id = ?", one.hostId) !==
+          undefined
+          ? one.hostId
+          : null,
+      runtimeId: one.runtimeId,
+      cwd: one.cwd ?? "",
+      live: one.live,
+      startedAt: one.startedAt ?? Date.now() - one.ageMs,
+    }));
+  }
+
+  /** End a session of the remote program on a computer there, as its own dispose would. */
+  async stopSession(hostId: string, sessionId: string): Promise<void> {
+    const record = this.require(hostId);
+    const runtimes = this.requireRuntimes(record.machineId);
+    const had = (await runtimes.sessionsOf()).find(
+      (one) => one.sessionId === sessionId,
+    );
+    if (had === undefined)
+      throw new Refusal(
+        "unknown_session",
+        "no session of that id is on the machine",
+        { sessionId },
+      );
+    // One that is over there already is nothing to end.
+    if (!had.live) return;
+    // Whoever works in the session is told first: a run stops its turn by its own word, and ends
+    // as interrupted.
+    for (const tell of [...this.#stoppers]) tell(sessionId);
+    await runtimes.stop(sessionId);
+    this.#note(
+      record,
+      `the session ${sessionId.slice(0, 8)} on the machine was ended from here`,
+    );
   }
 
   /** How a host is reached, as `run.ts` gives it to ssh. */
@@ -1946,6 +2194,30 @@ export class SshHosts {
       op(this.#wire, "sshHosts", "details", (args) => ({
         ...this.details(args.string("hostId")),
       })),
+      // The sessions the remote program has on the computer, and an end to one of them: refused
+      // as a place on the computer is when it is not linked.
+      op(
+        this.#wire,
+        "sshHosts",
+        "sessions",
+        async (args) => ({
+          sessions: await this.sessions(args.string("hostId")),
+        }),
+        { unordered: true },
+      ),
+      op(
+        this.#wire,
+        "sshHosts",
+        "stopSession",
+        async (args) => {
+          await this.stopSession(
+            args.string("hostId"),
+            args.string("sessionId"),
+          );
+          return {};
+        },
+        { unordered: true },
+      ),
       // The calls that may wait on a connection are `unordered` (`pipe/types.ts`): a host that
       // does not answer holds up nothing else on the same connection. Each of them waits for a
       // connection only (`test` writes what came of it, and re-reads its host before it does).

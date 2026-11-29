@@ -5,6 +5,9 @@
  * Pi... This host has no agent loop of its own, so there is no `eta` runtime here.
  *
  * An agent also gets a directory of its own, where a chat with it alone lives (see `projects`).
+ * The directory is on the machine the agent runs on: this one, or an SSH host's, made there by its
+ * remote program (`ssh/hosts.ts`). An agent's machine never changes: its directory, its chats and
+ * its sessions are there.
  */
 import type {
   AgentFields,
@@ -95,6 +98,15 @@ export class Agents {
   readonly #primary: MachineRecord;
   readonly #home: string;
   readonly #installed: (runtime: string) => boolean;
+  /** The SSH machines, as asked before an agent is made on one (`ssh/hosts.ts`). */
+  readonly #ssh:
+    | {
+        /** Whether a machine is one of this host's SSH hosts. */
+        isMachine(machineId: string): boolean;
+        /** The machine's runtimes, `machine_offline` when it is not linked. */
+        requireRuntimes(machineId: string): { get(id: string): unknown };
+      }
+    | undefined;
   readonly #now: () => number;
 
   constructor(
@@ -106,6 +118,15 @@ export class Agents {
       home: string;
       /** Whether a runtime is one this machine has (through oar). */
       installed: (runtime: string) => boolean;
+      /** The SSH hosts: an agent can be made on one, and what it has is asked there. */
+      ssh?:
+        | {
+            /** Whether a machine is one of this host's SSH hosts. */
+            isMachine(machineId: string): boolean;
+            /** The machine's runtimes, `machine_offline` when it is not linked. */
+            requireRuntimes(machineId: string): { get(id: string): unknown };
+          }
+        | undefined;
       now?: () => number;
     },
   ) {
@@ -114,6 +135,7 @@ export class Agents {
     this.#primary = deps.primary;
     this.#home = deps.home;
     this.#installed = deps.installed;
+    this.#ssh = deps.ssh;
     this.#now = deps.now ?? Date.now;
   }
 
@@ -225,12 +247,27 @@ export class Agents {
     return home === undefined ? undefined : this.#projects.view(home);
   }
 
-  /** Make an agent, its own directory, and the project that directory is. */
-  create(fields: AgentFields): AgentView {
+  /**
+   * What a create asks for, with what cannot be had refused (`#draft`): asked of the page's call
+   * before anything is made anywhere, so that a refusal leaves nothing behind.
+   */
+  draft(fields: AgentFields): AgentDraft {
+    return this.#draft(fields, undefined);
+  }
+
+  /**
+   * Make an agent, its own directory, and the project that directory is. On an SSH machine the
+   * directory was made there first (`placed`: the agent's id, and the directory as the machine
+   * writes it): nothing is made here.
+   */
+  create(
+    fields: AgentFields,
+    placed?: { id: string; home: string },
+  ): AgentView {
     const draft = this.#draft(fields, undefined);
-    const id = newId();
+    const id = placed?.id ?? newId();
     const now = this.#now();
-    const home = join(this.#home, id);
+    const home = placed?.home ?? join(this.#home, id);
     const record: AgentRecord = {
       id,
       name: draft.name,
@@ -247,7 +284,7 @@ export class Agents {
       updatedAt: now,
     };
     this.#store.transaction(() => {
-      mkdirSync(home, { recursive: true });
+      if (placed === undefined) mkdirSync(home, { recursive: true });
       this.#insert(record);
       // The home project is named for the agent: a chat with it alone is a conversation there,
       // and so takes the agent's name.
@@ -341,8 +378,9 @@ export class Agents {
   }
 
   /**
-   * What a create or update asks for, with what cannot be had refused: a runtime this host does
-   * not run, a model that is another runtime's, a machine that is not this one.
+   * What a create or update asks for, with what cannot be had refused: a runtime its machine
+   * does not run, a model that is another runtime's, a machine that is neither this one nor an
+   * SSH host of this host's, and a machine changed on an update.
    */
   #draft(
     fields: Partial<AgentFields>,
@@ -386,17 +424,61 @@ export class Agents {
           plugins: plugins.length,
         },
       );
-    const runtime = had(fields.runtime, current?.runtime ?? "");
-    if (runtime === "eta")
+    // Where it runs: this machine, the primary, or an SSH host of this host's. The machine is
+    // settled first (and has to be linked: `machine_offline`), then what it has.
+    const machineId =
+      had(fields.machineId, current?.machineId ?? this.#primary.id) ??
+      this.#primary.id;
+    // An agent's machine never changes: its directory and its chats are there.
+    if (
+      current !== undefined &&
+      machineId !== (current.machineId ?? this.#primary.id)
+    )
       throw new Refusal(
-        "no_loop",
-        "this host has no agent loop of its own: choose a runtime such as Claude Code or Codex",
+        "machine_fixed",
+        "an agent's machine does not change: its directory, its chats and its sessions are there. Make another agent on that machine instead",
+        {
+          agentId: current.id,
+          machineId: current.machineId ?? this.#primary.id,
+        },
       );
-    if (!isAgentRuntime(runtime) || !this.#installed(runtime))
+    if (machineId !== this.#primary.id) {
+      if (this.#ssh === undefined || !this.#ssh.isMachine(machineId))
+        throw new Refusal(
+          "unknown_machine",
+          this.#ssh === undefined
+            ? "runtimes run on this machine alone"
+            : `no SSH host of this host's is the machine ${machineId}`,
+          { machineId },
+        );
+      this.#ssh.requireRuntimes(machineId);
+    }
+    const runtime = had(fields.runtime, current?.runtime ?? "");
+    if (runtime === "eta") {
+      const here = machineId === this.#primary.id;
+      throw new Refusal(
+        here ? "no_loop" : "runtime_not_on_machine",
+        here
+          ? "this host has no agent loop of its own: choose a runtime such as Claude Code or Codex"
+          : "the built-in runtime has no directory to read on an SSH host: choose a runtime that machine has",
+        here ? {} : { runtime, machineId },
+      );
+    }
+    if (machineId === this.#primary.id) {
+      if (!isAgentRuntime(runtime) || !this.#installed(runtime))
+        throw new Refusal(
+          "unknown_runtime",
+          `this machine has no runtime ${runtime}`,
+          { runtime },
+        );
+    } else if (
+      // What a client may name is the clients' vocabulary here; there, it is what the machine has.
+      this.#ssh?.requireRuntimes(machineId).get(runtime) === undefined
+    )
       throw new Refusal(
         "unknown_runtime",
-        `this machine has no runtime ${runtime}`,
-        { runtime },
+        `that SSH host has no runtime ${runtime}`,
+        { runtime, machineId },
       );
     const asked = had(fields.model, current?.model ?? null);
     // An empty string clears it too, as a form that was emptied sends.
@@ -418,16 +500,6 @@ export class Agents {
         {
           level: thinkingLevel,
         },
-      );
-    // A runtime runs on the machine it was found on: this one, the primary.
-    const machineId =
-      had(fields.machineId, current?.machineId ?? this.#primary.id) ??
-      this.#primary.id;
-    if (machineId !== this.#primary.id)
-      throw new Refusal(
-        "unknown_machine",
-        "runtimes run on this machine alone",
-        { machineId },
       );
     return {
       name,

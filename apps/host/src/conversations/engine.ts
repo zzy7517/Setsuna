@@ -31,6 +31,7 @@ import type { AgentSnapshot } from "../agents";
 import { Agents } from "../agents";
 import type { Projects } from "../projects";
 import { Sessions, Unavailable } from "../sessions";
+import { offline } from "../ssh/runtimes";
 import { explain } from "../sessions/failure";
 import { type RunOutcome } from "../sessions";
 import { laneKey, messageOf, newId, type Store } from "../store";
@@ -127,6 +128,14 @@ export interface EngineDeps {
   /** How long a closing host waits for the replies it stopped to end. */
   stopGraceMs?: number;
   now?: () => number;
+  /**
+   * The machines: this one, and how an SSH one stands. A message for a conversation on an SSH
+   * host wakes agents there, so it is refused (`machine_offline`) while the host is not linked,
+   * before it is written.
+   */
+  machines?:
+    | { primaryId: string; online(machineId: string): boolean }
+    | undefined;
 }
 
 /** Statuses a reply has left for good. */
@@ -147,6 +156,9 @@ export class Engine {
   readonly #label: (runtimeId: string) => string;
   readonly #changed: (conversationIds: readonly string[]) => void;
   readonly #stopGraceMs: number;
+  readonly #machines:
+    | { primaryId: string; online(machineId: string): boolean }
+    | undefined;
   /** The lanes: what each (conversation, agent) still has to run, in order. */
   readonly #chains = new Map<string, Promise<void>>();
   /** The reply each lane has under way. */
@@ -164,6 +176,7 @@ export class Engine {
     this.#label = deps.label;
     this.#changed = deps.changed;
     this.#stopGraceMs = deps.stopGraceMs ?? 8_000;
+    this.#machines = deps.machines;
   }
 
   get conversations(): Conversations {
@@ -187,6 +200,18 @@ export class Engine {
     const text = (input.text ?? "").trim();
     if (text === "")
       throw new Refusal("empty", "there is nothing in the message to send");
+    // A conversation on an SSH host wakes agents there: while the host is not linked, nothing can
+    // be asked of it, and the message is not written (`machine_offline`).
+    const machines = this.#machines;
+    if (machines !== undefined) {
+      const project = this.#projects.get(conversation.projectId);
+      if (
+        project !== undefined &&
+        project.machineId !== machines.primaryId &&
+        !machines.online(project.machineId)
+      )
+        throw offline(project.machineId);
+    }
     if ((input.attachments?.length ?? 0) > 0)
       throw new Refusal(
         "no_attachments",

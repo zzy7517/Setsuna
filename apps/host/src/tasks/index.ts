@@ -37,10 +37,15 @@ import type { Agents } from "../agents";
 import type { Conversations } from "../conversations/store";
 import type { MachineRecord } from "../machines";
 import type { Wire } from "../pipe/wire-service";
-import { type ProjectRecord, type Projects, remoteProject } from "../projects";
+import {
+  agentOtherMachine,
+  type ProjectRecord,
+  type Projects,
+} from "../projects";
 import type { Runtimes } from "../runtimes";
 import type { Sessions, TaskToolServer } from "../sessions";
 import type { Settings } from "../settings";
+import type { SshHosts } from "../ssh/hosts";
 import type { Store } from "../store";
 import { Args, op, publish, Refusal } from "../wire";
 import {
@@ -50,6 +55,7 @@ import {
   type NewTaskInput,
 } from "./board";
 import { boardSettings, saveBoardSettings, TaskArchiver } from "./archiver";
+import { resolveAssignee } from "./assignee";
 import { TaskStore } from "./store";
 import { TaskRunStore, viewOf as runViewOf } from "./runs";
 import { TaskRunner } from "./runner";
@@ -190,18 +196,45 @@ export interface TasksDeps {
   sessions: Pick<
     Sessions,
     | "forTask"
+    | "get"
     | "open"
     | "run"
     | "steer"
     | "stop"
     | "refusedOf"
     | "runOver"
+    | "rejoin"
+    | "detachRemote"
     | "forgetTask"
   >;
   /** What a runtime is, by id: what a run's session is opened on. */
   runtimes: Pick<Runtimes, "get" | "label">;
-  /** The one machine this host has: where every run works, and how many at once. */
+  /** This machine, the primary: where a run of a project on it works, and how many at once. */
   primary: MachineRecord;
+  /**
+   * The SSH hosts, whose projects tasks work in too: asked whether a project's host is linked,
+   * and how the machine a run works on stands. Left out, a task works on this machine alone.
+   */
+  ssh?:
+    | Pick<
+        SshHosts,
+        | "byMachine"
+        | "machineView"
+        | "requireRuntimes"
+        | "standing"
+        | "onChange"
+        | "onStopSession"
+        | "worktree"
+        | "probe"
+      >
+    | undefined;
+  /**
+   * The host's tools for a session a host that started again takes up (`runner.ts`): served to
+   * the session as a session is opened with them.
+   */
+  toolsFor?:
+    | ((agentId: string, taskId: string) => Promise<TaskToolServer | undefined>)
+    | undefined;
   /** The host's data directory: where the worktrees live. */
   dataDir: string;
   /**
@@ -233,12 +266,18 @@ export class Tasks {
       deps.isRepository ?? ((path) => isRepository(path, git));
     const tasks = new TaskStore(deps.store);
     const runs = new TaskRunStore(deps.store);
+    const ssh = deps.ssh;
+    // A session ended from the SSH host's page stops the run that works in it, as the user stopped it.
+    ssh?.onStopSession((sessionId) => this.#runner.sessionEnded(sessionId));
     this.board = new TaskBoard({
       store: deps.store,
       tasks,
       runs,
       conversations: deps.conversations,
       agents: deps.agents,
+      // Whoever is to work in a project is to run on the machine it is on (`#executorOn`).
+      executorFits: (agentId, projectId) =>
+        this.#executorOn(agentId, projectId),
     });
     this.#runner = new TaskRunner({
       board: this.board,
@@ -255,6 +294,23 @@ export class Tasks {
       post: deps.post,
       warn: deps.warn,
       reactToResults: () => boardSettings(deps.settings).reactToResults,
+      ...(ssh === undefined
+        ? {}
+        : {
+            ssh: {
+              machineOf: (machineId) => {
+                const record = ssh.byMachine(machineId);
+                return record === undefined
+                  ? undefined
+                  : ssh.machineView(record);
+              },
+              standing: (machineId) => ssh.standing(machineId),
+              onChange: (handler) => ssh.onChange(handler),
+              worktree: (machineId, method, params) =>
+                ssh.worktree(machineId, method, params),
+            },
+          }),
+      ...(deps.toolsFor === undefined ? {} : { tools: deps.toolsFor }),
     });
     this.#archiver = new TaskArchiver({
       board: this.board,
@@ -282,23 +338,63 @@ export class Tasks {
         : this.#deps.projects.get(conversation.projectId);
     if (project === undefined)
       throw new Error("this conversation's project is gone");
-    return await this.workspaceIn(project.path);
+    return await this.workspaceIn(project);
   }
 
   /**
-   * Refuse a task for a project that is not on this machine, in a sentence a page shows:
-   * tasks run here, and a project on an SSH host is one to walk and add only.
+   * A project on an SSH host needs its host linked (`machine_offline`): the worktree of its
+   * tasks is made there, and their sessions run there.
    */
   #onThisMachine(project: ProjectRecord | undefined): void {
     if (project !== undefined && project.machineId !== this.#deps.primary.id)
-      throw remoteProject();
+      this.#deps.ssh?.requireRuntimes(project.machineId);
   }
 
-  /** The same for a project's directory, as a task made from a project's page needs. */
-  async workspaceIn(path: string): Promise<TaskWorkspaceMode> {
+  /**
+   * Whoever is to work in a project is to run on the machine it is on
+   * (`agent_other_machine`), and the project's SSH host, if it is one's, is to be linked
+   * (`machine_offline`). Asked as a task is made, before anything is written.
+   */
+  #executorOn(agentId: string, projectId: string): void {
+    this.#agentOn(agentId, projectId);
+    this.#onThisMachine(this.#deps.projects.get(projectId));
+  }
+
+  /** Whether the agent runs on the project's machine (`agent_other_machine`); nothing is said of a project or an agent that is not there, which the board speaks of. */
+  #agentOn(agentId: string, projectId: string | null): void {
+    const project =
+      projectId === null ? undefined : this.#deps.projects.get(projectId);
+    const agent = this.#deps.agents.get(agentId);
+    if (project === undefined || agent === undefined) return;
+    const machineId = agent.machineId ?? this.#deps.primary.id;
+    if (machineId !== project.machineId)
+      throw agentOtherMachine(agent, machineId);
+  }
+
+  /**
+   * Every executor of a batch runs on the project's machine: asked of the page's call before
+   * the project's host is (so an agent of another machine's is refused as that, whatever stands).
+   */
+  #executorsOn(tasks: readonly NewTaskInput[], projectId: string | null): void {
+    for (const entry of tasks) {
+      const agentId = resolveAssignee(entry.assignee, this.#deps.agents);
+      if (agentId !== undefined) this.#agentOn(agentId, projectId);
+    }
+  }
+
+  /**
+   * The same for a project, as a task made from a project's page needs: on an SSH host, the
+   * machine's own git is asked, through its remote program.
+   */
+  async workspaceIn(project: ProjectRecord): Promise<TaskWorkspaceMode> {
     let git: boolean | undefined;
     try {
-      git = await this.#isRepository(path);
+      git =
+        project.machineId === this.#deps.primary.id ||
+        this.#deps.ssh === undefined
+          ? await this.#isRepository(project.path)
+          : (await this.#deps.ssh.probe(project.machineId, project.path))
+              .repository;
     } catch {
       git = undefined;
     }
@@ -414,11 +510,11 @@ export class Tasks {
             throw new Refusal("unknown_project", `no project is ${named}`, {
               id: named,
             });
-          // A task works on this machine, where its executor's runtime runs (`runner.ts`): the
-          // project it would work in must be on it. That is the project `board.make` works in,
-          // taken in its order: the parent's, else the conversation's, else the one named (which
-          // is read when there is neither). What an SSH host lends is its folders, and no task
-          // runs there.
+          // A task works where the project it works in is, and its executor is to run on that
+          // machine (`runner.ts`, `#executorOn`): on an SSH host's project, that host is to be
+          // linked. The project is the one `board.make` works in, taken in its order: the
+          // parent's, else the conversation's, else the one named (which is read when there is
+          // neither).
           const parentId =
             parent === undefined
               ? undefined
@@ -427,11 +523,11 @@ export class Tasks {
             conversationId === undefined
               ? undefined
               : this.#deps.conversations.get(conversationId)?.projectId;
-          this.#onThisMachine(
-            this.#deps.projects.get(
-              parentId ?? conversationProject ?? project?.id ?? "",
-            ),
+          const where = this.#deps.projects.get(
+            parentId ?? conversationProject ?? project?.id ?? "",
           );
+          this.#executorsOn(tasks, where?.id ?? null);
+          this.#onThisMachine(where);
           const owns =
             project !== undefined &&
             parent === undefined &&
@@ -446,7 +542,7 @@ export class Tasks {
               : conversationId !== undefined
                 ? await this.workspaceFor(conversationId)
                 : owns
-                  ? await this.workspaceIn(project.path)
+                  ? await this.workspaceIn(project)
                   : undefined);
           return {
             tasks: board.make(

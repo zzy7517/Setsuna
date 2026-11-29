@@ -2265,35 +2265,44 @@ describe("on the host", () => {
     }
   });
 
-  it("refuses a task and a conversation in a project on a host, in a sentence a page shows", async () => {
-    const { lab, test, addProject, world, close } = await yard(
-      { runs: true },
-      usual,
-    );
+  it("refuses a task and a conversation in a project on a host for an agent of this machine's, and both for one of its own while the host is away", async () => {
+    const { lab, connect, disconnect, standing, addProject, world, close } =
+      await yard({ runs: true }, usual);
     try {
-      const agent = await world.agent("Ada");
+      const ada = await world.agent("Ada");
       const { host } = await lab();
-      await test(host.id);
       const { project } = await addProject(host.machineId, "~/srv");
-      const make = () =>
+      const make = (assignee: string) =>
         world.call<TaskResults["create"]>("tasks", "create", {
           projectId: project.id,
-          tasks: [{ title: "Tidy", assignee: agent.id }],
+          tasks: [{ title: "Tidy", assignee }],
         });
-      await refused(make(), "remote_project");
-      const sentence = await make().then(
+      const chat = (agentIds: string[]) =>
+        world.call("conversations", "create", {
+          projectId: project.id,
+          agentIds,
+        });
+      // Whoever is to work in a project is to run on the machine it is on, whatever stands.
+      await refused(make(ada.id), "agent_other_machine");
+      const sentence = await make(ada.id).then(
         () => "",
         (error: WireError) => error.message,
       );
       expect(reads(sentence)).toBe(true);
-      expect(sentence).toContain("on this machine");
-      await refused(
-        world.call("conversations", "create", {
-          projectId: project.id,
-          agentIds: [agent.id],
-        }),
-        "remote_project",
+      expect(sentence).toContain("another machine");
+      await refused(chat([ada.id]), "agent_other_machine");
+      // An agent of the host's own, made there while it is linked.
+      await connect(host.id);
+      await standing(host.id, "connected");
+      const far = await world.call<{ agent: { id: string } }>(
+        "agents",
+        "create",
+        { name: "Far", runtime: "scripted", machineId: host.machineId },
       );
+      // The host taken down: nothing can be asked of its machine, before anything is written.
+      await disconnect(host.id);
+      await refused(make(far.agent.id), "machine_offline");
+      await refused(chat([far.agent.id]), "machine_offline");
       expect(world.host.store.value<number>("SELECT COUNT(*) FROM task")).toBe(
         0,
       );
@@ -2658,13 +2667,14 @@ describe("on the host", () => {
       expect(inChat.tasks[0]).toMatchObject({
         projectId: chat.project.project.id,
       });
-      // Where the project on the host is the one worked in, it is refused still.
+      // Where the project on the host is the one worked in, an agent of this machine's is
+      // refused still: it runs on another machine than the project.
       await refused(
         world.call("tasks", "create", {
           projectId: onHost.id,
           tasks: [{ title: "Nope", assignee: ada.id }],
         }),
-        "remote_project",
+        "agent_other_machine",
       );
       expect(
         world.host.store.value<number>(

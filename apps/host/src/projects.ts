@@ -141,13 +141,18 @@ export interface TaskFacts {
 const NO_TASKS: TaskFacts = { total: 0, done: 0, last: null };
 
 /**
- * A task or a conversation in a project that is not on this machine: refused, in a sentence a
- * page shows. Agents run on this machine; what an SSH host lends is its folders.
+ * An agent that runs on another machine than the project does: refused, in a sentence a page
+ * shows (`agent_other_machine`, the third phase). Whoever is to work in a project is to run on
+ * the machine it is on, as the worktree of its tasks and the sessions of its conversations are there.
  */
-export const remoteProject = (): Refusal =>
+export const agentOtherMachine = (
+  agent: { id: string; name: string },
+  machineId: string,
+): Refusal =>
   new Refusal(
-    "remote_project",
-    "Tasks and conversations can only be started in projects on this machine. This project is on an SSH host.",
+    "agent_other_machine",
+    `${agent.name} runs on another machine than this project does: whoever is to work in a project is to run on the machine it is on.`,
+    { agentId: agent.id, machineId },
   );
 
 /**

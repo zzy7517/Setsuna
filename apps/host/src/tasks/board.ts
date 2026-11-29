@@ -144,6 +144,12 @@ export interface TaskBoardDeps {
   conversations: Pick<Conversations, "get" | "participants">;
   /** Who an assignee is: the caller names it, the task keeps the agent's id. */
   agents: Pick<Agents, "get" | "list">;
+  /**
+   * Whether an agent may execute a task in a project: throws (a `Refusal`) where it runs on
+   * another machine than the project does, or the project's SSH host is not linked. Asked of every
+   * executor as the user makes tasks, before anything is written.
+   */
+  executorFits?: ((agentId: string, projectId: string) => void) | undefined;
 }
 
 /** A task as the graph needs it. */
@@ -419,6 +425,7 @@ export class TaskBoard {
       );
       if (assigneeAgent === undefined)
         throw new Error(`task ${index + 1} needs an executor`);
+      this.#deps.executorFits?.(assigneeAgent, projectId);
       for (const at of [
         ...(entry.after ?? []),
         ...(entry.under === undefined ? [] : [entry.under]),

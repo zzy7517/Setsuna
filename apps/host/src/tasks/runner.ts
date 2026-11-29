@@ -8,9 +8,12 @@
  *   standing instructions as a conversation's session is. The host's tools come to it over MCP
  *   (`tools.ts`), and a runtime that refuses them (`mcpServers`) is not started at all: the run
  *   fails at once, saying why in a sentence.
- * - One machine. A run works on this host, on the machine the project is on; there is no run
- *   elsewhere, so nothing is told it starts away from the project, and a queued run waits for the
- *   machine only in name (it is online while the host is).
+ * - A run works where its project is: on this machine, or on an SSH host's (`ssh/hosts.ts`),
+ *   where the remote program makes the worktree and the session is a thin client's of the one
+ *   there (`ssh/runtimes.ts`). A queued run waits for its machine (`machine_offline`); a run on
+ *   an SSH machine goes on there while the host is down (nothing is asked of the machine as the
+ *   host stops), and the host that starts after takes it up again (`#takeUp`) or, where the
+ *   machine cannot be reached, ends it as interrupted.
  * - Left out, with what they belong to: the hooks of the features around a run (`beforeRun`,
  *   `afterRun`), usage by run, files with a comment (`#told` has no files to hand), the
  *   multi-machine kinds of failure (`LinkError`), and the watching of a session's activity
@@ -52,10 +55,12 @@ import {
   type RunOutcome,
   type SessionRecord,
   type Sessions,
+  type TaskToolServer,
   Unavailable,
 } from "../sessions";
 import { explain } from "../sessions/failure";
 import { messageOf } from "../store";
+import { Refusal } from "../wire";
 import { workable } from "./status";
 import { executorOf, type TaskRecord, type TaskStore } from "./store";
 import type { TaskBoard, TaskRuns } from "./board";
@@ -85,6 +90,10 @@ const capitalized = (text: string): string =>
 /** What a run says when the process died under it. */
 const RUN_RESTART_TEXT = "The host restarted before this run finished.";
 
+/** What a run on an SSH machine says when the host that started again cannot reach the machine. */
+const MACHINE_AWAY_TEXT =
+  "The host was restarted, and the SSH host this run works on could not be reached, so the run is interrupted and cannot be read on.";
+
 /** How long `detach` waits for the runs under way, as the engine's shutdown waits for replies. */
 const DETACH_GRACE_MS = 15_000;
 
@@ -101,6 +110,9 @@ const STOPPED_OUTSIDE =
 /** What a run's tools say once the run was stopped and is only ending: nothing more is written. `undone` says what was not. */
 const stopped = (undone: string): string =>
   `this run was stopped, so ${undone}`;
+
+/** What a turn that was not under way says when a run is taken up again: nothing. The run goes on from where the turn before it ended. */
+const NOTHING_ENDED: RunOutcome = { end: { status: "completed" }, rows: [] };
 
 /** What `finish_task` is told. */
 export interface Submission {
@@ -129,6 +141,8 @@ interface Live {
   read: boolean;
   /** The executor called `finish_task`; a mentioned agent answered in the thread. */
   reported: boolean;
+  /** The session is an SSH machine's: as the host stops, the run is left going there, not ended. */
+  remote: boolean;
   /** Why the session was stopped from outside, if it was. */
   stopped: "interrupt" | "closing" | "failed" | undefined;
   /** The reason given when `stopped` is `"failed"` or `"interrupt"`. */
@@ -234,22 +248,60 @@ export interface TaskRunnerDeps {
   tasks: Pick<TaskStore, "find" | "get">;
   runs: TaskRunStore;
   agents: { get(agentId: string): AgentSnapshot | undefined };
-  /** The one machine this host has: where every run works, and how many at once. */
+  /** This machine, the primary: where a run of a project on it works, and how many at once. */
   machine: () => MachineRecord;
   /** The projects tasks work in: their paths, and what the user wrote about them for the agents. */
   projects: {
-    get(
-      id: string,
-    ):
-      | { id: string; path: string; description?: string | undefined }
+    get(id: string):
+      | {
+          id: string;
+          path: string;
+          machineId: string;
+          description?: string | undefined;
+        }
       | undefined;
   };
   conversations: { get(id: string): { id: string; name: string } | undefined };
   /** The sessions a run works in: the host's, owned by the task. */
   sessions: Pick<
     Sessions,
-    "forTask" | "open" | "run" | "steer" | "stop" | "refusedOf" | "runOver"
+    | "forTask"
+    | "get"
+    | "open"
+    | "run"
+    | "steer"
+    | "stop"
+    | "refusedOf"
+    | "runOver"
+    | "rejoin"
+    | "detachRemote"
   >;
+  /**
+   * The SSH machines tasks work on too (`ssh/hosts.ts`): how each stands, when one moves, and
+   * the worktrees made there. Left out, tasks work on this machine alone.
+   */
+  ssh?:
+    | {
+        /** A machine as the queue reads it; undefined for one that is not this host's. */
+        machineOf(
+          machineId: string,
+        ): { id: string; maxActiveRuns: number } | undefined;
+        /** Linked now (the remote program running on it), being made, or down. */
+        standing(machineId: string): "online" | "trying" | "down";
+        /** Told whenever how a host stands moved; what it returns stops that. */
+        onChange(handler: () => void): () => void;
+        /** A task's worktree on the machine, made or taken away by the remote program. */
+        worktree(
+          machineId: string,
+          method: "worktree.create" | "worktree.remove",
+          params: Record<string, unknown>,
+        ): Promise<unknown>;
+      }
+    | undefined;
+  /** The host's tools for a session taken up again (`tasks/tools.ts`), as a session is opened with. */
+  tools?:
+    | ((agentId: string, taskId: string) => Promise<TaskToolServer | undefined>)
+    | undefined;
   runtimes: {
     get(id: string): Runtime | undefined;
     /** What a runtime is called in a sentence ("Claude Code", "Codex"). */
@@ -301,6 +353,12 @@ export interface TaskRunnerDeps {
 export class TaskRunner implements TaskRuns {
   readonly #deps: TaskRunnerDeps;
   readonly #live = new Map<string, Live>();
+  /**
+   * The runs that went on on SSH machines while no host read them (the host started again), by
+   * id: each is taken up as its machine is linked, or ended where the machine is down.
+   */
+  readonly #away = new Set<string>();
+  #offSsh: (() => void) | undefined;
   /** Comments waiting for the next run of a lane to read, oldest first, by `laneKey`. */
   readonly #waiting = new Map<string, { lane: Lane; texts: Said[] }>();
   readonly #work = new Set<Promise<void>>();
@@ -315,40 +373,103 @@ export class TaskRunner implements TaskRuns {
     deps.board.attach(this);
   }
 
-  /** Begin taking runs: the queue is looked at now, and every time something changes. */
+  /** Begin taking runs: the queue is looked at now, and every time something changes. The runs that went on on SSH machines are looked for. */
   attach(): void {
     this.#attached = true;
     this.#closing = false;
+    this.#offSsh?.();
+    this.#offSsh = this.#deps.ssh?.onChange(() => this.#lookAgain());
+    this.#lookAgain();
+    this.pump();
+  }
+
+  /**
+   * The runs waiting for their machine: one whose SSH host is linked now is taken up again; one
+   * whose host is down (taken down, refused, or failed) cannot be read on, and is interrupted.
+   */
+  #lookAgain(): void {
+    for (const runId of [...this.#away]) {
+      const run = this.#deps.runs.get(runId);
+      if (run === undefined || run.status !== "running") {
+        this.#away.delete(runId);
+        continue;
+      }
+      const machineId = run.machineId;
+      if (machineId === null || machineId === this.#deps.machine().id) {
+        this.#away.delete(runId);
+        continue;
+      }
+      const standing = this.#deps.ssh?.standing(machineId) ?? "down";
+      if (standing === "trying") continue;
+      this.#away.delete(runId);
+      if (standing === "down") {
+        if (
+          this.#deps.runs.finish(run.id, "interrupted", MACHINE_AWAY_TEXT) !==
+          undefined
+        ) {
+          this.#deps.board.runEvent(run.taskId, {
+            kind: "run_interrupted",
+            runId: run.id,
+            body: MACHINE_AWAY_TEXT,
+          });
+        }
+        continue;
+      }
+      const work = this.#takeUp(run)
+        .catch((error: unknown) =>
+          this.#deps.warn(
+            `[tasks] run ${run.id} of task ${run.taskId} could not be taken up again: ${messageOf(error)}`,
+          ),
+        )
+        .finally(() => this.#work.delete(work));
+      this.#work.add(work);
+    }
     this.pump();
   }
 
   /**
    * Stop starting runs and let the ones under way go: their sessions are told to stop, and they
-   * end as failures that say the host restarted. Resolves when nothing of this runner is going,
-   * or when the grace is over: what is still going then (a git or a runtime that has not answered)
-   * is left to the next start, which ends its run as the restart's (`recover`), as the engine's
-   * shutdown leaves a reply.
+   * end as failures that say the host restarted. A run on an SSH machine is left going there
+   * (`#execute`): its session is let go of, nothing is asked of the machine, and the host that
+   * starts after takes it up again. Resolves when nothing of this runner is going, or when the
+   * grace is over: what is still going then (a git or a runtime that has not answered) is left to
+   * the next start, which ends its run as the restart's (`recover`), as the engine's shutdown
+   * leaves a reply.
    */
   async detach(): Promise<void> {
     this.#closing = true;
     this.#attached = false;
+    this.#offSsh?.();
+    this.#offSsh = undefined;
     for (const live of this.#live.values()) {
+      if (live.remote) continue;
       live.stopped = "closing";
       if (live.sessionId !== undefined && live.inFlight)
         void this.#deps.sessions.stop(live.sessionId);
     }
+    // The sessions on SSH machines are let go of first: their turns settle here as let go, and
+    // the runs that worked in them are left going, for the host that starts after.
+    this.#deps.sessions.detachRemote();
     await settlesWithin(Promise.allSettled([...this.#work]), DETACH_GRACE_MS);
   }
 
-  /** Runs the last process left going cannot be going: they end, failed. Before anything starts. */
+  /**
+   * Runs the last process left going cannot be going: they end, failed. Before anything starts.
+   * Save those that went on on SSH machines: they are still going there, and are taken up as
+   * their machines are linked (`#lookAgain`).
+   */
   recover(): void {
-    for (const run of this.#deps.runs.recover(RUN_RESTART_TEXT)) {
+    const goesOn = (run: RunRecord): boolean =>
+      run.machineId !== null && run.machineId !== this.#deps.machine().id;
+    for (const run of this.#deps.runs.recover(RUN_RESTART_TEXT, goesOn)) {
       this.#deps.board.runEvent(run.taskId, {
         kind: "run_failed",
         runId: run.id,
         body: RUN_RESTART_TEXT,
       });
     }
+    for (const run of this.#deps.runs.open())
+      if (goesOn(run) && run.status === "running") this.#away.add(run.id);
   }
 
   /* ---------------------------------------------------------------- asking for runs */
@@ -443,10 +564,19 @@ export class TaskRunner implements TaskRuns {
     }
     const project = this.#deps.projects.get(task.projectId);
     if (project === undefined) return;
-    removeWorktree(this.#deps.git, {
-      projectPath: project.path,
-      path: task.worktreePath,
-    }).catch((error: unknown) => {
+    // On an SSH machine the remote program takes it away, by the same rules.
+    const taken =
+      project.machineId === this.#deps.machine().id ||
+      this.#deps.ssh === undefined
+        ? removeWorktree(this.#deps.git, {
+            projectPath: project.path,
+            path: task.worktreePath,
+          })
+        : this.#deps.ssh.worktree(project.machineId, "worktree.remove", {
+            projectPath: project.path,
+            path: task.worktreePath,
+          });
+    taken.catch((error: unknown) => {
       this.#deps.warn(
         `[tasks] could not remove the worktree of task ${task.id}: ${messageOf(error)}`,
       );
@@ -672,6 +802,7 @@ export class TaskRunner implements TaskRuns {
       { wake: false },
     );
     live.reported = true;
+    this.#deps.runs.reported(run.id);
     return `Your answer is in the thread of #${task.number}.`;
   }
 
@@ -715,6 +846,7 @@ export class TaskRunner implements TaskRuns {
     if (!split)
       this.#deps.board.update(task.id, { status: submission.status }, executor);
     live.reported = true;
+    this.#deps.runs.reported(run.id);
     this.#post(task, executorId, summary);
     // A mentioned agent's run answers in the thread; only the executor's run reports a result.
     if (run.agentId === null && !split)
@@ -822,12 +954,19 @@ export class TaskRunner implements TaskRuns {
       options.continues === true
         ? runs.lastSessionOf(task.id, agentId)
         : undefined;
+    // Where it works: its agent's machine (every agent of this host's is on one), else the
+    // project's.
+    const laneAgentId = agentId ?? this.#executorOf(task);
+    const machineId =
+      (laneAgentId === null
+        ? undefined
+        : this.#deps.agents.get(laneAgentId)?.machineId) ?? project.machineId;
     // The executor's run that starts the work (a first run, a rerun) waits for the task's
     // dependencies; one woken by a comment carries on work that started, and a mentioned agent
     // only answers.
     const run = runs.create(
       task.id,
-      this.#deps.machine().id,
+      machineId,
       continued?.id ?? null,
       agentId,
       agentId === null && options.continues !== true,
@@ -865,9 +1004,11 @@ export class TaskRunner implements TaskRuns {
 
   /**
    * One look at the queue, oldest first. The order of the reasons is the order of the questions:
-   * is the task's lane free, is what the task waits for resolved, is there a slot. The one machine
-   * this host has is there, and online, for as long as the host is. A run that waits for its
-   * dependencies takes no slot, so a later run whose are resolved starts in its place.
+   * is the task's lane free, is what the task waits for resolved, is its machine linked, is there
+   * a slot. This machine is there, and online, for as long as the host is; an SSH machine is
+   * there while its host is linked (`machine_offline`), with as many slots as it was given. A run
+   * that waits for its dependencies takes no slot, so a later run whose are resolved starts in its
+   * place.
    */
   #pass(): void {
     // A comment is such a moment: it is a request for the executor to look at the task again.
@@ -887,10 +1028,16 @@ export class TaskRunner implements TaskRuns {
         board.blockOnCancelled(run.taskId);
         continue;
       }
-      const machine = this.#deps.machine();
+      const machine = this.#machineOf(run.machineId);
       let reason: TaskQueueReason | null = null;
       if (runs.busy(run)) reason = "task_busy";
       else if (gate?.state === "waiting") reason = "waiting_deps";
+      else if (
+        machine === undefined ||
+        (machine.id !== this.#deps.machine().id &&
+          this.#deps.ssh?.standing(machine.id) !== "online")
+      )
+        reason = "machine_offline";
       else if (runs.activeOn(machine.id) >= machine.maxActiveRuns)
         reason = "machine_full";
       if (reason !== null) {
@@ -908,6 +1055,18 @@ export class TaskRunner implements TaskRuns {
         .finally(() => this.#work.delete(work));
       this.#work.add(work);
     }
+  }
+
+  /**
+   * The machine a run works on, as the queue reads it: this one as it is, an SSH one as its host
+   * says (how many runs it takes at once); undefined for one that is not this host's any more.
+   */
+  #machineOf(
+    machineId: string | null,
+  ): { id: string; maxActiveRuns: number } | undefined {
+    const primary = this.#deps.machine();
+    if (machineId === null || machineId === primary.id) return primary;
+    return this.#deps.ssh?.machineOf(machineId);
   }
 
   /**
@@ -937,6 +1096,23 @@ export class TaskRunner implements TaskRuns {
     live.stopError ??= why;
     if (live.inFlight && live.sessionId !== undefined)
       void this.#deps.sessions.stop(live.sessionId);
+  }
+
+  /**
+   * A session on an SSH machine is ended from the host's page (`sshHosts.stopSession`): the run
+   * that works in it is stopped, as the user stopped it, before the machine ends the session.
+   */
+  sessionEnded(nativeId: string): void {
+    for (const [runId, live] of this.#live) {
+      const record =
+        live.sessionId === undefined
+          ? undefined
+          : this.#deps.sessions.get(live.sessionId);
+      if (record?.nativeId !== nativeId) continue;
+      const run = this.#deps.runs.get(runId);
+      if (run !== undefined)
+        this.#stop(run, "The session was ended from the SSH host's page.");
+    }
   }
 
   /**
@@ -973,6 +1149,7 @@ export class TaskRunner implements TaskRuns {
       reported: false,
       stopped: undefined,
       said: "",
+      remote: false,
     };
     this.#live.set(run.id, live);
     let ended: Ended;
@@ -990,6 +1167,115 @@ export class TaskRunner implements TaskRuns {
       // session is done now (`Sessions.remodel`, `retireAgent`).
       if (live.sessionId !== undefined)
         this.#deps.sessions.runOver(live.sessionId);
+    }
+    await this.#end(run, live, ended);
+  }
+
+  /**
+   * Take up a run that went on on an SSH machine while no host read it (the host started again):
+   * its session there is attached from what the transcript stood at, the turn under way (if any)
+   * is read to its end, and the run carries on as any. A session the machine no longer has ends
+   * the run as interrupted, saying so.
+   */
+  async #takeUp(run: RunRecord): Promise<void> {
+    const live: Live = {
+      inFlight: false,
+      pending: [],
+      steering: Promise.resolve(),
+      read: true,
+      reported: run.reported,
+      stopped: undefined,
+      said: "",
+      remote: true,
+    };
+    this.#live.set(run.id, live);
+    let ended: Ended;
+    try {
+      ended = (await this.#takenUp(run, live)).ended;
+    } catch (error) {
+      this.#deps.warn(
+        `[tasks] run ${run.id} of task ${run.taskId} could not be taken up again: ${messageOf(error)}`,
+      );
+      ended = { status: "failed", error: THE_RUN_FAILED };
+    } finally {
+      if (live.sessionId !== undefined)
+        this.#deps.sessions.runOver(live.sessionId);
+    }
+    await this.#end(run, live, ended);
+  }
+
+  async #takenUp(run: RunRecord, live: Live): Promise<{ ended: Ended }> {
+    const { tasks, agents, projects } = this.#deps;
+    const task = tasks.get(run.taskId);
+    if (task === undefined)
+      return { ended: { status: "failed", error: "The task is gone." } };
+    const mentioned = run.agentId !== null;
+    const agentId = run.agentId ?? this.#executorOf(task);
+    const agent = agentId === null ? undefined : agents.get(agentId);
+    if (agent === undefined)
+      return {
+        ended: {
+          status: "failed",
+          error: mentioned
+            ? `The agent mentioned on this task (${agentId}) is not registered.`
+            : `${capitalized(executorGoneText(task))}.`,
+        },
+      };
+    const project =
+      task.projectId === null ? undefined : projects.get(task.projectId);
+    if (project === undefined)
+      return {
+        ended: { status: "failed", error: "The task's project is gone." },
+      };
+    const record =
+      run.sessionId === null
+        ? undefined
+        : this.#deps.sessions.get(run.sessionId);
+    // A session the machine no longer has (or one the run never opened): the run cannot be read
+    // on. The machine's own words may carry what a page does not show: kept to a line's worth.
+    const gone = (why: string): { ended: Ended } => ({
+      ended: {
+        status: "interrupted",
+        error: `The host was restarted, and the run could not be read on from its machine (${why.replace(/[{}[\]<>]/g, "").slice(0, 120)}), so it is interrupted.`,
+      },
+    });
+    if (record === undefined) return gone("its session was never opened");
+    // The host's tools are served to the session again from here: the ones it was opened with
+    // went with the host that stopped.
+    const tools =
+      record.taskId === null
+        ? undefined
+        : await this.#deps.tools?.(agent.id, record.taskId);
+    const taken = await this.#deps.sessions.rejoin(record, agent, tools);
+    if ("gone" in taken) {
+      await tools?.close().catch(() => undefined);
+      return gone(taken.why);
+    }
+    live.sessionId = record.id;
+    return await this.#turns(run, live, {
+      task,
+      agent,
+      mentioned,
+      session: record,
+      name: `#${task.number} ${task.title}`,
+      prompt: "",
+      first: taken.outcome,
+    });
+  }
+
+  /** A run's end, as both a run that started here and one taken up again come to it. */
+  async #end(run: RunRecord, live: Live, ended: Ended): Promise<void> {
+    if (
+      live.remote &&
+      live.sessionId !== undefined &&
+      ended.status === "interrupted" &&
+      live.stopped === undefined &&
+      this.#closing
+    ) {
+      // The host stopped under a run that goes on on its machine: the run is left as it stands,
+      // going there, for the host that starts after to take up (`detach`, `recover`).
+      this.#live.delete(run.id);
+      return;
     }
     if (live.stopped === "closing")
       ended = { status: "failed", error: RUN_RESTART_TEXT };
@@ -1040,7 +1326,7 @@ export class TaskRunner implements TaskRuns {
     this.pump();
   }
 
-  /** Everything between "the run may start" and "the session is quiet for good". */
+  /** Everything between "the run may start" and "the first words are given". */
   async #drive(run: RunRecord, live: Live): Promise<{ ended: Ended }> {
     const { board, runs, tasks, agents, projects } = this.#deps;
     const task = tasks.get(run.taskId);
@@ -1065,11 +1351,25 @@ export class TaskRunner implements TaskRuns {
       return {
         ended: { status: "failed", error: "The task's project is gone." },
       };
+    // Whoever is to work in a project is to run on the machine it is on (the page is told so as
+    // the task is made): stood by here, where the run starts.
+    const machineId = agent.machineId ?? this.#deps.machine().id;
+    if (machineId !== project.machineId)
+      return {
+        ended: {
+          status: "failed",
+          error: `${agent.name} runs on another machine than this task's project: whoever is to work in a project is to run on the machine it is on.`,
+        },
+      };
+    // On an SSH machine the session is the machine's, and the host's a thin client of it
+    // (`ssh/runtimes.ts`): as the host stops, the run goes on there.
+    const remote = machineId !== this.#deps.machine().id;
+    live.remote = remote;
 
     // A runtime that takes no tools from the host cannot be told to report on the task, and a run
-    // that cannot report is a run that fails at its end: it is not started.
+    // that cannot report is a run that fails at its end: it is not started. Asked of its machine.
     const refused = await this.#deps.sessions
-      .refusedOf(agent.runtime)
+      .refusedOf(agent.runtime, machineId)
       .catch(() => ({}) as RefusedSessionOptions);
     if (
       refused.mcpServers !== undefined ||
@@ -1090,13 +1390,21 @@ export class TaskRunner implements TaskRuns {
       const { base, why } = board.baseFor(task);
       let made: Worktree;
       try {
-        made = await prepareWorktree(this.#deps.git, {
-          projectPath: project.path,
-          projectId: project.id,
-          number: task.number,
-          base,
-          root: this.#deps.dataDir,
-        });
+        made = remote
+          ? ((await this.#deps.ssh?.worktree(machineId, "worktree.create", {
+              projectPath: project.path,
+              projectId: project.id,
+              number: task.number,
+              // No base is the checkout's HEAD, as it is here: said as nothing, not as a word.
+              ...(base === null ? {} : { base }),
+            })) as Worktree)
+          : await prepareWorktree(this.#deps.git, {
+              projectPath: project.path,
+              projectId: project.id,
+              number: task.number,
+              base,
+              root: this.#deps.dataDir,
+            });
       } catch (error) {
         return {
           ended: { status: "failed", error: this.#noWorktree(error, why, run) },
@@ -1110,7 +1418,7 @@ export class TaskRunner implements TaskRuns {
     if (live.stopped !== undefined) return { ended: { status: "interrupted" } };
 
     // The session: the one this run continues, or a new one of the agent — none of what it said in
-    // the conversation. A continuation is the session of the run before it; a session whose
+    // the conversation. A continuation is the session of the run before; a session whose
     // runtime side is gone comes back as a new one, and the run is told the whole brief again.
     const continued =
       run.continuesRunId === null ? undefined : runs.get(run.continuesRunId);
@@ -1170,18 +1478,72 @@ export class TaskRunner implements TaskRuns {
     if (words.length > 0)
       prompt = `${prompt}\n\n${words.map((item) => item.text).join("\n\n")}`;
 
+    return await this.#turns(run, live, {
+      task,
+      agent,
+      mentioned,
+      session,
+      name,
+      prompt,
+      first: undefined,
+    });
+  }
+
+  /**
+   * The turns of a run, from its first words to the session's quiet for good: a comment read,
+   * a reminder, a report. `first` stands in for the first words where the run takes up a turn
+   * that is under way already, on a session found again on its machine (null: none was).
+   */
+  async #turns(
+    run: RunRecord,
+    live: Live,
+    work: {
+      task: Task;
+      agent: AgentSnapshot;
+      mentioned: boolean;
+      session: SessionRecord;
+      name: string;
+      prompt: string;
+      first: Promise<RunOutcome> | null | undefined;
+    },
+  ): Promise<{ ended: Ended }> {
+    const { board, runs } = this.#deps;
+    const { task, agent, mentioned, session, name } = work;
+    let prompt = work.prompt;
+    let first = work.first;
     for (;;) {
       if (live.stopped !== undefined)
         return { ended: { status: "interrupted" } };
       live.inFlight = true;
       let outcome!: RunOutcome & { record: SessionRecord };
       let notRun: unknown;
-      try {
-        outcome = await this.#deps.sessions.run(session, agent, prompt, name, {
-          go: () => !this.#closing && live.stopped === undefined,
-        });
-      } catch (error) {
-        notRun = error;
+      if (first !== undefined) {
+        // A turn that went on on the machine while no host read it: its end is the run's to read
+        // now. Where none was under way, the run goes on from where the one before it ended.
+        const underWay = first;
+        first = undefined;
+        try {
+          outcome = {
+            ...(await (underWay ?? NOTHING_ENDED)),
+            record: session,
+          };
+        } catch (error) {
+          notRun = error;
+        }
+      } else {
+        try {
+          outcome = await this.#deps.sessions.run(
+            session,
+            agent,
+            prompt,
+            name,
+            {
+              go: () => !this.#closing && live.stopped === undefined,
+            },
+          );
+        } catch (error) {
+          notRun = error;
+        }
       }
       // No turn is under way now, whether it ended or could not run: a steer still being put
       // together lands in `pending`, for the next turn, or, when there is none, for the next run.
@@ -1262,7 +1624,10 @@ export class TaskRunner implements TaskRuns {
    * which are for the host's log (`Unavailable`).
    */
   #couldNotRun(error: unknown, run: RunRecord, label: string): Ended {
-    const said = error instanceof Unavailable && error.cause === undefined;
+    // A refusal of the host's own (`machine_offline`) is a sentence already.
+    const said =
+      (error instanceof Unavailable && error.cause === undefined) ||
+      error instanceof Refusal;
     if (!said)
       this.#deps.warn(
         `[tasks] run ${run.id} of task ${run.taskId} could not run: ${error instanceof Error ? error.message : messageOf(error)}`,
@@ -1284,7 +1649,16 @@ export class TaskRunner implements TaskRuns {
    * host's log. `why` says where a derived base came from, when the task has one.
    */
   #noWorktree(error: unknown, why: string | undefined, run: RunRecord): string {
-    const failure = error instanceof WorktreeFailure ? error : undefined;
+    // On an SSH machine the remote program's words come back in a refusal: the same two, kept apart.
+    const failure =
+      error instanceof WorktreeFailure
+        ? error
+        : error instanceof Refusal
+          ? new WorktreeFailure(
+              error.message,
+              String(error.problem.params?.detail ?? ""),
+            )
+          : undefined;
     this.#deps.warn(
       `[tasks] run ${run.id} of task ${run.taskId}: the worktree could not be made${why === undefined ? "" : ` (${why})`}: ${failure?.said ?? messageOf(error)}`,
     );

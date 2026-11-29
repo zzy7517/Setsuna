@@ -38,6 +38,8 @@ export interface RunRecord extends TaskRunView {
    * comment's wake and a mentioned agent's answer do not.
    */
   waitsForDeps: boolean;
+  /** It reported on its task (`finish_task`, or a mentioned agent's answer): kept, as a run on an SSH machine outlives the host that reads it. */
+  reported: boolean;
 }
 
 interface RunRow extends Row {
@@ -56,6 +58,7 @@ interface RunRow extends Row {
   retryable: number | null;
   last_event_at: number | null;
   waits_for_deps: number;
+  reported: number;
   created_at: number;
   started_at: number | null;
   finished_at: number | null;
@@ -83,6 +86,7 @@ const recordOf = (row: RunRow): RunRecord => ({
       ? null
       : Number(row.last_event_at),
   waitsForDeps: row.waits_for_deps === 1,
+  reported: row.reported === 1,
 });
 
 /** A run as a task's page shows it: the record without what only the runner reads. */
@@ -92,6 +96,7 @@ export const viewOf = ({
   retryable: _retryable,
   lastEventAt: _lastEventAt,
   waitsForDeps: _waitsForDeps,
+  reported: _reported,
   ...view
 }: RunRecord): TaskRunView => view;
 
@@ -290,6 +295,14 @@ export class TaskRunStore {
     this.#store.run("UPDATE task_run SET nudged = 1 WHERE id = ?", id);
   }
 
+  /** The run reported on its task (`runner.ts`, at the `finish_task` that was written). */
+  reported(id: string): void {
+    this.#store.run(
+      "UPDATE task_run SET reported = 1 WHERE id = ? AND status IN ('starting', 'running')",
+      id,
+    );
+  }
+
   /** The run ends. Only a run that has not ended can: the second write of a race is dropped. */
   finish(
     id: string,
@@ -313,13 +326,26 @@ export class TaskRunStore {
     return changed === 0 ? undefined : this.get(id);
   }
 
-  /** What a restart left going cannot be: those runs ended with it. Returns them as they now read. */
-  recover(error: string): RunRecord[] {
+  /** The runs that are starting or going, wherever they are. */
+  open(): RunRecord[] {
     return this.#store
       .all<RunRow>(
-        "SELECT * FROM task_run WHERE status IN ('starting', 'running')",
+        "SELECT * FROM task_run WHERE status IN ('starting', 'running') ORDER BY created_at, rowid",
       )
-      .flatMap((row) => this.finish(row.id, "failed", error) ?? []);
+      .map(recordOf);
+  }
+
+  /**
+   * What a restart left going cannot be: those runs ended with it, save the ones `goesOn` names
+   * (they go on where they are, on another machine, and are read again). Returns them as they now read.
+   */
+  recover(
+    error: string,
+    goesOn: (run: RunRecord) => boolean = () => false,
+  ): RunRecord[] {
+    return this.open()
+      .filter((run) => !goesOn(run))
+      .flatMap((run) => this.finish(run.id, "failed", error) ?? []);
   }
 }
 

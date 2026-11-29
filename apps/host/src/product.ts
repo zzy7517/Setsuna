@@ -37,17 +37,17 @@ import type { MachineRecord } from "./machines";
 import { scanNested } from "@setsuna/reposcan";
 import { Places, folderNameOk } from "./places";
 import {
+  agentOtherMachine,
   keptOf,
   type ProjectRecord,
   type Projects,
-  remoteProject,
   remoteProjectFiles,
 } from "./projects";
 import type { Runtimes } from "./runtimes";
 import { type SessionRecord, Sessions, type TaskToolServer } from "./sessions";
 import { Settings } from "./settings";
 import type { SshHosts } from "./ssh/hosts";
-import { messageOf, type Store } from "./store";
+import { messageOf, newId, type Store } from "./store";
 import { Tasks } from "./tasks";
 import { op, publish, Refusal } from "./wire";
 import type { Wire } from "./pipe/wire-service";
@@ -164,6 +164,10 @@ export function registerProduct(deps: ProductDeps): Product {
     warn: deps.warn,
     label: (id) => runtimes.label(id),
     changed: moved,
+    machines: {
+      primaryId: primary.id,
+      online: (machineId) => ssh.online(machineId),
+    },
   });
   const views = new Views({
     conversations: engine.conversations,
@@ -201,6 +205,9 @@ export function registerProduct(deps: ProductDeps): Product {
     ...(deps.now === undefined ? {} : { now: deps.now }),
     ...(deps.taskRuns === undefined ? {} : { runs: deps.taskRuns }),
     dataDir: deps.dataDir,
+    ssh,
+    // The host's tools for a session taken up again by a host that started again (`tasks/runner.ts`).
+    toolsFor: (agentId, taskId) => deps.taskTools.serve(agentId, taskId),
     // A run's result goes where the task came from, in the executor's name (`tasks/runner.ts`).
     post: (input) => {
       const row = engine.timeline.append({
@@ -231,10 +238,14 @@ export function registerProduct(deps: ProductDeps): Product {
   const offs: (() => void)[] = [];
   offs.push(
     publish(wire, "agents", { list: agentViews }, { eager: true }),
+    // This machine, and the SSH hosts: each online while the remote program runs on it.
     publish(
       wire,
       "machines",
-      { list: () => [deps.primaryView], installs: () => [] },
+      {
+        list: () => [deps.primaryView, ...ssh.machineViews()],
+        installs: () => [],
+      },
       { eager: true },
     ),
     publish(
@@ -273,12 +284,52 @@ export function registerProduct(deps: ProductDeps): Product {
 
   /* ---------------------------------------------------------------- agents */
 
+  /**
+   * Every member of a conversation is to run on the project's machine
+   * (`agent_other_machine`), and a project on an SSH host needs its host linked
+   * (`machine_offline`): asked before anything is written. An agent the store is to refuse
+   * (`unknown_agent`) is left to it.
+   */
+  const membersOn = (
+    project: ProjectRecord,
+    agentIds: readonly string[],
+  ): void => {
+    // The agents first, whatever stands: then the host it all is on.
+    for (const agentId of agentIds) {
+      const agent = agents.get(agentId);
+      if (agent === undefined) continue;
+      const machineId = agent.machineId ?? primary.id;
+      if (machineId !== project.machineId)
+        throw agentOtherMachine(agent, machineId);
+    }
+    if (project.machineId !== primary.id)
+      ssh.requireRuntimes(project.machineId);
+  };
+
   offs.push(
-    op(wire, "agents", "create", (args) => {
-      const agent = agents.create(agentFields(args, true) as AgentFields);
-      listsMoved();
-      return { agent };
-    }),
+    // May wait on a machine: an agent on an SSH host has its directory made there first.
+    op(
+      wire,
+      "agents",
+      "create",
+      async (args) => {
+        const fields = agentFields(args, true) as AgentFields;
+        // Asked first, so that a refusal leaves nothing anywhere.
+        const draft = agents.draft(fields);
+        let placed: { id: string; home: string } | undefined;
+        if (draft.machineId !== primary.id) {
+          const id = newId();
+          placed = {
+            id,
+            home: (await ssh.agentHome(draft.machineId, id)).path,
+          };
+        }
+        const agent = agents.create(fields, placed);
+        listsMoved();
+        return { agent };
+      },
+      { unordered: true },
+    ),
     op(wire, "agents", "update", async (args) => {
       const agentId = args.string("agentId");
       const before = agents.require(agentId);
@@ -341,13 +392,22 @@ export function registerProduct(deps: ProductDeps): Product {
       wire.pushNow("places");
       return { agentId };
     }),
+    // The primary's, or an SSH machine's, asked there through its remote program: each CLI's own
+    // `--version` runs on that machine, never on this one (`machine_offline` when it is not linked).
     op(
       wire,
       "agents",
       "runtimes",
-      async (args) => ({
-        runtimes: await runtimes.infos(args.optionalBoolean("fresh") === true),
-      }),
+      async (args) => {
+        const fresh = args.optionalBoolean("fresh") === true;
+        const machineId = args.nullableString("machineId") ?? primary.id;
+        return {
+          runtimes:
+            machineId === primary.id
+              ? await runtimes.infos(fresh)
+              : await ssh.requireRuntimes(machineId).infos(fresh),
+        };
+      },
       { unordered: true },
     ),
   );
@@ -686,7 +746,7 @@ export function registerProduct(deps: ProductDeps): Product {
   offs.push(
     op(wire, "conversations", "create", (args) => {
       const project = projects.require(args.string("projectId"));
-      if (project.machineId !== primary.id) throw remoteProject();
+      membersOn(project, args.strings("agentIds"));
       const record = engine.conversations.create(
         {
           projectId: project.id,
@@ -717,6 +777,8 @@ export function registerProduct(deps: ProductDeps): Product {
       const project = projects.require(
         engine.conversations.require(id).projectId,
       );
+      const joining = one === undefined ? args.strings("agentIds") : [one];
+      membersOn(project, joining);
       engine.conversations.invite(
         id,
         one === undefined ? args.strings("agentIds") : [one],

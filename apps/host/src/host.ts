@@ -169,26 +169,10 @@ export async function startHost(options: HostOptions): Promise<Host> {
     // The git program directories are asked of; by default the machine's.
     ...(options.git === undefined ? {} : { git: options.git }),
   });
-  const agents = new Agents(store, projects, {
-    primary,
-    home: agentsHome,
-    installed: (runtime) => runtimes.has(runtime),
-  });
-  // A bootstrap stand-in, and nothing more. The sessions are made before the task board, and the
-  // board is made with the product, which is made with the sessions: so the sessions are given
-  // this hook to call (`taskTools`), and `registerProduct` puts the board's answer in it before
-  // the product answers anything. Until then it says no session has tools, which nothing asks:
-  // no task runs before the board is registered.
-  const taskTools: TaskToolsHook = { serve: async () => undefined };
-  const sessions = new Sessions(store, {
-    wire,
-    runtimes,
-    agentOf: (agentId) => agents.get(agentId),
-    warn,
-    taskTools: (agentId, taskId) => taskTools.serve(agentId, taskId),
-  });
   // The SSH hosts, and with them the remote program on their machines (`ssh/hosts.ts`): the
-  // product asks of them for places and projects, and the remote runtimes for sessions.
+  // product asks of them for places and projects, agents are made on their machines, and the
+  // remote runtimes for sessions are thin clients over their connections. Made before anything
+  // that asks of them.
   const ssh = new SshHosts(store, {
     wire,
     dataDir,
@@ -212,6 +196,36 @@ export async function startHost(options: HostOptions): Promise<Host> {
       ? {}
       : { remote: options.ssh.remote }),
   });
+  const agents = new Agents(store, projects, {
+    primary,
+    home: agentsHome,
+    installed: (runtime) => runtimes.has(runtime),
+    ssh: {
+      // What is asked of an SSH machine before an agent is made on it (`agents.ts`).
+      isMachine: (machineId) => ssh.byMachine(machineId) !== undefined,
+      requireRuntimes: (machineId) => ssh.requireRuntimes(machineId),
+    },
+  });
+  // A bootstrap stand-in, and nothing more. The sessions are made before the task board, and the
+  // board is made with the product, which is made with the sessions: so the sessions are given
+  // this hook to call (`taskTools`), and `registerProduct` puts the board's answer in it before
+  // the product answers anything. Until then it says no session has tools, which nothing asks:
+  // no task runs before the board is registered.
+  const taskTools: TaskToolsHook = { serve: async () => undefined };
+  const sessions = new Sessions(store, {
+    wire,
+    runtimes,
+    agentOf: (agentId) => agents.get(agentId),
+    // This machine: an agent pinned to any other has its sessions there, over SSH.
+    primary,
+    remote: (machineId) => ssh.runtimes(machineId),
+    warn,
+    taskTools: (agentId, taskId) => taskTools.serve(agentId, taskId),
+  });
+  // The connections the host that stopped was asked to keep up are brought up again now, before
+  // the board looks at what it left going: a run that went on on a machine is taken up as the
+  // machine is linked (`tasks/runner.ts`).
+  ssh.resume();
   const product = registerProduct({
     store,
     wire,
@@ -236,7 +250,8 @@ export async function startHost(options: HostOptions): Promise<Host> {
     ssh,
   });
   // Replies a process that went away left in flight are ended, as interrupted. (Runs of tasks
-  // were too, by the board when it registered.)
+  // were too, by the board when it registered, save those on SSH machines, which go on there and
+  // are read again as the machines are linked.)
   product.recover();
 
   // The port.
