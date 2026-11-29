@@ -135,7 +135,8 @@ function agentFields(args: Args, whole: boolean): Partial<AgentFields> {
 }
 
 export function registerProduct(deps: ProductDeps): Product {
-  const { store, wire, agents, projects, sessions, runtimes, primary } = deps;
+  const { store, wire, agents, projects, sessions, runtimes, primary, ssh } =
+    deps;
   const agentOf = (agentId: string): AgentSnapshot | undefined =>
     agents.get(agentId);
 
@@ -155,13 +156,22 @@ export function registerProduct(deps: ProductDeps): Product {
     wire.pushNow("conversations");
   };
 
+  /**
+   * What a runtime is called in a sentence ("Claude Code"): by what the machine it runs on says
+   * of it when that is an SSH host, whose list is the one that matters there, and else by this
+   * machine's registry; without a name, not by an id a reader would not know (`runtimes.ts`).
+   */
+  const labelOf = (id: string, machineId?: string | null): string =>
+    machineId != null && ssh.byMachine(machineId) !== undefined
+      ? ssh.runtimes(machineId).label(id)
+      : runtimes.label(id);
   const engine = new EngineClass({
     store,
     agents,
     projects,
     sessions,
     warn: deps.warn,
-    label: (id) => runtimes.label(id),
+    label: labelOf,
     changed: moved,
     machines: {
       primaryId: primary.id,
@@ -172,7 +182,6 @@ export function registerProduct(deps: ProductDeps): Product {
     conversations: engine.conversations,
     timeline: engine.timeline,
   });
-  const { ssh } = deps;
   const places = new Places({
     store,
     wire,
@@ -193,7 +202,7 @@ export function registerProduct(deps: ProductDeps): Product {
     conversations: engine.conversations,
     settings: new Settings(store),
     sessions,
-    runtimes,
+    runtimes: { get: (id) => runtimes.get(id), label: labelOf },
     primary,
     warn: deps.warn,
     ...(deps.git === undefined ? {} : { git: deps.git }),

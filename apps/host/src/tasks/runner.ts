@@ -304,8 +304,8 @@ export interface TaskRunnerDeps {
     | undefined;
   runtimes: {
     get(id: string): Runtime | undefined;
-    /** What a runtime is called in a sentence ("Claude Code", "Codex"). */
-    label(id: string): string;
+    /** What a runtime is called in a sentence ("Claude Code", "Codex"), as the machine it runs on says of it. */
+    label(id: string, machineId?: string | null): string;
   };
   /** The git program the worktrees are made with. */
   git: string;
@@ -1378,7 +1378,7 @@ export class TaskRunner implements TaskRuns {
       return {
         ended: {
           status: "failed",
-          error: `${this.#deps.runtimes.label(agent.runtime)} takes no tools from the host, so an agent on it cannot report on a task. Give the task to an agent on another runtime.`,
+          error: `${this.#deps.runtimes.label(agent.runtime, agent.machineId)} takes no tools from the host, so an agent on it cannot report on a task. Give the task to an agent on another runtime.`,
         },
       };
 
@@ -1438,7 +1438,7 @@ export class TaskRunner implements TaskRuns {
         ended: this.#couldNotRun(
           error,
           run,
-          this.#deps.runtimes.label(agent.runtime),
+          this.#deps.runtimes.label(agent.runtime, agent.machineId),
         ),
       };
     }
@@ -1554,7 +1554,7 @@ export class TaskRunner implements TaskRuns {
           ended: this.#couldNotRun(
             notRun,
             run,
-            this.#deps.runtimes.label(agent.runtime),
+            this.#deps.runtimes.label(agent.runtime, agent.machineId),
           ),
         };
       const said = lastSaid(outcome.rows);
@@ -1563,7 +1563,10 @@ export class TaskRunner implements TaskRuns {
         return { ended: { status: "interrupted" } };
       if (outcome.end.status === "failed") {
         // The run says why in a sentence a person reads; the runtime's own words go to the log.
-        const runtime = this.#deps.runtimes.label(agent.runtime);
+        const runtime = this.#deps.runtimes.label(
+          agent.runtime,
+          agent.machineId,
+        );
         const explained = explain(outcome.end, runtime);
         this.#deps.warn(
           `[tasks] run ${run.id} of task ${task.id} failed: ${explained.detail}`,
