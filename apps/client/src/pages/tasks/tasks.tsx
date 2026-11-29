@@ -60,6 +60,8 @@ export function Tasks(props: {
   condensed?: boolean;
   /** The task open beside the list, highlighted in it. */
   selected?: string;
+  /** Off for a project where no task can be started (one on an SSH host): New is closed, and says why. */
+  canCreate?: boolean;
   onOpen: (id: string) => void;
   onCreate: () => void;
 }) {
@@ -67,6 +69,7 @@ export function Tasks(props: {
   const c = colors();
   const type = textFaces();
   follow(() => "tasks");
+  const canCreate = () => props.canCreate !== false;
   const boardDrag = taskDropZones<BoardTaskStatus>((id, status) => {
     const task = host.tasks().find((item) => item.id === id);
     if (task && !task.subtasks && task.status !== status) {
@@ -245,6 +248,8 @@ export function Tasks(props: {
               label={uiText("new")}
               icon="plus"
               iconOnly
+              disabled={!canCreate()}
+              tooltip={canCreate() ? undefined : uiText("projectRemoteNoTasks")}
               onPress={props.onCreate}
             />
           </Header>
@@ -497,6 +502,10 @@ export function Tasks(props: {
                 label={uiText("new")}
                 tone="primary"
                 icon="plus"
+                disabled={!canCreate()}
+                tooltip={
+                  canCreate() ? undefined : uiText("projectRemoteNoTasks")
+                }
                 onPress={props.onCreate}
               />
             </View>
@@ -534,19 +543,23 @@ export function Tasks(props: {
                           art: "tasks",
                           title: uiText("noTasksYet"),
                           // On a project's page the task needs no conversation: the project
-                          // is where it works.
+                          // is where it works. Where none can be started, that is said.
                           description: uiText(
-                            own()
-                              ? "noTasksYetInProjectDescription"
-                              : "noTasksYetDescription",
+                            !canCreate()
+                              ? "projectRemoteNoTasks"
+                              : own()
+                                ? "noTasksYetInProjectDescription"
+                                : "noTasksYetDescription",
                           ),
-                          actions: [
-                            {
-                              label: uiText("newTask"),
-                              icon: "plus",
-                              onPress: props.onCreate,
-                            },
-                          ],
+                          actions: canCreate()
+                            ? [
+                                {
+                                  label: uiText("newTask"),
+                                  icon: "plus",
+                                  onPress: props.onCreate,
+                                },
+                              ]
+                            : undefined,
                         }
                   }
                   announce={shown().length > 0}

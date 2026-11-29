@@ -15,6 +15,8 @@ export function TaskWorkspace(props: {
   onOpen: (id: string) => void;
   onRelatedTask: (id: string) => void;
   onClose: () => void;
+  /** Off for a project where no task can be started: New is closed on the list. */
+  canCreate?: boolean;
   onCreate: () => void;
 }) {
   const c = colors();
@@ -73,6 +75,7 @@ export function TaskWorkspace(props: {
           condensed={!!props.taskId && props.layout === "tablet"}
           selected={props.taskId}
           onOpen={open}
+          canCreate={props.canCreate}
           onCreate={props.onCreate}
         />
       </View>

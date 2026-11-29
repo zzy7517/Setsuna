@@ -13,7 +13,8 @@
  * (`tasks/runner.ts`) in sessions of their own, which this file opens the host's tools for.
  *
  * Projects are added from a page too (`projects.add`, `projects.createFresh`), as orca adds
- * repositories (`git.ts`, `projects.ts`).
+ * repositories (`git.ts`, `projects.ts`), on this machine or on an SSH host (`ssh/hosts.ts`,
+ * whose own target `sshHosts` is registered here).
  */
 import type {
   AgentFields,
@@ -32,10 +33,16 @@ import { Views } from "./conversations/views";
 import { createRepository } from "./git";
 import type { MachineRecord } from "./machines";
 import { Places, folderNameOk } from "./places";
-import { keptOf, type ProjectRecord, type Projects } from "./projects";
+import {
+  keptOf,
+  type ProjectRecord,
+  type Projects,
+  remoteProject,
+} from "./projects";
 import type { Runtimes } from "./runtimes";
-import type { SessionRecord, Sessions, TaskToolServer } from "./sessions";
+import { type SessionRecord, Sessions, type TaskToolServer } from "./sessions";
 import { Settings } from "./settings";
+import type { SshHosts } from "./ssh/hosts";
 import { messageOf, type Store } from "./store";
 import { Tasks } from "./tasks";
 import { op, publish, Refusal } from "./wire";
@@ -74,6 +81,8 @@ export interface ProductDeps {
   /** False leaves tasks where they are: the board alone, for a test of it. */
   taskRuns?: boolean | undefined;
   taskTools: TaskToolsHook;
+  /** The SSH hosts, whose folders are walked and added as projects. */
+  ssh: SshHosts;
 }
 
 export interface Product {
@@ -156,6 +165,7 @@ export function registerProduct(deps: ProductDeps): Product {
     conversations: engine.conversations,
     timeline: engine.timeline,
   });
+  const { ssh } = deps;
   const places = new Places({
     store,
     wire,
@@ -165,6 +175,7 @@ export function registerProduct(deps: ProductDeps): Product {
     os: deps.os,
     warn: deps.warn,
     ...(deps.git === undefined ? {} : { git: deps.git }),
+    ssh,
   });
 
   const tasks = new Tasks({
@@ -384,9 +395,23 @@ export function registerProduct(deps: ProductDeps): Product {
       return { project: projects.view(found.record), existed: found.existed };
     }),
     // A directory that is there, as "Add project" gives one: the root of its work tree stands in
-    // for a subdirectory, and the project there already is returned (`projects.add`).
+    // for a subdirectory, and the project there already is returned (`projects.add`). On an SSH
+    // host the directory is the host's to ask of (`ssh/hosts.ts`): the same rule, by its word.
     op(wire, "projects", "add", async (args) => {
-      onPrimary(args);
+      const machineId = args.nullableString("machineId") ?? primary.id;
+      if (machineId !== primary.id) {
+        const found = await ssh.probe(machineId, args.string("path"));
+        const result = added(
+          projects.addRemote({
+            machineId,
+            path: found.root,
+            repository: found.repository,
+            name: args.optionalString("name"),
+          }),
+        );
+        projectMoved();
+        return result;
+      }
       const path = await places.directory(args.string("path"));
       const found = await projects.add({
         machineId: primary.id,
@@ -503,6 +528,7 @@ export function registerProduct(deps: ProductDeps): Product {
   offs.push(
     op(wire, "conversations", "create", (args) => {
       const project = projects.require(args.string("projectId"));
+      if (project.machineId !== primary.id) throw remoteProject();
       const record = engine.conversations.create(
         {
           projectId: project.id,
@@ -668,7 +694,7 @@ export function registerProduct(deps: ProductDeps): Product {
     ),
   );
 
-  offs.push(places.register(), tasks.register());
+  offs.push(places.register(), tasks.register(), ssh.register());
   // A task that moved says so on its project too: how many of them are done, and when one last
   // changed. The list is read again and sent only if that changed it. And on the agents: a run
   // that started or ended is work of an agent's that began or ended (`Agents.statuses`), and the

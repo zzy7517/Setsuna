@@ -22,12 +22,19 @@ import type {
   RepoChoice,
 } from "./types";
 
-/** A machine as the flow needs it. */
+/**
+ * A machine as the flow needs it.
+ *
+ * `browse` is Setsuna's own: whether the host can walk this machine's folders itself. An SSH
+ * host the host reaches (`sshHosts`) has it; left out, an SSH machine cannot be, as in eta,
+ * where only a daemon's folders are reached (`machineClosed`).
+ */
 export interface FlowMachine {
   id: string;
   name: string;
   kind: "primary" | "daemon" | "ssh";
   status: string;
+  browse?: boolean;
 }
 
 export type MethodId = "search" | "browse" | "github" | "new";
@@ -111,16 +118,19 @@ function push(state: FlowState, page: FlowPage): FlowState {
   return { ...state, pages: [...state.pages, withDraft(state, page)] };
 }
 
-/** A machine the flow can work on: connected, and not over SSH, which places do not reach yet. */
+/** A machine the flow can work on: connected, and its folders reached from here (`machineClosed`). */
 export function machineUsable(machine: FlowMachine): boolean {
-  return machine.kind !== "ssh" && machine.status === "online";
+  return machineClosed(machine) === undefined;
 }
 
-/** Why a machine cannot be chosen; undefined when it can. */
+/**
+ * Why a machine cannot be chosen; undefined when it can. `ssh` is "its folders cannot be
+ * reached from here": an SSH machine the host does not browse.
+ */
 export function machineClosed(
   machine: FlowMachine,
 ): "ssh" | "offline" | undefined {
-  if (machine.kind === "ssh") return "ssh";
+  if (machine.kind === "ssh" && machine.browse !== true) return "ssh";
   return machine.status === "online" ? undefined : "offline";
 }
 
@@ -394,14 +404,17 @@ export function machineOptions(
  * - `no_git`: no git, so no clone;
  * - `paste_only`: `gh` is not signed in (or not there), so repositories are typed, not searched;
  * - `update`: the machine's daemon is too old for it;
- * - `native`: browsing opens the system's folder dialog.
+ * - `native`: browsing opens the system's folder dialog;
+ * - `local_only` (Setsuna's): the machine's folders can be walked and no more; searching,
+ *   cloning and making a directory are for this machine alone.
  */
 export type MethodNote =
   | "checking"
   | "no_git"
   | "paste_only"
   | "update"
-  | "native";
+  | "native"
+  | "local_only";
 
 export interface MethodOption {
   id: MethodId;
@@ -411,8 +424,16 @@ export interface MethodOption {
 
 export function methodOptions(
   capabilities: Pick<PlaceCapabilities, "git" | "gh" | "mkdir"> | undefined,
-  options: { nativeBrowse?: boolean } = {},
+  options: { nativeBrowse?: boolean; browseOnly?: boolean } = {},
 ): MethodOption[] {
+  // A machine that is only walked: browsing is its one way, whatever it has.
+  if (options.browseOnly === true)
+    return [
+      { id: "search", disabled: true, note: "local_only" },
+      { id: "browse", disabled: false, note: undefined },
+      { id: "github", disabled: true, note: "local_only" },
+      { id: "new", disabled: true, note: "local_only" },
+    ];
   const github: MethodOption =
     capabilities === undefined
       ? { id: "github", disabled: true, note: "checking" }

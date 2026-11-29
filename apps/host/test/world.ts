@@ -23,6 +23,7 @@ import type {
   MessageView,
   ProjectResults,
   ProjectView,
+  SshHostView,
   TimelineSection,
   TranscriptSection,
   ViewCore,
@@ -168,6 +169,8 @@ export interface WorldOptions {
   now?: (() => number) | undefined;
   /** False leaves tasks where they are: the board alone, for a test of it. */
   taskRuns?: boolean | undefined;
+  /** How SSH hosts are reached; a test hands in a fake `ssh` and a config directory of its own. */
+  ssh?: HostOptions["ssh"];
 }
 
 /** A host on a scratch directory, with one client on it, and what the host said to its log. */
@@ -205,6 +208,7 @@ export class World {
       ...(options.timer === undefined ? {} : { timer: options.timer }),
       ...(options.now === undefined ? {} : { now: options.now }),
       ...(options.taskRuns === undefined ? {} : { taskRuns: options.taskRuns }),
+      ...(options.ssh === undefined ? {} : { ssh: options.ssh }),
     });
     const client = connect(`${host.url.replace("http://", "ws://")}/ws`);
     await client.greeted;
@@ -329,6 +333,20 @@ export class World {
 
   projects(): ProjectView[] {
     return section<ProjectView[]>(this.client, "projects", "list") ?? [];
+  }
+
+  /** The SSH hosts, once the client follows them (`follow("sshHosts")`). */
+  sshHosts(): SshHostView[] {
+    return section<SshHostView[]>(this.client, "sshHosts", "list") ?? [];
+  }
+
+  /** Follow a target as a page does, and wait for its first state. */
+  async follow(target: string): Promise<void> {
+    this.client.wire.subscribe(target);
+    await until(
+      () => (this.client.state().targets[target]?.version ?? 0) > 0,
+      `${target} to be followed`,
+    );
   }
 
   conversations(): ConversationSummary[] {

@@ -119,6 +119,8 @@ export function EntityRow(props: {
   status?: EntityStatus;
   menuLabel?: string;
   menu?: JSX.Element;
+  /** The menu opens nothing while one of its actions is under way. */
+  menuDisabled?: boolean;
   caret?: boolean;
   /**
    * The phone stacks the status under the name instead of a lane; its trailing slot is 28px tall
@@ -244,6 +246,7 @@ export function EntityRow(props: {
         <View style={{ position: "absolute", top: space[8], right: space[16] }}>
           <ActionMenu
             label={props.menuLabel ?? props.title}
+            disabled={props.menuDisabled}
             triggerStyle={{
               minWidth: space[24],
               width: space[24],

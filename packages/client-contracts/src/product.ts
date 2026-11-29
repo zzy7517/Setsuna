@@ -694,6 +694,179 @@ export type MachineCall = {
   };
 }[MachineAction];
 
+/* ---------------------------------------------------------------- sshHosts */
+
+/** The SSH hosts of Setsuna's own (after orca's): a computer reached with `ssh`, whose folders can be walked and added as projects. */
+export const SSH_HOST_ACTIONS = [
+  "add",
+  "update",
+  "remove",
+  "test",
+  "configHosts",
+  "resolveConfigHost",
+  "importConfig",
+] as const;
+export type SshHostAction = (typeof SSH_HOST_ACTIONS)[number];
+
+/** Why a connection to an SSH host failed, as the host sorted what `ssh` said. */
+export type SshFailureKind =
+  | "host-key"
+  | "auth"
+  | "refused"
+  | "host-name"
+  | "unreachable"
+  | "timeout"
+  | "other";
+
+/** A failure in words a page shows: a sentence, and what to do about it. */
+export interface SshFailure {
+  kind: SshFailureKind;
+  /** One English sentence, within the client's rule for what it shows (`problemText`). */
+  text: string;
+  /** The next step, in a sentence. */
+  next: string;
+}
+
+/** The last time the host was asked to connect. */
+export interface SshHostTest {
+  at: number;
+  ok: boolean;
+  failure: SshFailure | null;
+}
+
+/**
+ * An SSH host. It is a machine too (`machineId`: projects and places name it), of the kind
+ * `ssh`. Nothing here is a secret: the identity file is named by its path, and a key's words and
+ * passphrases are the ssh agent's to have.
+ */
+export interface SshHostView {
+  id: string;
+  /** The machine this host is, as `places` and `projects` name it. */
+  machineId: string;
+  /** What the list calls it: the name given, else `user@host`, else the host. */
+  name: string;
+  /** What `ssh` is given: a host name, or an alias of the user's `~/.ssh/config`. */
+  host: string;
+  port: number;
+  /** Empty: what ssh finds by itself (the config's, else the local user's name). */
+  username: string;
+  /** Empty: the ssh agent and ssh's own default identities. */
+  identityFile: string;
+  proxyCommand: string;
+  jumpHost: string;
+  /**
+   * The alias of `~/.ssh/config` this host is, when `host` is one. A host that came from the
+   * config and was not changed since is dialed by that alias alone, so everything the config
+   * says of it applies.
+   */
+  configHost: string | null;
+  source: "manual" | "ssh-config";
+  /** The home directory and the system the host said it had, once a connection was made. */
+  home: string | null;
+  os: string | null;
+  lastTest: SshHostTest | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** An alias of `~/.ssh/config`, as the host's own reading of the file says of it. */
+export interface SshConfigHostView {
+  alias: string;
+  hostname: string;
+  port: number;
+  username: string;
+  identityFile?: string;
+  proxyCommand?: string;
+  jumpHost?: string;
+  /** A host is added for this alias already. */
+  alreadyAdded: boolean;
+}
+
+/** An alias as `ssh -G` resolves it: everything effective, Includes and `Match` included. */
+export interface SshConfigHostResolved {
+  alias: string;
+  hostname: string;
+  port: number;
+  username: string;
+  /** Every identity file `ssh` names, the ones that are not there included. */
+  identityFiles: string[];
+  /** Empty is none (`ssh -G` says `none`). */
+  proxyCommand: string;
+  jumpHost: string;
+}
+
+export interface SshHostArgs {
+  /**
+   * `host` takes what a person types: `server`, `user@server`, `user@server:2222`,
+   * `ssh://user@server:2222/`. The same computer, port and user as a host there is already is
+   * that host (`existed`); one that was forgotten is brought back as it is described now, with
+   * what were its projects, and is not `existed`. Refused with `host_required`, `host_invalid`
+   * or `port_invalid`; an identity file that is not there is `identity_missing`.
+   */
+  add: {
+    name?: string;
+    host: string;
+    port?: number;
+    username?: string;
+    identityFile?: string;
+    proxyCommand?: string;
+    jumpHost?: string;
+  };
+  /** Each field left out stays; an empty string clears one. A change to how it is reached drops the last test's result. */
+  update: {
+    hostId: string;
+    name?: string;
+    host?: string;
+    port?: number;
+    username?: string;
+    identityFile?: string;
+    proxyCommand?: string;
+    jumpHost?: string;
+  };
+  /**
+   * Forget the host. Nothing on the computer is touched, and what was its projects' stays
+   * recorded: they leave the lists, and come back if the same host is added again.
+   */
+  remove: { hostId: string };
+  /** Connect once, with the shortest of commands, and keep what came of it. */
+  test: { hostId: string };
+  configHosts: Record<string, never>;
+  /** The alias has to be one the config names (`unknown_alias`). */
+  resolveConfigHost: { alias: string };
+  /** Every alias has to be one the config names (`unknown_alias`). */
+  importConfig: { aliases: string[] };
+}
+export interface SshHostResults {
+  add: { host: SshHostView; existed: boolean };
+  update: { host: SshHostView };
+  remove: {
+    hostId: string;
+    machineId: string;
+    /** The projects that left the lists with it. */
+    projects: number;
+  };
+  test: { host: SshHostView };
+  configHosts: {
+    hosts: SshConfigHostView[];
+    /** The config that was read; null when there is none. */
+    configPath: string | null;
+  };
+  resolveConfigHost: SshConfigHostResolved;
+  importConfig: { hosts: SshHostView[]; added: number; existed: number };
+}
+export type SshHostCall = {
+  [A in SshHostAction]: Omit<CallFrame, "target" | "action" | "args"> & {
+    target: "sshHosts";
+    action: A;
+    args: SshHostArgs[A];
+  };
+}[SshHostAction];
+
+/** `sshHosts`: one section, sent with the `hello`. */
+export interface SshHostSections {
+  list: SshHostView[];
+}
+
 /* ------------------------------------------------------------------ upgrade */
 
 export const UPGRADE_ACTIONS = [

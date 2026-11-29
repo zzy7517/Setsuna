@@ -29,6 +29,7 @@ import {
 import { uiText, useText } from "../../i18n";
 import { follow, relativeTime, useHost } from "../../services/host";
 import { useLoadState } from "../../services/load-status";
+import { sshHostOf, useSshHosts } from "../../services/ssh-hosts";
 import { Segmented } from "../tasks/segmented";
 import { AddProject } from "./add-project";
 import { ProjectDetail } from "./project-detail";
@@ -46,6 +47,29 @@ const activityOf = (project: ProjectView) =>
 /** What kind of directory it is, as the list says it. */
 const kindOf = (project: ProjectView) =>
   project.git === true ? uiText("projectKindGit") : uiText("projectKindFolder");
+
+/**
+ * The SSH host a project is on, as the list says it (`on lab`); nothing for one on this machine.
+ * The hosts are `sshHosts.list`, which a host without SSH hosts never sends.
+ */
+function OnHost(props: { project: ProjectView }) {
+  const sshHosts = useSshHosts();
+  const where = () => sshHostOf(sshHosts(), props.project.machineId);
+  return (
+    <If when={where()}>
+      {(host) => (
+        <Label
+          variant="caption"
+          tone="muted"
+          lines={1}
+          style={{ flexShrink: 0 }}
+        >
+          {uiText("projectOnHost", { name: host().name })}
+        </Label>
+      )}
+    </If>
+  );
+}
 
 /** The list's columns off a phone: the name has what is left of the width. */
 const column = {
@@ -455,6 +479,7 @@ function NameCell(props: { project: ProjectView; path: boolean }) {
             {uiText("archivedLabel")}
           </Label>
         </If>
+        <OnHost project={props.project} />
       </View>
       <If when={props.path}>
         <Label variant="small" tone="muted" lines={1}>
@@ -647,13 +672,21 @@ function PhoneRows(props: {
               <Label variant="small" tone="muted" lines={1}>
                 {project().display}
               </Label>
-              <Label variant="caption" tone="muted" lines={1}>
-                {[
-                  kindOf(project()),
-                  relativeTime(activityOf(project())),
-                  ...(project().archived ? [uiText("archivedLabel")] : []),
-                ].join(" · ")}
-              </Label>
+              <View style={{ ...row, gap: space[4], alignItems: "center" }}>
+                <Label
+                  variant="caption"
+                  tone="muted"
+                  lines={1}
+                  style={{ flexShrink: 1 }}
+                >
+                  {[
+                    kindOf(project()),
+                    relativeTime(activityOf(project())),
+                    ...(project().archived ? [uiText("archivedLabel")] : []),
+                  ].join(" · ")}
+                </Label>
+                <OnHost project={project()} />
+              </View>
               <TaskProgress
                 total={totalOf(project())}
                 done={doneOf(project())}

@@ -1,5 +1,6 @@
 import type {
   CloneView,
+  FlowMachine,
   FlowPage,
   MachineView,
   PlaceFailure,
@@ -22,6 +23,7 @@ import {
 import { cleanup, computed, effect, signal } from "nsh";
 import { localizedText } from "../../i18n";
 import { follow, useHost } from "../../services/host";
+import { flowMachineOf, useSshHosts } from "../../services/ssh-hosts";
 import { placeChoices } from "./place-choices";
 import { placeFailure } from "./place-errors";
 
@@ -31,26 +33,49 @@ export interface DirectoryChoice extends PlaceRef {
   projectId?: string | null;
 }
 
-export function usePlaceFlow() {
+/**
+ * The directory picker's state. `ssh` says whether this picker offers the SSH hosts too
+ * (`sshHosts.list`), which can only be walked: a project is added from one, nothing is cloned or
+ * made on it. Off, as for a new conversation, only this machine's machines are listed.
+ */
+export function usePlaceFlow(input: { ssh?: () => boolean } = {}) {
   const host = useHost();
   follow(() => "machines");
   follow(() => "places");
-  const machines = () =>
+  const sshHosts = useSshHosts();
+  const local = () =>
     host
       .list<MachineView>("machines")
       .filter((machine) => machine.status !== "pending");
+  const remote = () => (input.ssh?.() ? sshHosts().map(flowMachineOf) : []);
+  const machines = (): FlowMachine[] => [...local(), ...remote()];
   const flow = signal(openFlow({ machines: machines() }));
   effect(() => {
     const values = machines();
-    flow.update((state) => setMachines(state, values));
+    flow.update((state) => {
+      // A page on a machine that left the list meanwhile (an SSH host forgotten) starts over.
+      const current = currentPage(state);
+      if (
+        current.kind !== "machine" &&
+        !values.some((machine) => machine.id === current.machineId)
+      )
+        return openFlow({ machines: values });
+      return setMachines(state, values);
+    });
   });
   const page = () => currentPage(flow());
   const machineId = computed(() => {
     const current = page();
     return current.kind === "machine" ? undefined : current.machineId;
   });
-  const machine = () => machines().find((entry) => entry.id === machineId());
-  const machineName = () => machine()?.name ?? localizedText("Machine", "机器");
+  /** The machine of the current page when it is one of the daemon's; an SSH host is not. */
+  const machine = () => local().find((entry) => entry.id === machineId());
+  const onRemote = () =>
+    machineId() !== undefined && remote().some((one) => one.id === machineId());
+  const machineName = () =>
+    machine()?.name ??
+    machines().find((entry) => entry.id === machineId())?.name ??
+    localizedText("Machine", "机器");
   const directory = signal<DirectoryChoice | undefined>(undefined);
   const busy = signal(false);
   const error = signal<PlaceFailure | undefined>(undefined);
@@ -254,6 +279,7 @@ export function usePlaceFlow() {
       flow,
       machine,
       machineName,
+      onRemote,
       host,
       error,
       matches,
@@ -287,6 +313,7 @@ export function usePlaceFlow() {
     loading,
     machineId,
     machineName,
+    onRemote,
     options,
     page,
     place,

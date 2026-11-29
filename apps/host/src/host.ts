@@ -5,7 +5,8 @@
  *
  * - **who may reach it** (`access.ts`): the origin check, and the token gate;
  * - **what it keeps** (`db.ts`, `migrations/`): one SQLite file, brought up to date;
- * - **the machine** (`machines.ts`): this one, the primary;
+ * - **the machine** (`machines.ts`): this one, the primary, and the SSH hosts (`ssh/hosts.ts`),
+ *   which are machines too;
  * - **the wire** (`pipe/`): what a client can ask for and watch, and how it is sent;
  * - **the product** (`product.ts`): agents, projects, conversations, sessions, places and the
  *   task board on that wire, with the engine that runs replies on runtimes reached through oar.
@@ -30,6 +31,7 @@ import { Projects } from "./projects";
 import { Runtimes } from "./runtimes";
 import { type Product, type TaskToolsHook, registerProduct } from "./product";
 import { Sessions } from "./sessions";
+import { SshHosts } from "./ssh/hosts";
 import { Store } from "./store";
 
 export const VERSION = "0.1.0";
@@ -63,6 +65,20 @@ export interface HostOptions {
   /** A test hands in its own runtimes (a scripted one); by default it is oar's registry. */
   runtimes?:
     | { get(id: string): Runtime | undefined; list(): readonly Runtime[] }
+    | undefined;
+  /**
+   * How SSH hosts are reached: the ssh program and the arguments before every other, and where
+   * `~/.ssh/config` is read from. Left out, it is the system's `ssh` and the user's own `~/.ssh`;
+   * a test hands in a script and a directory of its own.
+   */
+  ssh?:
+    | {
+        program?: string | undefined;
+        args?: readonly string[] | undefined;
+        configDir?: string | undefined;
+        /** How long a command on a host has; a test gives less. */
+        runMs?: number | undefined;
+      }
     | undefined;
 }
 
@@ -181,6 +197,19 @@ export async function startHost(options: HostOptions): Promise<Host> {
     dataDir,
     ...(options.taskRuns === undefined ? {} : { taskRuns: options.taskRuns }),
     taskTools,
+    ssh: new SshHosts(store, {
+      wire,
+      dataDir,
+      warn,
+      ...(options.ssh?.program === undefined
+        ? {}
+        : { program: options.ssh.program }),
+      ...(options.ssh?.args === undefined ? {} : { args: options.ssh.args }),
+      ...(options.ssh?.configDir === undefined
+        ? {}
+        : { configDir: options.ssh.configDir }),
+      ...(options.ssh?.runMs === undefined ? {} : { runMs: options.ssh.runMs }),
+    }),
   });
   // Replies a process that went away left in flight are ended, as interrupted. (Runs of tasks
   // were too, by the board when it registered.)

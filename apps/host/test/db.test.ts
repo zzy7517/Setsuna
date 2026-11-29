@@ -143,6 +143,7 @@ describe("migrations", () => {
       "0003-task-runs",
       "0004-projects",
       "0005-unused-indexes",
+      "0006-ssh-hosts",
     ]);
     // The three `0003` made that nothing reads are gone, and the three still read are there.
     expect(
@@ -161,6 +162,30 @@ describe("migrations", () => {
         )
         .run(),
     ).toThrow();
+    // A machine that is an SSH host is not deleted while its host is: a project on it would go
+    // with it (machine is cascaded), and forgetting a host keeps those.
+    db.prepare(
+      "INSERT INTO machine (id, kind, name, created_at) VALUES ('m-ssh', 'ssh', 'lab', 0)",
+    ).run();
+    db.prepare(
+      "INSERT INTO ssh_host (id, machine_id, host, source, created_at, updated_at) VALUES ('h1', 'm-ssh', 'lab', 'manual', 0, 0)",
+    ).run();
+    expect(() =>
+      db.prepare("DELETE FROM machine WHERE id = 'm-ssh'").run(),
+    ).toThrow();
+    // The same computer, port and user is one host among those not forgotten; a forgotten one
+    // does not keep another from being added.
+    const add = (id: string, removed: boolean) => {
+      db.prepare(
+        "INSERT OR IGNORE INTO machine (id, kind, name, created_at) VALUES (?, 'ssh', 'lab', 0)",
+      ).run(`m-${id}`);
+      db.prepare(
+        `INSERT INTO ssh_host (id, machine_id, host, source, created_at, updated_at${removed ? ", removed_at" : ""}) VALUES (?, ?, 'lab', 'manual', 0, 0${removed ? ", 1" : ""})`,
+      ).run(id, `m-${id}`);
+    };
+    expect(() => add("h2", false)).toThrow();
+    db.prepare("UPDATE ssh_host SET removed_at = 1 WHERE id = 'h1'").run();
+    expect(() => add("h2", false)).not.toThrow();
   });
 });
 

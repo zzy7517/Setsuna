@@ -28,7 +28,7 @@ import {
   repoOptions,
 } from "@eta/client-contracts";
 import { localizedText, uiText } from "../../i18n";
-import { failureText } from "./place-errors";
+import { failureText, localOnlyText, sshClosedText } from "./place-errors";
 
 type Flow = ReturnType<typeof openFlow>;
 type DirectoryTarget = PlaceRef & { projectId?: string | null; name?: string };
@@ -48,6 +48,8 @@ export function placeChoices(context: {
   flow: { (): Flow; update: (update: (state: Flow) => Flow) => unknown };
   machine: () => MachineView | undefined;
   machineName: () => string;
+  /** The current page is on an SSH host, which can only be walked. */
+  onRemote: () => boolean;
   host: ReturnType<typeof useHost>;
   error: {
     (): PlaceFailure | undefined;
@@ -75,6 +77,7 @@ export function placeChoices(context: {
     flow,
     machine,
     machineName,
+    onRemote,
     host,
     error,
     matches,
@@ -99,10 +102,7 @@ export function placeChoices(context: {
           disabled: !!closed,
           detail:
             closed === "ssh"
-              ? localizedText(
-                  "Directory browsing requires the Eta daemon",
-                  "浏览目录需要 Eta 守护进程",
-                )
+              ? sshClosedText()
               : closed === "offline"
                 ? localizedText("Offline", "离线")
                 : undefined,
@@ -145,36 +145,43 @@ export function placeChoices(context: {
           "places.mkdir",
         ],
       } as const;
-      return methodOptions(caps).map(({ id, disabled, note }) => {
-        const [label, detail, icon, permission] = descriptions[id];
-        return {
-          id,
-          label,
-          icon,
-          disabled: disabled || !host.can(permission),
-          detail:
-            note === "checking" && !error()
-              ? localizedText(
-                  "Checking machine capabilities…",
-                  "正在检查机器能力…",
-                )
-              : note === "no_git"
-                ? failureText({ code: "no_git" })
-                : note === "update"
-                  ? localizedText(
-                      "Update the Eta daemon to create directories",
-                      "更新 Eta 守护进程后可创建目录",
-                    )
-                  : note === "paste_only"
+      // An SSH host is only walked (`browseOnly`); the ways closed say so.
+      return methodOptions(caps, { browseOnly: onRemote() }).map(
+        ({ id, disabled, note }) => {
+          const [label, detail, icon, permission] = descriptions[id];
+          return {
+            id,
+            label,
+            icon,
+            disabled: disabled || !host.can(permission),
+            detail:
+              note === "checking" && !error()
+                ? localizedText(
+                    "Checking machine capabilities…",
+                    "正在检查机器能力…",
+                  )
+                : note === "no_git"
+                  ? failureText({ code: "no_git" })
+                  : note === "update"
                     ? localizedText(
-                        "gh is not signed in: paste a URL or owner/repo",
-                        "gh 未登录：粘贴 URL 或 owner/repo",
+                        "Update the Eta daemon to create directories",
+                        "更新 Eta 守护进程后可创建目录",
                       )
-                    : detail,
-          select: () =>
-            flow.update((state) => chooseMethod(state, current.machineId, id)),
-        };
-      });
+                    : note === "paste_only"
+                      ? localizedText(
+                          "gh is not signed in: paste a URL or owner/repo",
+                          "gh 未登录：粘贴 URL 或 owner/repo",
+                        )
+                      : note === "local_only"
+                        ? localOnlyText()
+                        : detail,
+            select: () =>
+              flow.update((state) =>
+                chooseMethod(state, current.machineId, id),
+              ),
+          };
+        },
+      );
     }
     case "search":
     case "new-parent":

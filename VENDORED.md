@@ -355,8 +355,8 @@ text is kept whole in `scripts/vendor/orca-LICENSE`:
 > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 Nothing of orca is vendored. Two kinds are taken from it, in `apps/host/src/git.ts`,
-`apps/host/src/projects.ts` and the projects ops of `apps/host/src/product.ts`; each header names
-the orca file it follows.
+`apps/host/src/projects.ts` and the projects ops of `apps/host/src/product.ts`, and its SSH hosts
+are ported into `apps/host/src/ssh/`; each header names the orca file it follows.
 
 **Ported, function for function**, in TypeScript and async where orca is sync: the reading of a
 repository's markers when git cannot say, in `apps/host/src/git.ts`, from
@@ -414,6 +414,37 @@ orca does not have; git's environment has nothing that would point it at another
 (`GIT_DIR`, `GIT_WORK_TREE`, …), which orca's does not strip; a name that is `.git` or has a
 control character in it is refused; and `places.clone` (eta's op) refuses a `name` that is not one
 folder's, as orca's clone does.
+
+**The SSH hosts** (`apps/host/src/ssh/`), ported from orca's `src/main/ssh/`, `src/main/ipc/ssh/`
+and the form's one file under `src/renderer/`:
+
+| here                                                                                                                                                                            | orca                                                                                                                                                                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `target.ts`: `parseSshHostInput`, `parsePort`, `isValidPort`                                                                                                                    | `src/renderer/src/components/ssh-host-form/ssh-target-draft.ts`: the same functions, as they are (`parseSshUrl`, `parseSshUrlWithInvalidPort`, `decodeSshUrlUsername`, `parseHostAndOptionalPort` written into them)                            |
+| `config.ts`: `parseSshConfig`, `expandSshConfigIncludes`, `loadSshConfig`, `resolveSshConfigHomePath`, `normalizeSshConfigAlias`, `parseSshGOutput`, `expandIdentityFileTokens` | `config/ssh-config-parser.ts`, `config/ssh-config-include-expander.ts`, `config/ssh-config-path-expansion.ts`, `../../shared/remote-runtime/ssh/ssh-config-alias.ts`, `config/ssh-g-config-resolution.ts`, `config/ssh-identity-file-tokens.ts` |
+| `failure.ts`: the kinds, the patterns and the next steps                                                                                                                        | `connection/ssh-connect-failure-next-step.ts` and the patterns of `connection/reconnect/ssh-reconnect-error-classification.ts`                                                                                                                  |
+| `hosts.ts`: the rules                                                                                                                                                           | `../ipc/ssh/ssh-target-crud-handlers.ts` (a host is a record), `ssh:testConnection`, `filesystem/ssh-remote-directory-browse.ts`, `targets/ssh-target-readoption.ts`                                                                            |
+| `run.ts`: the arguments, written out                                                                                                                                            | `system-transport/system-ssh-args.ts` and `system-transport/ssh-control-socket.ts`; nothing copied, and eta's `packages/eta-ssh/src/transport.ts` (batch mode, the key left to OpenSSH, a control socket) as the design                         |
+
+**Ported, function for function:** the parsing of what a person types for a host; the reading of
+`~/.ssh/config` for its concrete aliases (no `*`, `?` or `!` in a pattern, a `Match` block ending
+the one before it, `Include` followed with its tokens expanded); what `ssh -G` prints. The
+regular expressions are the same. Changed: the home directory, the user and the host name that
+the tokens expand to are the caller's to give; and what orca has for Windows' `%ProgramData%`
+and for a `-F` of a divergent home is left out.
+
+**Rules, rewritten:** a host is a record and nothing more; imported from the config by its
+concrete aliases; tested by connecting once; browsed with one `sh -c` over a directory, a name a
+line; forgotten without a file being touched, its projects kept and claimed back when the same
+host is added again. The failure kinds are orca's six (host key, sign-in, refused, name,
+unreachable, timeout), read from OpenSSH's own stderr rather than ssh2's errors; a key's
+passphrase is the agent's here, so orca's kind for it is folded into the sign-in one; and the
+sentences are this host's, written for a page to show (one line, no code, under 240 characters)
+with a next step for each. Setsuna's own, beyond orca's: a host is a machine too (`machine`, kind
+`ssh`), so a project on it is a machine and a path and the places flow walks it; the script is
+run after `-o UpdateHostKeys=no`, so nothing is ever written to `known_hosts`; and what orca
+puts on the computer it connects to, a server of its own, is not here: a host is reached with
+`ssh` alone, and nothing runs on it.
 
 ## multica — multica-ai/multica, design only
 

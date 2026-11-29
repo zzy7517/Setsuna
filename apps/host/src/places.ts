@@ -3,8 +3,10 @@
  * is hidden, how it is shortened) is `@eta/places`'s, lifted from eta (MIT; see VENDORED.md); what
  * is the host's is added here: which directories are projects, and which were used lately.
  *
- * This host has one machine, so every op is answered by it: what a daemon would answer over a
- * link in eta is the same code, in this process.
+ * This host has one machine of its own, so every op is answered by it: what a daemon would answer
+ * over a link in eta is the same code, in this process. A machine that is an SSH host
+ * (`ssh/hosts.ts`) is answered over `ssh`: its home can be walked and a path resolved there,
+ * and nothing else is done on it from here (`unsupported`).
  */
 import type {
   CloneProgress,
@@ -21,9 +23,10 @@ import type { PathRules } from "@eta/places";
 import { Places as MachinePlaces } from "@eta/places";
 import type { Wire } from "./pipe/wire-service";
 import type { ProjectRecord, Projects } from "./projects";
+import type { SshHosts } from "./ssh/hosts";
 import type { Store } from "./store";
 import { newId } from "./store";
-import { op, publish, Refusal } from "./wire";
+import { type Args, op, publish, Refusal } from "./wire";
 
 /** The most directories `remember` keeps. */
 const MAX_RECENT = 50;
@@ -64,6 +67,7 @@ export class Places {
   readonly #projects: Projects;
   readonly #machineId: string;
   readonly #warn: (message: string) => void;
+  readonly #ssh: SshHosts | undefined;
   readonly #clones = new Map<string, CloneView>();
   readonly #stopping = new Map<string, AbortController>();
   #recent: Remembered[] = [];
@@ -78,6 +82,8 @@ export class Places {
     warn?: (message: string) => void;
     /** The git program clones run; a test hands in a scripted one. */
     git?: string;
+    /** The SSH hosts whose folders are walked over `ssh`; left out, there are none. */
+    ssh?: SshHosts;
   }) {
     this.#machine = new MachinePlaces({
       home: options.home,
@@ -89,6 +95,7 @@ export class Places {
     this.#projects = options.projects;
     this.#machineId = options.machineId;
     this.#warn = options.warn ?? (() => undefined);
+    this.#ssh = options.ssh;
     const kept = this.#store.get<{ value: unknown }>(
       "SELECT value FROM setting WHERE key = ?",
       RECENT_KEY,
@@ -118,31 +125,50 @@ export class Places {
         recent: () => this.recent(),
         clones: () => this.#cloneViews(),
       }),
-      op(this.#wire, "places", "capabilities", async () => ({
-        ...(await machine.capabilities()),
-        // Where a clone goes when nothing else was chosen: the home, which is there.
-        cloneParent: machine.ref(machine.rules.home),
-      })),
-      op(this.#wire, "places", "resolve", async (args) =>
-        machine.resolve(args.string("path")),
-      ),
-      op(this.#wire, "places", "list", async (args) =>
-        this.#listed(await machine.list(args.optionalString("path"))),
-      ),
-      op(this.#wire, "places", "search", async (args) =>
-        this.#found(
+      op(this.#wire, "places", "capabilities", async (args) => {
+        const remote = this.#remote(args);
+        if (remote !== undefined) return await this.#ssh!.capabilities(remote);
+        return {
+          ...(await machine.capabilities()),
+          // Where a clone goes when nothing else was chosen: the home, which is there.
+          cloneParent: machine.ref(machine.rules.home),
+        };
+      }),
+      op(this.#wire, "places", "resolve", async (args) => {
+        const remote = this.#remote(args);
+        return remote === undefined
+          ? machine.resolve(args.string("path"))
+          : this.#ssh!.resolve(remote, args.string("path"));
+      }),
+      op(this.#wire, "places", "list", async (args) => {
+        const remote = this.#remote(args);
+        if (remote === undefined)
+          return this.#listed(
+            await machine.list(args.optionalString("path")),
+            this.#machineId,
+          );
+        return this.#listed(
+          await this.#ssh!.listing(remote, args.optionalString("path")),
+          remote,
+        );
+      }),
+      op(this.#wire, "places", "search", async (args) => {
+        this.#localOnly(args);
+        return this.#found(
           await machine.search(
             args.string("query"),
             args.optionalInteger("limit"),
           ),
-        ),
-      ),
-      op(this.#wire, "places", "mkdir", async (args) =>
-        machine.mkdir(args.string("parent"), args.string("name")),
-      ),
-      op(this.#wire, "places", "repos", async (args) =>
-        machine.repos(args.string("query")),
-      ),
+        );
+      }),
+      op(this.#wire, "places", "mkdir", async (args) => {
+        this.#localOnly(args);
+        return machine.mkdir(args.string("parent"), args.string("name"));
+      }),
+      op(this.#wire, "places", "repos", async (args) => {
+        this.#localOnly(args);
+        return machine.repos(args.string("query"));
+      }),
       op(this.#wire, "places", "clone", async (args) => {
         const url = args.string("url");
         // A name asked for is one folder's name, inside the parent: never a way out of it.
@@ -173,6 +199,7 @@ export class Places {
             },
           );
         const protocol = asked;
+        this.#localOnly(args);
         const parent = await this.directory(args.string("parent"));
         const target = machine.rules.join(parent, askedName ?? repoName(url));
         // Said here, as the call's own failure, and not as a clone that ended at once.
@@ -188,7 +215,9 @@ export class Places {
         cancelled: this.#cancelClone(args.string("cloneId")),
       })),
       op(this.#wire, "places", "remember", async (args) => {
-        this.#remember(await this.directory(args.string("path")));
+        // The recent directories are this machine's; an SSH host's are not kept.
+        if (this.#remote(args) === undefined)
+          this.#remember(await this.directory(args.string("path")));
         return {};
       }),
       // The recent directories a client kept before they lived here: this host has no client that did.
@@ -202,6 +231,31 @@ export class Places {
   /** A directory that is there, by the machine's rules; a refusal says why it cannot be one. */
   async directory(raw: string): Promise<string> {
     return await this.#machine.directory(raw);
+  }
+
+  /**
+   * The SSH host a call's `machineId` names, when it is not this machine; undefined for this
+   * one. A machine that is neither is refused, as a call that names a machine this host has
+   * no way to is everywhere.
+   */
+  #remote(args: Args): string | undefined {
+    const machineId = args.nullableString("machineId") ?? this.#machineId;
+    if (machineId === this.#machineId) return undefined;
+    if (this.#ssh === undefined)
+      throw new Refusal("unknown_machine", "this host has one machine", {
+        machineId,
+      });
+    // Says `unknown_machine` itself when no SSH host is that machine.
+    return this.#ssh.requireMachine(machineId).machineId;
+  }
+
+  /** What is done on this machine alone: refused with `unsupported` for an SSH host. */
+  #localOnly(args: Args): void {
+    if (this.#remote(args) === undefined) return;
+    throw new Refusal(
+      "unsupported",
+      "searching, cloning and making directories are done on this machine alone; an SSH host's folders can only be walked",
+    );
   }
 
   /** How a path is written for a person. */
@@ -263,15 +317,15 @@ export class Places {
     };
   }
 
-  #projectAt(path: string): ProjectRecord | undefined {
-    return this.#projects.at(this.#machineId, path);
+  #projectAt(machineId: string, path: string): ProjectRecord | undefined {
+    return this.#projects.at(machineId, path);
   }
 
-  #listed(listing: PlaceListing): PlaceListing {
+  #listed(listing: PlaceListing, machineId: string): PlaceListing {
     return {
       ...listing,
       entries: listing.entries.map((entry) =>
-        withProject(entry, this.#projectAt(entry.path)),
+        withProject(entry, this.#projectAt(machineId, entry.path)),
       ),
     };
   }
@@ -280,7 +334,7 @@ export class Places {
     return {
       ...found,
       matches: found.matches.map((match) =>
-        withProject(match, this.#projectAt(match.path)),
+        withProject(match, this.#projectAt(this.#machineId, match.path)),
       ),
     };
   }

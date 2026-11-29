@@ -100,6 +100,11 @@ export class Args {
     return value;
   }
 
+  /** An integer, or `null` to clear it, or `undefined` for "leave it". */
+  nullableInteger(key: string): number | null | undefined {
+    return this.#values[key] === null ? null : this.optionalInteger(key);
+  }
+
   /** A field as it came, for a handler that checks its shape itself. */
   raw(key: string): unknown {
     return this.#values[key];

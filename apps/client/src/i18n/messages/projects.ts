@@ -126,6 +126,19 @@ export const projectsMessages = {
   projectNoTasksYet: ["No tasks in this project yet.", "这个项目还没有任务。"],
   renameProjectTitle: ["Rename project", "重命名项目"],
 
+  /* A project on an SSH host */
+  projectOnHost: ["on {{name}}", "在 {{name}} 上"],
+  projectThisMachine: ["This machine", "本机"],
+  projectHostFact: ["Machine", "所在机器"],
+  projectRemoteNote: [
+    "This project is on the SSH host {{name}}. Tasks and conversations can only be started in projects on this machine; for now you can browse its folder and keep it in the list.",
+    "这个项目在 SSH 主机 {{name}} 上。任务和对话目前只能在本机的项目里进行；现在可以浏览它的目录，把它留在列表里。",
+  ],
+  projectRemoteNoTasks: [
+    "Tasks can't be started in a project on an SSH host yet.",
+    "SSH 主机上的项目还不能新建任务。",
+  ],
+
   /* The Tasks page's filter */
   filterProject: ["Project", "项目"],
   projectFilter: ["Project: {{value1}}", "项目：{{value1}}"],

@@ -34,6 +34,7 @@ import {
 } from "./machine-dialogs";
 import { useMachineUpdate } from "./machine-update";
 import { PhonePairing } from "./phone-pairing";
+import { SshHostsSection } from "./ssh-hosts";
 
 /** A machine's status column: wider while it updates, for the progress. */
 const statusWidth = { updating: 160, idle: 100 } as const;
@@ -438,6 +439,11 @@ export function Machines(props: {
               />
             )}
           </Each>
+          {/* A computer reached with ssh is a section of its own: it runs nothing, it is only
+              walked. Shown when the host can add one. */}
+          <If when={host.can("sshHosts.add")}>
+            <SshHostsSection phone={phone()} />
+          </If>
         </SmoothScroll>
       </If>
       <If when={pairing()}>

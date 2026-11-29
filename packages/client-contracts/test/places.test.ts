@@ -13,7 +13,9 @@ import {
   foldsCase,
   isCloneable,
   isOpenablePath,
+  machineClosed,
   machineOptions,
+  machineUsable,
   manualRepoChoices,
   methodOptions,
   moveActive,
@@ -290,6 +292,23 @@ describe("the flow", () => {
     ).toEqual(["m2"]);
   });
 
+  it("lets an SSH machine be chosen when the host says it can browse it, and only then", () => {
+    const reached: FlowMachine = { ...nas, name: "lab", browse: true };
+    expect(
+      machineOptions([nas, reached, primary], "").map((o) => [
+        o.machine.name,
+        o.closed,
+      ]),
+    ).toEqual([
+      ["lab", undefined],
+      ["studio", undefined],
+      ["nas", "ssh"],
+    ]);
+    expect(machineUsable(nas)).toBe(false);
+    expect(machineUsable(reached)).toBe(true);
+    expect(machineClosed({ ...reached, status: "offline" })).toBe("offline");
+  });
+
   it("goes machine → way → page, and Escape walks back the way it came", () => {
     let state = openFlow({ machines: [primary, box] });
     state = chooseMachine(state, "m2");
@@ -427,5 +446,17 @@ describe("the ways", () => {
         { nativeBrowse: true },
       ).map((o) => o.note),
     ).toEqual([undefined, "native", undefined, "update"]);
+    // A machine that is only walked (an SSH host): browsing is its one way, whatever it has.
+    expect(
+      methodOptions(
+        { git: true, gh: "ready", mkdir: true },
+        { browseOnly: true },
+      ).map((o) => [o.id, o.disabled, o.note]),
+    ).toEqual([
+      ["search", true, "local_only"],
+      ["browse", false, undefined],
+      ["github", true, "local_only"],
+      ["new", true, "local_only"],
+    ]);
   });
 });

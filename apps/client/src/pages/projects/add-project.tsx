@@ -61,10 +61,11 @@ export function AddProject(props: {
   const c = colors();
   const type = textFaces();
   const phone = () => props.layout === "phone";
-  const picker = usePlaceFlow();
-  const step = signal<"ways" | "place" | "create">("ways");
   /** The way the picker serves: a project of its own (a folder that is there, or a clone's), or the folder a new project goes into. */
   const way = signal<Way>("browse");
+  // An SSH host is offered for a folder that is there only: nothing is cloned or made on one.
+  const picker = usePlaceFlow({ ssh: () => way() === "browse" });
+  const step = signal<"ways" | "place" | "create">("ways");
   const parent = signal("");
   const name = signal("");
   const busy = signal(false);

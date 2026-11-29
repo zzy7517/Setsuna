@@ -20,6 +20,7 @@ import { control, icon, opacity, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useFeatures } from "../../services/features";
 import { follow, relativeTime, useHost } from "../../services/host";
+import { sshHostOf, useSshHosts } from "../../services/ssh-hosts";
 import { statusName, TaskGlyph } from "../tasks/status";
 import { TaskWorkspace } from "../tasks/task-workspace";
 import { projectFailure, type ProjectFailure } from "./project-failure";
@@ -66,6 +67,9 @@ export function ProjectDetail(props: {
   const c = colors();
   const features = useFeatures();
   const phone = () => props.layout === "phone";
+  /** The SSH host the project is on, when it is not on this machine. */
+  const sshHosts = useSshHosts();
+  const remote = () => sshHostOf(sshHosts(), props.project.machineId);
   const tab = signal<"overview" | "tasks">("overview");
   const dialog = signal<"" | "rename" | "remove">("");
   follow(() => "projects");
@@ -204,6 +208,17 @@ export function ProjectDetail(props: {
             {uiText("archivedLabel")}
           </Label>
         </If>
+        <If when={remote()}>
+          {(where) => (
+            <Label
+              variant="small"
+              tone="muted"
+              style={{ marginRight: space[8] }}
+            >
+              {uiText("projectOnHost", { name: where().name })}
+            </Label>
+          )}
+        </If>
         <ActionMenu
           label={uiText("projectActions")}
           triggerStyle={{
@@ -276,6 +291,24 @@ export function ProjectDetail(props: {
             {uiText("projectArchivedNote")}
           </Label>
         </View>
+      </If>
+      {/* On an SSH host nothing runs yet: said here, and New is closed on the board. */}
+      <If when={remote()}>
+        {(where) => (
+          <View
+            style={{
+              paddingHorizontal: space[16],
+              paddingVertical: space[8],
+              borderBottomWidth: 1,
+              borderColor: c().border,
+              backgroundColor: c().surface,
+            }}
+          >
+            <Label variant="small" tone="muted">
+              {uiText("projectRemoteNote", { name: where().name })}
+            </Label>
+          </View>
+        )}
       </If>
       <If when={features.tasks()}>
         <Tabs
@@ -387,6 +420,10 @@ export function ProjectDetail(props: {
                   label={uiText("projectActivity")}
                   value={relativeTime(activityOf(project()))}
                 />
+                <Fact
+                  label={uiText("projectHostFact")}
+                  value={remote()?.name ?? uiText("projectThisMachine")}
+                />
               </View>
 
               {/* How its tasks stand: on a host that has a board */}
@@ -422,7 +459,9 @@ export function ProjectDetail(props: {
                   </View>
                   <If when={onBoard() === 0}>
                     <Label variant="small" tone="muted">
-                      {uiText("projectNoTasksYet")}
+                      {uiText(
+                        remote() ? "projectRemoteNoTasks" : "projectNoTasksYet",
+                      )}
                     </Label>
                   </If>
                 </View>
@@ -438,6 +477,7 @@ export function ProjectDetail(props: {
           onOpen={props.onOpenTask}
           onRelatedTask={props.onRelatedTask}
           onClose={props.onCloseTask}
+          canCreate={!remote()}
           onCreate={props.onCreateTask}
         />
       </If>

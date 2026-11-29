@@ -216,6 +216,7 @@ export function Workspace(props: {
   follow(() => (features.captain() ? "captain" : undefined));
   follow(() => (features.models() ? "providers" : undefined));
   follow(() => (host.can("llm.refresh") ? "llm" : undefined));
+  follow(() => (host.can("sshHosts.add") ? "sshHosts" : undefined));
   follow(() => (features.plugins() ? "plugins" : undefined));
   if (platform.os === "web")
     cleanup(

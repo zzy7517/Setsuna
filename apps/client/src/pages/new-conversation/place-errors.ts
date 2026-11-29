@@ -11,6 +11,22 @@ export function placeFailure(error: unknown): PlaceFailure {
   return code === "other" ? { code, detail: String(error) } : { code };
 }
 
+/** Why an SSH machine the host cannot browse is closed on the machine page. */
+export function sshClosedText() {
+  return localizedText(
+    "This machine's folders can't be browsed from here",
+    "这台机器的目录不能从这里浏览",
+  );
+}
+
+/** Why the other ways are closed on a machine that is only browsed. */
+export function localOnlyText() {
+  return localizedText(
+    "An SSH host can only be browsed",
+    "SSH 主机只能浏览目录",
+  );
+}
+
 export function failureText(failure: PlaceFailure) {
   switch (failure.code) {
     case "offline":

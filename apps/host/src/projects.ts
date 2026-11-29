@@ -9,6 +9,11 @@
  * Adding a directory as a project follows orca (stablyai/orca, MIT; see VENDORED.md), its
  * `addLocalRepoFromPath`: the directory is asked of git, a work tree's root stands in for a
  * directory inside it, and four passes find the project that is there already (`add`).
+ *
+ * A project is a directory on a machine, and a machine may be an SSH host (`ssh/hosts.ts`):
+ * such a directory is asked of the host itself, by the caller (`addRemote`), and its path is
+ * shown by that host's home. A host that was forgotten leaves its projects recorded and out of
+ * the lists (`list`), so they come back when the host is added again.
  */
 import {
   MAX_PROJECT_DESCRIPTION,
@@ -47,6 +52,12 @@ export interface ProjectRecord {
 
 const COLUMNS =
   "id, machine_id, path, name, kind, owner_agent_id, archived, git, description, created_at, updated_at";
+
+/** A project is listed unless its machine is an SSH host that was forgotten (`ssh_host.removed_at`). */
+const LISTED = `NOT EXISTS (
+  SELECT 1 FROM machine m LEFT JOIN ssh_host s ON s.machine_id = m.id
+  WHERE m.id = project.machine_id AND m.kind = 'ssh' AND (s.id IS NULL OR s.removed_at IS NOT NULL)
+)`;
 
 /** The most files `files` lists, whatever was asked for. */
 const MAX_FILES = 5000;
@@ -117,6 +128,16 @@ export interface TaskFacts {
 const NO_TASKS: TaskFacts = { total: 0, done: 0, last: null };
 
 /**
+ * A task or a conversation in a project that is not on this machine: refused, in a sentence a
+ * page shows. Agents run on this machine; what an SSH host lends is its folders.
+ */
+export const remoteProject = (): Refusal =>
+  new Refusal(
+    "remote_project",
+    "Tasks and conversations can only be started in projects on this machine. This project is on an SSH host.",
+  );
+
+/**
  * What is kept of what git said. Asked, its word is kept. Not asked (there is no git to run),
  * a repository its markers vouch for is kept as one; nothing is kept of the rest, and it is
  * asked again when the host starts.
@@ -185,10 +206,38 @@ export class Projects {
     return record;
   }
 
+  /**
+   * Every project, the oldest first, but those of an SSH host that was forgotten: they stay
+   * recorded (a task or a conversation of theirs is theirs still) and are not listed, so they
+   * leave every page with the host and come back when it is added again. Found by id or by
+   * its machine and path, one is there as it was.
+   */
   list(): ProjectRecord[] {
     return this.#store
-      .all<Row>(`SELECT ${COLUMNS} FROM project ORDER BY created_at`)
+      .all<Row>(
+        `SELECT ${COLUMNS} FROM project WHERE ${LISTED} ORDER BY created_at`,
+      )
       .map(recordOf);
+  }
+
+  /** Whether the machine a project is on is an SSH host's (`ssh/hosts.ts`), not this one. */
+  #remote(machineId: string): boolean {
+    return (
+      this.#store.get<Row>(
+        "SELECT 1 FROM machine WHERE id = ? AND kind = 'ssh'",
+        machineId,
+      ) !== undefined
+    );
+  }
+
+  /** The home a path is shown by: the machine's, which an SSH host says of itself when it is reached. */
+  #homeOf(record: ProjectRecord): string | null {
+    if (!this.#remote(record.machineId)) return this.#home;
+    const machine = this.#store.get<Row>(
+      "SELECT home FROM machine WHERE id = ?",
+      record.machineId,
+    );
+    return (machine?.home as string | null | undefined) ?? null;
   }
 
   /** The project at a path on a machine, when there is one. */
@@ -340,6 +389,38 @@ export class Projects {
   }
 
   /**
+   * A directory on an SSH host as a project, as "Add project" gives one there: the caller
+   * asked the host whether the directory is in a work tree, and `path` is the root of it when
+   * it is (`ssh/hosts.ts`, `probe`). The links of this machine are no help on another one, so
+   * the project is found again by its path as given (`compareKey`), and a directory in no work
+   * tree is a project too, as it is here.
+   */
+  addRemote(input: {
+    machineId: string;
+    path: string;
+    repository: boolean;
+    name?: string | undefined;
+  }): { record: ProjectRecord; existed: boolean } {
+    const typed = this.byKey(input.machineId, input.path);
+    if (typed !== undefined) return { record: typed, existed: true };
+    const record: ProjectRecord = {
+      id: newId(),
+      machineId: input.machineId,
+      path: input.path,
+      name: input.name?.trim() || basename(input.path),
+      kind: "project",
+      ownerAgentId: null,
+      archived: false,
+      git: input.repository,
+      description: "",
+      createdAt: this.#now(),
+      updatedAt: this.#now(),
+    };
+    this.#insert(record);
+    return { record, existed: false };
+  }
+
+  /**
    * The project at a main checkout's root, when it is a git checkout: a linked worktree of it
    * is that project. A project there that was never asked whether it is one (`git` null: the
    * host's own asking has not reached it yet) is asked now, and keeps the answer.
@@ -375,7 +456,11 @@ export class Projects {
    * rows were written.
    */
   async probeExisting(): Promise<number> {
-    const unasked = this.list().filter((one) => one.git === null);
+    // An SSH host's project was said of by the host when it was added (`addRemote`), and is
+    // never asked of this machine's git.
+    const unasked = this.list().filter(
+      (one) => one.git === null && !this.#remote(one.machineId),
+    );
     const answers = await Promise.all(
       unasked.map(async (one) => ({
         id: one.id,
@@ -489,7 +574,7 @@ export class Projects {
       id: record.id,
       machineId: record.machineId,
       path: record.path,
-      display: displayPath(record.path, this.#home),
+      display: this.#displayOf(record),
       name: record.name,
       kind: record.kind,
       ownerAgentId: record.ownerAgentId,
@@ -502,6 +587,14 @@ export class Projects {
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
     };
+  }
+
+  /** The path as a person reads it: short under the home, itself elsewhere. A host that has not said where its home is shows the path itself. */
+  #displayOf(record: ProjectRecord): string {
+    const home = this.#homeOf(record);
+    return home === null || home === ""
+      ? record.path
+      : displayPath(record.path, home);
   }
 
   /** A project as a client reads it, with what its tasks say of it. */

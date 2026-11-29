@@ -37,7 +37,7 @@ import type { Agents } from "../agents";
 import type { Conversations } from "../conversations/store";
 import type { MachineRecord } from "../machines";
 import type { Wire } from "../pipe/wire-service";
-import type { Projects } from "../projects";
+import { type ProjectRecord, type Projects, remoteProject } from "../projects";
 import type { Runtimes } from "../runtimes";
 import type { Sessions, TaskToolServer } from "../sessions";
 import type { Settings } from "../settings";
@@ -285,6 +285,15 @@ export class Tasks {
     return await this.workspaceIn(project.path);
   }
 
+  /**
+   * Refuse a task for a project that is not on this machine, in a sentence a page shows:
+   * tasks run here, and a project on an SSH host is one to walk and add only.
+   */
+  #onThisMachine(project: ProjectRecord | undefined): void {
+    if (project !== undefined && project.machineId !== this.#deps.primary.id)
+      throw remoteProject();
+  }
+
   /** The same for a project's directory, as a task made from a project's page needs. */
   async workspaceIn(path: string): Promise<TaskWorkspaceMode> {
     let git: boolean | undefined;
@@ -405,6 +414,22 @@ export class Tasks {
             throw new Refusal("unknown_project", `no project is ${named}`, {
               id: named,
             });
+          // A task works on this machine, where its executor's runtime runs (`runner.ts`): the
+          // project it would work in, the one named, the parent's or the conversation's, must be
+          // on it. What an SSH host lends is its folders, and no task runs there.
+          const parentId =
+            parent === undefined
+              ? undefined
+              : this.board.find(parent)?.projectId;
+          const conversationProject =
+            conversationId === undefined
+              ? undefined
+              : this.#deps.conversations.get(conversationId)?.projectId;
+          this.#onThisMachine(
+            this.#deps.projects.get(
+              project?.id ?? parentId ?? conversationProject ?? "",
+            ),
+          );
           const owns =
             project !== undefined &&
             parent === undefined &&
