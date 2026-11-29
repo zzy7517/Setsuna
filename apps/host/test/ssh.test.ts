@@ -2576,40 +2576,51 @@ describe("on the host", () => {
     }
   }, 30_000);
 
-  it("refuses the files of a project on a host, listed or not: they are the host's to read", async () => {
-    const { world, home, lab, test, addProject, close } = await yard({}, usual);
+  it("reads the files of a project on a host there, by its remote program, and reads none of them here when it cannot be asked", async () => {
+    const {
+      world,
+      home,
+      lab,
+      addProject,
+      close,
+      connect,
+      disconnect,
+      standing,
+    } = await yard({ runs: true }, usual);
     try {
       const { host } = await lab();
-      await test(host.id);
       const { project } = await addProject(host.machineId, "~/srv");
-      // The same path on this machine holds files; they are not the project's.
-      mkdirSync(join(home, "srv", "site", "a-file.txt"));
-      await refused(
-        world.call("projects", "files", { projectId: project.id }),
-        "remote_project",
-      );
-      const sentence = await world
-        .call("projects", "files", { projectId: project.id })
-        .then(
-          () => "",
-          (error: WireError) => error.message,
-        );
-      expect(reads(sentence)).toBe(true);
-      // Its own sentence, under the code of a task's: that one speaks of tasks, not of files.
-      expect(sentence).toBe(
-        "The files of a project on an SSH host are the host's to read, not this machine's.",
-      );
-      // Forgotten with its host, it is still a project on a host.
-      await world.call("sshHosts", "remove", { hostId: host.id });
-      await until(
-        () => !world.projects().some((one) => one.id === project.id),
-        "the project to leave the list",
-      );
-      await refused(
-        world.call("projects", "files", { projectId: project.id }),
-        "remote_project",
-      );
-      // A project of this machine's is read.
+      expect(project.path).toBe(join(home, "srv"));
+      // On the host: a file, a folder with one in it, and a directory a project holds without
+      // being it.
+      mkdirSync(join(home, "srv", "site"), { recursive: true });
+      mkdirSync(join(home, "srv", "node_modules", "x"), { recursive: true });
+      writeFileSync(join(home, "srv", "README.md"), "");
+      writeFileSync(join(home, "srv", "site", "a-file.txt"), "");
+      writeFileSync(join(home, "srv", "node_modules", "x", "i.js"), "");
+      const files = (limit?: number) =>
+        world.call<ProjectResults["files"]>("projects", "files", {
+          projectId: project.id,
+          ...(limit === undefined ? {} : { limit }),
+        });
+      // With no program joined, nothing is asked and nothing is read here, whatever the same
+      // path holds on this machine.
+      await refused(files(), "not_connected");
+      await connect(host.id);
+      await standing(host.id, "connected");
+      expect(await files()).toEqual({
+        files: ["README.md", "site/a-file.txt"],
+        truncated: false,
+      });
+      expect(await files(1)).toEqual({
+        files: ["README.md"],
+        truncated: true,
+      });
+      // The connection taken down takes the program with it: the files are the host's still.
+      await disconnect(host.id);
+      await standing(host.id, "disconnected");
+      await refused(files(), "not_connected");
+      // A project of this machine's is read here.
       const dir = join(world.dataDir, "local");
       mkdirSync(join(dir, "src"), { recursive: true });
       writeFileSync(join(dir, "src", "main.ts"), "");

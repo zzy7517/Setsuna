@@ -19,9 +19,12 @@ import {
   MAX_PROJECT_DESCRIPTION,
   type ProjectView,
 } from "@eta/client-contracts";
-import { readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, sep } from "node:path";
+import {
+  nodeProjectFilesFs,
+  walkProjectFiles,
+} from "@setsuna/remote/project-files";
 import {
   compareKey,
   inspect,
@@ -59,36 +62,8 @@ const LISTED = `NOT EXISTS (
   WHERE m.id = project.machine_id AND m.kind = 'ssh' AND (s.id IS NULL OR s.removed_at IS NOT NULL)
 )`;
 
-/** The most files `files` lists, whatever was asked for. */
-const MAX_FILES = 5000;
-/** A walk stops here, in entries looked at, so a huge tree cannot hold the host. */
-const MAX_LOOKED = 40_000;
 /** The most a description may hold: it is told to an agent with every task of the project. */
 const MAX_DESCRIPTION = MAX_PROJECT_DESCRIPTION;
-
-/** Never walked into for a file list: what a project holds without being it. */
-const SKIPPED = new Set([
-  "node_modules",
-  ".git",
-  ".hg",
-  ".svn",
-  "dist",
-  "build",
-  "out",
-  "target",
-  "coverage",
-  ".cache",
-  ".next",
-  ".nuxt",
-  ".turbo",
-  ".nsh",
-  ".eta",
-  ".setsuna",
-  "__pycache__",
-  ".venv",
-  "venv",
-  ".idea",
-]);
 
 function recordOf(row: Row): ProjectRecord {
   return {
@@ -153,17 +128,6 @@ export const agentOtherMachine = (
     "agent_other_machine",
     `${agent.name} runs on another machine than this project does: whoever is to work in a project is to run on the machine it is on.`,
     { agentId: agent.id, machineId },
-  );
-
-/**
- * The files of a project that is not on this machine, refused in a sentence of their own, under
- * the same code: the one of a task speaks of tasks, which says nothing of files. They are on the
- * host, and the same path here would be another computer's, or nothing.
- */
-export const remoteProjectFiles = (): Refusal =>
-  new Refusal(
-    "remote_project",
-    "The files of a project on an SSH host are the host's to read, not this machine's.",
   );
 
 /**
@@ -665,61 +629,14 @@ export class Projects {
   }
 
   /**
-   * The project's files, relative to its directory, shallow ones first. A walk of the directory,
-   * not of what git tracks, so it is the same for a project that keeps no repository; the
-   * directories a project holds without being it are left out.
+   * The project's files, relative to its directory, shallow ones first (`project-files.ts`,
+   * `@setsuna/remote`): the walk a machine's project gets from the remote program.
    */
-  files(
+  async files(
     record: ProjectRecord,
     limit?: number,
-  ): { files: string[]; truncated: boolean } {
-    const max = Math.min(Math.max(limit ?? 2000, 1), MAX_FILES);
-    const files: string[] = [];
-    const separator = sep === "/" ? "/" : "\\";
-    let level: string[] = [""];
-    let looked = 0;
-    let truncated = false;
-    while (level.length > 0 && !truncated) {
-      const found: string[] = [];
-      for (const directory of level) {
-        let entries;
-        try {
-          entries = readdirSync(join(record.path, directory), {
-            withFileTypes: true,
-          });
-        } catch {
-          continue;
-        }
-        for (const entry of entries) {
-          if (SKIPPED.has(entry.name)) continue;
-          found.push(
-            directory === "" ? entry.name : directory + separator + entry.name,
-          );
-        }
-      }
-      found.sort();
-      const deeper: string[] = [];
-      for (const path of found) {
-        if (++looked > MAX_LOOKED) {
-          truncated = true;
-          break;
-        }
-        let directory: boolean;
-        try {
-          directory = statSync(join(record.path, path)).isDirectory();
-        } catch {
-          continue;
-        }
-        if (directory) deeper.push(path);
-        else files.push(path);
-        // One past the cap says there is more without walking the rest.
-        if (files.length > max) {
-          truncated = true;
-          break;
-        }
-      }
-      level = deeper;
-    }
-    return { files: files.slice(0, max), truncated };
+  ): Promise<{ files: string[]; truncated: boolean }> {
+    // The same walk the remote program makes of a machine's project (`@setsuna/remote`).
+    return await walkProjectFiles(nodeProjectFilesFs, record.path, limit);
   }
 }

@@ -30,6 +30,11 @@ import {
 } from "@botiverse/oar";
 import { markerRoot, markedRepository, scanNested } from "@setsuna/reposcan";
 import type { LoginShellCapture } from "../login-env";
+import {
+  nodeProjectFilesFs,
+  type ProjectFilesOp,
+  walkProjectFiles,
+} from "../project-files";
 import { runProgram } from "../run";
 import type { Paths } from "../self";
 import {
@@ -79,7 +84,7 @@ export interface Services {
   env(): NodeJS.ProcessEnv;
   places(
     callId: string,
-    op: MachinePlaceOp,
+    op: MachinePlaceOp | ProjectFilesOp,
     hooks: { emit?: (event: unknown) => void },
   ): Promise<MachinePlaceReply>;
   cancelPlace(callId: string): boolean;
@@ -177,6 +182,22 @@ export async function makeServices(options: ServiceOptions): Promise<Services> {
       const controller = new AbortController();
       running.set(callId, controller);
       try {
+        // A project's files, walked here as the host walks its own (`project-files.ts`): an op of
+        // the host's own over `places.serve`, which `@eta/places` has not.
+        if (op.op === "files") {
+          if (op.limit !== undefined && !Number.isInteger(op.limit))
+            throw badRequest(
+              "files needs a whole number for its limit, or none",
+            );
+          return {
+            ok: true,
+            value: await walkProjectFiles(
+              nodeProjectFilesFs,
+              directory(op.path, "path"),
+              op.limit,
+            ),
+          };
+        }
         return await machine.serve(op, {
           signal: controller.signal,
           ...(hooks.emit === undefined ? {} : { emit: hooks.emit }),

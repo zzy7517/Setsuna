@@ -12,6 +12,13 @@ import type { AgentRuntimeInfo } from "@eta/client-contracts";
 import { AGENT_RUNTIMES } from "@eta/client-contracts";
 import { messageOf } from "./store";
 
+/**
+ * What a runtime is called in a sentence when nothing gives it a name: a runtime of a test's, or one
+ * another machine lists under an id no registry here knows. Not the id itself, which a person
+ * reading a timeline would not know.
+ */
+export const RUNTIME_UNNAMED = "its runtime";
+
 /** The runtime ids a client lifted from eta has a name and a logo for. */
 export const OFFERED: readonly string[] = AGENT_RUNTIMES.filter(
   (id) => id !== "eta",
@@ -75,9 +82,10 @@ export class Runtimes {
     return this.get(id) !== undefined;
   }
 
-  /** What a runtime is called in a sentence ("Claude Code", "Codex"); its id when it has no name. */
+  /** What a runtime is called in a sentence ("Claude Code", "Codex"): by its brand, and a brand that only repeats the id is no name. */
   label(id: string): string {
-    return this.get(id)?.brand?.name ?? id;
+    const name = this.get(id)?.brand?.name;
+    return name === undefined || name === id ? RUNTIME_UNNAMED : name;
   }
 
   /**
@@ -133,37 +141,39 @@ export async function infoOf(
   warn: (message: string) => void,
 ): Promise<AgentRuntimeInfo> {
   const id = runtime.id as AgentRuntimeInfo["id"];
-  // A runtime built without a brand (a test's) is called what it is registered as.
-  const label = runtime.brand?.name ?? id;
+  // What it is called: by its brand, and a runtime built without one (a test's) by what it is
+  // registered as. One of another machine's (a thin one, `ssh/runtimes.ts`) is declared by that
+  // machine's inventory, which asking for its installation brings: read after that.
+  const label = (): string => runtime.brand?.name ?? id;
   let installation;
   try {
     installation = await runtime.installation?.();
   } catch (error) {
     const detail = messageOf(error);
     warn(`runtime ${id}: asking whether it is installed failed: ${detail}`);
-    return { id, label, status: "error", detail, models: [] };
+    return { id, label: label(), status: "error", detail, models: [] };
   }
   if (installation === undefined)
     return {
       id,
-      label,
+      label: label(),
       status: "error",
       detail: "this runtime cannot be looked for",
       models: [],
     };
   if (installation.kind === "not_found")
-    return { id, label, status: "missing", models: [] };
+    return { id, label: label(), status: "missing", models: [] };
   if (installation.kind !== "available")
     return {
       id,
-      label,
+      label: label(),
       status: "error",
       detail: installation.reason,
       models: [],
     };
   const info: AgentRuntimeInfo = {
     id,
-    label,
+    label: label(),
     status: "available",
     ...(installation.via === "executable" && installation.version !== undefined
       ? { version: installation.version }

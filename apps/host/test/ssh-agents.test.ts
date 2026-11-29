@@ -21,7 +21,17 @@ import type {
   SshHostResults,
   TaskResults,
 } from "@eta/client-contracts";
-import { refused, section, until, type World } from "./world";
+import { Runtimes } from "../src/runtimes";
+import {
+  CLAUDE,
+  LOOKS,
+  refused,
+  registryOf,
+  runtimeOf,
+  section,
+  until,
+  type World,
+} from "./world";
 import { reads } from "./sentence";
 import { usual, yard } from "./sshyard";
 import { describe, expect, it } from "vitest";
@@ -484,6 +494,28 @@ describe("agents and tasks on an SSH machine", { timeout: 180_000 }, () => {
         }),
         "unknown_runtime",
       );
+    } finally {
+      await close();
+    }
+  });
+
+  it("names a runtime of the machine's in a sentence as its list does not: by its name when it has one, and never by an id a reader would not know", async () => {
+    const lab = await yard({}, usual);
+    const { world, close } = lab;
+    try {
+      const { host } = await lab.lab();
+      await lab.connect(host.id);
+      await lab.standing(host.id, "connected");
+      // The machine's runtimes, as its program lists them: none asked for yet, as no sentence waits.
+      // (What the page's list says of them is asked of a real machine, `ssh.remote.lab.test.ts`.)
+      const there = world.host.ssh.runtimes(host.machineId);
+      expect(there.label("scripted")).toBe("its runtime");
+      expect(there.label("claude")).toBe("its runtime");
+      // This machine's registry: by a runtime's brand, and the same otherwise.
+      const here = new Runtimes(registryOf(CLAUDE, runtimeOf("codex", LOOKS)));
+      expect(here.label("claude")).toBe("Claude Code");
+      expect(here.label("codex")).toBe("its runtime");
+      expect(here.label("no-such")).toBe("its runtime");
     } finally {
       await close();
     }

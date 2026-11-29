@@ -69,7 +69,7 @@ import {
 } from "@botiverse/oar";
 import type { AgentRuntimeInfo } from "@eta/client-contracts";
 import { ErrorCode } from "@setsuna/remote/protocol";
-import { infoOf } from "../runtimes";
+import { infoOf, RUNTIME_UNNAMED } from "../runtimes";
 import { Refusal } from "../wire";
 import { RemoteProgram, RemoteRefusal } from "./remote";
 
@@ -839,6 +839,12 @@ export class RemoteRuntimes {
     }
     this.#infos = { at: this.#now(), infos };
     return infos;
+  }
+
+  /** What a runtime is called in a sentence: by what its machine declared, when that is a name and not the id repeated. */
+  label(id: string): string {
+    const name = this.get(id)?.brand.name;
+    return name === undefined || name === id ? RUNTIME_UNNAMED : name;
   }
 
   /**

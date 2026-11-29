@@ -88,6 +88,8 @@ export interface DaemonOptions {
   /** The daemon's root, when it is not a scratch directory of its own (a daemon already there). */
   readonly root?: string;
   readonly extraArgs?: readonly string[];
+  /** More for the daemon's environment, as a machine of the lab's has what its login shell set. */
+  readonly env?: NodeJS.ProcessEnv;
 }
 
 /** A daemon on a scratch directory, as the host starts one (and stopped by its process group). */
@@ -148,7 +150,11 @@ export async function startDaemon(
   const child = spawn(process.execPath, args, {
     stdio: ["ignore", "pipe", "pipe"],
     detached: process.platform !== "win32",
-    env: { ...env, SETSUNA_DAEMON_MARKER: "the daemon's environment" },
+    env: {
+      ...env,
+      ...options.env,
+      SETSUNA_DAEMON_MARKER: "the daemon's environment",
+    },
   });
   let output = "";
   child.stdout?.on(

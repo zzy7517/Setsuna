@@ -7,7 +7,8 @@
  * disconnect: all of it here, against the real programs.
  *
  * The lab's coding CLIs are scripted ones (`apps/remote/test/fixtures/`), put on each machine by
- * the test beside the program: no real one is ever run. Skipped unless `SETSUNA_REMOTE_LAB` names
+ * the test beside the program, and on the first machine's PATH as a fake `claude` where the real
+ * installer puts it: no real one is ever run. Skipped unless `SETSUNA_REMOTE_LAB` names
  * the lab's directory, which holds `ssh/remote-lab` (the three aliases, reached by the lab's key)
  * and `node/` (the official Node archive: served to the host from a listener of the test's own, so
  * that its curl is asked as it is of nodejs.org without the network; without it, the host fetches
@@ -155,6 +156,8 @@ async function station(
     node?: boolean;
     /** Whether tasks run: the fourth step's tests need the runner. */
     taskRuns?: boolean;
+    /** Whether the daemon asks the login shell for its environment, as it does when the host starts it. */
+    loginShell?: boolean;
     /** What is sent as the program: the build of this checkout unless a test gives another. */
     bundle?: () => Promise<RemoteBundle>;
   } = {},
@@ -193,7 +196,7 @@ async function station(
       timings: TIMINGS,
       remote: {
         daemonArgs: [
-          "--no-login-shell",
+          ...(options.loginShell === true ? [] : ["--no-login-shell"]),
           "--idle-ms",
           "60000",
           ...(options.daemonArgs ?? []),
@@ -335,6 +338,38 @@ function prepare(direct: (script: string, input?: Buffer) => string): void {
   );
   for (const file of ["scripted-runtime.cjs", "scripted-cli.mjs"])
     direct(`cat > ${FIXTURES}/${file}`, readFileSync(join(here, file)));
+}
+
+/**
+ * Put the lab's fake `claude` on a machine (`apps/remote/test/fixtures/fake-claude.mjs`), where the
+ * native installer puts the real one: a launcher in `~/.local/bin`, on the login shell's PATH,
+ * which runs the fixture with the machine's Node. What a host started on its own finds there, with
+ * no runtime of the tests' given the daemon.
+ */
+function fakeClaude(direct: (script: string, input?: Buffer) => string): void {
+  const fixture = readFileSync(
+    join(
+      import.meta.dirname,
+      "..",
+      "..",
+      "remote",
+      "test",
+      "fixtures",
+      "fake-claude.mjs",
+    ),
+  );
+  direct(
+    "mkdir -p ~/.local/bin ~/.local/share/setsuna-lab && cat > ~/.local/share/setsuna-lab/fake-claude.mjs",
+    Buffer.from(fixture),
+  );
+  // The launcher names the machine's Node where it is, so that it runs whatever PATH it is given.
+  const node = direct("command -v node").trim();
+  direct(
+    "cat > ~/.local/bin/claude && chmod +x ~/.local/bin/claude",
+    Buffer.from(
+      `#!/bin/sh\nexec "${node}" "$HOME/.local/share/setsuna-lab/fake-claude.mjs" "$@"\n`,
+    ),
+  );
 }
 
 describe.skipIf(LAB === undefined)(
@@ -855,6 +890,212 @@ describe.skipIf(LAB === undefined)(
         );
         expect(await s.details(host.id)).toContain(
           "the remote program stopped: no session was alive in it",
+        );
+      } finally {
+        await s.halt();
+      }
+    });
+
+    it("finds a `claude` on the machine's PATH with no runtime of the test's given the daemon, lists it with its models, and runs a conversation and a task on it, as a host started on its own does", async () => {
+      const s = await station("lab", { taskRuns: true, loginShell: true });
+      /** The newest run of a task, as the host keeps it. */
+      const runOf = (taskId: string) =>
+        s.world.host.store.get(
+          "SELECT status, error, session_id, reported FROM task_run WHERE task_id = ? ORDER BY created_at DESC LIMIT 1",
+          taskId,
+        ) as
+          | {
+              status: string;
+              error: string | null;
+              session_id: string | null;
+              reported: number;
+            }
+          | undefined;
+      let host: SshHostView;
+      try {
+        // A clean machine: a daemon of an earlier run ended by its pid file, and the program's root gone.
+        s.direct(
+          `p=$(cut -d" " -f1 ~/.setsuna-remote/run/agent-1.pid 2>/dev/null); if [ -n "$p" ]; then kill "$p" 2>/dev/null; sleep 1; fi; rm -rf ~/.setsuna-remote ~/repo`,
+        );
+        prepare(s.direct);
+        // The lab's fake claude, on the machine as the real one is put there; and what it says of itself.
+        fakeClaude(s.direct);
+        expect(s.direct("~/.local/bin/claude --version")).toBe(
+          "2.1.332 (Claude Code)\n",
+        );
+        // A repository whose knobs make the fake's turns short.
+        s.direct(
+          `mkdir -p ~/repo && cd ~/repo && printf '%s' '{"TICK_MS":100,"COUNT":4}' > .setsuna-script-cli.json && git init --quiet && git add . && git commit --quiet -m First`,
+        );
+        const { hosts } = await s.call<SshHostResults["importConfig"]>(
+          "importConfig",
+          { aliases: ["lab"] },
+        );
+        host = hosts[0]!;
+        const records: Seen[] = [];
+        s.world.host.ssh.watch(host.machineId, (method, params) => {
+          if (method === "session.record")
+            records.push(params as unknown as Seen);
+        });
+        await s.call("connect", { hostId: host.id });
+        await s.standing(host.id, "connected");
+        // The daemon asked the login shell, as one the host starts does: the launcher is on its
+        // PATH. Its runtimes are oar's own: the scripted one was not given it.
+        const hello = await s.world.host.ssh
+          .requireProgram(host.machineId)
+          .request<RemoteHello & { loginShell: { status: string } }>("hello");
+        expect(hello.loginShell.status).toBe("captured");
+        expect(hello.runtimes).toContain("claude");
+        expect(hello.runtimes).not.toContain("scripted");
+        // What the machine has, asked there: the fake by its identity, signed in, with its models.
+        const { runtimes } = await s.world.call<{
+          runtimes: AgentRuntimeInfo[];
+        }>("agents", "runtimes", { machineId: host.machineId });
+        expect(runtimes.map((one) => one.id)).not.toContain("scripted");
+        const claude = runtimes.find((one) => one.id === "claude");
+        expect(claude).toMatchObject({
+          label: "Claude Code",
+          status: "available",
+          version: expect.stringContaining("2.1.332"),
+        });
+        expect(claude?.models).toEqual([
+          {
+            id: "fake-sonnet",
+            name: "fake-sonnet",
+            default: false,
+            efforts: ["low", "medium", "high"],
+          },
+          {
+            id: "fake-opus",
+            name: "fake-opus",
+            default: false,
+            efforts: ["low", "medium", "high"],
+          },
+        ]);
+        // An agent on the machine that runs it, and a project of the machine's.
+        const far = (
+          await s.world.call<AgentResults["create"]>("agents", "create", {
+            name: "Far",
+            runtime: "claude",
+            machineId: host.machineId,
+          })
+        ).agent;
+        expect(far).toMatchObject({
+          runtime: "claude",
+          machineId: host.machineId,
+        });
+        const { project } = await s.world.call<ProjectResults["add"]>(
+          "projects",
+          "add",
+          { machineId: host.machineId, path: "~/repo" },
+        );
+        // The project's files, as the composer's path menu asks for them: read there, by the program.
+        expect(
+          await s.world.call<ProjectResults["files"]>("projects", "files", {
+            projectId: project.id,
+          }),
+        ).toEqual({ files: [".setsuna-script-cli.json"], truncated: false });
+        // A conversation in the project: the reply is the fake's, read from the machine's session.
+        const conversation = await s.world.conversation(project.id, [far.id]);
+        const { replies } = await s.world.send({
+          conversationId: conversation.id,
+          text: "Say something from over there.",
+        });
+        await until(
+          () => s.world.row(conversation.id, replies[0]!.id)?.status === "done",
+          `the reply to be done (it reads ${s.world.row(conversation.id, replies[0]!.id)?.status})`,
+          120_000,
+        );
+        const said = s.world.row(conversation.id, replies[0]!.id)!;
+        expect(said.text).toContain("Say something from piece 4/4");
+        // A task: its brief tells of finish_task, and the fake calls that tool by name over the
+        // bridge to the host's: the run is completed, and the task is in review.
+        const made = await s.world.call<TaskResults["create"]>(
+          "tasks",
+          "create",
+          {
+            projectId: project.id,
+            tasks: [
+              {
+                title: "Done",
+                description: "Call finish_task.",
+                assignee: far.id,
+              },
+            ],
+          },
+        );
+        const task = made.tasks[0]!;
+        await until(
+          () => runOf(task.id)?.status === "completed",
+          `the run to be completed (it reads ${runOf(task.id)?.status}: ${runOf(task.id)?.error ?? ""})`,
+          120_000,
+        );
+        expect(runOf(task.id)).toMatchObject({ error: null, reported: 1 });
+        const sessionId = runOf(task.id)!.session_id!;
+        await s.world.follow(`sessions.${sessionId}`);
+        // The call as the machine told of it: by the id it knows the session by.
+        const nativeId = s.world.host.store.value<string>(
+          "SELECT native_id FROM session WHERE id = ?",
+          sessionId,
+        )!;
+        await until(
+          () =>
+            eventsOf(records, nativeId).some(
+              (event) => event.kind === "tool_call_ended",
+            ),
+          "the call's end to be read",
+          30_000,
+        );
+        // By name, as the brief told of it; and answered by the host's own tool.
+        expect(
+          eventsOf(records, nativeId).filter((event) =>
+            event.kind.startsWith("tool_call"),
+          ),
+        ).toEqual([
+          expect.objectContaining({
+            kind: "tool_call_started",
+            callId: "toolu_1",
+            tool: "mcp__setsuna__finish_task",
+          }),
+          {
+            kind: "tool_call_ended",
+            callId: "toolu_1",
+            content: [
+              {
+                type: "text",
+                text: "Task #1 is now [in_review] and your summary is posted.",
+              },
+            ],
+            result: "ok",
+          },
+        ]);
+        await until(
+          () =>
+            s.world.host.store.value<string>(
+              "SELECT status FROM task WHERE id = ?",
+              task.id,
+            ) === "in_review",
+          "the task to be in review",
+        );
+        // The machine's sessions ended from its page, both, as the real one's idle ones are: the
+        // program, with nothing alive in it, goes as the connection is taken down.
+        const { sessions } = await s.world.call<SshHostResults["sessions"]>(
+          "sshHosts",
+          "sessions",
+          { hostId: host.id },
+        );
+        expect(sessions).toHaveLength(2);
+        expect(sessions.every((one) => one.live)).toBe(true);
+        for (const one of sessions)
+          await s.world.call("sshHosts", "stopSession", {
+            hostId: host.id,
+            sessionId: one.sessionId,
+          });
+        await s.call("disconnect", { hostId: host.id });
+        await until(
+          () => !s.daemonThere(),
+          "the daemon to stop on the machine",
+          30_000,
         );
       } finally {
         await s.halt();

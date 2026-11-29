@@ -7,7 +7,8 @@
   "license": "Apache-2.0",
   "exports": {
     ".": "./src/index.ts",
-    "./protocol": "./src/protocol.ts"
+    "./protocol": "./src/protocol.ts",
+    "./project-files": "./src/project-files.ts"
   },
   "scripts": {
     "build": "node ../../scripts/remote.mjs build",

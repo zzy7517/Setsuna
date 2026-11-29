@@ -1,7 +1,9 @@
 /*
  * The daemon (`daemon/daemon.ts`), run from the built bundle on a scratch directory with the
  * scripted runtime: what it says of itself; one daemon to a socket; the places, repositories
- * and git of its machine answered as the host's own machine answers them; a task's worktree;
+ * and git of its machine answered as the host's own machine answers them, a directory's files
+ * walked as the host walks its own; the lab's fake `claude` run through oar's own Claude runtime,
+ * as a host started on its own runs it; a task's worktree;
  * a session that outlives the connection it was opened on, attached to again where the host
  * left off; the same control asked twice; what a host is sent before it acknowledges; the
  * CLI's MCP server bridged to the host over two connections; and the ways the daemon ends.
@@ -19,6 +21,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -484,6 +487,61 @@ describe("the daemon", { timeout: 90_000 }, () => {
       ok: false,
       failure: { code: expect.stringMatching(/^(exists|other)$/) },
     });
+    client.end();
+  });
+
+  it("walks a directory's files for the host as the host walks its own: shallow ones first, what a project holds without being it left out, a link to a folder followed, and one past the cap saying so", async () => {
+    const one = await daemon();
+    const client = await Client.open(one.paths.socket);
+    const dir = join(one.dir, "files");
+    mkdirSync(join(dir, "src", "deep"), { recursive: true });
+    mkdirSync(join(dir, "node_modules", "x"), { recursive: true });
+    for (const path of [
+      "README.md",
+      "src/main.ts",
+      "src/deep/a.ts",
+      "node_modules/x/i.js",
+    ])
+      writeFileSync(join(dir, path), "");
+    symlinkSync(join(dir, "src"), join(dir, "link"));
+    const walk = (path: string, limit?: number) =>
+      client.ask<{
+        ok: boolean;
+        value?: { files: string[]; truncated: boolean };
+      }>("places.serve", {
+        callId: "files-1",
+        op: { op: "files", path, ...(limit === undefined ? {} : { limit }) },
+      });
+    expect((await walk(dir)).value).toEqual({
+      files: [
+        "README.md",
+        "link/main.ts",
+        "src/main.ts",
+        "link/deep/a.ts",
+        "src/deep/a.ts",
+      ],
+      truncated: false,
+    });
+    // One past the cap says there is more, without walking the rest.
+    expect((await walk(dir, 2)).value).toEqual({
+      files: ["README.md", "link/main.ts"],
+      truncated: true,
+    });
+    // What cannot be read is as if empty; a path that is not absolute is not the host's to ask.
+    expect((await walk(join(dir, "nowhere"))).value).toEqual({
+      files: [],
+      truncated: false,
+    });
+    await client.refuse(
+      "places.serve",
+      { callId: "files-2", op: { op: "files", path: "relative/to/nowhere" } },
+      ErrorCode.bad_request,
+    );
+    await client.refuse(
+      "places.serve",
+      { callId: "files-3", op: { op: "files", path: dir, limit: 1.5 } },
+      ErrorCode.bad_request,
+    );
     client.end();
   });
 
@@ -1155,6 +1213,177 @@ describe("the daemon", { timeout: 90_000 }, () => {
     slow.stop();
     quick.stop();
     back.end();
+  });
+
+  it("runs the lab's fake `claude` as the adapter runs the real one: found by its identity, asked for its models, and a turn's call to finish_task carried over the bridge by name", async () => {
+    // A launcher of the fixture (`fixtures/fake-claude.mjs`), as a machine of the lab's
+    // `~/.local/bin/claude` is: the machine's Node, the file, and what it was asked. The daemon
+    // is told of it where the adapter looks first, and is given no scripted runtime: the
+    // runtime is oar's own Claude one, and the CLI it runs is the fake.
+    const dir = mkdtempSync(join(tmpdir(), "setsuna-fake-claude-"));
+    dirs.push(dir);
+    const bin = join(dir, "claude");
+    writeFileSync(
+      bin,
+      `#!/bin/sh\nexec "${process.execPath}" "${join(app, "test", "fixtures", "fake-claude.mjs")}" "$@"\n`,
+      { mode: 0o755 },
+    );
+    // The knobs, as a repository of the lab's has them: in the directory it works in.
+    writeFileSync(
+      join(dir, ".setsuna-script-cli.json"),
+      `{"TICK_MS":50,"COUNT":3}`,
+    );
+    const one = await daemon({
+      scripted: false,
+      env: { OAR_CLAUDE_BIN: bin },
+    });
+    const host = await Client.open(one.paths.socket);
+    // What the host asks of a machine before an agent is made on a runtime there: its identity,
+    // its models and its account, each from a process of the fake's own.
+    const inventory = await host.ask<{
+      id: string;
+      installation: Record<string, unknown>;
+    }>("runtime.inventory", { runtimeId: "claude" });
+    expect(inventory.id).toBe("claude");
+    expect(inventory.installation).toMatchObject({
+      kind: "available",
+      via: "executable",
+      command: bin,
+      version: "2.1.332 (Claude Code)",
+    });
+    const installation = inventory.installation;
+    expect(
+      await host.ask("runtime.models", { runtimeId: "claude", installation }),
+    ).toEqual({
+      kind: "ok",
+      models: [
+        {
+          id: "fake-sonnet",
+          displayName: "fake-sonnet",
+          effortLevels: ["low", "medium", "high"],
+        },
+        {
+          id: "fake-opus",
+          displayName: "fake-opus",
+          effortLevels: ["low", "medium", "high"],
+        },
+      ],
+    });
+    expect(
+      await host.ask("runtime.authStatus", {
+        runtimeId: "claude",
+        installation,
+      }),
+    ).toMatchObject({
+      kind: "logged_in",
+      account: { credential: "account", email: "lab@example.invalid" },
+    });
+    const started = await host.ask<{ sessionId: string }>(
+      "session.start",
+      {
+        hostId: "task-claude",
+        runtimeId: "claude",
+        installation,
+        options: { cwd: dir },
+        mcp: [{ name: "setsuna", bridgeId: "bridge-1" }],
+      },
+      60_000,
+    );
+    const sessionId = started.sessionId;
+    const answered = answerMcp(host, "bridge-1");
+    const events = () => eventsOf(host, sessionId);
+    // A task's brief, which tells of finish_task: the pieces of the knobs' count, the tool called
+    // by name with a summary, what the host answered said after it, and the turn completed.
+    await host.ask("session.control", {
+      sessionId,
+      op: "prompt",
+      args: { input: "call finish_task when the work is done" },
+    });
+    await until(
+      () => events().some((event) => event.kind === "turn_ended"),
+      "the first turn to end",
+      60_000,
+    );
+    expect(
+      events()
+        .filter((event) => event.kind === "text_delta")
+        .map((event) => event.text),
+    ).toEqual([
+      "call finish_task when piece 1/3 ",
+      "call finish_task when piece 2/3 ",
+      "call finish_task when piece 3/3 ",
+      "The tool said: finished",
+    ]);
+    expect(
+      events().filter((event) => event.kind.startsWith("tool_call")),
+    ).toEqual([
+      {
+        kind: "tool_call_started",
+        callId: "toolu_1",
+        tool: "mcp__setsuna__finish_task",
+        input: JSON.stringify({
+          summary:
+            "Done, from the scripted claude: call finish_task when the work is done",
+        }),
+      },
+      {
+        kind: "tool_call_ended",
+        callId: "toolu_1",
+        content: [{ type: "text", text: "finished" }],
+        result: "ok",
+      },
+    ]);
+    expect(answered.calls).toEqual([
+      {
+        name: "finish_task",
+        arguments: {
+          summary:
+            "Done, from the scripted claude: call finish_task when the work is done",
+        },
+      },
+    ]);
+    expect(events().find((event) => event.kind === "turn_ended")).toMatchObject(
+      {
+        outcome: { kind: "completed" },
+      },
+    );
+    // A turn of a conversation, with no brief and the knobs saying no call: pieces, and none.
+    await host.ask("session.control", {
+      sessionId,
+      op: "prompt",
+      args: { input: "Say something from over there." },
+    });
+    await until(
+      () => events().filter((event) => event.kind === "turn_ended").length >= 2,
+      "the second turn to end",
+      60_000,
+    );
+    expect(
+      events()
+        .filter((event) => event.kind === "text_delta")
+        .map((event) => event.text)
+        .slice(4),
+    ).toEqual([
+      "Say something from piece 1/3 ",
+      "Say something from piece 2/3 ",
+      "Say something from piece 3/3 ",
+    ]);
+    expect(
+      events().filter((event) => event.kind.startsWith("tool_call")),
+    ).toHaveLength(2);
+    // The session's end takes the server with it: the host is told the bridge closed.
+    await host.ask("session.control", { sessionId, op: "dispose" });
+    await until(
+      () =>
+        host.notes.some(
+          (note) =>
+            note.method === "mcp.close" && note.params.bridgeId === "bridge-1",
+        ),
+      "the bridge's close",
+      20_000,
+    );
+    answered.stop();
+    host.end();
   });
 
   it("exits when nothing is left for it, but not while a session is live with nobody connected", async () => {
