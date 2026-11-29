@@ -33,6 +33,8 @@ export function RuntimeHints(props: {
   chosen: AgentRuntimeInfo | undefined;
   probing: boolean;
   error: string | undefined;
+  /** The machine has said, and nothing it has can run an agent (as this page can draw one). */
+  noneToRun?: boolean;
   onRetry: () => void;
   onRuntimes?: (() => void) | undefined;
 }) {
@@ -54,10 +56,19 @@ export function RuntimeHints(props: {
   const words = () =>
     props.chosen?.status === "error" ? props.chosen.detail : undefined;
   const shown = () =>
-    props.runtimes === null || !!signIn() || !!reason() || !!props.error;
+    props.runtimes === null ||
+    !!props.noneToRun ||
+    !!signIn() ||
+    !!reason() ||
+    !!props.error;
   return (
     <If when={shown()}>
       <View style={{ alignSelf: "stretch", gap: space[4] }}>
+        <If when={props.noneToRun && props.runtimes !== null}>
+          <Label variant="small" tone="mutedInk">
+            {uiText("runtimeNoneUsable")}
+          </Label>
+        </If>
         <If when={signIn()}>
           {(command) => (
             <View style={{ gap: space[2] }}>

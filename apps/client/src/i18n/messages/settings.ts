@@ -284,6 +284,10 @@ export const settingsMessages = {
     "Can't ask this machine which runtimes it has right now.",
     "现在问不到这台机器有哪些运行方式。",
   ],
+  runtimeNoneUsable: [
+    "Nothing that can run an agent is installed on this machine. Install one in a terminal there, then retry.",
+    "这台机器上还没有安装能跑智能体的运行方式。在那台机器的终端里装一个，再点重试。",
+  ],
   runtimeSignInHint: [
     "{{runtime}} isn't signed in: run {{command}} in a terminal on its machine, then retry.",
     "{{runtime}} 还没登录：在那台机器的终端运行 {{command}} 登录，再点重试。",

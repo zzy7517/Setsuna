@@ -10,6 +10,7 @@ import type {
 import {
   AGENT_RUNTIMES,
   agentThinking,
+  isAgentRuntime,
   isExternalRuntime,
   keptLevel,
 } from "@eta/client-contracts";
@@ -139,14 +140,24 @@ export function createAgentForm(props: AgentEditorProps) {
     runtime() === "eta" ||
     Boolean(machineId()) ||
     machines().length > 1;
-  /** Why a runtime cannot run here, or undefined when it can (or is not known yet). */
-  const runtimeReasonOf = (id: AgentRuntime) => {
-    const info = installed()?.find((item) => item.id === id);
-    return info ? runtimeReason(info) : undefined;
+  /**
+   * Why a runtime cannot run here, or undefined when it can (or the machine has not said yet).
+   * What a machine that has answered leaves out, it has not: an SSH machine says only what is
+   * there, where this computer lists every runtime it knows, installed or not.
+   */
+  const runtimeReasonOf = (id: string) => {
+    // eta's own is not the machine's to have: whether it runs is said by `builtIn`.
+    if (id === "eta") return undefined;
+    const list = installed();
+    if (list === undefined || list === null) return undefined;
+    const info = list.find((item) => item.id === id);
+    return info ? runtimeReason(info) : "missing";
   };
   /**
    * Every runtime to offer, the ones that can run here first and the rest after them: a runtime
    * that cannot run stays in the list (the agent's own one is still readable there) but last.
+   * What the machine has by an id this page cannot draw (an SSH machine's own names) is left
+   * out, as the contract says; the agent's own runtime stays whatever its id.
    */
   const runtimeList = () => {
     // eta's own runs on the host's model services: a host with none does not offer it.
@@ -154,7 +165,9 @@ export function createAgentForm(props: AgentEditorProps) {
       ...new Set<AgentRuntime>(
         [
           ...AGENT_RUNTIMES,
-          ...(installed()?.map((item) => item.id) ?? []),
+          ...(installed()
+            ?.filter((item) => isAgentRuntime(item.id))
+            .map((item) => item.id) ?? []),
           runtime(),
         ].filter((id) => id !== "eta" || builtIn()),
       ),
@@ -163,6 +176,15 @@ export function createAgentForm(props: AgentEditorProps) {
       ...all.filter((id) => !runtimeReasonOf(id)),
       ...all.filter((id) => runtimeReasonOf(id)),
     ];
+  };
+  /** The machine has said, and nothing it has can run an agent, as this page can draw one. */
+  const nothingToRunOn = () => {
+    const list = installed();
+    return (
+      list !== undefined &&
+      list !== null &&
+      !list.some((item) => isAgentRuntime(item.id) && !runtimeReason(item))
+    );
   };
   const external = () => installed()?.find((item) => item.id === runtime());
   const runtimeLabel = (id: AgentRuntime) =>
@@ -369,6 +391,8 @@ export function createAgentForm(props: AgentEditorProps) {
     showRunsOn,
     runtimeList,
     runtimeLabel,
+    runtimeReasonOf,
+    nothingToRunOn,
     external,
     installed,
     probing,
