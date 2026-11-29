@@ -17,6 +17,23 @@
 import type { CredentialProblem, FailureClass } from "@botiverse/oar";
 import type { RunEnd } from "./fold";
 
+/**
+ * The machine an agent runs on, as a sentence names it when it is not this one (an SSH host's):
+ * what the host's list calls it, or "that machine". Null for this machine.
+ */
+export type Elsewhere = string | null;
+
+/** What names a machine in a sentence: a word, then letters, digits, spaces and the marks of a name; no run of three digits, which reads as a status. */
+const READS_AS_A_NAME = /^(?!.*\d{3})[\p{L}][\p{L}\d .'_-]*$/u;
+
+/**
+ * An SSH host as a failed run's sentence names it: what the host's list calls it, when that reads
+ * in a sentence (a page shows one only when it does, `test/sentence.ts`), and else "that machine".
+ */
+export function machineInSentence(label: string): Exclude<Elsewhere, null> {
+  return READS_AS_A_NAME.test(label) ? label : "that machine";
+}
+
 /** What a failed run is said as, and what it said itself. */
 export interface Explained {
   /** For the timeline: one sentence for a person. */
@@ -29,12 +46,18 @@ export interface Explained {
 const SAID: Readonly<
   Record<
     FailureClass,
-    (runtime: string, credential: CredentialProblem | undefined) => string
+    (
+      runtime: string,
+      credential: CredentialProblem | undefined,
+      elsewhere: Elsewhere,
+    ) => string
   >
 > = {
-  auth: (runtime, credential) =>
+  auth: (runtime, credential, elsewhere) =>
     credential === "missing"
-      ? `${runtime} has no sign-in on this machine. Sign in to it (or set its key) in a terminal, then retry.`
+      ? elsewhere === null
+        ? `${runtime} has no sign-in on this machine. Sign in to it (or set its key) in a terminal, then retry.`
+        : `${runtime} has no sign-in on ${elsewhere}. Sign in to it in a terminal on that machine (or set its key there), then retry.`
       : credential === "rejected"
         ? `The model service refused ${runtime}'s sign-in or key. Check it, then retry.`
         : `${runtime} could not sign in to its model service. Check its sign-in or key, then retry.`,
@@ -69,9 +92,10 @@ const SAID: Readonly<
 export function explain(
   end: Extract<RunEnd, { status: "failed" }>,
   runtime: string,
+  elsewhere: Elsewhere = null,
 ): Explained {
   return {
-    text: SAID[end.failure ?? "unknown"](runtime, end.credential),
+    text: SAID[end.failure ?? "unknown"](runtime, end.credential, elsewhere),
     detail: end.error,
   };
 }

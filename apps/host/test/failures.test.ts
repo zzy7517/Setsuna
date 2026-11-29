@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { until } from "./client";
 import { reads } from "./sentence";
-import { explain } from "../src/sessions/failure";
+import { explain, machineInSentence } from "../src/sessions/failure";
 import {
   CLAUDE,
   World,
@@ -309,6 +309,25 @@ describe("why a run failed, as the timeline reads it", () => {
         "Codex",
       ).text,
     ).toMatch(/^Codex has no sign-in/);
+    // On an SSH host the sentence names the machine, and says where to sign in; a name that
+    // would not read in a sentence is "that machine".
+    const elsewhere = explain(
+      {
+        status: "failed",
+        error: "auth: x",
+        failure: "auth",
+        credential: "missing" as CredentialProblem,
+      },
+      "Codex",
+      "Lab",
+    ).text;
+    expect(elsewhere).toBe(
+      "Codex has no sign-in on Lab. Sign in to it in a terminal on that machine (or set its key there), then retry.",
+    );
+    expect(reads(elsewhere)).toBe(true);
+    expect(machineInSentence("Lab")).toBe("Lab");
+    expect(machineInSentence("lab@dev-400")).toBe("that machine");
+    expect(machineInSentence("")).toBe("that machine");
   });
 });
 
