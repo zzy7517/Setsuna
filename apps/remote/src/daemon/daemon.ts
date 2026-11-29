@@ -1242,6 +1242,14 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
             // Which of the optional members it has, as the start said: a host that takes the
             // session up again (after its own restart) derives its face from this.
             members: membersOf(entry),
+            // The host's tools the session was opened with, by bridge: a host that takes the
+            // session up again serves them from its new self, or the CLI's calls go unanswered.
+            bridges: [...bridges.values()]
+              .filter((bridge) => bridge.hostId === entry.hostId)
+              .map((bridge) => ({
+                bridgeId: bridge.bridgeId,
+                name: bridge.name,
+              })),
           },
           sessionId,
           toSeq,
