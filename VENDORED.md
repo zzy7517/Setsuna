@@ -10,6 +10,14 @@ Not vendored: a dependency (`@botiverse/oar`, pinned to `0.136.0`, the version e
 agent runs through it — it starts the coding CLI (Claude Code, Codex, Pi, …), feeds it the
 conversation and reports what it did as events. Setsuna's host has no agent loop of its own.
 
+**Bundled into the remote program** (`apps/remote`, built by `scripts/remote.mjs`): the daemon
+and its dependencies, oar among them, are built into one minified CommonJS file by esbuild, and
+so are `@eta/places`, `@setsuna/reposcan` and the parts of `@eta/client-contracts` it reads.
+The file carries, in itself, the licence text of every package in it — oar's and
+`@agentclientprotocol/sdk`'s whole (both Apache-2.0), and the rest MIT, ISC, BSD-2-Clause and
+BlueOak-1.0 — and `node setsuna-remote.cjs licenses` prints them. Pi's SDK is left out of the build: its `pi` runtime is
+reported as not available rather than failing a session later.
+
 ## nsh — longbridge/nsh, Apache-2.0
 
 Not vendored either: the client is an nsh application, built with the nsh CLI (`0.7.1`, the
@@ -559,9 +567,9 @@ and is only told where to look (`knownhosts.ts`: `UserKnownHostsFile` with the h
 under the data directory first and the user's after it, `StrictHostKeyChecking=accept-new`, so
 that a key seen the first time is written to the host's file and never to the user's, a key the
 user's file has is honoured, a key that changed is refused whichever file has the old one, and
-the user's own `StrictHostKeyChecking yes` or `no` is kept); and what orca puts on the
-computer it connects to, a server of its own, is not here: a host is reached with `ssh` alone, and
-nothing runs on it. And these rules, each with a test:
+the user's own `StrictHostKeyChecking yes` or `no` is kept). What orca puts on the computer it
+connects to, a server of its own, is Setsuna's own here (`apps/remote`, below); a machine that
+cannot run it is still reached with `ssh` alone. And these rules, each with a test:
 
 - an identity file that a change sends as the record has it is not looked for again (a form sends
   every field each time it is saved, and a config shared among computers names keys this one may
@@ -601,6 +609,51 @@ nothing runs on it. And these rules, each with a test:
   dealings, the oldest first, and no word of the user's is in it; for a key that changed it holds
   the `ssh-keygen -R` command for each file OpenSSH named, which a page does not show in a
   sentence.
+
+### The remote program (`apps/remote`), after orca's server
+
+**The framing** (`src/protocol.ts`) is orca's first-generation relay's
+(`src/main/ssh/protocol/remote-frame-protocol.ts`, MIT): a 13-byte header — `type`, the sender's
+count of frames, its count of session records acknowledged, the length — then one JSON-RPC 2.0
+message. orca's relay is no longer built and its desktop side is Electron-bound; the format is a
+few lines, written out here, with `ack` made the backpressure of the protocol.
+
+**Ported, function for function** (`src/login-env.ts`): orca's capture of the login shell's
+environment, the only way a CLI put on PATH by a version manager is found — a shell is logged in
+once, with a marker in its environment, and what it set beyond the marker is kept, PATH read
+clean; a shell that does not answer in time is left with what it had, and its whole process group
+is ended. (`apps/host/src/ssh/deploy.ts` asks a login shell for Node the same way.)
+
+**Rules, rewritten:**
+
+- one daemon for one Unix user and one major version of the protocol, everything under the
+  user's own home (`~/.setsuna-remote`: the builds by content hash, the Node brought, the socket
+  and pid file, the worktrees, the logs), as orca keeps its own — nothing is installed for the
+  machine as a whole; the socket is `0600`, its directory `0700`;
+- a daemon already listening is left to it; a pid file naming a living process is refused; on the
+  way out only its own socket and pid file are taken away, after comparing what the file says;
+- it exits when no session is alive and no host is connected for a quarter of an hour (orca's
+  rule); a session running with nobody connected is not idle — a dropped connection is not a stop;
+- a session is owned by the daemon, not by the connection it was opened on: each connection is
+  one relay over stdio (`src/relay.ts`), owning nothing, and a host that comes back attaches to
+  the session from the last record it took (`session.attach`), with what the daemon kept in a
+  ring of 32 MiB by bytes replayed first; when the ring has let go of what is asked for, the
+  attach is refused as a gap and the session is not touched;
+- the daemon sends a host no more records than it has acknowledged, and reads every frame's
+  `ack` before it acts on the frame; the reply to a control is written after the records the
+  control produced; a control asked twice under one operation id is answered once;
+- a task's worktree (`src/worktree.ts`) is made by the rules the host applies at home
+  (`tasks/workspace.ts`, after orca): branch `setsuna/task-<N>`, under the program's root, found
+  again by its path on a rerun, removed only when clean;
+- the places of the machine are answered by `@eta/places` and the repositories by
+  `@setsuna/reposcan`, the same code the host answers with here; git runs in a child process
+  there, with no variable of the host's environment that names another repository and nothing
+  that could prompt;
+- the CLI's MCP server for the host's tools (`src/mcp-shim.ts`) is a pipe with a name in it: it
+  knows no tool and holds no secret, and outlives the host's connection on purpose, a call left
+  hanging answered with an error at once;
+- how agents may act there is one constant (`src/daemon/permissions.ts`), oar's default as on
+  this machine.
 
 ## multica — multica-ai/multica, design only
 
