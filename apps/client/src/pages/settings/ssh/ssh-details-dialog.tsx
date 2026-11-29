@@ -44,6 +44,13 @@ function Fact(props: { label: string; value: string | undefined }) {
   );
 }
 
+/**
+ * The program's build as a fact says it: a digest is named by its first characters, as the
+ * host's log names it; anything else (a version) as it is.
+ */
+const shortDigest = (value: string | undefined): string | undefined =>
+  value && /^[0-9a-f]{40,}$/.test(value) ? value.slice(0, 7) : value;
+
 /** When a session started: the time alone for today, the day before it for any other. */
 function startedAt(at: number) {
   const date = new Date(at);
@@ -262,7 +269,10 @@ export function SshDetailsDialog(props: {
             label={uiText("sshDetailsHome")}
             value={info().home ?? undefined}
           />
-          <Fact label={uiText("sshDetailsVersion")} value={remote()?.version} />
+          <Fact
+            label={uiText("sshDetailsVersion")}
+            value={shortDigest(remote()?.version)}
+          />
           <Fact
             label={uiText("sshDetailsNode")}
             value={remote()?.nodeVersion}
