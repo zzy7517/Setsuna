@@ -206,17 +206,22 @@ function lastLines(text: string): string {
   return said === "" ? "" : `: ${said}`;
 }
 
-/** What is kept of a connection when the host stops (`0007-ssh-connections.sql`). */
+/**
+ * What is kept of a connection when the host stops (`0007-ssh-connections.sql`,
+ * `0008-remote-agents.sql`): `kept` is the one thing read back of a connection that was up, since
+ * the rest is gone with the process that held it.
+ */
 interface Saved {
   status: SshConnectionStatus;
   failure: SshFailure | null;
   attempts: number;
   at: number;
   remote: SshRemoteInfo | null;
+  kept: boolean;
 }
 
 const COLUMNS =
-  "status, failure_kind, failure_text, failure_next, attempts, at, remote_version, remote_node_version, remote_platform, remote_arch, remote_libc";
+  "status, failure_kind, failure_text, failure_next, attempts, at, remote_version, remote_node_version, remote_platform, remote_arch, remote_libc, kept";
 
 function savedOf(row: Row): Saved {
   const failure =
@@ -243,6 +248,7 @@ function savedOf(row: Row): Saved {
     attempts: Number(row.attempts),
     at: Number(row.at),
     remote,
+    kept: Number(row.kept ?? 0) === 1,
   };
 }
 
@@ -261,6 +267,11 @@ export class Link {
   deployed: Deployed | null = null;
   /** The user asked for it up: it is kept up, and made again when it goes. */
   #want = false;
+  /**
+   * The user asked for it up, and did not take it down: kept through a stop of the host, which
+   * brings it up again when it starts (`Links`).
+   */
+  #kept = false;
   /** Which bringing-up is under way: one stopped is left alone by all it started. */
   #generation = 0;
   /** Where in the ladder the next wait is; from the start again once a connection held. */
@@ -290,6 +301,7 @@ export class Link {
     this.attempts = saved.attempts;
     this.at = saved.at;
     this.remote = saved.remote;
+    this.#kept = saved.kept;
   }
 
   /** The record as it is now (it may have been changed since the link was made). */
@@ -368,10 +380,11 @@ export class Link {
     return { program: { status: "failed", failure: { ...failure } } };
   }
 
-  /** Bring it up and keep it up. One asked for already is left as it is. */
+  /** Bring it up and keep it up, through the host's own stops. One asked for already is left as it is. */
   connect(): void {
     if (this.#want) return;
     this.#want = true;
+    this.#kept = true;
     this.#generation += 1;
     this.attempts = 0;
     this.#delay = 0;
@@ -380,9 +393,10 @@ export class Link {
     this.#begin("connecting");
   }
 
-  /** Take it down and stop keeping it up. */
+  /** Take it down and stop keeping it up, through the host's stops too. */
   async disconnect(): Promise<void> {
     this.#want = false;
+    this.#kept = false;
     const generation = this.#generation + 1;
     this.#generation = generation;
     this.#clear();
@@ -799,8 +813,8 @@ export class Link {
   #save(): void {
     const { failure, remote } = this;
     this.deps.store.run(
-      `INSERT INTO ssh_connection (host_id, status, stage, failure_kind, failure_text, failure_next, attempts, at, remote_version, remote_node_version, remote_platform, remote_arch, remote_libc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT (host_id) DO UPDATE SET status = excluded.status, stage = excluded.stage, failure_kind = excluded.failure_kind, failure_text = excluded.failure_text, failure_next = excluded.failure_next, attempts = excluded.attempts, at = excluded.at, remote_version = excluded.remote_version, remote_node_version = excluded.remote_node_version, remote_platform = excluded.remote_platform, remote_arch = excluded.remote_arch, remote_libc = excluded.remote_libc`,
+      `INSERT INTO ssh_connection (host_id, status, stage, failure_kind, failure_text, failure_next, attempts, at, remote_version, remote_node_version, remote_platform, remote_arch, remote_libc, kept) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (host_id) DO UPDATE SET status = excluded.status, stage = excluded.stage, failure_kind = excluded.failure_kind, failure_text = excluded.failure_text, failure_next = excluded.failure_next, attempts = excluded.attempts, at = excluded.at, remote_version = excluded.remote_version, remote_node_version = excluded.remote_node_version, remote_platform = excluded.remote_platform, remote_arch = excluded.remote_arch, remote_libc = excluded.remote_libc, kept = excluded.kept`,
       this.#record.id,
       this.status,
       this.stage,
@@ -814,6 +828,7 @@ export class Link {
       remote === null ? null : remote.platform,
       remote === null ? null : remote.arch,
       remote === null ? null : remote.libc,
+      this.#kept ? 1 : 0,
     );
   }
 
@@ -864,9 +879,20 @@ function silentChannel(): Channel {
 /** The links of the hosts: one for each that was connected or asked of. */
 export class Links {
   readonly #links = new Map<string, Link>();
+  /**
+   * The hosts the host that stopped was asked to keep up, and still had: brought up again by
+   * `resume`, before anything is asked of them, so that what runs on their machines is read on.
+   */
+  readonly keptAtStart: readonly string[];
   constructor(readonly deps: LinkDeps) {
     // A connection a host that stopped had is gone with its process; how the last asking of it
-    // ended is kept, for a page opened since.
+    // ended is kept, for a page opened since. What was up is remembered only as a name, to be
+    // made again.
+    this.keptAtStart = deps.store
+      .all<Row>(
+        "SELECT host_id FROM ssh_connection WHERE kept = 1 AND status NOT IN ('auth-failed', 'reconnection-failed', 'error')",
+      )
+      .map((row) => String(row.host_id));
     deps.store.run(
       "DELETE FROM ssh_connection WHERE status NOT IN ('auth-failed', 'reconnection-failed', 'error')",
     );

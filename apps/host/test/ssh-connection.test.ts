@@ -877,7 +877,8 @@ describe("keeping the connection", () => {
       await world.halt();
       await until(() => !ssh.masterUp(socket), "the master to be gone");
       expect(existsSync(socket)).toBe(false);
-      // Started again: how the one asking ended is as it was, and the other is nothing kept.
+      // Started again: how the one asking ended is as it was, and the other, which the user asked
+      // to keep up, is brought up again by the host itself (the fourth step).
       next = await yarded.again();
       const standingOf = (hostId: string) =>
         next!.sshHosts().find((one) => one.id === hostId)?.connection;
@@ -887,8 +888,11 @@ describe("keeping the connection", () => {
         attempts: 1,
         failure: DECLINED,
       });
+      await until(
+        () => standingOf(host.id)?.status === "connected",
+        "the kept connection to be connected again",
+      );
       expect(standingOf(host.id)).toMatchObject({
-        status: "disconnected",
         failure: null,
         attempts: 0,
       });
@@ -898,9 +902,9 @@ describe("keeping the connection", () => {
           hostId: denied.id,
         }),
       ).toMatchObject({ log: "" });
-      // Nothing is tried on its own.
+      // The kept one alone is tried on its own; the one that ended for good is not.
       await sleep(200);
-      expect(ssh.masters()).toHaveLength(2);
+      expect(ssh.masters()).toHaveLength(3);
       // The user's asking starts it over, on this run.
       await next.call("sshHosts", "connect", { hostId: denied.id });
       await until(
@@ -911,7 +915,7 @@ describe("keeping the connection", () => {
         attempts: 0,
         failure: null,
       });
-      expect(ssh.masters()).toHaveLength(3);
+      expect(ssh.masters()).toHaveLength(4);
     } finally {
       await next?.stop();
       rmSync(yarded.dir, { recursive: true, force: true });

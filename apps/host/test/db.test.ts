@@ -145,6 +145,7 @@ describe("migrations", () => {
       "0005-unused-indexes",
       "0006-ssh-hosts",
       "0007-ssh-connections",
+      "0008-remote-agents",
     ]);
     // The three `0003` made that nothing reads are gone, and the three still read are there.
     expect(
