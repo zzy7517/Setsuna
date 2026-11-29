@@ -246,7 +246,7 @@ export async function makeServices(options: ServiceOptions): Promise<Services> {
               projectId: String(params.projectId ?? ""),
               number: Number(params.number),
               root,
-              ...(params.base === undefined
+              ...(params.base === undefined || params.base === null
                 ? {}
                 : { base: String(params.base) }),
             },
