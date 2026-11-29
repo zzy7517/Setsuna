@@ -593,8 +593,11 @@ cannot run it is still reached with `ssh` alone. And these rules, each with a te
   reach a host is kept for five seconds for the calls that only pass by it — a test of the
   connection asks every time;
 - a line of `ssh -G`'s output with a NUL in it is not read;
-- `projects.files` is refused for a project on a host, as a task or a conversation is: its files
-  are the host's to read, and the same path here is another computer's;
+- `projects.files` is refused for a project on a host: its files are the host's to read, and
+  the same path here is another computer's. A task or a conversation there is not refused (the
+  third phase's fourth step): whoever is to work in a project is to run on the machine it is on,
+  and the host refuses it as `agent_other_machine` otherwise, naming the agent's machine; and
+  nothing is asked of a host that is not linked (`machine_offline`) before anything is written;
 - a command for a host goes over the master when the connection is up, and waits while one is
   being made; when nothing is kept (`disconnected`, or an asking that ended for good) it is one
   `ssh` of its own, as in the second phase, and asks for a word the same way; over the master it
@@ -609,6 +612,43 @@ cannot run it is still reached with `ssh` alone. And these rules, each with a te
   dealings, the oldest first, and no word of the user's is in it; for a key that changed it holds
   the `ssh-keygen -R` command for each file OpenSSH named, which a page does not show in a
   sentence.
+
+**Agents, conversations and tasks on an SSH machine** (the third phase's fourth step, no line
+of orca's or eta's: their machines are daemons of theirs that dial home, where here the machine is
+reached over `ssh` and Setsuna's program answers there):
+
+- a connection the user asked for (`connect`) and did not take down is kept up across the host's
+  own stops (`ssh_connection.kept`): the names are read before the rows go, and a host that
+  starts again brings each up itself before the board looks at what it left going
+  (`SshHosts.resume`);
+- an agent can be made on an SSH machine (`agents.ts`): the machine has to be linked, the
+  runtime one it has (what the machine's program says it has, by whatever name), and the built-in
+  one is never on one (`runtime_not_on_machine`); its directory is made there by the program
+  (`~/.setsuna-remote/agents/<id>`), and its machine does not change afterwards
+  (`machine_fixed`);
+- a runtime of an SSH machine is a thin client on the host (`ssh/runtimes.ts`): what it declares
+  and has installed is asked of the machine (`runtime.inventory` there: each CLI's own
+  `--version` runs on that computer, never on this one), its session is the daemon's
+  (`session.start`), and every record the daemon sends is replayed into a kernel of the host's
+  own (`createSessionKernel`), so oar's folds, views and cursor read it as they read a local
+  one; a control goes over the wire (`session.control`) and pairs with the request record the
+  daemon wrote; what oar threw there is rebuilt here by its class;
+- the host's tools do not cross: a session is opened with a bridge name in place of each http
+  server (`McpBridge`), which the daemon turns into a stdio server for the CLI, and each line
+  the CLI writes is served from the host as a local runtime's would be; a runtime that takes
+  stdio servers and no credentials is given them all the same there;
+- a session the host finds on the machine again is taken up (`session.attach`, from the
+  record the transcript stood at, `session.remote_seq`), the turn under way there read to its
+  end, its bridges served again from the host's new self; as the host stops such a session is let
+  go of and not ended (`Live.detach`);
+- a task runs where its project is (`tasks/runner.ts`): the worktree is made there by the
+  program (`worktree.create`), the session is the machine's, and a queued run waits for its
+  machine (`machine_offline`); a run on an SSH machine is left going as the host stops (its
+  `reported` and `nudged` are rows, so the host that starts after knows what it had done),
+  taken up as the machine is linked (`#takeUp`), or ended as interrupted where the machine is
+  down; a `disconnect` interrupts nothing — `sshHosts.sessions` lists what goes on there by
+  the host's records, and `sshHosts.stopSession` ends one, stopping the run in it as the user
+  stopped it.
 
 ### The remote program (`apps/remote`), after orca's server
 
@@ -637,14 +677,19 @@ is ended. (`apps/host/src/ssh/deploy.ts` asks a login shell for Node the same wa
 - a session is owned by the daemon, not by the connection it was opened on: each connection is
   one relay over stdio (`src/relay.ts`), owning nothing, and a host that comes back attaches to
   the session from the last record it took (`session.attach`), with what the daemon kept in a
-  ring of 32 MiB by bytes replayed first; when the ring has let go of what is asked for, the
-  attach is refused as a gap and the session is not touched;
+  ring of 32 MiB by bytes replayed first, and told which bridges the session was opened with (a
+  host that started again serves them from its new self); when the ring has let go of what is
+  asked for, the attach is refused as a gap and the session is not touched;
+- a relay ends when its ssh session ends, when its stdin does, when the daemon's pid file names
+  no living process, or after a minute of silence (`src/relay.ts`, the guard): one whose
+  connection died under it is not left behind on the machine;
 - the daemon sends a host no more records than it has acknowledged, and reads every frame's
   `ack` before it acts on the frame; the reply to a control is written after the records the
   control produced; a control asked twice under one operation id is answered once;
 - a task's worktree (`src/worktree.ts`) is made by the rules the host applies at home
   (`tasks/workspace.ts`, after orca): branch `setsuna/task-<N>`, under the program's root, found
-  again by its path on a rerun, removed only when clean;
+  again by its path on a rerun, removed only when clean; no `base` is the checkout's HEAD, as
+  it is at home;
 - the places of the machine are answered by `@eta/places` and the repositories by
   `@setsuna/reposcan`, the same code the host answers with here; git runs in a child process
   there, with no variable of the host's environment that names another repository and nothing
