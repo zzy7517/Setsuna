@@ -527,6 +527,14 @@ export async function yard(
   /** The remote program put on the "host" by a connection, if a test left it running: ended, as a daemon ends. */
   const stopDaemon = async (): Promise<void> => {
     const pidFile = join(home, ".setsuna-remote", "run", "agent-1.pid");
+    // Nothing was ever put there: no daemon to stop. Something was, and no pid file is there
+    // yet: a daemon the host was starting as the test ended writes one a moment after it is up.
+    if (!existsSync(join(home, ".setsuna-remote"))) return;
+    for (
+      const end = Date.now() + 3_000;
+      !existsSync(pidFile) && Date.now() < end;
+    )
+      await new Promise((resolve) => setTimeout(resolve, 20));
     if (!existsSync(pidFile)) return;
     const pid = Number(readFileSync(pidFile, "utf8").split(" ")[0]);
     try {
