@@ -284,6 +284,10 @@ export const settingsMessages = {
     "Can't ask this machine which runtimes it has right now.",
     "现在问不到这台机器有哪些运行方式。",
   ],
+  machineFixedNote: [
+    "An agent keeps the machine it was made on: its folder, its chats and its sessions are there. To run on another machine, make another agent.",
+    "智能体留在建立它的那台机器上：目录、对话和会话都在那里。要在别的机器上跑，另建一个智能体。",
+  ],
   runtimeNoneUsable: [
     "Nothing that can run an agent is installed on this machine. Install one in a terminal there, then retry.",
     "这台机器上还没有安装能跑智能体的运行方式。在那台机器的终端里装一个，再点重试。",

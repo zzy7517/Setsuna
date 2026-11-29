@@ -48,27 +48,25 @@ test("agent creator auto-pins primary, hides Follow the project and Persona on e
   });
 });
 
-test("agent editor shows Persona and caveat when unpinned on eta, hides both and auto-pins when switching to external", async () => {
+test("agent editor keeps the agent's machine, said and no choice; an external runtime is pinned to this computer by the form", async () => {
   const app = await openPage("edit-eta");
   expect(app.shows("label:Persona")).toBe(true);
+  // Where it runs is said once, and is no choice: the host refuses a change (`machine_fixed`).
   expect(app.shows("label:Follow the project")).toBe(true);
+  expect(app.enabled("label:Follow the project")).toBe(false);
+  expect(app.shows("label:studio (primary)")).toBe(false);
   expect(app.texts()).toContain(
-    "Runtimes are listed from the primary for now, and may differ if the project is on another machine.",
+    "An agent keeps the machine it was made on: its folder, its chats and its sessions are there. To run on another machine, make another agent.",
   );
 
-  // Pinning to studio hides the follow-project caveat while still on eta.
-  await app.press("label:studio (primary)");
-  expect(app.texts()).not.toContain(
-    "Runtimes are listed from the primary for now, and may differ if the project is on another machine.",
-  );
-
-  // Switch back to Follow the project, then change Runtime -> Claude Code.
-  await app.press("label:Follow the project");
+  // An external runtime needs a machine: the form pins it to this computer, where the host
+  // counts this agent anyway, and says so in its place.
   await app.press("label:Runtime");
   await app.waitFor("label:Claude Code");
   await app.press("label:Claude Code");
-
   expect(app.shows("label:Persona")).toBe(false);
+  await app.waitFor("label:studio (primary)");
+  expect(app.enabled("label:studio (primary)")).toBe(false);
   expect(app.shows("label:Follow the project")).toBe(false);
   await app.press("label:Instructions");
   expect(app.shows("label:Persona")).toBe(false);
@@ -87,6 +85,17 @@ test("agent editor shows Persona and caveat when unpinned on eta, hides both and
     machineId: "m-primary",
     persona: "",
   });
+});
+
+test("a saved external agent keeps its machine too: the row says which, and nothing else can be picked", async () => {
+  const app = await openPage("edit-ext");
+  await app.waitFor("label:studio (primary)");
+  expect(app.enabled("label:studio (primary)")).toBe(false);
+  expect(app.shows("label:gpu-box")).toBe(false);
+  expect(app.shows("label:Follow the project")).toBe(false);
+  expect(app.texts()).toContain(
+    "An agent keeps the machine it was made on: its folder, its chats and its sessions are there. To run on another machine, make another agent.",
+  );
 });
 
 test("agent editor disables Save if a broken external agent has null machineId until pinned", async () => {
