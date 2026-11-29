@@ -260,6 +260,9 @@ importers:
       "@eta/places":
         specifier: "*"
         version: link:../../packages/places
+      "@setsuna/remote":
+        specifier: "*"
+        version: link:../remote
       "@setsuna/reposcan":
         specifier: "*"
         version: link:../../packages/reposcan

@@ -15,7 +15,8 @@
  *   which stays as a child until it is stopped or the connection goes; and
  * - a command over that master (`slaveArgs`): `ControlMaster=no`, so it never becomes a master
  *   itself and, batch mode, never asks a word: if the master is gone it connects on its own with
- *   what the agent has, or fails.
+ *   what the agent has, or fails. One of these is started with its stdio as pipes when what it
+ *   runs streams both ways, as the remote program's relay does (`spawnSshStream`).
  *
  * The child is started as `git.ts` starts git (`runGit`): an argument array and no shell, in a
  * session of its own (so that it has no terminal to read a word from), in a process group that is
@@ -335,32 +336,52 @@ export function failureOfRun(
 }
 
 /** A child of ours and how it ended. */
-export interface SshChild {
-  child: ChildProcess;
+/** What becomes of a child of ours when it ends, and how it is stopped: the part every child has. */
+export interface Watched {
   /** What it printed when it ends, however it ended; nothing is thrown. */
   done: Promise<SshRun>;
   /** Whether it ended already. */
   ended(): boolean;
   /** It could not even be started: there is no such program. */
   missing(): boolean;
-  /** It said more than a command may. */
-  tooMuch(): boolean;
   /** It and whatever it started, stopped now. */
   kill(): void;
 }
 
+export interface SshChild extends Watched {
+  child: ChildProcess;
+  /** It said more than a command may. */
+  tooMuch(): boolean;
+}
+
+/** ssh with its stdio as pipes: for a command that streams both ways over a kept connection (the remote program's relay, `ssh/remote.ts`) and for one that is given its input (`ssh/deploy.ts`). */
+export interface SshStream extends Watched {
+  child: ChildProcess;
+  stdin: NonNullable<ChildProcess["stdin"]>;
+  stdout: NonNullable<ChildProcess["stdout"]>;
+  stderr: NonNullable<ChildProcess["stderr"]>;
+}
+
 /**
- * Start ssh with `args`, reading what it says until it ends. Nothing bounds what it says here,
- * nor its time: `runSsh` does; a master is bounded by its keeper (`ssh/connection.ts`).
+ * The child of a call, started as `git.ts` starts git: an argument array and no shell, in a
+ * session of its own (so that it has no terminal to read a word from), in a process group that is
+ * stopped whole when its time runs out. `stdio` says whether its input is a pipe. What it says is
+ * read until it ends, up to `maxOut` and `maxErr` on each stream; nothing bounds its time here:
+ * `runSsh` does, and a master is bounded by its keeper (`ssh/connection.ts`).
  */
-export function spawnSsh(
+function start(
   program: string,
   args: readonly string[],
-  channel?: Channel,
-): SshChild {
+  channel: Channel | undefined,
+  stdio: "ignore" | "pipe",
+): {
+  child: ChildProcess;
+  out: () => SshRun;
+  tooMuch: () => boolean;
+} & Watched {
   const child = spawn(program, [...args], {
-    env: sshEnv(channel?.env),
-    stdio: ["ignore", "pipe", "pipe"],
+    env: sshEnvironment(channel?.env),
+    stdio: [stdio, "pipe", "pipe"],
     // On POSIX a session of its own: no terminal to read a word from, and a process group that
     // a stop takes whole, what it started too.
     detached: process.platform !== "win32",
@@ -373,11 +394,11 @@ export function spawnSsh(
   let code: number | undefined;
   let over: ((run: SshRun) => void) | undefined;
   const done = new Promise<SshRun>((resolve) => (over = resolve));
-  child.stdout.on("data", (chunk: Buffer) => {
+  child.stdout?.on("data", (chunk: Buffer) => {
     outSize += chunk.length;
     if (outSize <= MAX_STDOUT) out.push(chunk);
   });
-  child.stderr.on("data", (chunk: Buffer) => {
+  child.stderr?.on("data", (chunk: Buffer) => {
     errSize += chunk.length;
     if (errSize <= MAX_STDERR) err.push(chunk);
   });
@@ -400,11 +421,52 @@ export function spawnSsh(
   });
   return {
     child,
+    out: run,
+    tooMuch: () => outSize > MAX_STDOUT,
     done,
     ended: () => code !== undefined,
     missing: () => notThere,
-    tooMuch: () => outSize > MAX_STDOUT,
     kill: () => stop(child),
+  };
+}
+
+/** Start ssh with `args`, reading what it says until it ends. */
+export function spawnSsh(
+  program: string,
+  args: readonly string[],
+  channel?: Channel,
+): SshChild {
+  const started = start(program, args, channel, "ignore");
+  return {
+    child: started.child,
+    done: started.done,
+    ended: started.ended,
+    missing: started.missing,
+    tooMuch: started.tooMuch,
+    kill: started.kill,
+  };
+}
+
+/**
+ * Start ssh with `args` and its stdio as pipes, for a command that streams both ways over a kept
+ * connection (the remote program's relay, `ssh/remote.ts`) or is given its input (`ssh/deploy.ts`).
+ * What it says is kept for when it ends, as any command's is, bounded the same.
+ */
+export function spawnSshStream(
+  program: string,
+  args: readonly string[],
+  channel?: Channel,
+): SshStream {
+  const started = start(program, args, channel, "pipe");
+  return {
+    child: started.child,
+    stdin: started.child.stdin!,
+    stdout: started.child.stdout!,
+    stderr: started.child.stderr!,
+    done: started.done,
+    ended: started.ended,
+    missing: started.missing,
+    kill: started.kill,
   };
 }
 
@@ -498,7 +560,9 @@ function stop(child: ChildProcess): void {
 }
 
 /** ssh's words in English, whatever the machine's language, and where it is to ask, when it may. */
-function sshEnv(asking: AskpassEnv | undefined): NodeJS.ProcessEnv {
+export function sshEnvironment(
+  asking: AskpassEnv | undefined,
+): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: "C", LANG: "C" };
   if (asking !== undefined) {
     // OpenSSH 8.4 asks through `SSH_ASKPASS` wherever `force` says; before it, when a display
