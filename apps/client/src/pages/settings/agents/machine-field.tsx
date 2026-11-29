@@ -53,10 +53,13 @@ export function MachineField(props: { form: AgentForm }) {
           item.kind === "primary"
             ? localizedText(`${item.name} (primary)`, `${item.name}（主机）`)
             : item.name,
+        // An SSH host's machine says it is connected over ssh, as the host picker says.
         detail:
-          item.status === "online"
-            ? localizedText("Online", "在线")
-            : localizedText("Offline", "离线"),
+          item.kind === "ssh"
+            ? `${uiText("sshStatusConnected")} - ${uiText("sshHostSsh")}`
+            : item.status === "online"
+              ? localizedText("Online", "在线")
+              : localizedText("Offline", "离线"),
         online: item.status === "online",
       })),
     ];
