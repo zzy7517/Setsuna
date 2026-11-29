@@ -1855,7 +1855,7 @@ export class SshHosts {
   /** A line for the Details of a host: the last few hundred, the oldest first, of no secret. */
   #note(record: SshHostRecord, line: string): void {
     const kept = this.#kept.get(record.id) ?? [];
-    kept.push(`${new Date(this.#now()).toISOString().slice(11, 19)} ${line}`);
+    kept.push(`${clockTime(this.#now())} ${line}`);
     let size = kept.reduce((sum, one) => sum + one.length, 0);
     while (kept.length > 1 && (kept.length > MAX_KEPT || size > MAX_KEPT_CHARS))
       size -= kept.shift()!.length;
@@ -2314,4 +2314,16 @@ function lastLines(text: string): string {
     .slice(-3)
     .join(" | ")
     .slice(0, 300);
+}
+
+/**
+ * The time of day a line of the Details is written at, as the clock of this computer shows it
+ * (`18:32:03`): the zone the person is in, not UTC's, so that a line can be matched to what they
+ * just saw.
+ */
+export function clockTime(at: number): string {
+  const now = new Date(at);
+  return [now.getHours(), now.getMinutes(), now.getSeconds()]
+    .map((one) => String(one).padStart(2, "0"))
+    .join(":");
 }

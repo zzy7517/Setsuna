@@ -25,6 +25,9 @@
  * end that trying again would not mend (the host's key changed, the host is not one ssh can
  * run on). The program's end is the connection's: when its client is over, the connection is
  * made again, and the program is joined once more, with the sessions attached where they were.
+ * How the program stands once the connection is up is on the connection too (`program`):
+ * running; kept from replacing an older build whose sessions have not ended; or failed, said in
+ * a sentence while the machine's folders can still be walked (`ssh/deploy.ts`).
  *
  * A command for a host goes over the master when it is up, and waits while one is being made;
  * when nothing is kept the command is one `ssh` of its own, as in the second phase (`hosts.ts`,
@@ -35,6 +38,7 @@ import type {
   SshConnectionStage,
   SshConnectionStatus,
   SshFailure,
+  SshProgram,
   SshRemoteInfo,
 } from "@eta/client-contracts";
 import { rmSync } from "node:fs";
@@ -333,9 +337,35 @@ export class Link {
       stage: this.stage,
       failure: this.failure === null ? null : { ...this.failure },
       remote: this.remote === null ? null : { ...this.remote },
+      ...this.#standing(),
       attempts: this.attempts,
       at: this.at,
     };
+  }
+
+  /**
+   * How the remote program stands, once the connection is up (`SshProgram`): absent before, and
+   * where the host puts no program anywhere. `failed` while the machine's folders can still be
+   * walked; `update-pending` while a program of an older build is kept for the sessions it has.
+   */
+  #standing(): { program: SshProgram } | Record<string, never> {
+    if (this.status !== "connected") return {};
+    const deployed = this.deployed;
+    if (deployed === null) return {};
+    if (deployed.program !== null)
+      return {
+        program: {
+          status: deployed.update ? "update-pending" : "running",
+          failure: null,
+        },
+      };
+    // No program runs: said why, in a sentence of the host's own when none was kept.
+    const failure = deployed.failure ?? {
+      kind: "other" as const,
+      text: "Setsuna's remote program could not be put on that SSH host.",
+      next: "Connect again; the Details of the host say what went wrong.",
+    };
+    return { program: { status: "failed", failure: { ...failure } } };
   }
 
   /** Bring it up and keep it up. One asked for already is left as it is. */

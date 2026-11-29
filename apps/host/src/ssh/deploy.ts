@@ -24,7 +24,9 @@
  * can have its folders walked, as in the second phase.
  *
  * A file is sent once: its name on the machine is what it is checked to be (the build's hash, the
- * archive's), and what is there under that name is not sent again.
+ * archive's). What is there under that name is not sent again as long as the machine's own hash
+ * of it says it is that; and what arrives is checked before it is given the name, so that a
+ * transfer cut short leaves nothing under it.
  */
 import { execFile } from "node:child_process";
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -88,11 +90,31 @@ export interface Machine {
   /** A daemon there already, by its pid file: living, and the build it is. */
   daemon: { pid: number; sha256: string } | null;
   socket: boolean;
-  /** What is under `versions/`, by name: the builds the machine has. */
-  readonly versions: string[];
-  /** What is under `runtimes/`, by name: the Node archives and unpackings. */
-  readonly runtimes: string[];
+  /**
+   * What is under `versions/` and `runtimes/`, by file name: what the machine says each is, its
+   * sha256 or (`size:`) its size where it has no `sha256sum`. A file is there as far as the deploy
+   * is concerned when what is said of it is what its name says (`isThere`).
+   */
+  readonly files: ReadonlyMap<string, string>;
 }
+
+/**
+ * Whether a file is on the machine as what it is named by: the machine's own hash of it is the
+ * one given, or, where it cannot hash, its size is the one given.
+ */
+export function isThere(
+  machine: Machine,
+  name: string,
+  sha256: string,
+  size: number,
+): boolean {
+  const said = machine.files.get(name);
+  return said === sha256 || said === `size:${size}`;
+}
+
+/** Where a file is not what it is named by: what the machine says of it, or "not there". */
+const saidOf = (machine: Machine, name: string): string =>
+  machine.files.get(name) ?? "not there";
 
 /** What the deploy came to. */
 export interface Deployed {
@@ -104,12 +126,19 @@ export interface Deployed {
   update: boolean;
 }
 
-/** A stage that could not be done: the page's sentence and step. */
+/**
+ * A stage that could not be done: the page's sentence and step. What the machine or a program of
+ * this computer said of it is for the Details of the host alone (`said`): the sentence is a
+ * page's, naming no code, program or path.
+ */
 export class DeployFailure extends Refusal {
   readonly failure: SshFailure;
-  constructor(text: string, next: string) {
-    super("remote_deploy_failed", text, { detail: text });
+  /** What was said of it, as it came; null when nothing was. */
+  readonly said: string | null;
+  constructor(text: string, next: string, said: string | null = null) {
+    super("remote_deploy_failed", text);
     this.failure = { kind: "other", text, next };
+    this.said = said;
   }
 }
 
@@ -164,6 +193,9 @@ const STOP_MS = 10_000;
 const at = (...parts: string[]): string =>
   `"$HOME/.setsuna-remote/${parts.join("/")}"`;
 
+/** How many bytes a file of this computer's is, as a machine without `sha256sum` is asked to compare. */
+const sizeOf = (path: string): number => statSync(path).size;
+
 /** The lines after the fence: what the script said, a login banner left out. */
 export function afterFence(stdout: string, fence: string): string[] {
   const lines = stdout.split("\n");
@@ -216,8 +248,12 @@ export class Deployer {
     `r="$HOME/.setsuna-remote"`,
     `if [ -r "$r/run/agent-1.pid" ]; then read -r p s h < "$r/run/agent-1.pid"; if kill -0 "$p" 2>/dev/null; then printf 'daemon=%s %s\\n' "$p" "$h"; else printf 'daemon=stale\\n'; fi; else printf 'daemon=none\\n'; fi`,
     `if [ -S "$r/run/agent-1.sock" ]; then printf 'socket=yes\\n'; else printf 'socket=no\\n'; fi`,
-    `printf 'versions=%s\\n' "$(ls "$r/versions" 2>/dev/null | tr '\\n' ' ')"`,
-    `printf 'runtimes=%s\\n' "$(ls "$r/runtimes" 2>/dev/null | tr '\\n' ' ')"`,
+    // What is there of the program's and of Node's, each by what the machine itself says it is: a
+    // file's hash where the machine can say it (its size where it cannot), so that one there
+    // under its name and not what the name says is found and sent again, not trusted. What a
+    // transfer or an unpacking cut short left half-written is taken away.
+    `rm -rf "$r/versions"/*.part "$r/runtimes"/*.part 2>/dev/null`,
+    `for f in "$r/versions"/* "$r/runtimes"/*; do [ -f "$f" ] || continue; n="$(basename "$f")"; if command -v sha256sum >/dev/null 2>&1; then printf 'file=%s %s\\n' "$n" "$(sha256sum "$f" | cut -d" " -f1)"; else printf 'file=%s size:%s\\n' "$n" "$(wc -c < "$f")"; fi; done`,
   ];
 
   /** The login shell's Node, asked of the shell the user logs in to: a script of its own, run only when the command's Node will not do. */
@@ -235,8 +271,12 @@ export class Deployer {
     const [pid, sha256] = (of("daemon") ?? "").split(" ");
     const libc = of("libc");
     const glibc = of("glibc");
-    const words = (key: string): string[] =>
-      (of(key) ?? "").split(/\s+/).filter((one) => one !== "");
+    // `file=<name> <what the machine says of it>`: a hash, or `size:<n>`.
+    const files = new Map<string, string>();
+    for (const line of lines) {
+      const read = /^file=(\S+) (size:\d+|[0-9a-f]{64})$/.exec(line);
+      if (read !== null) files.set(read[1]!, read[2]!);
+    }
     return {
       os: (of("os") ?? "").toLowerCase(),
       arch: of("arch") ?? "",
@@ -263,8 +303,7 @@ export class Deployer {
           ? { pid: Number(pid), sha256 }
           : null,
       socket: of("socket") === "yes",
-      versions: words("versions"),
-      runtimes: words("runtimes"),
+      files,
     };
   }
 
@@ -309,21 +348,19 @@ export class Deployer {
         if (status.sessions.some((one) => one.live)) {
           // Left to finish its work: the new build is put beside it, and takes its place when that is done.
           link.deploying("updating");
-          await this.#sendIfAbsent(
+          await this.#version(
             link,
+            machine,
             bundle.relay,
-            at("versions", `${bundle.sha256}.relay.cjs`),
             `${bundle.sha256}.relay.cjs`,
-            machine.versions.includes(`${bundle.sha256}.relay.cjs`),
             bundle.relaySha256,
             note,
           );
-          await this.#sendIfAbsent(
+          await this.#version(
             link,
+            machine,
             bundle.program,
-            at("versions", `${bundle.sha256}.cjs`),
             `${bundle.sha256}.cjs`,
-            machine.versions.includes(`${bundle.sha256}.cjs`),
             bundle.sha256,
             note,
           );
@@ -350,29 +387,28 @@ export class Deployer {
           "Log in to the machine and end the process named in the Details of the host, then connect again.",
         );
       link.deploying("uploading");
-      const relayThere = machine.versions.includes(
-        `${bundle.sha256}.relay.cjs`,
-      );
-      const programThere = machine.versions.includes(`${bundle.sha256}.cjs`);
-      if (relayThere && programThere)
+      const relayName = `${bundle.sha256}.relay.cjs`;
+      const programName = `${bundle.sha256}.cjs`;
+      if (
+        isThere(machine, relayName, bundle.relaySha256, sizeOf(bundle.relay)) &&
+        isThere(machine, programName, bundle.sha256, sizeOf(bundle.program))
+      )
         note(
           `this build (${bundle.sha256.slice(0, 12)}) is on the machine already`,
         );
-      await this.#sendIfAbsent(
+      await this.#version(
         link,
+        machine,
         bundle.relay,
-        at("versions", `${bundle.sha256}.relay.cjs`),
-        `${bundle.sha256}.relay.cjs`,
-        relayThere,
+        relayName,
         bundle.relaySha256,
         note,
       );
-      await this.#sendIfAbsent(
+      await this.#version(
         link,
+        machine,
         bundle.program,
-        at("versions", `${bundle.sha256}.cjs`),
-        `${bundle.sha256}.cjs`,
-        programThere,
+        programName,
         bundle.sha256,
         note,
       );
@@ -405,7 +441,14 @@ export class Deployer {
         );
         throw error;
       }
-      note(`the remote program could not be put there: ${failure.text}`);
+      // The page has the sentence; what was said of it is kept here.
+      const said =
+        error instanceof DeployFailure || error instanceof NodeFailure
+          ? error.said
+          : null;
+      note(
+        `the remote program could not be put there: ${failure.text}${said === null || said === "" ? "" : ` (${said})`}`,
+      );
       return { program: null, failure, update: false };
     }
   }
@@ -493,7 +536,11 @@ export class Deployer {
     return { kind: "brought", target, archive, archiveKind, local };
   }
 
-  /** Send the Node brought and unpack it under the program's root; the node to run, once it ran there. */
+  /**
+   * Send the Node brought and unpack it under the program's root; the node to run, once it ran
+   * there. It is unpacked beside where it goes and moved into place whole: what is under the
+   * directory's name is a Node that answers, or is made one again from the archive.
+   */
   async #unpack(
     link: LinkAccess,
     node: Node & { kind: "brought" },
@@ -507,22 +554,24 @@ export class Deployer {
       node.local,
       at("runtimes", name),
       name,
-      machine.runtimes.includes(name),
       node.archive.sha256,
+      machine,
       note,
     );
     const flag = node.archiveKind === "tar.xz" ? "-J" : "-z";
     const script = [
       `d=${dir}`,
-      'mkdir -p "$d" && chmod 700 "$d" 2>/dev/null',
-      `if [ ! -x "$d/bin/node" ]; then tar ${flag} -xf ${at("runtimes", name)} -C "$d" --strip-components=1 || { printf "failed\\n"; exit 1; }; fi`,
+      `a=${at("runtimes", name)}`,
+      // A Node there that does not answer is taken away with what was being unpacked, and made again.
+      `if ! "$d/bin/node" --version >/dev/null 2>&1; then rm -rf "$d" "$d.part"; mkdir -p "$d.part" && chmod 700 "$d.part" 2>/dev/null && tar ${flag} -xf "$a" -C "$d.part" --strip-components=1 && [ -x "$d.part/bin/node" ] && mv "$d.part" "$d" || { rm -rf "$d.part"; printf "failed\\n"; exit 1; }; fi`,
+      `chmod 700 "$d" 2>/dev/null`,
       `"$d/bin/node" --version`,
     ].join("\n");
     const run = await link.command(script);
     const version = run.stdout.trim().split("\n").at(-1) ?? "";
     if (run.code !== 0 || !/^v\d+\./.test(version)) {
       note(
-        `unpacking Node there did not go (${run.code}): ${run.stderr.trim().slice(0, 200)}`,
+        `unpacking Node there did not go (${run.code}): ${[run.stdout, run.stderr].join(" ").trim().slice(0, 300)}`,
       );
       throw new DeployFailure(
         "The Node.js Setsuna brought could not be unpacked or started on the machine.",
@@ -537,27 +586,58 @@ export class Deployer {
     };
   }
 
-  /** Send a file through the connection unless it is there under its name, and have the machine check it. */
+  /** Put one of the program's files on the machine under `versions/`, unless it is there as what it is named by. */
+  #version(
+    link: LinkAccess,
+    machine: Machine,
+    local: string,
+    name: string,
+    sha256: string,
+    note: (line: string) => void,
+  ): Promise<void> {
+    return this.#sendIfAbsent(
+      link,
+      local,
+      at("versions", name),
+      name,
+      sha256,
+      machine,
+      note,
+    );
+  }
+
+  /**
+   * Send a file through the connection unless it is there as what it is named by (what the
+   * machine said of it, `isThere`; one there under the name and not what the name says is sent
+   * again, over it). The machine checks what arrived before it takes the name: a transfer cut
+   * short leaves nothing under the name, and its half-written file is taken away.
+   */
   async #sendIfAbsent(
     link: LinkAccess,
     local: string,
     remote: string,
     name: string,
-    there: boolean,
     sha256: string,
+    machine: Machine,
     note: (line: string) => void,
   ): Promise<void> {
-    if (there) {
+    const bytes = readFileSync(local);
+    if (isThere(machine, name, sha256, bytes.length)) {
       note(`${name} is there already`);
       return;
     }
-    const bytes = readFileSync(local);
+    if (machine.files.has(name))
+      note(
+        `${name} is there but not what it is named by (the machine says ${saidOf(machine, name)}): it is sent again`,
+      );
     const script = [
       `f=${remote}`,
       'd="$(dirname "$f")"',
       'mkdir -p "$d" && chmod 700 "$d" 2>/dev/null',
-      'cat > "$f.part" && mv -f "$f.part" "$f" || { printf "failed\\n"; exit 1; }',
-      'if command -v sha256sum >/dev/null 2>&1; then sha256sum "$f" | cut -d" " -f1; else printf "bytes=%s\\n" "$(wc -c < "$f")"; fi',
+      // What arrived is checked where it lay, before it is given the name: wrong, it is taken away.
+      `cat > "$f.part" || { rm -f "$f.part"; printf "failed\\n"; exit 1; }`,
+      `if command -v sha256sum >/dev/null 2>&1; then s="$(sha256sum "$f.part" | cut -d" " -f1)"; if [ "$s" = "${sha256}" ]; then printf "%s\\n" "$s"; else rm -f "$f.part"; printf "wrong %s\\n" "$s"; exit 1; fi; else b="$(wc -c < "$f.part")"; if [ "$b" = "${bytes.length}" ]; then printf "bytes=%s\\n" "$b"; else rm -f "$f.part"; printf "wrong bytes=%s\\n" "$b"; exit 1; fi; fi`,
+      'mv -f "$f.part" "$f"',
     ].join("\n");
     const stream = await link.stream(script);
     stream.stdin.on("error", () => undefined);
@@ -567,11 +647,14 @@ export class Deployer {
     const checked = said === sha256 || said === `bytes=${bytes.length}`;
     if (run.code !== 0 || !checked) {
       note(
-        `sending ${name} did not go (${run.code}): ${run.stderr.trim().slice(0, 200)}`,
+        `sending ${name} did not go (${run.code}): ${[said, run.stderr.trim()].join(" ").trim().slice(0, 300)}`,
       );
       throw new DeployFailure(
         "Setsuna's remote program could not be put on the machine, or what arrived was not what was sent.",
         "Check that there is room in the home directory on the machine and that it can be written to, then connect again.",
+        said.startsWith("wrong")
+          ? `what arrived there was ${said.slice(6)} for ${name}, which is ${sha256}`
+          : null,
       );
     }
     note(
@@ -619,17 +702,21 @@ export class Deployer {
       `printf 'started\\n'`,
     ].join("\n");
     const started = await link.command(script);
-    if (started.code !== 0 || !started.stdout.includes("started"))
+    if (started.code !== 0 || !started.stdout.includes("started")) {
+      link.note(
+        `the start did not go (${started.code}): ${[started.stdout, started.stderr].join(" ").trim().slice(0, 300)}`,
+      );
       throw new DeployFailure(
         "Setsuna's remote program could not be started on the machine.",
         "Look at what is kept of the attempt in the Details of the host, then connect again.",
       );
+    }
     link.note(
       `the remote program is started there (${node.version === "" ? "Node " : `Node ${node.version}, `}detached from this connection)`,
     );
   }
 
-  /** Until the daemon's socket is there, or the time is spent. */
+  /** Until the daemon's socket is there, or the time is spent; then what the daemon said is kept in the Details, as the failure's step points there. */
   async #up(link: LinkAccess): Promise<void> {
     const end = Date.now() + (this.#options.startMs ?? DEFAULT_START_MS);
     for (;;) {
@@ -637,11 +724,21 @@ export class Deployer {
         `if [ -S ${at("run", "agent-1.sock")} ]; then printf 'up\\n'; fi`,
       );
       if (asked.stdout.includes("up")) return;
-      if (Date.now() > end)
+      if (Date.now() > end) {
+        const said = await link
+          .command(
+            `if [ -r ${at("logs", "daemon.out")} ]; then tail -n 12 ${at("logs", "daemon.out")}; else printf 'the daemon wrote nothing\\n'; fi`,
+          )
+          .catch(() => null);
+        if (said !== null)
+          link.note(
+            `what the daemon said there (${said.code}): ${said.stdout.trim().slice(0, 600) || said.stderr.trim().slice(0, 300) || "nothing"}`,
+          );
         throw new DeployFailure(
           "Setsuna's remote program did not come up on the machine in time.",
           "Look at what is kept of the attempt in the Details of the host, then connect again.",
         );
+      }
       await new Promise((resolve) =>
         setTimeout(resolve, this.#options.pollMs ?? DEFAULT_POLL_MS),
       );
@@ -746,7 +843,8 @@ export function bundleOf(root: string): () => Promise<RemoteBundle> {
                 : reject(
                     new DeployFailure(
                       "Setsuna's remote program is not built on this computer and could not be built.",
-                      `Look at what is kept of the attempt in the Details of the host (${stderr.toString().trim().split("\n").at(-1)?.slice(0, 160) ?? "nothing was said"}), then connect again.`,
+                      "Look at what is kept of the attempt in the Details of the host, then connect again.",
+                      `the build ended with ${error.message}; its last words: ${stderr.toString().trim().split("\n").at(-1)?.slice(0, 300) ?? "nothing"}`,
                     ),
                   ),
           ),

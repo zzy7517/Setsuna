@@ -16,7 +16,7 @@
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, renameSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { Refusal } from "../wire";
 
@@ -64,8 +64,12 @@ export const NODE_BUILDS: Record<NodeTarget, Record<NodeKind, NodeArchive>> = {
 /** Where the releases are. */
 export const NODE_DIST = `https://nodejs.org/dist/v${NODE_VERSION}`;
 
-/** The least Node the remote program runs on. */
-export const MIN_NODE = 22;
+/**
+ * The least Node the remote program runs on: what the program is made of asks for, as oar does
+ * (`engines.node` of `@botiverse/oar`, `>=24.0.0`; a test holds this to it). A machine with an
+ * older one, on the PATH of a command or of its login shell, is brought this one instead.
+ */
+export const MIN_NODE = 24;
 
 /** What a machine needs to unpack what is sent: glibc this late, and `tar`. */
 export const MIN_GLIBC = "2.28";
@@ -83,14 +87,21 @@ export interface NodeOptions {
     | undefined;
 }
 
-/** Why Node could not be brought to a machine, in a sentence and a step, as a page shows a failure. */
+/**
+ * Why Node could not be brought to a machine, in a sentence and a step, as a page shows a failure.
+ * What the fetch program said of it (`said`) is for the Details of the host alone: a page has the
+ * sentence, which names no program, code or path.
+ */
 export class NodeFailure extends Refusal {
   readonly text: string;
   readonly next: string;
-  constructor(text: string, next: string) {
-    super("node_unavailable", text, { detail: text });
+  /** What the fetch program or this computer said, as it came; null when nothing did. */
+  readonly said: string | null;
+  constructor(text: string, next: string, said: string | null = null) {
+    super("node_unavailable", text);
     this.text = text;
     this.next = next;
+    this.said = said;
   }
 }
 
@@ -98,13 +109,23 @@ export class NodeFailure extends Refusal {
 export const sha256Of = (path: string): string =>
   createHash("sha256").update(readFileSync(path)).digest("hex");
 
+/** The last few lines of what a program said, as a detail keeps them. */
+const lastLines = (text: string): string => {
+  const lines = text
+    .trim()
+    .split("\n")
+    .filter((one) => one !== "");
+  return lines.slice(-3).join(" | ").slice(0, 300);
+};
+
 /** The archives checked against their pin in this run of the host: a file is not read twice for it. */
 const checked = new Set<string>();
 
 /**
  * The archive of Node for `target`, fetched if the host has it not, checked against its
- * checksum; where it is on this computer. A file that is there and is not what was pinned is
- * taken away and fetched again. `fetch` has `timeoutMs` to end.
+ * checksum; where it is on this computer. The directory it is kept in is the host's own to make
+ * (`dir`, under the data directory, made by nothing else). A file that is there and is not what
+ * was pinned is taken away and fetched again. `fetch` has `timeoutMs` to end.
  */
 export async function obtainNode(
   target: NodeTarget,
@@ -118,6 +139,15 @@ export async function obtainNode(
   if (checked.has(path) || kept(path, archive)) {
     checked.add(path);
     return { path, archive };
+  }
+  try {
+    mkdirSync(options.dir, { recursive: true, mode: 0o700 });
+  } catch (error) {
+    throw new NodeFailure(
+      "Node.js could not be kept under Setsuna's data directory on this computer, so it was not fetched to be brought to the host.",
+      "Check that Setsuna's data directory can be written to, then connect again.",
+      error instanceof Error ? error.message : String(error),
+    );
   }
   rmSync(path, { force: true });
   const part = `${path}.part`;
@@ -145,20 +175,23 @@ export async function obtainNode(
       "data",
       (chunk: Buffer) => (said += chunk.toString("utf8")),
     );
-    child.once("error", () =>
+    child.once("error", (error) =>
       reject(
         new NodeFailure(
           `${program} is not on this computer, so Node.js could not be fetched to be brought to the host.`,
           `Install ${program}, or install Node.js ${MIN_NODE} or later on the host, then connect again.`,
+          error instanceof Error ? error.message : String(error),
         ),
       ),
     );
     child.once("close", (code) => {
       if (code === 0) return resolve();
+      const detail = lastLines(said);
       reject(
         new NodeFailure(
-          `Node.js could not be fetched from nodejs.org to be brought to the host${said === "" ? "" : `: ${said.trim().split("\n").at(-1)!.slice(0, 160)}`}.`,
+          "Node.js could not be fetched from nodejs.org to be brought to the host.",
           "Check this computer's network connection and its proxy settings, or install Node.js on the host, then connect again.",
+          `${program} ended with status ${code ?? "none"}${detail === "" ? "" : `: ${detail}`}`,
         ),
       );
     });
@@ -169,6 +202,7 @@ export async function obtainNode(
     throw new NodeFailure(
       "The Node.js package fetched from nodejs.org did not match its published checksum, so it was not used.",
       "Connect again later; if it persists, install Node.js on the host instead.",
+      `sha256 ${sum} for ${archive.file}, pinned ${archive.sha256}`,
     );
   }
   renameSync(part, path);
@@ -185,7 +219,7 @@ function kept(path: string, archive: NodeArchive): boolean {
   return sha256Of(path) === archive.sha256;
 }
 
-/** Whether a version is one the remote program runs on (`v22.1.3`, `22`). */
+/** Whether a version is one the remote program runs on (`v24.1.3`, `24`): `MIN_NODE` or later. */
 export function nodeOk(version: string): boolean {
   const major = Number(/^v?(\d+)/.exec(version.trim())?.[1]);
   return Number.isInteger(major) && major >= MIN_NODE;
