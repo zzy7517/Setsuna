@@ -33,6 +33,10 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
+  AgentResults,
+  AgentRuntimeInfo,
+  AgentView,
+  ConversationResults,
   NestedScan,
   PlaceListing,
   ProjectResults,
@@ -40,12 +44,14 @@ import type {
   SshConnectionStatus,
   SshHostResults,
   SshHostView,
+  TaskResults,
 } from "@eta/client-contracts";
 import { describe, expect, it } from "vitest";
-import { NODE_BUILDS, NODE_VERSION } from "../src/ssh/node-runtime";
+import { bundleOf, type RemoteBundle } from "../src/ssh/deploy";
+import { NODE_BUILDS, NODE_VERSION, sha256Of } from "../src/ssh/node-runtime";
 import type { RemoteHello } from "../src/ssh/remote";
 import { controlSocket } from "../src/ssh/run";
-import { CLAUDE, registryOf, until, World } from "./world";
+import { CLAUDE, registryOf, section, until, World } from "./world";
 
 const LAB = process.env.SETSUNA_REMOTE_LAB;
 
@@ -115,10 +121,43 @@ const eventsOf = (records: Seen[], sessionId: string): { kind: string }[] =>
     .filter((one) => one.sessionId === sessionId)
     .flatMap((one) => one.record.body?.events ?? []);
 
+/** Another build of the program: the same, with a line more, as a build of a later day is to the one running. */
+async function anotherBuild() {
+  // Three up from this file's directory: the checkout's root.
+  const first = await bundleOf(join(import.meta.dirname, "..", "..", ".."))();
+  const dir = mkdtempSync(join(tmpdir(), "setsuna-build-"));
+  const program = join(dir, "setsuna-remote.cjs");
+  writeFileSync(
+    program,
+    `${readFileSync(first.program, "utf8")}\n// another build of the same program\n`,
+  );
+  const another: RemoteBundle = {
+    program,
+    relay: first.relay,
+    sha256: sha256Of(program),
+    relaySha256: first.relaySha256,
+  };
+  let sent = 0;
+  return {
+    first,
+    another,
+    /** What a connection is given to put there: the first build once, the other ever after. */
+    bundle: async (): Promise<RemoteBundle> => (sent++ === 0 ? first : another),
+    close: () => rmSync(dir, { recursive: true, force: true }),
+  };
+}
+
 /** A host on a scratch directory, reaching one machine of the lab the way its config says and nothing else. */
 async function station(
   alias: string,
-  options: { daemonArgs?: string[]; node?: boolean } = {},
+  options: {
+    daemonArgs?: string[];
+    node?: boolean;
+    /** Whether tasks run: the fourth step's tests need the runner. */
+    taskRuns?: boolean;
+    /** What is sent as the program: the build of this checkout unless a test gives another. */
+    bundle?: () => Promise<RemoteBundle>;
+  } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "setsuna-remote-lab-"));
   const theirs = join(dir, "known_hosts-of-the-user");
@@ -143,10 +182,10 @@ async function station(
     options.node !== false && existsSync(join(LAB!, "node", archive))
       ? await servedHere(join(LAB!, "node", archive), archive)
       : null;
-  const world = await World.start({
+  const starting = {
     dataDir,
     runtimes: registryOf(CLAUDE),
-    taskRuns: false,
+    taskRuns: options.taskRuns === true,
     ssh: {
       args: ["-F", config],
       configDir: dir,
@@ -171,9 +210,11 @@ async function station(
           keepaliveMs: 2_000,
           timeoutMs: 20_000,
         },
+        ...(options.bundle === undefined ? {} : { bundle: options.bundle }),
       },
     },
-  });
+  };
+  let world = await World.start(starting);
   await world.follow("sshHosts");
   const call = <T>(action: string, args: unknown): Promise<T> =>
     world.call<T>("sshHosts", action, args);
@@ -254,7 +295,9 @@ async function station(
     rmSync(dir, { recursive: true, force: true });
   };
   return {
-    world,
+    get world() {
+      return world;
+    },
     dataDir,
     alias,
     call,
@@ -264,6 +307,15 @@ async function station(
     masterPid,
     direct,
     daemonThere,
+    /**
+     * The host stopped as a user stops it, and started again on the same directory (which stays,
+     * as `World.halt` leaves it): the connection that was kept up is brought up again by itself.
+     */
+    again: async (): Promise<void> => {
+      await world.halt();
+      world = await World.start(starting);
+      await world.follow("sshHosts");
+    },
     halt,
   };
 }
@@ -572,6 +624,369 @@ describe.skipIf(LAB === undefined)(
         s.direct("rm -rf ~/.setsuna-remote");
       } finally {
         await s.halt();
+      }
+    });
+
+    it("makes an agent on the machine, asks the machine for its runtimes, runs a conversation and a task there, and reads a run on through the host's restart", async () => {
+      const s = await station("lab", {
+        taskRuns: true,
+        daemonArgs: [
+          "--with-runtimes",
+          `/home/lab/${FIXTURES}/scripted-runtime.cjs`,
+        ],
+      });
+      /** The newest run of a task, as the host keeps it. */
+      const runOf = (taskId: string) =>
+        s.world.host.store.get(
+          "SELECT status, error, session_id, reported FROM task_run WHERE task_id = ? ORDER BY created_at DESC LIMIT 1",
+          taskId,
+        ) as
+          | {
+              status: string;
+              error: string | null;
+              session_id: string | null;
+              reported: number;
+            }
+          | undefined;
+      /** What a followed session says: its rows, and the message being written (in its core). */
+      const textOf = (sessionId: string): string => {
+        const saidOf = (message: unknown): string => {
+          const content = (message as { content?: unknown } | undefined)
+            ?.content;
+          return Array.isArray(content)
+            ? content
+                .map((block: { type: string; text?: string }) =>
+                  block.type === "text" ? (block.text ?? "") : "",
+                )
+                .join("")
+            : "";
+        };
+        return [
+          ...s.world.transcript(sessionId).map((row) => saidOf(row.message)),
+          saidOf(s.world.core(sessionId)?.streaming),
+        ].join("\n");
+      };
+      /** The pieces the scripted CLI said so far, in the order they were read. */
+      const pieces = (sessionId: string): number[] =>
+        [...textOf(sessionId).matchAll(/piece (\d+)\/\d+/g)].map((one) =>
+          Number(one[1]),
+        );
+      const sessionsOf = () =>
+        s.world
+          .call<SshHostResults["sessions"]>("sshHosts", "sessions", {
+            hostId: host.id,
+          })
+          .then((one) => one.sessions);
+      let host: SshHostView;
+      try {
+        // A clean machine: a daemon of an earlier run ended by its pid file, and the program's root gone.
+        s.direct(
+          `p=$(cut -d" " -f1 ~/.setsuna-remote/run/agent-1.pid 2>/dev/null); if [ -n "$p" ]; then kill "$p" 2>/dev/null; sleep 1; fi; rm -rf ~/.setsuna-remote ~/repo`,
+        );
+        prepare(s.direct);
+        // A repository on the machine whose scripted CLI takes its time: a turn of 100 pieces,
+        // 150 ms apart, which outlasts a reconnection and the host's restart.
+        s.direct(
+          `mkdir -p ~/repo && cd ~/repo && printf '%s' '{"TICK_MS":150,"COUNT":100}' > .setsuna-script-cli.json && git init --quiet && git add . && git commit --quiet -m First`,
+        );
+        const { hosts } = await s.call<SshHostResults["importConfig"]>(
+          "importConfig",
+          { aliases: ["lab"] },
+        );
+        host = hosts[0]!;
+        await s.call("connect", { hostId: host.id });
+        await s.standing(host.id, "connected");
+        // What the machine has, asked there: each CLI's own `--version` runs on that computer,
+        // which has none, and the scripted one is listed with its model.
+        const { runtimes } = await s.world.call<{
+          runtimes: AgentRuntimeInfo[];
+        }>("agents", "runtimes", { machineId: host.machineId });
+        expect(runtimes.map((one) => one.id as string)).toContain("scripted");
+        expect(
+          runtimes.find((one) => (one.id as string) === "scripted")?.models,
+        ).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ id: "scripted-1", default: true }),
+          ]),
+        );
+        // An agent on the machine: its directory is made there, under the program's root.
+        const far = (
+          await s.world.call<AgentResults["create"]>("agents", "create", {
+            name: "Far",
+            runtime: "scripted",
+            machineId: host.machineId,
+          })
+        ).agent;
+        expect(far.home).toBe(`/home/lab/.setsuna-remote/agents/${far.id}`);
+        expect(
+          s.direct(`test -d ${far.home} && printf yes || true`).trim(),
+        ).toBe("yes");
+        const machines = section<
+          { id: string; kind: string; status: string; build: string | null }[]
+        >(s.world.client, "machines", "list");
+        expect(
+          machines?.find((one) => one.id === host.machineId),
+        ).toMatchObject({ kind: "ssh", status: "online", build: "current" });
+        const { project } = await s.world.call<ProjectResults["add"]>(
+          "projects",
+          "add",
+          { machineId: host.machineId, path: "~/repo" },
+        );
+        expect(project.path).toBe("/home/lab/repo");
+        // A conversation in the machine's project, and its reply read from the machine's session.
+        const conversation = await s.world.conversation(project.id, [far.id]);
+        const { replies } = await s.world.send({
+          conversationId: conversation.id,
+          text: "Say something from over there.",
+        });
+        // Over the real connection a session takes its time to open there: the reply has minutes.
+        await until(
+          () => s.world.row(conversation.id, replies[0]!.id)?.status === "done",
+          `the reply to be done (it reads ${s.world.row(conversation.id, replies[0]!.id)?.status})`,
+          120_000,
+        );
+        const row = s.world.row(conversation.id, replies[0]!.id)!;
+        expect(row.text).toContain("piece 100/100");
+        const chat = await s.world.session(conversation.id, far.id);
+        // A task there: a worktree is made there, and the run's turn goes on while nobody reads it.
+        const made = await s.world.call<TaskResults["create"]>(
+          "tasks",
+          "create",
+          {
+            projectId: project.id,
+            tasks: [
+              {
+                title: "Long",
+                description: "Take your time.",
+                assignee: far.id,
+              },
+            ],
+          },
+        );
+        const task = made.tasks[0]!;
+        await until(
+          () => runOf(task.id)?.session_id != null,
+          "the run's session",
+          60_000,
+        );
+        const sessionId = runOf(task.id)!.session_id!;
+        await s.world.follow(`sessions.${sessionId}`);
+        await until(
+          () => pieces(sessionId).length >= 3,
+          "the first pieces",
+          60_000,
+        );
+        expect(
+          s
+            .direct(
+              `test -d /home/lab/.setsuna-remote/worktrees/${project.id}/task-1 && printf yes || true`,
+            )
+            .trim(),
+        ).toBe("yes");
+        // The SSH connection is killed, as a lost one is: the run goes on there, and what it
+        // said meanwhile is read without a gap.
+        process.kill(s.masterPid(host), "SIGKILL");
+        await s.standing(host.id, "reconnecting");
+        await s.standing(host.id, "connected");
+        await until(
+          () => pieces(sessionId).length >= 12,
+          "pieces after the reconnection",
+          60_000,
+        );
+        const seen = pieces(sessionId);
+        expect(seen).toEqual(
+          Array.from({ length: seen.length }, (_value, at) => at + 1),
+        );
+        expect(runOf(task.id)?.status).toBe("running");
+        // The host stops under the run, and starts again on the same directory: the connection
+        // the user asked for is brought up again by itself, the run is taken up from where the
+        // transcript stood, and it ends as the run it was.
+        const before = pieces(sessionId);
+        await s.again();
+        await s.standing(host.id, "connected");
+        await until(
+          () => runOf(task.id)?.status === "completed",
+          `the run to be completed (it reads ${runOf(task.id)?.status}: ${runOf(task.id)?.error ?? ""})`,
+          120_000,
+        );
+        expect(runOf(task.id)).toMatchObject({
+          error: null,
+          reported: 1,
+          session_id: sessionId,
+        });
+        await s.world.follow(`sessions.${sessionId}`);
+        await until(
+          () => pieces(sessionId).length === 100,
+          "the whole turn on the page",
+          30_000,
+        );
+        const read = pieces(sessionId);
+        expect(read).toEqual(
+          Array.from({ length: 100 }, (_value, at) => at + 1),
+        );
+        expect(read.slice(0, before.length)).toEqual(before);
+        await until(
+          () =>
+            s.world.host.store.value<string>(
+              "SELECT status FROM task WHERE id = ?",
+              task.id,
+            ) === "in_review",
+          "the task to be in review",
+        );
+        // The machine's sessions, as the page lists them: the conversation's and the task's, by
+        // the host's records. Ended from the page, both; and the program, with nothing alive in
+        // it, goes as the connection is taken down.
+        const sessions = await sessionsOf();
+        expect(sessions.map((one) => one.hostId).sort()).toEqual(
+          [chat, sessionId].sort(),
+        );
+        expect(sessions.every((one) => one.live)).toBe(true);
+        for (const one of sessions)
+          await s.world.call("sshHosts", "stopSession", {
+            hostId: host.id,
+            sessionId: one.sessionId,
+          });
+        expect((await sessionsOf()).every((one) => !one.live)).toBe(true);
+        await s.call("disconnect", { hostId: host.id });
+        await until(
+          () => !s.daemonThere(),
+          "the daemon to stop on the machine",
+          30_000,
+        );
+        expect(await s.details(host.id)).toContain(
+          "the remote program stopped: no session was alive in it",
+        );
+      } finally {
+        await s.halt();
+      }
+    });
+
+    it("keeps a program of another build for the session it has, and takes its place at the next connection", async () => {
+      const builds = await anotherBuild();
+      const s = await station("lab", {
+        bundle: builds.bundle,
+        daemonArgs: [
+          "--with-runtimes",
+          `/home/lab/${FIXTURES}/scripted-runtime.cjs`,
+        ],
+      });
+      /** The builds on the machine, by file name. */
+      const versions = (): string[] =>
+        s.direct("ls ~/.setsuna-remote/versions").trim().split("\n").sort();
+      try {
+        s.direct(
+          `p=$(cut -d" " -f1 ~/.setsuna-remote/run/agent-1.pid 2>/dev/null); if [ -n "$p" ]; then kill "$p" 2>/dev/null; sleep 1; fi; rm -rf ~/.setsuna-remote`,
+        );
+        prepare(s.direct);
+        const { hosts } = await s.call<SshHostResults["importConfig"]>(
+          "importConfig",
+          { aliases: ["lab"] },
+        );
+        const host = hosts[0]!;
+        await s.call("connect", { hostId: host.id });
+        await s.standing(host.id, "connected");
+        expect(s.connection(host.id)).toMatchObject({
+          remote: { version: builds.first.sha256 },
+          program: { status: "running", failure: null },
+        });
+        // A session with a turn that outlasts the connection.
+        const ssh = s.world.host.ssh;
+        const program = ssh.requireProgram(host.machineId);
+        const hello = await program.request<RemoteHello>("hello");
+        const records: Seen[] = [];
+        ssh.watch(host.machineId, (method, params) => {
+          if (method === "session.record")
+            records.push(params as unknown as Seen);
+        });
+        const { sessionId } = await program.startSession(
+          {
+            hostId: "task-build",
+            runtimeId: "scripted",
+            installation: {
+              kind: "available",
+              via: "executable",
+              command: hello.execPath,
+              version: "0.0.0-test",
+            },
+            options: {
+              cwd: "/home/lab",
+              env: {
+                SETSUNA_SCRIPT_TICK_MS: "40",
+                SETSUNA_SCRIPT_COUNT: "3000",
+              },
+            },
+          },
+          60_000,
+        );
+        await program.request("session.control", {
+          sessionId,
+          op: "prompt",
+          args: { input: "a turn that outlasts the connection" },
+        });
+        await until(
+          () =>
+            eventsOf(records, sessionId).filter(
+              (one) => one.kind === "text_delta",
+            ).length >= 3,
+          "the first pieces",
+          60_000,
+        );
+        // The connection is killed and made again with another build to put there: the one
+        // running has work under way, so it is kept, and the page is told that an update waits.
+        process.kill(s.masterPid(host), "SIGKILL");
+        await s.standing(host.id, "reconnecting");
+        const kept = await s.standing(host.id, "connected");
+        expect(kept).toMatchObject({
+          remote: { version: builds.first.sha256 },
+          program: { status: "update-pending", failure: null },
+        });
+        expect(await s.details(host.id)).toContain(
+          "the remote program there is another build with work under way: it is kept until that ends, and this build takes its place at the next connection",
+        );
+        // The new build is put beside it, for the next time; the old one still answers.
+        expect(versions()).toEqual(
+          [builds.first, builds.another]
+            .flatMap((one) => [`${one.sha256}.cjs`, `${one.sha256}.relay.cjs`])
+            .sort(),
+        );
+        expect(
+          await ssh
+            .requireProgram(host.machineId)
+            .request<RemoteHello>("hello"),
+        ).toMatchObject({ sha256: builds.first.sha256 });
+        // The session ends; the disconnect stops the daemon with no session alive in it; the next
+        // connection puts the new build in its place, and takes the old one away.
+        await ssh
+          .requireProgram(host.machineId)
+          .request("session.control", { sessionId, op: "dispose" });
+        await s.call("disconnect", { hostId: host.id });
+        await until(
+          () => !s.daemonThere(),
+          "the daemon to stop on the machine",
+          30_000,
+        );
+        await s.call("connect", { hostId: host.id });
+        const replaced = await s.standing(host.id, "connected");
+        expect(replaced).toMatchObject({
+          remote: { version: builds.another.sha256 },
+          program: { status: "running", failure: null },
+        });
+        expect(versions()).toEqual([
+          `${builds.another.sha256}.cjs`,
+          `${builds.another.sha256}.relay.cjs`,
+        ]);
+        expect(await s.details(host.id)).toContain(
+          `took ${builds.first.sha256}.cjs away, a build no longer run`,
+        );
+        await s.call("disconnect", { hostId: host.id });
+        await until(
+          () => !s.daemonThere(),
+          "the daemon to stop on the machine",
+          30_000,
+        );
+      } finally {
+        await s.halt();
+        builds.close();
       }
     });
   },
