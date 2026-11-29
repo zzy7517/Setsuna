@@ -32,6 +32,7 @@ import {
 import { HostSelector } from "../hosts/host-selector";
 import { AddProjectDialog } from "../projects/add/add-project-dialog";
 import { ConversationMembers } from "./conversation-members";
+import { machineRefusalText } from "../../services/machine-refusal";
 import { failureText, placeFailure } from "./place-errors";
 
 /** The dialog's height off phones; on a phone the sheet takes part of the screen for each step. */
@@ -203,7 +204,10 @@ export function NewGroup(props: {
       props.onClose();
       props.onOpen(created.conversation.id);
     } catch (problem) {
-      failure.set(failureText(placeFailure(problem)));
+      failure.set(
+        machineRefusalText(problem, host.names) ??
+          failureText(placeFailure(problem)),
+      );
       saving.set(false);
     }
   }

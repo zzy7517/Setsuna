@@ -8,6 +8,7 @@ import type {
   SshCredentialPrompt,
   SshFailure,
   SshHostView,
+  SshRemoteSession,
 } from "@eta/client-contracts";
 import { WireError } from "@eta/client-contracts/wire";
 import { signal, type Signal } from "nsh";
@@ -306,6 +307,13 @@ const opsOf = (variant: string) =>
           "sshHosts.configHosts",
           "sshHosts.resolveConfigHost",
           "sshHosts.importConfig",
+          // The sessions the remote program has on a computer, where the URL says the host can
+          // list them (and end them, unless it says "sessions-no-stop").
+          ...(variant.includes("sessions")
+            ? variant.includes("sessions-no-stop")
+              ? ["sshHosts.sessions"]
+              : ["sshHosts.sessions", "sshHosts.stopSession"]
+            : []),
         ];
 
 /**
@@ -315,6 +323,10 @@ const opsOf = (variant: string) =>
  * - "prompt": connecting `box` asks for a word first (the dialog of `sshHosts.prompt`);
  * - "program-failed" / "program-update": the remote program on `lab`, connected, did not
  *   start there / waits to be swapped for a newer one;
+ * - "sessions": the host lists the sessions the program has on a connected computer (`lab` has
+ *   two running and one ended), and ends them; "sessions-no-stop": lists, and cannot end;
+ *   "sessions-none": none; "sessions-refused": listing refused as unsupported; "sessions-fail":
+ *   ending one fails;
  * - "phase2": the host of the second phase, which reaches its hosts for a command at a time
  *   (no `connect`): the rows fall back to the last test;
  * - "plain": a host without the section's op at all, as eta's host is;
@@ -333,6 +345,38 @@ export function sshFakeHost(variant: string): {
   const host = createHost();
   const phase2 = variant.includes("phase2");
   const calls = signal<string[]>([]);
+  // The sessions the remote program has on a computer (with "sessions" in the URL): two running,
+  // one of them left by a host this one does not know, and one ended.
+  const sessions = signal<SshRemoteSession[]>(
+    variant.includes("sessions-none")
+      ? []
+      : [
+          {
+            sessionId: "rs-1",
+            hostId: "s-lab",
+            runtimeId: "claude",
+            cwd: "/home/lab/monorepo/a",
+            live: true,
+            startedAt: now - 5 * 60_000,
+          },
+          {
+            sessionId: "rs-2",
+            hostId: null,
+            runtimeId: "codex",
+            cwd: "/home/lab/proj/x",
+            live: true,
+            startedAt: now - 3 * 3_600_000,
+          },
+          {
+            sessionId: "rs-3",
+            hostId: "s-lab",
+            runtimeId: "claude",
+            cwd: "/home/lab/old",
+            live: false,
+            startedAt: now - 26 * 3_600_000,
+          },
+        ],
+  );
   const log = (target: string, action: string, args: unknown) =>
     calls.update((lines) => [
       ...lines,
@@ -554,6 +598,37 @@ export function sshFakeHost(variant: string): {
           "program 9f2c71e started (pid 4821)",
         ].join("\n"),
       } as T;
+    if (target === "sshHosts" && action === "sessions") {
+      // Refused as a place on that computer is: not connected, or not something it can do.
+      if (
+        hosts.find((one) => one.id === input.hostId)?.connection?.status !==
+        "connected"
+      )
+        throw new WireError("server", "not_connected", {
+          code: "not_connected",
+          params: {},
+        });
+      if (variant.includes("sessions-refused"))
+        throw new WireError("server", "unsupported", {
+          code: "unsupported",
+          params: {},
+        });
+      await new Promise((done) => setTimeout(done, 60));
+      return { sessions: sessions() } as T;
+    }
+    if (target === "sshHosts" && action === "stopSession") {
+      if (variant.includes("sessions-fail"))
+        throw new WireError("server", "the session is gone already", {
+          code: "not_found",
+          params: { sessionId: input.sessionId },
+        });
+      sessions.set(
+        sessions().map((one) =>
+          one.sessionId === input.sessionId ? { ...one, live: false } : one,
+        ),
+      );
+      return {} as T;
+    }
     if (target === "sshHosts" && action === "test") {
       // A connection takes a moment, as a real one does: the row says it is being tested (with
       // "slow" in the URL, long enough to read).

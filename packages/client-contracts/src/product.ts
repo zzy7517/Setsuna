@@ -531,9 +531,10 @@ export interface AgentFields {
  * (`problem.code`; `params` names what):
  *
  * - `agent_other_machine` (`{ agentId, machineId }`): the agent runs on another machine than the
- *   project does. A task works in a worktree of its project, on the project's machine, so whoever
- *   is to work in a project is to run there. The built-in `"eta"` runtime has no directory on an
- *   SSH host, and is never on one.
+ *   project does. `machineId` is the machine the agent runs on, and `agentId` the agent; the
+ *   project's machine is the page's to know, as the page names the project. A task works in a
+ *   worktree of its project, on the project's machine, so whoever is to work in a project is to
+ *   run there. The built-in `"eta"` runtime has no directory on an SSH host, and is never on one.
  * - `machine_offline` (`{ machineId }`): an SSH host was asked something of (making an agent
  *   there, what it has installed, a message, a task) and it is not connected, or the remote
  *   program is not running on it.

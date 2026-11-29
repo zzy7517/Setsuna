@@ -86,6 +86,21 @@ export const sshMessages = {
     "这台主机还没有日志。",
   ],
   sshCopyLog: ["Copy log", "复制日志"],
+  // The sessions the remote program has on the computer, in Details.
+  sshDetailsSessions: ["Sessions on that computer", "那台机器上的会话"],
+  sshSessionsNone: [
+    "No session is running there.",
+    "那台机器上没有在跑的会话。",
+  ],
+  sshSessionsUnavailable: [
+    "The sessions there could not be read. Connect the host and open Details again.",
+    "读不到那台机器上的会话。连上主机后再打开详情。",
+  ],
+  sshSessionRunning: ["Running", "运行中"],
+  sshSessionEnded: ["Ended", "已结束"],
+  sshSessionStarted: ["started {{time}}", "{{time}} 开始"],
+  sshSessionStop: ["End", "结束"],
+  sshSessionStopFailed: ["The session was not ended.", "会话没有结束。"],
   sshUnknown: ["Not known yet", "还不知道"],
 
   /* The word ssh is waiting for, asked while a connection is made */

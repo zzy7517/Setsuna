@@ -39,3 +39,18 @@ test("on a host that reaches its hosts for a command at a time, an agent runs on
   expect(app.shows("label:lab")).toBe(false);
   expect(app.shows("label:nas")).toBe(false);
 });
+
+test("when the machine asked for its runtimes is not connected, that is said by its name", async () => {
+  const app = await creator("eta://fixture/refuse-agent-runtime");
+  await app.press("label:Runs on");
+  await app.press("label:lab");
+  await app.waitUntil(() => app.shows("text:lab"));
+  // The first ask was refused in silence; asking again says why.
+  await app.press("label:Retry");
+  await app.waitUntil(() =>
+    app.texts().includes("lab isn't connected. Try again once it is."),
+  );
+  expect(
+    app.texts().some((text) => text.includes("machine not connected")),
+  ).toBe(false);
+});

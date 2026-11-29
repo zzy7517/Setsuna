@@ -120,7 +120,7 @@ test("controller suppresses Quote overlay on phones", () => {
   expect(controller.current()).toBeUndefined();
 });
 
-test("UI: Quote overlay stays alive through >=100ms hold when pointer-down clears selection and quotes on release", async () => {
+test("UI: Quote overlay stays alive through a >=100ms hold when pointer-down clears selection and quotes on release", async () => {
   const app = await open(fixture, {
     platform: "macos",
     width: 900,
@@ -131,9 +131,11 @@ test("UI: Quote overlay stays alive through >=100ms hold when pointer-down clear
   await app.press("label:Select reply");
   await app.waitFor("label:Quote");
 
-  // 120ms hold while the async 10ms selection-clear fires mid-hold: Quote remains mounted.
+  // The pointer goes down on Quote and stays (a long press): the selection clears under it
+  // meanwhile. What is awaited is the clear itself, not a clock, so a loaded machine changes
+  // nothing: once it has fired, Quote is still there.
   await app.dragAndHold("label:Quote", { x: 0, y: 0 }, { hold: 120 });
-  await app.wait(20);
+  await app.waitFor("text:cleared:1");
   expect(app.shows("label:Quote")).toBe(true);
   await app.drop();
   await app.waitFor("text:quoted:Quoted reply line");

@@ -207,6 +207,36 @@ export const commonMessages = {
     "That didn't go through. The host reported a problem.",
     "没有完成，主机那边出了问题。",
   ],
+  // The third phase's refusals: what was asked of a machine other than the project's, said with
+  // the names the client's lists have and generically for what they lack.
+  refusalAgentOnMachine: [
+    "{{agent}} runs on {{machine}}, not on the project's machine.",
+    "{{agent}} 在 {{machine}} 上运行，不在这个项目所在的机器上。",
+  ],
+  refusalAgentElsewhere: [
+    "{{agent}} runs on another machine than the project.",
+    "{{agent}} 在另一台机器上运行，不在这个项目所在的机器上。",
+  ],
+  refusalAgentUnknown: [
+    "That agent runs on another machine than the project.",
+    "那个智能体在另一台机器上运行，不在这个项目所在的机器上。",
+  ],
+  refusalMachineOffline: [
+    "{{machine}} isn't connected. Try again once it is.",
+    "{{machine}} 没有连接，连上后再试一次。",
+  ],
+  refusalMachineOfflineUnknown: [
+    "That machine isn't connected. Try again once it is.",
+    "那台机器没有连接，连上后再试一次。",
+  ],
+  refusalRuntimeNotOnMachine: [
+    "{{runtime}} can't run on {{machine}}. Choose a CLI installed there.",
+    "{{runtime}} 不能在 {{machine}} 上运行，请选那台机器上安装的 CLI。",
+  ],
+  refusalRuntimeNotOnMachineUnknown: [
+    "{{runtime}} can't run on that machine. Choose a CLI installed there.",
+    "{{runtime}} 不能在那台机器上运行，请选那台机器上安装的 CLI。",
+  ],
   loadFailedOffline: [
     "Can't reach the host. Nothing is lost; this fills in once it's connected.",
     "连不上主机。内容都还在，连上后会自动补上。",

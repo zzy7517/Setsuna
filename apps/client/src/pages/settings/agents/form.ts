@@ -21,6 +21,7 @@ import { uiText } from "../../../i18n";
 import { useFeatures } from "../../../services/features";
 import { sshUp, useSshHosts } from "../../../services/ssh-hosts";
 import { follow, useHost } from "../../../services/host";
+import { runtimeName } from "../../../services/machine-refusal";
 import { problemText } from "../../../services/problem-text";
 import { askRuntimes, runtimeReason } from "../runtimes/status";
 import { createAvatarDraw } from "./avatar";
@@ -167,19 +168,7 @@ export function createAgentForm(props: AgentEditorProps) {
   const runtimeLabel = (id: AgentRuntime) =>
     id === "eta"
       ? uiText("etaBuiltIn")
-      : (installed()?.find((item) => item.id === id)?.label ??
-        (
-          {
-            claude: "Claude Code",
-            codex: "Codex",
-            opencode: "OpenCode",
-            pi: "Pi",
-            antigravity: "Antigravity",
-            grok: "Grok Build",
-            qwen: "Qwen Code",
-          } as Record<string, string>
-        )[id] ??
-        id);
+      : (installed()?.find((item) => item.id === id)?.label ?? runtimeName(id));
   const noModels = () => runtime() === "eta" && models().length === 0;
   const missingModel = () =>
     Boolean(model().trim()) &&
@@ -220,7 +209,7 @@ export function createAgentForm(props: AgentEditorProps) {
       const runtimes = await askRuntimes(host, machine, true);
       if (machineId() === machine) installed.set(runtimes);
     } catch (error) {
-      probeError.set(problemText(error));
+      probeError.set(problemText(error, host.names));
     } finally {
       probing.set(false);
     }

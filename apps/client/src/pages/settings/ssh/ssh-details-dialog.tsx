@@ -1,11 +1,25 @@
-import type { SshHostResults, SshHostView } from "@eta/client-contracts";
+import type {
+  SshHostResults,
+  SshHostView,
+  SshRemoteSession,
+} from "@eta/client-contracts";
 import { cleanup, effect, Scroll, signal, View } from "nsh";
-import { colors, dialogWidth, Label, Modal, row } from "../../../components";
+import {
+  Button,
+  colors,
+  dialogWidth,
+  Label,
+  Modal,
+  row,
+} from "../../../components";
 import { ListSkeleton } from "../../../components/loading-skeleton";
 import { control, space, weight } from "../../../components/tokens";
-import { uiText } from "../../../i18n";
-import { useHost } from "../../../services/host";
-import { Callout, CopyButton } from "../../../ui";
+import { formatLocale, uiText } from "../../../i18n";
+import { clock, useHost } from "../../../services/host";
+import { runtimeName } from "../../../services/machine-refusal";
+import { problemText } from "../../../services/problem-text";
+import { sshUp } from "../../../services/ssh-hosts";
+import { Callout, CopyButton, dotSize, StatusDot } from "../../../ui";
 
 /** The log's box scrolls within this. */
 const logHeight = 224;
@@ -30,6 +44,76 @@ function Fact(props: { label: string; value: string | undefined }) {
   );
 }
 
+/** When a session started: the time alone for today, the day before it for any other. */
+function startedAt(at: number) {
+  const date = new Date(at);
+  const time = clock(at);
+  return date.toDateString() === new Date().toDateString()
+    ? time
+    : `${date.toLocaleDateString(formatLocale(), { month: "short", day: "numeric" })} ${time}`;
+}
+
+/**
+ * A session the remote program has on the computer: what runs, in which folder, since when, and
+ * whether it still does; one still running can be ended from here.
+ */
+function SessionRow(props: {
+  item: SshRemoteSession;
+  canStop: boolean;
+  stopping: boolean;
+  onStop: () => void;
+}) {
+  const c = colors();
+  const live = () => props.item.live;
+  return (
+    <View style={{ gap: space[2] }}>
+      <View style={{ ...row, alignItems: "center", gap: space[8] }}>
+        <StatusDot color={live() ? c().green : c().muted} />
+        <Label
+          variant="small"
+          tone="mutedInk"
+          weight={weight.strong}
+          lines={1}
+          style={{ flexShrink: 1 }}
+        >
+          {runtimeName(props.item.runtimeId)}
+        </Label>
+        <Label variant="small" tone="muted">
+          {live() ? uiText("sshSessionRunning") : uiText("sshSessionEnded")}
+        </Label>
+        <View style={{ flex: 1 }} />
+        <If when={live() && props.canStop}>
+          <Button
+            label={uiText("sshSessionStop")}
+            tone="ghost"
+            size={control.sm}
+            busy={props.stopping}
+            onPress={props.onStop}
+          />
+        </If>
+      </View>
+      {/* When it started, then where it works: the folder is what gives way on a narrow screen. */}
+      <View
+        style={{
+          ...row,
+          alignItems: "center",
+          gap: space[8],
+          paddingLeft: dotSize + space[8],
+        }}
+      >
+        <Label variant="small" tone="muted">
+          {uiText("sshSessionStarted", {
+            time: startedAt(props.item.startedAt),
+          })}
+        </Label>
+        <Label variant="caption" mono tone="muted" lines={1}>
+          {props.item.cwd}
+        </Label>
+      </View>
+    </View>
+  );
+}
+
 /** What the system a host said it has is called, as people name the two usual ones. */
 const systemOf = (os: string | null): string | undefined =>
   os === null
@@ -42,8 +126,9 @@ const systemOf = (os: string | null): string | undefined =>
 
 /**
  * A host's Details (after orca's): what the program on the computer said of itself and of
- * the computer once connected, and the last of what the host kept of its dealings with the
- * host, to read when bringing it up failed. Nothing is done from here.
+ * the computer once connected, the sessions it has there (a running one can be ended from
+ * here, where the host can end it), and the last of what the host kept of its dealings with
+ * the host, to read when bringing it up failed.
  */
 export function SshDetailsDialog(props: {
   item: SshHostView;
@@ -59,6 +144,14 @@ export function SshDetailsDialog(props: {
     kept()?.host.connection?.remote ?? props.item.connection?.remote;
   const info = () => kept()?.host ?? props.item;
   const log = () => kept()?.log ?? "";
+  /** The sessions the remote program has on the computer: undefined while asked for (or not this host's to give), null when it could not be asked. */
+  const sessions = signal<SshRemoteSession[] | null | undefined>(undefined);
+  /** The session being ended, if any; why the last ending failed, if it did. */
+  const stopping = signal<string | undefined>(undefined);
+  const stopFailure = signal<string | undefined>(undefined);
+  // Only a connected host can be asked, as a place on that computer is.
+  const listsSessions = () =>
+    host.can("sshHosts.sessions") && sshUp(props.item);
   let alive = true;
   cleanup(() => {
     alive = false;
@@ -84,6 +177,55 @@ export function SshDetailsDialog(props: {
         },
       );
   });
+  effect(() => {
+    if (!listsSessions()) {
+      sessions.set(undefined);
+      return;
+    }
+    const id = props.item.id;
+    let current = true;
+    cleanup(() => {
+      current = false;
+    });
+    sessions.set(undefined);
+    stopFailure.set(undefined);
+    host
+      .call<SshHostResults["sessions"]>("sshHosts", "sessions", { hostId: id })
+      .then(
+        (value) => {
+          if (current && alive) sessions.set(value.sessions);
+        },
+        () => {
+          if (current && alive) sessions.set(null);
+        },
+      );
+  });
+  /** Ends a session there; it is then shown as ended, as the host will list it. */
+  async function stop(one: SshRemoteSession) {
+    if (stopping()) return;
+    stopping.set(one.sessionId);
+    stopFailure.set(undefined);
+    try {
+      await host.call<SshHostResults["stopSession"]>(
+        "sshHosts",
+        "stopSession",
+        {
+          hostId: props.item.id,
+          sessionId: one.sessionId,
+        },
+      );
+      sessions.update(
+        (all) =>
+          all?.map((item) =>
+            item.sessionId === one.sessionId ? { ...item, live: false } : item,
+          ) ?? all,
+      );
+    } catch (problem) {
+      stopFailure.set(problemText(problem, host.names));
+    } finally {
+      stopping.set(undefined);
+    }
+  }
   return (
     <Modal
       title={uiText("sshDetailsTitle", { name: props.item.name })}
@@ -132,6 +274,44 @@ export function SshDetailsDialog(props: {
                 : undefined
             }
           />
+          <If when={listsSessions()}>
+            <Label variant="small" tone="muted" weight={weight.strong}>
+              {uiText("sshDetailsSessions")}
+            </Label>
+            <If when={sessions() === undefined}>
+              <ListSkeleton label={uiText("sshDetailsSessions")} />
+            </If>
+            <If when={sessions() === null}>
+              <Label variant="small" tone="muted">
+                {uiText("sshSessionsUnavailable")}
+              </Label>
+            </If>
+            <If when={sessions()?.length === 0 ? true : undefined}>
+              <Label variant="small" tone="muted">
+                {uiText("sshSessionsNone")}
+              </Label>
+            </If>
+            <Each of={sessions() ?? []} key={(one) => one.sessionId}>
+              {(one) => (
+                <SessionRow
+                  item={one()}
+                  canStop={host.can("sshHosts.stopSession")}
+                  stopping={stopping() === one().sessionId}
+                  onStop={() => void stop(one())}
+                />
+              )}
+            </Each>
+            <If when={stopFailure()}>
+              {(text) => (
+                <Callout
+                  tone="danger"
+                  inline
+                  title={uiText("sshSessionStopFailed")}
+                  description={text()}
+                />
+              )}
+            </If>
+          </If>
           <If when={kept() === undefined}>
             <ListSkeleton label={uiText("sshDetailsLog")} />
           </If>

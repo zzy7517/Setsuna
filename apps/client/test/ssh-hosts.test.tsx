@@ -298,6 +298,137 @@ test("Details show what the program on the computer said of itself, and the log 
   expect(app.shows("label:Copy log")).toBe(true);
 });
 
+/** Details of `lab`, open on a host that can list the sessions on the computer. */
+async function details(
+  scheme = "sessions",
+  locale: "en-US" | "zh-CN" = "en-US",
+  width = 1440,
+) {
+  const app = await pane({
+    urlScheme: `eta://fixture/${scheme}`,
+    locale,
+    width,
+  });
+  if (locale === "zh-CN") {
+    await app.press("label:lab 的操作");
+    await app.waitFor("label:详情…");
+    await app.press("label:详情…");
+  } else {
+    await menu(app, "lab");
+    await app.press("label:Details…");
+  }
+  await app.waitUntil(() => count(app, "sshHosts.sessions") === 1);
+  return app;
+}
+
+test("Details list the sessions on the computer: what runs, where, since when, and whether it still does; one running can be ended", async () => {
+  const app = await details();
+  expect(args(app, "sshHosts.sessions")).toEqual({ hostId: "s-lab" });
+  await app.waitFor("text:Claude Code");
+  const shown = app.texts().join("\n");
+  for (const text of [
+    "Sessions on that computer",
+    "Claude Code",
+    "Running",
+    "Codex",
+    "Ended",
+    "/home/lab/monorepo/a",
+    "/home/lab/proj/x",
+  ])
+    expect(shown).toContain(text);
+  // The time it started is said, never as a timestamp.
+  expect(/started \d/.test(shown)).toBe(true);
+  expect(/[0-9]{10,}/.test(shown)).toBe(false);
+  // Two run: each has its End; the ended one has none.
+  expect(app.texts().filter((text) => text === "End").length).toBe(2);
+  await app.press("label:End >> nth=0");
+  await app.waitUntil(() => count(app, "sshHosts.stopSession") === 1);
+  expect(args(app, "sshHosts.stopSession")).toEqual({
+    hostId: "s-lab",
+    sessionId: "rs-1",
+  });
+  await app.waitUntil(
+    () => app.texts().filter((text) => text === "End").length === 1,
+  );
+  expect(app.texts().filter((text) => text === "Running").length).toBe(1);
+  expect(count(app, "sshHosts.sessions")).toBe(1);
+});
+
+test("a host that lists the sessions but cannot end them shows no End; none running says so; a refusal is said", async () => {
+  const noStop = await details("sessions-no-stop");
+  await noStop.waitFor("text:Claude Code");
+  expect(noStop.shows("label:End")).toBe(false);
+  const empty = await details("sessions-none");
+  await empty.waitFor("text:No session is running there.");
+  expect(empty.shows("label:End")).toBe(false);
+  const refused = await details("sessions-refused");
+  await refused.waitFor(
+    "text:The sessions there could not be read. Connect the host and open Details again.",
+  );
+  expect(refused.texts().some((text) => /unsupported/.test(text))).toBe(false);
+});
+
+test("when ending a session fails, it is said in the dialog and the session still shows as running", async () => {
+  const app = await details("sessions-fail");
+  await app.waitFor("text:Claude Code");
+  await app.press("label:End >> nth=0");
+  await app.waitUntil(() => count(app, "sshHosts.stopSession") === 1);
+  expect(args(app, "sshHosts.stopSession")).toEqual({
+    hostId: "s-lab",
+    sessionId: "rs-1",
+  });
+  await app.waitFor("text:The session was not ended.");
+  // The host's own sentence, as it wrote it.
+  expect(
+    app
+      .texts()
+      .some((text) => (text ?? "").includes("the session is gone already")),
+  ).toBe(true);
+  expect(app.texts().filter((text) => text === "Running").length).toBe(2);
+});
+
+test("a host that is not connected is not asked for the sessions, and the section is not there", async () => {
+  const app = await details();
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("label:Copy log"));
+  await menu(app, "vault");
+  await app.press("label:Details…");
+  await app.waitUntil(() => count(app, "sshHosts.details") === 2);
+  await app.waitFor("label:Copy log");
+  expect(app.shows("text:Sessions on that computer")).toBe(false);
+  expect(count(app, "sshHosts.sessions")).toBe(1);
+});
+
+test("a host without the op shows no sessions at all, however connected", async () => {
+  const app = await pane();
+  await menu(app, "lab");
+  await app.press("label:Details…");
+  await app.waitUntil(() => count(app, "sshHosts.details") === 1);
+  await app.waitFor("label:Copy log");
+  expect(app.shows("text:Sessions on that computer")).toBe(false);
+  expect(count(app, "sshHosts.sessions")).toBe(0);
+});
+
+test("in Chinese, and on a phone", async () => {
+  const app = await details("sessions", "zh-CN");
+  await app.waitFor("text:那台机器上的会话");
+  const shown = app.texts().join("\n");
+  for (const text of [
+    "运行中",
+    "已结束",
+    "开始",
+    "结束",
+    "/home/lab/monorepo/a",
+  ])
+    expect(shown).toContain(text);
+  await app.press("label:结束 >> nth=0");
+  await app.waitUntil(() => count(app, "sshHosts.stopSession") === 1);
+  const phone = await details("sessions", "en-US", 390);
+  await phone.waitFor("text:Claude Code");
+  expect(phone.texts().filter((text) => text === "End").length).toBe(2);
+  expect(phone.texts().includes("/home/lab/monorepo/a")).toBe(true);
+});
+
 test("Edit opens the form with the host as it is", async () => {
   const app = await pane();
   await menu(app, "nas");

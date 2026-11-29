@@ -213,6 +213,9 @@ export function Workspace(props: {
   follow(() => "agents");
   follow(() => "conversations");
   follow(() => "projects");
+  // The machines too, where the host has them: a refusal of what was asked of another machine is
+  // said with their names, wherever it comes from.
+  follow(() => (host.can("machines.rename") ? "machines" : undefined));
   follow(() => (features.pending() ? "inbox" : undefined));
   follow(() => (features.tasks() ? "tasks" : undefined));
   follow(() => (features.captain() ? "captain" : undefined));

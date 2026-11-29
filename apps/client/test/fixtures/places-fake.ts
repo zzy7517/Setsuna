@@ -236,9 +236,13 @@ const projectAt = (path: string, machineId?: string): ProjectView =>
  * (`projects.add` refused), "create-fail" (`projects.createFresh` refused), "scan-unsupported"
  * (the host cannot look through an SSH host's folders yet), "drops" (`lab`
  * is away while its connection is down; the fixture's buttons take that connection down and
- * bring it back), "group-fail" (`conversations.create` refused). It has an agent on each
- * machine (`Ada` on this computer, `LabClaude` on `lab`, `NasCodex` on `nas`) and keeps the
- * groups made.
+ * bring it back), "group-fail" (`conversations.create` refused), "refuse-other" /
+ * "refuse-offline" / "refuse-unknown" (`conversations.create` refused by the third phase's codes:
+ * an agent on another machine, a machine not connected, one the lists do not know),
+ * "refuse-agent-runtime" (`agents.runtimes` refused: the machine is not connected),
+ * "refuse-eta" (`agents.create` refused: the built-in runtime on an SSH host). It has an agent
+ * on each machine (`Ada` on this computer, `LabClaude` on `lab`, `NasCodex` on `nas`) and keeps
+ * the groups made.
  */
 export function placesFakeHost(variant: string) {
   const { host, calls, extra } = sshFakeHost(variant);
@@ -281,6 +285,9 @@ export function placesFakeHost(variant: string) {
     "places.cancelClone",
     "places.remember",
     "conversations.create",
+    // Only the creator asks a machine for its runtimes, and only where it is refused.
+    ...(variant.includes("refuse-agent-runtime") ? ["agents.runtimes"] : []),
+    ...(variant.includes("refuse-eta") ? ["agents.create"] : []),
   ];
   const sshMachine = (id: string, name: string): MachineView => ({
     ...local,
@@ -485,6 +492,27 @@ export function placesFakeHost(variant: string) {
       publish();
       return { cancelled: true } as T;
     }
+    if (
+      target === "agents" &&
+      action === "create" &&
+      variant.includes("refuse-eta")
+    ) {
+      log(target, action, args);
+      // The built-in runtime has no directory on an SSH host.
+      throw new WireError("server", "eta cannot run on m-lab", {
+        code: "runtime_not_on_machine",
+        params: { runtime: input.runtime, machineId: input.machineId },
+      });
+    }
+    if (target === "agents" && action === "runtimes") {
+      // With "refuse-agent-runtime" in the URL, the machine asked is not connected.
+      if (!variant.includes("refuse-agent-runtime")) return {} as T;
+      log(target, action, args);
+      throw new WireError("server", "machine not connected", {
+        code: "machine_offline",
+        params: { machineId: input.machineId },
+      });
+    }
     if (target === "projects" && action === "scanNested") {
       log(target, action, args);
       // With "scan-unsupported" in the URL, the host says it cannot look through a host's
@@ -515,6 +543,27 @@ export function placesFakeHost(variant: string) {
         throw new WireError("server", "other", {
           code: "other",
           params: { detail: "that machine runs no agent yet" },
+        });
+      // The third phase's refusals, each as the host's own words for the logs and the code for
+      // the client to say.
+      if (variant.includes("refuse-other"))
+        throw new WireError(
+          "server",
+          "agent a-lab is on m-lab, the project on m-studio",
+          {
+            code: "agent_other_machine",
+            params: { agentId: "a-lab", machineId: "m-lab" },
+          },
+        );
+      if (
+        variant.includes("refuse-offline") ||
+        variant.includes("refuse-unknown")
+      )
+        throw new WireError("server", "machine not connected", {
+          code: "machine_offline",
+          params: {
+            machineId: variant.includes("refuse-unknown") ? "m-nope" : "m-lab",
+          },
         });
       const made: ConversationSummary = {
         id: `c-${conversations().length + 1}`,
