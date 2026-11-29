@@ -155,7 +155,10 @@ export function Widget(props: {
       text?: unknown;
     } | null;
     if (message?.token !== token) return;
-    // The frame is drawn in the system fonts, as the app is (`theme.ts`): there is no face to send it.
+    // The frame is a document of its own and cannot load the app's JetBrains Mono (`theme.ts`):
+    // nothing sends it the face, so it is drawn in the system's fonts, as the app was before it
+    // shipped one. The stack it is given names JetBrains Mono first, so a system that has that
+    // font installed draws the widget in it too.
     if (message.kind === "ready") {
       clearTimeout(startup);
       problem.set(false);

@@ -1,8 +1,8 @@
 # Vendored and ported code
 
-Setsuna stands on three open-source projects, and takes the design of a page from a fourth. This
-file says what came from where, under which licence, and what was changed. It is the record the
-MIT licences ask for: keep it with the code.
+Setsuna stands on three open-source projects, takes the design of a page from a fourth, and ships
+the font of a fifth. This file says what came from where, under which licence, and what was
+changed. It is the record the MIT and OFL licences ask for: keep it with the code.
 
 ## oar — botiverse/oar, Apache-2.0
 
@@ -89,21 +89,25 @@ named here is as it is in eta at the commit above.
   `test/host-update.test.tsx`, `test/machines-remove.test.tsx`, `test/member-inspect.test.tsx`,
   `test/task-creator.test.ts`, `test/task-thread.test.tsx`.
 
-**Ships no font.** eta's client is drawn in a face it ships: three `AKRDWGSCNFM-*.woff2` files
+**Ships another font.** eta's client is drawn in a face it ships: three `AKRDWGSCNFM-*.woff2` files
 (19 MB — Cascadia Code's Latin, Nerd Font's icons and Alibaba PuHuiTi's Chinese, merged). None of
 it is in this repository: PuHuiTi is under Alibaba's own legal notice, which is not the OFL and
-does not grant redistributing it. The app is drawn in the system's fonts instead, and the three
-files were most of what a page waited for before anything showed.
+does not grant redistributing it; and the three files were most of what a page waited for before
+anything showed. The app is drawn in JetBrains Mono instead (its own section below), with the
+system's fonts after it for what that face has not.
 
-- `src/components/theme.ts`: the font imports are gone; `systemFont` there (a monospace stack, then
-  the system's Chinese face) is the one place a shipped face goes first. Its comment says how.
+- `src/components/theme.ts`: the font imports are JetBrains Mono's, and `systemFont` there (that
+  face, then a monospace stack, then the system's Chinese face) is the one place a shipped face
+  goes first. Its comment says how.
 - `assets/`: `AKRDWGSCNFM-{Regular,Light,Bold}.woff2` and their three notices, `InterVariable.woff2`
-  and `Inter-OFL.txt` were removed.
+  and `Inter-OFL.txt` were removed; the three JetBrains Mono files are there instead.
 - `src/pages/chat/widgets/widget.tsx`: the font imports and the loop that sent their bytes to an
-  embedded widget; the frame is drawn in the system's fonts, as the app is.
+  embedded widget. The frame is still drawn in the system's fonts: nothing sends it the face.
 - `src/components/index.ts`: `appFont` went with the face.
 - `src/pages/settings/appearance.tsx`, `src/i18n/index.ts`: the font fields' placeholders and hints
-  name the system's font, not a shipped one.
+  name the shipped font (`shippedFont`), as eta's named its own.
+- `test/font.test.ts` (new): the stack begins with the shipped face, and Appearance's placeholder
+  is that face's name.
 
 **Shown only what the host serves.** A client that talks to an eta host still draws everything an
 eta host offers; against Setsuna's host, what the host does not have leaves no empty place.
@@ -329,6 +333,41 @@ eta's scripts need bun; these do the same work in Node, for a checkout with pnpm
   publishing) is not ported.
 - `scripts/client-assets.mjs` ← `scripts/client-icons.ts` and the asset copies of
   `scripts/nsh-client.ts`: the icons `nsh.json` names, written from Setsuna's own logo.
+
+## JetBrains Mono — JetBrains/JetBrainsMono, SIL OFL 1.1
+
+Vendored: the font the client is drawn in, first in `systemFont`
+(`apps/client/src/components/theme.ts`). Version `2.304`, from the archive of its release
+(<https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip>),
+and kept as it is, byte for byte: no glyph added, taken out or changed, so nothing here is a
+Modified Version and the name is kept. Three files, and nothing else of the project:
+
+- `apps/client/assets/JetBrainsMono-Regular.woff2` ← `fonts/webfonts/JetBrainsMono-Regular.woff2`:
+  92,164 bytes, sha256
+  `a9cb1cd82332b23a47e3a1239d25d13c86d16c4220695e34b243effa999f45f2`.
+- `apps/client/assets/JetBrainsMono-Bold.woff2` ← `fonts/webfonts/JetBrainsMono-Bold.woff2`:
+  94,588 bytes, sha256
+  `c503cc5ec5f8b2c7666b7ecda1adf44bd45f2e6579b2eba0fc292150416588a2`.
+- `apps/client/assets/JetBrainsMono-OFL.txt` ← `OFL.txt`: the licence whole, with the copyright
+  notice ("Copyright 2020 The JetBrains Mono Project Authors"), 4,399 bytes, sha256
+  `30f0c136e3c88e422d0791acd97238870f9054a9729bc34cf2ff0d4ed8cac4ad`.
+
+The licence is the SIL Open Font License 1.1. The font is not under this repository's Apache-2.0
+and does not need to be: the OFL lets it be bundled and redistributed with software as it is,
+provided each copy carries that notice and that licence, which is what the third file is for. It
+names no Reserved Font Name.
+
+What it has: Latin, Greek and Cyrillic; the arrows, box-drawing, block elements, geometric shapes
+and mathematical operators a terminal shows; the keyboard's signs (⌘ ⌥ ⇧ ⏎) and a few others
+(✓ ✗ ⚠). 1,363 codepoints, and a fixed advance of 0.6 em (the combining marks aside), so columns
+line up wherever it is drawn. What it has not: Chinese, Japanese and
+Korean, their punctuation included (，。：「」 are not in it), and emoji. The client's stack names
+the system's fonts after it and those fill each missing glyph in, so Chinese and emoji are each
+system's own. Two weights only, Regular (400) and Bold (700): the client asks for 400 and 600,
+and 600 is drawn with the Bold file. No italics, nothing lighter or heavier. Its code ligatures
+(`calt`: `=>`, `!=`, `>=`, `->` are each one glyph) are in the files and on wherever the face is
+drawn; nsh has no setting to switch them off. One place is not drawn in it: the frame a widget
+runs in is a document of its own (under "The client" above).
 
 ## orca — stablyai/orca, MIT
 

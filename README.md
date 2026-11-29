@@ -24,7 +24,7 @@
 | 目录          | 是什么                                                                                                                                                                                                                                                              |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `apps/host`   | 主机。监听一个端口：`/ws` 是给客户端的那条 WebSocket，`/` 是打包好的网页客户端。任务看板在 `src/tasks/`，项目和 git 的规则在 `src/projects.ts`、`src/git.ts`，SSH 主机在 `src/ssh/`。                                                                               |
-| `apps/client` | 客户端，eta 的 nsh 客户端原样搬来，按主机的能力裁剪界面，换成 Setsuna 的名字和图标，去掉了内置字体；项目页（`src/pages/projects/`）是新写的。                                                                                                                       |
+| `apps/client` | 客户端，eta 的 nsh 客户端原样搬来，按主机的能力裁剪界面，换成 Setsuna 的名字和图标，界面字体换成自带的 JetBrains Mono（eta 那 19 MB 的字体没有搬）；项目页（`src/pages/projects/`）是新写的。                                                                       |
 | `packages/`   | 从 eta 搬来的三个包：`client-contracts`（数据形状，其中有改动：加了项目、任务和 SSH 主机的字段，`places/flow.ts` 让主机能浏览的 SSH 机器可选，`places/github.ts` 不再接受 `ext::` 这类远程助手协议）、`client-wire-proto`（帧格式）、`places`（找目录、克隆仓库）。 |
 | `scripts/`    | `nsh.mjs`（nsh 命令行包装）、`client-assets.mjs`（图标）、`vendor/`（eta 和 orca 的许可文本、eta 的原始脚本，留作对照）。                                                                                                                                           |
 
@@ -97,7 +97,7 @@ pnpm dev:client                                 # 客户端 dev server → http:
 
 用 `http://<地址>` 直接打开的页面不是浏览器的「安全上下文」，有些浏览器 API 不给（`crypto.randomUUID`、剪贴板 API 等）。发消息要用到前者，客户端启动时会补上一个（`apps/client/src/services/random-uuid.ts`）；给客户端写新代码时不要直接依赖这类 API。
 
-**界面字体。** 客户端不带字体文件，界面用系统字体：等宽的拉丁字体在前，中文交给系统自己的字体（macOS 的 PingFang、Windows 的微软雅黑、Linux 的 Noto Sans CJK 等）。字体栈只有一处：`apps/client/src/components/theme.ts` 里的 `systemFont`。要自带一套，把**许可允许再分发**的 woff2 和它的许可文本放进 `apps/client/assets/`，在 `theme.ts` 里 `import`（nsh 按文件里的家族名登记它），再把它排到 `systemFont` 最前面。eta 内置字体的中文部分是阿里巴巴普惠体，不在 OFL 之下，所以没有搬过来。
+**界面字体。** 客户端自带 JetBrains Mono：只带 Regular 和 Bold 两个字重（界面只用 400 和 600，600 用 Bold 画），两个 woff2 一共 187 KB，SIL OFL 1.1（来源、校验和和许可见 [VENDORED.md](VENDORED.md)）。它是等宽字体，只有拉丁、希腊、西里尔和箭头、制表符这类终端符号；没有中文和 emoji，这些由系统字体逐个字形补上（macOS 的 PingFang、Windows 的微软雅黑、Linux 的 Noto Sans CJK 等）。所以拉丁字母在各处长得一样，中文随系统而变。它的代码连字（`=>`、`!=`、`>=`、`->` 各画成一个字形）是开着的，不只在代码块里，正文和标题里也一样，nsh 没有关掉它的设置。字体栈只有一处：`apps/client/src/components/theme.ts` 里的 `systemFont`。要换一套，把**许可允许再分发**的 woff2 和它的许可文本放进 `apps/client/assets/`，在 `theme.ts` 里 `import`（nsh 按文件里的家族名登记它），再把它排到 `systemFont` 最前面。eta 内置字体的中文部分是阿里巴巴普惠体，不在 OFL 之下，所以没有搬过来。
 
 ## 多端：一套代码
 
@@ -115,7 +115,7 @@ pnpm dev:client                                 # 客户端 dev server → http:
 ```sh
 pnpm check          # 类型检查：主机 tsc + 客户端 nsh check
 pnpm test           # vitest：主机与三个包（39 个文件，511 个用例）
-pnpm test:client    # 客户端：nsh test（928 个用例，约 20 秒）
+pnpm test:client    # 客户端：nsh test（930 个用例，约 20 秒）
 pnpm format         # dprint
 ```
 
@@ -145,9 +145,9 @@ pnpm format         # dprint
 - **原生端**：没有打包验证，见上面「多端」。
 - **仍是 eta 的东西**：`eta://` 链接 scheme、客户端 `eta.*` 存储键、`X-Eta-Token` 请求头、`icon.iconset/` 与 `dmg*` 里的图标和名字、原生端的首次运行/更新流程。它们是线上格式或已存下的键，改名是一次迁移。
 - **只有单主机、单用户**，没有部署方案（systemd、镜像）。
-- **界面字体随系统而变。** 客户端不带字体文件，中文显示成各系统自己的字体。首次加载约 3 MB（打包后的目录 15.7 MB，其中大头是 nsh 运行时；浏览器只取压缩过的一份）；内容带哈希的文件缓存一年。
+- **界面字体随系统而变。** 拉丁字母是自带的 JetBrains Mono，各处一样；中文和 emoji 没有带，显示成各系统自己的字体。连字关不掉（见「界面字体」）。首次加载约 3.12 MB、37 个请求；不带字体时是 2.93 MB、35 个，两个字重多出 187 KB。打包后的目录 15.9 MB，其中大头是 nsh 运行时，浏览器只取压缩过的一份；内容带哈希的文件缓存一年。
 - 主机写给人看的句子（失败原因、重启提示）只有英文，客户端界面设成中文时它们也是英文。
 
 ## 许可
 
-Apache-2.0，见 [LICENSE](LICENSE)。依赖与来源：oar（Apache-2.0）、nsh（Apache-2.0）、eta（MIT，见 [VENDORED.md](VENDORED.md)）。
+Apache-2.0，见 [LICENSE](LICENSE)。依赖与来源：oar（Apache-2.0）、nsh（Apache-2.0）、eta（MIT）、界面字体 JetBrains Mono（SIL OFL 1.1），后两者见 [VENDORED.md](VENDORED.md)。

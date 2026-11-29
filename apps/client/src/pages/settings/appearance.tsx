@@ -241,7 +241,7 @@ function FontRow(props: {
     >
       <Field
         label={title()}
-        placeholder={text(mono() ? "sameAsInterface" : "systemFont")}
+        placeholder={text(mono() ? "sameAsInterface" : "shippedFont")}
         value={draft()}
         maxLength={128}
         onChange={(value) => {

@@ -2,8 +2,13 @@ import type { TextStyle, ViewStyle } from "nsh";
 import type { Flavor, PaletteId } from "./palettes";
 import type { DensityName } from "./tokens";
 import { context } from "nsh";
+import jetbrains from "../../assets/JetBrainsMono-Regular.woff2";
 import { catppuccin, shared } from "./palettes";
 import { densities, focus } from "./tokens";
+// One family, two faces: an imported font registers under the family name and the weight
+// inside its file, so this adds Bold (700) to the Regular above, and a `fontWeight` of 600
+// draws Bold instead of a bold the platform synthesizes.
+import "../../assets/JetBrainsMono-Bold.woff2";
 
 export const light = {
   canvas: "#ffffff",
@@ -134,20 +139,26 @@ export const fill: ViewStyle = {
 /*
  * What the app is drawn in.
  *
- * The app ships no font of its own: it is drawn in the fonts the system has. eta ships a merged
- * face (Cascadia Code's Latin and Nerd Font's icons around Alibaba PuHuiTi's Chinese), first in
- * both stacks. Its Chinese side is under Alibaba's own legal notice, which does not grant
- * redistributing it, so it is not in this repository; and its three files are 19 MB, most of what
- * a page opened on another machine waited for before anything showed.
+ * The app ships JetBrains Mono, two faces of it: Regular and Bold, 187 KB together, under the
+ * SIL Open Font License (VENDORED.md). It is a monospace face, for interface text and for
+ * monospace surfaces alike, as eta's face was for eta. eta's own is not here: 19 MB, and its
+ * Chinese side is under a notice that does not let this repository redistribute it.
  *
- * The system stacks keep to what that face was: a monospace face for interface text and for
- * monospace surfaces alike, then what the system draws Chinese with.
+ * It has Latin, Greek and Cyrillic, arrows, box-drawing and the other signs of a terminal
+ * (1,363 codepoints). It has no Chinese, no Chinese punctuation and no emoji: a glyph it lacks
+ * comes from the system, one at a time, from the system's monospace faces next, then from what
+ * the system draws Chinese with. So Latin is the same on every machine, and Chinese is each
+ * system's.
  *
- * To ship a face again: put a font file that may be redistributed (with its licence) under
- * `assets/`, import it above as eta does (`import face from "../../assets/<file>.woff2"` names its
- * family), and name that family first in `systemFont`. Nothing else has to change, except that an
- * embedded widget cannot load a font itself: eta's `widgets/widget.tsx` sends it the faces, and
- * would again.
+ * Its code ligatures (`calt`) are on: `=>`, `!=`, `>=` and `->` are each drawn as one glyph.
+ * nsh has no setting to turn them off.
+ *
+ * To ship another face: put a font file that may be redistributed (with its licence) under
+ * `assets/`, import it above as these are (`import face from "../../assets/<file>.woff2"` names
+ * its family), and name that family first in `systemFont`. Nothing else has to change, except
+ * the frame a widget is drawn in (`pages/chat/widgets/widget.tsx`): it is a document of its own
+ * and cannot load a font itself. Nothing sends it the face, so a widget is drawn in the system's
+ * fonts.
  */
 
 /** The system's monospace faces, by what they are called where one exists. */
@@ -161,8 +172,8 @@ const systemMono =
 const systemCjk =
   '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif';
 
-/** The stack every text falls back to: the one place a shipped face goes first. */
-export const systemFont = `${systemMono}, ${systemCjk}`;
+/** The stack behind every text: the shipped face, then the system's (`systemMono`, `systemCjk`). */
+export const systemFont = `${jetbrains}, ${systemMono}, ${systemCjk}`;
 
 const defaultFont = systemFont;
 

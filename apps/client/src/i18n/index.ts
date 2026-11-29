@@ -83,10 +83,10 @@ const messages = {
   full: ["Full", "占满"],
   interfaceFont: ["Interface font", "界面字体"],
   interfaceFontHint: [
-    "The name of a font installed on this computer, used for everything in the app. Leave empty for the system's monospace font. Saved in this browser only.",
-    "输入本机已安装的字体名称，用于界面上的所有文字。留空则使用系统的等宽字体。仅保存在当前浏览器。",
+    "The name of a font installed on this computer, used for everything in the app. Leave empty for JetBrains Mono, the font the app ships. Saved in this browser only.",
+    "输入本机已安装的字体名称，用于界面上的所有文字。留空则使用应用自带的 JetBrains Mono。仅保存在当前浏览器。",
   ],
-  systemFont: ["System font", "系统字体"],
+  shippedFont: ["JetBrains Mono", "JetBrains Mono"],
   monoFont: ["Monospace font", "等宽字体"],
   monoFontHint: [
     "Used where the app lines things up: times, code, tool-call heads, labels. Leave empty to follow the interface font. Saved in this browser only.",
