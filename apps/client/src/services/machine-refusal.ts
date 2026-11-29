@@ -1,5 +1,5 @@
 import { WireError } from "@eta/client-contracts/wire";
-import { uiText } from "../i18n";
+import { localizedText, uiText } from "../i18n";
 
 /**
  * One of the third phase's refusals (`product.ts`), for what is asked of a machine other than
@@ -8,7 +8,10 @@ import { uiText } from "../i18n";
 export type MachineRefusal =
   | { code: "agent_other_machine"; agentId?: string; machineId?: string }
   | { code: "machine_offline"; machineId?: string }
-  | { code: "runtime_not_on_machine"; runtime?: string; machineId?: string };
+  | { code: "runtime_not_on_machine"; runtime?: string; machineId?: string }
+  | { code: "machine_fixed"; agentId?: string; machineId?: string }
+  | { code: "unknown_runtime"; runtime?: string; machineId?: string }
+  | { code: "unknown_session"; sessionId?: string };
 
 /** The refusal a failure is, or undefined for any other failure. */
 export function machineRefusal(problem: unknown): MachineRefusal | undefined {
@@ -33,6 +36,20 @@ export function machineRefusal(problem: unknown): MachineRefusal | undefined {
         runtime: named("runtime"),
         machineId: named("machineId"),
       };
+    case "machine_fixed":
+      return {
+        code: "machine_fixed",
+        agentId: named("agentId"),
+        machineId: named("machineId"),
+      };
+    case "unknown_runtime":
+      return {
+        code: "unknown_runtime",
+        runtime: named("runtime"),
+        machineId: named("machineId"),
+      };
+    case "unknown_session":
+      return { code: "unknown_session", sessionId: named("sessionId") };
     default:
       return undefined;
   }
@@ -115,5 +132,36 @@ export function machineRefusalText(
         ? uiText("refusalRuntimeNotOnMachine", { runtime, machine })
         : uiText("refusalRuntimeNotOnMachineUnknown", { runtime });
     }
+    case "machine_fixed": {
+      // The machine named is the agent's own, where all of it stays.
+      const agent = refused.agentId
+        ? names.agent?.(refused.agentId)
+        : undefined;
+      const machine = refused.machineId
+        ? names.machine?.(refused.machineId)
+        : undefined;
+      if (agent && machine)
+        return uiText("refusalMachineFixed", {
+          agent: agent.name,
+          machine,
+        });
+      if (agent)
+        return uiText("refusalMachineFixedNoMachine", { agent: agent.name });
+      return uiText("refusalMachineFixedUnknown");
+    }
+    case "unknown_runtime": {
+      const runtime = refused.runtime
+        ? runtimeName(refused.runtime)
+        : localizedText("that runtime", "这个运行方式");
+      // No machine named is this computer.
+      if (refused.machineId === undefined)
+        return uiText("refusalRuntimeUnknownHere", { runtime });
+      const machine = names.machine?.(refused.machineId);
+      return machine
+        ? uiText("refusalRuntimeUnknown", { runtime, machine })
+        : uiText("refusalRuntimeUnknownNoMachine", { runtime });
+    }
+    case "unknown_session":
+      return uiText("refusalSessionUnknown");
   }
 }

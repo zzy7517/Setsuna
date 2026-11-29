@@ -228,3 +228,34 @@ test("through the error bar's path too: the built-in runtime on an SSH host, sai
     app.texts().some((text) => text.includes("eta cannot run on m-lab")),
   ).toBe(false);
 });
+
+test("the fourth step's refusals too, through the error bar's path: a runtime the machine has not, an agent's machine changed", async () => {
+  const unknown = await page({
+    urlScheme: "eta://fixture/refuse-unknown-runtime",
+  });
+  await unknown.press("label:Make an eta agent on lab");
+  await unknown.waitUntil(() =>
+    unknown.texts().includes("lab has no eta (built-in). Choose one it has."),
+  );
+  const fixed = await page({ urlScheme: "eta://fixture/refuse-fixed" });
+  await fixed.press("label:Make an eta agent on lab");
+  await fixed.waitUntil(() =>
+    fixed
+      .texts()
+      .includes(
+        "LabClaude keeps its machine, lab: its folder, its chats and its sessions are there. Make another agent to run elsewhere.",
+      ),
+  );
+  const zh = await page({
+    urlScheme: "eta://fixture/refuse-fixed",
+    locale: "zh-CN",
+  });
+  await zh.press("label:Make an eta agent on lab");
+  await zh.waitUntil(() =>
+    zh
+      .texts()
+      .includes(
+        "LabClaude 留在 lab 上：它的目录、对话和会话都在那里。要在别的机器上跑，另建一个智能体。",
+      ),
+  );
+});

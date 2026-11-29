@@ -18,7 +18,7 @@ function Fixture() {
   const creator = variant.includes("agent");
   // With "refuse-eta" in the URL, a button asks for what the host refuses, through the host's
   // `action` (the error bar's path), and the error is written out.
-  const refusing = variant.includes("refuse-eta");
+  const refusing = /refuse-(eta|fixed|unknown-runtime)/.test(variant);
   const opened = signal<string[]>([]);
   const width = windowSize().width;
   const layout = (): Layout =>

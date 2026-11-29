@@ -98,3 +98,60 @@ test("problemText says a refusal before it would say the host is away, and keeps
     "lab isn't connected. Try again once it is.",
   );
 });
+
+test("an agent keeps its machine: said with the agent and the machine it is on, or without either", () => {
+  const fixed = refused("machine_fixed", {
+    agentId: "a-lab",
+    machineId: "m-lab",
+  });
+  expect(machineRefusalText(fixed, names)).toBe(
+    "LabClaude keeps its machine, lab: its folder, its chats and its sessions are there. Make another agent to run elsewhere.",
+  );
+  expect(machineRefusalText(fixed, { agent: names.agent })).toBe(
+    "LabClaude keeps its machine: its folder, its chats and its sessions are there. Make another agent to run elsewhere.",
+  );
+  expect(machineRefusalText(fixed, { machine: names.machine })).toBe(
+    "An agent keeps the machine it was made on: its folder, its chats and its sessions are there. Make another agent to run elsewhere.",
+  );
+});
+
+test("a runtime the machine has not: named with the machine, this computer when none is named, that machine when unknown", () => {
+  const there = refused("unknown_runtime", {
+    runtime: "codex",
+    machineId: "m-lab",
+  });
+  expect(machineRefusalText(there, names)).toBe(
+    "lab has no Codex. Choose one it has.",
+  );
+  expect(machineRefusalText(there)).toBe(
+    "That machine has no Codex. Choose one it has.",
+  );
+  expect(
+    machineRefusalText(refused("unknown_runtime", { runtime: "codex" }), names),
+  ).toBe("This computer has no Codex. Choose one it has.");
+  // A runtime named by nothing the page knows is said as that runtime, never as a blank.
+  expect(
+    machineRefusalText(
+      refused("unknown_runtime", {
+        runtime: "something-new",
+        machineId: "m-lab",
+      }),
+      names,
+    ),
+  ).toBe("lab has no something-new. Choose one it has.");
+  expect(
+    machineRefusalText(
+      refused("unknown_runtime", { machineId: "m-lab" }),
+      names,
+    ),
+  ).toBe("lab has no that runtime. Choose one it has.");
+});
+
+test("a session the machine no longer has is said to have ended, and is no refusal of a machine", () => {
+  expect(
+    machineRefusalText(refused("unknown_session", { sessionId: "rs-1" })),
+  ).toBe("That session has ended already.");
+  expect(
+    problemText(refused("unknown_session", { sessionId: "rs-1" }), names),
+  ).toBe("That session has ended already.");
+});

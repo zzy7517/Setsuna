@@ -16,7 +16,7 @@ import { ListSkeleton } from "../../../components/loading-skeleton";
 import { control, space, weight } from "../../../components/tokens";
 import { formatLocale, uiText } from "../../../i18n";
 import { clock, useHost } from "../../../services/host";
-import { runtimeName } from "../../../services/machine-refusal";
+import { machineRefusal, runtimeName } from "../../../services/machine-refusal";
 import { problemText } from "../../../services/problem-text";
 import { sshUp } from "../../../services/ssh-hosts";
 import { Callout, CopyButton, dotSize, StatusDot } from "../../../ui";
@@ -149,6 +149,8 @@ export function SshDetailsDialog(props: {
   /** The session being ended, if any; why the last ending failed, if it did. */
   const stopping = signal<string | undefined>(undefined);
   const stopFailure = signal<string | undefined>(undefined);
+  /** Bumped to ask for the sessions again (a session the machine no longer has). */
+  const askedAgain = signal(0);
   // Only a connected host can be asked, as a place on that computer is.
   const listsSessions = () =>
     host.can("sshHosts.sessions") && sshUp(props.item);
@@ -178,8 +180,10 @@ export function SshDetailsDialog(props: {
       );
   });
   effect(() => {
+    askedAgain();
     if (!listsSessions()) {
       sessions.set(undefined);
+      stopFailure.set(undefined);
       return;
     }
     const id = props.item.id;
@@ -187,8 +191,8 @@ export function SshDetailsDialog(props: {
     cleanup(() => {
       current = false;
     });
+    // Not the failure of an ending: it stays said while the list is asked for again.
     sessions.set(undefined);
-    stopFailure.set(undefined);
     host
       .call<SshHostResults["sessions"]>("sshHosts", "sessions", { hostId: id })
       .then(
@@ -222,6 +226,9 @@ export function SshDetailsDialog(props: {
       );
     } catch (problem) {
       stopFailure.set(problemText(problem, host.names));
+      // One the machine no longer has is gone from the list too: asked for again, as it stands.
+      if (machineRefusal(problem)?.code === "unknown_session")
+        askedAgain.update((count) => count + 1);
     } finally {
       stopping.set(undefined);
     }

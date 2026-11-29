@@ -326,7 +326,7 @@ const opsOf = (variant: string) =>
  * - "sessions": the host lists the sessions the program has on a connected computer (`lab` has
  *   two running and one ended), and ends them; "sessions-no-stop": lists, and cannot end;
  *   "sessions-none": none; "sessions-refused": listing refused as unsupported; "sessions-fail":
- *   ending one fails;
+ *   ending one fails; "sessions-gone": the one ended from here is gone from the machine already;
  * - "phase2": the host of the second phase, which reaches its hosts for a command at a time
  *   (no `connect`): the rows fall back to the last test;
  * - "plain": a host without the section's op at all, as eta's host is;
@@ -617,6 +617,21 @@ export function sshFakeHost(variant: string): {
       return { sessions: sessions() } as T;
     }
     if (target === "sshHosts" && action === "stopSession") {
+      // With "sessions-gone" in the URL, the session ended by itself before it was ended from
+      // here: the machine no longer has it.
+      if (variant.includes("sessions-gone")) {
+        sessions.set(
+          sessions().filter((one) => one.sessionId !== input.sessionId),
+        );
+        throw new WireError(
+          "server",
+          "no session of that id is on the machine",
+          {
+            code: "unknown_session",
+            params: { sessionId: input.sessionId },
+          },
+        );
+      }
       if (variant.includes("sessions-fail"))
         throw new WireError("server", "the session is gone already", {
           code: "not_found",
