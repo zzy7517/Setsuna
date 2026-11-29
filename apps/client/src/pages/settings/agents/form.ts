@@ -177,14 +177,25 @@ export function createAgentForm(props: AgentEditorProps) {
       ...all.filter((id) => runtimeReasonOf(id)),
     ];
   };
-  /** The machine has said, and nothing it has can run an agent, as this page can draw one. */
-  const nothingToRunOn = () => {
+  /**
+   * The machine has said, and nothing it has can run an agent, as this page can draw one: which
+   * machine, this computer or an SSH host by name.
+   */
+  /** The SSH host the agent is to run on, by name; undefined for this computer. */
+  const sshMachineName = () => {
+    const chosen = machines().find((item) => item.id === machineId());
+    return chosen?.kind === "ssh" ? chosen.name : undefined;
+  };
+  const nothingToRunOn = (): "here" | { name: string } | undefined => {
     const list = installed();
-    return (
-      list !== undefined &&
-      list !== null &&
-      !list.some((item) => isAgentRuntime(item.id) && !runtimeReason(item))
-    );
+    if (
+      list === undefined ||
+      list === null ||
+      list.some((item) => isAgentRuntime(item.id) && !runtimeReason(item))
+    )
+      return undefined;
+    const name = sshMachineName();
+    return name === undefined ? "here" : { name };
   };
   const external = () => installed()?.find((item) => item.id === runtime());
   const runtimeLabel = (id: AgentRuntime) =>
@@ -392,6 +403,7 @@ export function createAgentForm(props: AgentEditorProps) {
     runtimeList,
     runtimeLabel,
     runtimeReasonOf,
+    sshMachineName,
     nothingToRunOn,
     external,
     installed,

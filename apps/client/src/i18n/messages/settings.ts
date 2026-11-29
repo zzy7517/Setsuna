@@ -274,6 +274,10 @@ export const settingsMessages = {
     "{{runtime}} isn't installed on this machine.",
     "这台机器上没有安装 {{runtime}}。",
   ],
+  runtimeMissingHintThere: [
+    "{{runtime}} isn't installed on {{machine}}.",
+    "{{machine}} 上没有安装 {{runtime}}。",
+  ],
   runtimeErrorHint: [
     "{{runtime}} could not be asked.",
     "问不到 {{runtime}} 的状态。",
@@ -289,6 +293,10 @@ export const settingsMessages = {
     "智能体留在建立它的那台机器上：目录、对话和会话都在那里。要在别的机器上跑，另建一个智能体。",
   ],
   runtimeNoneUsable: [
+    "Nothing that can run an agent is installed on {{machine}}. Install one in a terminal there, then retry.",
+    "{{machine}} 上还没有安装能跑智能体的运行方式。在那台机器的终端里装一个，再点重试。",
+  ],
+  runtimeNoneUsableHere: [
     "Nothing that can run an agent is installed on this machine. Install one in a terminal there, then retry.",
     "这台机器上还没有安装能跑智能体的运行方式。在那台机器的终端里装一个，再点重试。",
   ],

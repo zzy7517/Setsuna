@@ -33,8 +33,10 @@ export function RuntimeHints(props: {
   chosen: AgentRuntimeInfo | undefined;
   probing: boolean;
   error: string | undefined;
-  /** The machine has said, and nothing it has can run an agent (as this page can draw one). */
-  noneToRun?: boolean;
+  /** The machine has said, and nothing it has can run an agent (as this page can draw one): which. */
+  noneToRun?: "here" | { name: string };
+  /** The SSH host the agent is to run on, by name; undefined for this computer. */
+  onMachine?: string;
   onRetry: () => void;
   onRuntimes?: (() => void) | undefined;
 }) {
@@ -47,7 +49,12 @@ export function RuntimeHints(props: {
     const chosen = props.chosen;
     if (chosen === undefined) return undefined;
     if (chosen.status === "missing")
-      return uiText("runtimeMissingHint", { runtime: chosen.label });
+      return props.onMachine
+        ? uiText("runtimeMissingHintThere", {
+            runtime: chosen.label,
+            machine: props.onMachine,
+          })
+        : uiText("runtimeMissingHint", { runtime: chosen.label });
     if (chosen.status === "error")
       return uiText("runtimeErrorHint", { runtime: chosen.label });
     return undefined;
@@ -66,7 +73,11 @@ export function RuntimeHints(props: {
       <View style={{ alignSelf: "stretch", gap: space[4] }}>
         <If when={props.noneToRun && props.runtimes !== null}>
           <Label variant="small" tone="mutedInk">
-            {uiText("runtimeNoneUsable")}
+            {props.noneToRun === "here"
+              ? uiText("runtimeNoneUsableHere")
+              : uiText("runtimeNoneUsable", {
+                  machine: (props.noneToRun as { name: string }).name,
+                })}
           </Label>
         </If>
         <If when={signIn()}>

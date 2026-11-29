@@ -36,6 +36,7 @@ export function AgentGeneral(props: {
     runtimeLabel,
     runtimeList,
     runtimeReasonOf,
+    sshMachineName,
     nothingToRunOn,
     chooseRuntime,
     runtime,
@@ -217,6 +218,7 @@ export function AgentGeneral(props: {
             chosen={external()}
             probing={probing()}
             error={probeError()}
+            onMachine={sshMachineName()}
             noneToRun={nothingToRunOn()}
             onRetry={() => void reprobe()}
             onRuntimes={props.onRuntimes}

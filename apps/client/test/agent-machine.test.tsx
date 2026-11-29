@@ -99,6 +99,19 @@ test("what the machine says it has is what can be picked: an id this page cannot
   expect(none.texts()).toContain(
     "Nothing that can run an agent is installed on this machine. Install one in a terminal there, then retry.",
   );
+  // On an SSH host, the host is named.
+  const there = await runtimeMenu("eta://fixture/agent-runtimes-none");
+  await there.keyboard.press("escape");
+  await there.press("label:Runs on");
+  await there.waitFor("label:lab");
+  await there.press("label:lab");
+  await there.waitUntil(() =>
+    there
+      .texts()
+      .includes(
+        "Nothing that can run an agent is installed on lab. Install one in a terminal there, then retry.",
+      ),
+  );
   const zh = await runtimeMenu("eta://fixture/agent-runtimes-none", "zh-CN");
   expect(zh.texts()).toContain(
     "这台机器上还没有安装能跑智能体的运行方式。在那台机器的终端里装一个，再点重试。",
