@@ -214,6 +214,11 @@ export class SshHosts {
   readonly #machines = new Map<string, Machine>();
   /** What puts the remote program on a machine and joins it (`ssh/deploy.ts`). */
   readonly #deployer: Deployer;
+  /** Who reads what each machine's daemon sends, by host id: told of every client of the machine, from its first record. */
+  readonly #watchers = new Map<
+    string,
+    Set<(method: string, params: Record<string, unknown>) => void>
+  >();
   /** The last time a host that could not be reached, by record, for `FAILED_MS`: for the calls that pass by it. */
   readonly #failed = new Map<
     string,
@@ -275,6 +280,21 @@ export class SshHosts {
       ...(remote.startMs === undefined ? {} : { startMs: remote.startMs }),
       ...(remote.pollMs === undefined ? {} : { pollMs: remote.pollMs }),
       ...(remote.remote === undefined ? {} : { remote: remote.remote }),
+      joined: (hostId, program) => {
+        for (const method of [
+          "session.record",
+          "session.closed",
+          "session.gap",
+          "mcp.write",
+          "mcp.close",
+          "mcp.hostLost",
+          "host.note",
+        ])
+          program.on(method, (params) => {
+            for (const watcher of this.#watchers.get(hostId) ?? [])
+              watcher(method, params);
+          });
+      },
     });
     this.#links = new Links({
       store,
@@ -368,6 +388,24 @@ export class SshHosts {
         },
       );
     return record;
+  }
+
+  /**
+   * Read what the machine's daemon sends: every notification of the given methods, from every
+   * client of the machine, the one after a reconnection included, from its first record on. This
+   * is how the remote runtimes read a session's stream (`runtimes.ts`). What it returns stops it.
+   */
+  watch(
+    machineId: string,
+    handler: (method: string, params: Record<string, unknown>) => void,
+  ): () => void {
+    const record = this.requireMachine(machineId);
+    const watchers = this.#watchers.get(record.id) ?? new Set();
+    watchers.add(handler);
+    this.#watchers.set(record.id, watchers);
+    return () => {
+      watchers.delete(handler);
+    };
   }
 
   /** The client of the remote program joined over a machine's connection (`ssh/remote.ts`); null when none is: not connected, or a machine that cannot run it. */

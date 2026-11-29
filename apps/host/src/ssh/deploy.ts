@@ -124,6 +124,13 @@ export interface DeployOptions {
   readonly pollMs?: number;
   /** How long the relay's sentinel and hello have, and the rest of `RemoteOptions`. */
   readonly remote?: Omit<RemoteOptions, "sha256"> | undefined;
+  /**
+   * Told of each client as it is joined to a daemon, before the sessions are attached again: for
+   * whoever is to read what the daemon sends from the first record on (`ssh/hosts.ts`, `watch`).
+   */
+  readonly joined?:
+    | ((hostId: string, program: RemoteProgram) => void)
+    | undefined;
 }
 
 /** Which Node runs the program. */
@@ -242,7 +249,11 @@ export class Deployer {
         nodePath !== undefined && nodePath !== "none" && PATH_OK.test(nodePath)
           ? { path: nodePath, version: of("nodeversion") ?? "" }
           : null,
-      have: new Set(words("have")),
+      have: new Set(
+        lines
+          .filter((line) => line.startsWith("have="))
+          .map((line) => line.slice("have=".length)),
+      ),
       room: /^\d+$/.test(of("room") ?? "") ? Number(of("room")) * 1024 : null,
       daemon:
         pid !== undefined &&
@@ -289,6 +300,7 @@ export class Deployer {
           note(
             `the remote program is running there already (${bundle.sha256.slice(0, 12)})`,
           );
+          await this.#joinedAndAttach(hostId, existing);
           return { program: existing, failure: null, update: false };
         }
         const status = await existing.request<{
@@ -318,6 +330,7 @@ export class Deployer {
           note(
             "the remote program there is another build with work under way: it is kept until that ends, and this build takes its place at the next connection",
           );
+          await this.#joinedAndAttach(hostId, existing);
           return { program: existing, failure: null, update: true };
         }
         link.deploying("updating");
@@ -376,6 +389,7 @@ export class Deployer {
         `the remote program is up (${bundle.sha256.slice(0, 12)}) on Node ${program.hello.node}; it keeps ${program.hello.runtimes.join(", ")}`,
       );
       await this.#sweep(link, bundle.sha256, note);
+      await this.#joinedAndAttach(hostId, program);
       return { program, failure: null, update: false };
     } catch (error) {
       const failure =
@@ -394,6 +408,15 @@ export class Deployer {
       note(`the remote program could not be put there: ${failure.text}`);
       return { program: null, failure, update: false };
     }
+  }
+
+  /** A client joined: whoever reads the daemon is told before the sessions are attached again, so that the first record replayed is read too. */
+  async #joinedAndAttach(
+    hostId: string,
+    program: RemoteProgram,
+  ): Promise<void> {
+    this.#options.joined?.(hostId, program);
+    await program.reattach();
   }
 
   /** Which Node runs the program: the machine's own when it will do, else the one the host brings. */

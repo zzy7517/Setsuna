@@ -35,7 +35,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { NodeOptions } from "../src/ssh/node-runtime";
 import type { Timings } from "../src/ssh/connection";
 import { section, until, type WorldOptions } from "./world";
@@ -404,6 +405,17 @@ export async function yard(
           "--no-login-shell",
           "--idle-ms",
           String(options.idleMs ?? 60_000),
+          // A session of a test's runs the scripted CLI, never a real one.
+          "--with-runtimes",
+          join(
+            dirname(fileURLToPath(import.meta.url)),
+            "..",
+            "..",
+            "remote",
+            "test",
+            "fixtures",
+            "scripted-runtime.cjs",
+          ),
         ],
         pollMs: 20,
         startMs: 15_000,
