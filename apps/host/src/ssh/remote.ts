@@ -454,6 +454,28 @@ export class RemoteProgram {
     return attached;
   }
 
+  /**
+   * Hold a session of the machine that was opened or taken up through another way of this
+   * client's (the thin runtime's, `ssh/runtimes.ts`): its records are counted from the last that
+   * came, it is attached again after a reconnection, and its end is told as any session's is.
+   */
+  adopt(
+    sessionId: string,
+    hostId: string,
+    dead = false,
+    reason: string | null = null,
+  ): void {
+    const last = this.#seen.get(sessionId) ?? -1;
+    this.attached.set(sessionId, last);
+    this.#sessions.set(sessionId, {
+      sessionId,
+      hostId,
+      lastSeq: last,
+      dead,
+      reason,
+    });
+  }
+
   /** Attach again every session of this machine that is not closed, as a new client does after the connection went. */
   async reattach(limitMs?: number): Promise<void> {
     for (const session of this.#sessions.values()) {

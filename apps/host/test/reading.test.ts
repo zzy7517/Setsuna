@@ -234,6 +234,7 @@ const record = (runtime = "pi"): SessionRecord => ({
   updatedAt: 0,
   lastSeq: 0,
   context: null,
+  remoteSeq: null,
 });
 
 /** An open runtime session on the puppet: what it commits and keeps is collected. */

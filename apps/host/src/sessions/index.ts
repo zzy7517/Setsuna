@@ -23,6 +23,12 @@
  * serves. A conversation's session is never a task's, and nothing that looks one up by its
  * conversation finds a task's. (eta files a task's session under a key of its own,
  * `session-owner.ts`.)
+ *
+ * An agent pinned to an SSH machine has its sessions there (`ssh/runtimes.ts`, the thin runtime):
+ * the runtime session is the machine's daemon's, and what it says is streamed here and folded the
+ * same way. Such a session is not this host's to end when the host stops: it is let go of
+ * (`Live.detach`) and goes on there, and a host that starts again takes it up from where its
+ * transcript stood (`rejoin`, by `remoteSeq`).
  */
 import {
   installedSessionCapabilities,
@@ -55,6 +61,7 @@ import type {
 import type { AgentSnapshot } from "../agents";
 import type { Wire } from "../pipe/wire-service";
 import { effortFor, type Runtimes } from "../runtimes";
+import { type RemoteRuntimes, type Taken, ThinRuntime } from "../ssh/runtimes";
 import { messageOf, newId, type Row, type Store } from "../store";
 import { publish } from "../wire";
 import { restored, SessionContext, type ContextSaved } from "./context";
@@ -114,10 +121,15 @@ export interface SessionRecord {
   lastSeq: number;
   /** How full the model's context was when the runtime last said; null until it did. */
   context: ContextSaved | null;
+  /**
+   * On an SSH machine's session: the machine's record its transcript stands at, so that a host
+   * taking the session up again folds nothing twice. Null on this machine's.
+   */
+  remoteSeq: number | null;
 }
 
 const COLUMNS =
-  "id, agent_id, conversation_id, task_id, runtime, native_id, cwd, model, retired, created_at, updated_at, last_seq, context_used, context_window, context_observed_at, context_model, context_compacted_at, context_reason";
+  "id, agent_id, conversation_id, task_id, runtime, native_id, cwd, model, retired, created_at, updated_at, last_seq, context_used, context_window, context_observed_at, context_model, context_compacted_at, context_reason, remote_seq";
 
 /** The host's tools of one task session, served over MCP: what a runtime session is opened with, and how to stop serving them. */
 export interface TaskToolServer {
@@ -188,6 +200,7 @@ function recordOf(row: Row): SessionRecord {
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
     lastSeq: Number(row.last_seq),
+    remoteSeq: (row.remote_seq as number | null | undefined) ?? null,
     context:
       row.context_observed_at === null || row.context_observed_at === undefined
         ? null
@@ -321,13 +334,33 @@ export class Live {
   /** The agent's instructions were given to the runtime as a system prompt when it opened. */
   readonly instructed: boolean;
   readonly #warn: (message: string) => void;
-  readonly #onCommit: (live: Live, rows: AgentMessage[], fold: Fold) => void;
+  readonly #onCommit: (
+    live: Live,
+    rows: AgentMessage[],
+    fold: Fold,
+    remoteSeq: number | null,
+  ) => void;
   readonly #onChange: (live: Live) => void;
   readonly #onIdle: (live: Live) => void;
   readonly #off: () => void;
   readonly #offFrames: (() => void) | undefined;
   /** The host's tools the session was opened with; they stop being served with it. */
   readonly #tools: TaskToolServer | undefined;
+  /**
+   * The machine's record the transcript stood at when this was taken up, on a session of an SSH
+   * machine that a host starting again found there: what it said up to it is folded already, and
+   * is not again. Null for a session opened here and now.
+   */
+  readonly #skipBefore: number | null;
+  /** The machine's record said last, on a session of an SSH machine: what the transcript stands at. */
+  #remoteSeq: number | null;
+  /** Let go of without being ended: the host is stopping, and the session goes on where it is. */
+  #detached = false;
+  /** The turn taken up with the session (a host that started again): its end; null where none was under way. */
+  #rejoined: Promise<RunOutcome> | null = null;
+  /** The session is an SSH machine's (`ssh/runtimes.ts`): the host does not end it when it stops. */
+  readonly remote: boolean;
+  readonly #offClosed: (() => void) | undefined;
   #turn: Turn | undefined;
   /** The running token total the last message was charged up to; a reopened runtime counts anew. */
   #charged: TokenTotals | undefined;
@@ -350,17 +383,33 @@ export class Live {
     resumed: boolean;
     instructed: boolean;
     warn: (message: string) => void;
-    onCommit: (live: Live, rows: AgentMessage[], fold: Fold) => void;
+    onCommit: (
+      live: Live,
+      rows: AgentMessage[],
+      fold: Fold,
+      remoteSeq: number | null,
+    ) => void;
     onChange: (live: Live) => void;
     onIdle: (live: Live) => void;
     onContext: (live: Live, saved: ContextSaved) => void;
     tools?: TaskToolServer | undefined;
+    /** The machine's record the transcript stood at, for a session of an SSH machine taken up again. */
+    skipBefore?: number | undefined;
+    /** The session is on an SSH machine; `closed` is told when the machine says it is over there. */
+    remote?: boolean | undefined;
+    closed?: ((handler: (reason: string) => void) => () => void) | undefined;
+    /** A turn is under way on the machine there: it is this host's from the first record replayed. */
+    underWay?: boolean | undefined;
   }) {
     this.record = options.record;
     this.#tools = options.tools;
     this.session = options.session;
     this.resumed = options.resumed;
     this.instructed = options.instructed;
+    this.#skipBefore = options.skipBefore ?? null;
+    this.#remoteSeq = options.skipBefore ?? null;
+    this.remote = options.remote === true;
+    this.#offClosed = options.closed?.((reason) => this.closed(reason));
     this.#warn = options.warn;
     this.#onCommit = options.onCommit;
     this.#onChange = options.onChange;
@@ -374,6 +423,15 @@ export class Live {
       saved: record.context,
       save: (saved) => options.onContext(this, saved),
     });
+    // A session taken up again replays what the machine said since the transcript stood: the
+    // turn under way there is this host's before the first of it arrives, or it would be read by
+    // nobody (the replay is at the subscribing, and synchronous).
+    const cursor =
+      this.#skipBefore === null
+        ? undefined
+        : { sessionId: options.session.id, afterSeq: this.#skipBefore };
+    if (cursor !== undefined && options.underWay === true)
+      this.#rejoined = this.#outcome(this.#begin());
     // Claude Code's reading is in its turn's result frame: its frames are read, and before the
     // events oar read out of them (observers hear a record in the order they came).
     this.#offFrames =
@@ -381,22 +439,29 @@ export class Live {
         ? options.session.rawEvents((record) => {
             // As below: a reader must not be taken down by what it told.
             try {
+              if (this.#skipBefore !== null && record.seq <= this.#skipBefore)
+                return;
               this.#context.frame(record);
             } catch (error) {
               options.warn(
                 `[sessions] reading a frame failed: ${messageOf(error)}`,
               );
             }
-          })
+          }, cursor)
         : undefined;
-    this.#off = options.session.events((event) => {
-      // An observer that throws is inside the runtime's reader: it must not take it down.
-      try {
-        this.#see(event);
-      } catch (error) {
-        options.warn(`[sessions] folding an event failed: ${messageOf(error)}`);
-      }
-    });
+    this.#off = options.session.events(
+      (event) => {
+        // An observer that throws is inside the runtime's reader: it must not take it down.
+        try {
+          this.#see(event);
+        } catch (error) {
+          options.warn(
+            `[sessions] folding an event failed: ${messageOf(error)}`,
+          );
+        }
+      },
+      cursor === undefined ? undefined : { cursor },
+    );
     this.#armIdle();
   }
 
@@ -408,6 +473,21 @@ export class Live {
   /** The runtime's process ended: nothing runs in this session again until it is opened anew. */
   get gone(): boolean {
     return this.#gone;
+  }
+
+  /** Let go of as the host stopped, with its turn going on where it is (an SSH machine's session). */
+  get detached(): boolean {
+    return this.#detached;
+  }
+
+  /** The machine's record the transcript stands at, on a session of an SSH machine; null on this machine's. */
+  get remoteSeq(): number | null {
+    return this.#remoteSeq;
+  }
+
+  /** Whether a turn is under way. */
+  get underWay(): boolean {
+    return this.#turn !== undefined;
   }
 
   /** The model in effect: what the runtime last said, else what it was asked for. */
@@ -539,6 +619,65 @@ export class Live {
     }, ABORT_GRACE_MS).unref();
   }
 
+  /**
+   * The machine says the session is over there (ended from its page, or its process went): the
+   * turn under way ends with it, and nothing runs in this session again until it is opened anew.
+   */
+  closed(reason: string): void {
+    this.#gone = true;
+    if (this.#turn !== undefined)
+      this.#finish(this.#turn, {
+        status: "failed",
+        error: `the session was ended on the machine (${reason})`,
+      });
+  }
+
+  /**
+   * Let go of the session as the host stops, on an SSH machine: nothing is asked of the machine,
+   * the turn goes on there, and what it says is taken up by the host that starts after. The turn
+   * is ended here as aborted, so that whoever waits for it is not held; the run that worked in
+   * it knows better than to take that for its end (`#detached`).
+   */
+  detach(): void {
+    const turn = this.#turn;
+    this.#detached = true;
+    this.#disarmIdle();
+    this.#offFrames?.();
+    this.#off();
+    this.#offClosed?.();
+    if (turn !== undefined && this.#turn === turn) {
+      turn.fold.end({ status: "aborted" });
+      turn.settle({ status: "aborted" });
+    }
+    this.#turn = undefined;
+    void this.#tools?.close().catch(() => undefined);
+  }
+
+  /**
+   * The turn taken up with the session (a host that started again found it under way on the
+   * machine): its end. Null where none was under way, and nothing of it is this host's.
+   */
+  get rejoined(): Promise<RunOutcome> | null {
+    return this.#rejoined;
+  }
+
+  /** A turn of this host's, for one that is under way on the machine already: what it says from here is folded into it. */
+  #begin(): Turn {
+    let settle!: (end: RunEnd) => void;
+    const done = new Promise<RunEnd>((resolve) => (settle = resolve));
+    const turn: Turn = {
+      id: newId(),
+      fold: new Fold(this.record.runtime, this.#model ?? "", this.#charged),
+      rows: [],
+      done,
+      settle,
+    };
+    this.#turn = turn;
+    this.#disarmIdle();
+    this.#context.start(turn.id);
+    return turn;
+  }
+
   /** Let the runtime's process go, after the turn under way (if any) is stopped, and its tools stop being served. */
   async release(): Promise<void> {
     const turn = this.#turn;
@@ -549,11 +688,15 @@ export class Live {
     this.#disarmIdle();
     this.#offFrames?.();
     this.#off();
+    this.#offClosed?.();
     await this.session.dispose().catch(() => undefined);
     await this.#tools?.close().catch(() => undefined);
   }
 
   #see(event: Event): void {
+    // What the transcript stands at already (a session taken up again): folded once, not twice.
+    if (this.#skipBefore !== null && event.seq <= this.#skipBefore) return;
+    this.#remoteSeq = event.seq;
     // Only the root agent is the transcript; a subagent's steps ride on the call they work in.
     if (event.agentPath.length > 0) {
       this.#turn?.fold.see(event);
@@ -601,7 +744,7 @@ export class Live {
     this.#onChange(this);
   }
 
-  /** Hand what the fold committed since last time to the store, in order. */
+  /** Hand what the fold committed since last time to the store, in order, with where the machine's stream stands. */
   #commit(turn: Turn): void {
     const rows = turn.fold.take();
     // A message that committed is over: how fast it was written is a fact now, not an estimate.
@@ -617,7 +760,7 @@ export class Live {
     }
     if (rows.length === 0) return;
     turn.rows.push(...rows);
-    this.#onCommit(this, rows, turn.fold);
+    this.#onCommit(this, rows, turn.fold, this.#remoteSeq);
   }
 
   #finish(turn: Turn, end: RunEnd): void {
@@ -717,6 +860,9 @@ export class Sessions {
   readonly #wire: Wire;
   readonly #runtimes: Runtimes;
   readonly #agentOf: (agentId: string) => AgentSnapshot | undefined;
+  readonly #primary: { id: string };
+  /** The runtimes of an SSH machine, as thin clients of its remote program (`ssh/runtimes.ts`). */
+  readonly #remote: (machineId: string) => RemoteRuntimes;
   readonly #warn: (message: string) => void;
   readonly #now: () => number;
   readonly #live = new Map<string, Live>();
@@ -742,6 +888,9 @@ export class Sessions {
       wire: Wire;
       runtimes: Runtimes;
       agentOf: (agentId: string) => AgentSnapshot | undefined;
+      /** This machine: an agent pinned to any other has its sessions there, over SSH. */
+      primary: { id: string };
+      remote: (machineId: string) => RemoteRuntimes;
       warn: (message: string) => void;
       now?: () => number;
       /** The host's tools for a task's session, by the agent and the task it is for. */
@@ -757,6 +906,8 @@ export class Sessions {
     this.#wire = options.wire;
     this.#runtimes = options.runtimes;
     this.#agentOf = options.agentOf;
+    this.#primary = options.primary;
+    this.#remote = options.remote;
     this.#warn = options.warn;
     this.#now = options.now ?? Date.now;
     this.#taskTools = options.taskTools;
@@ -812,6 +963,7 @@ export class Sessions {
       updatedAt: now,
       lastSeq: 0,
       context: null,
+      remoteSeq: null,
     };
     this.#insert(record);
     this.#show(record);
@@ -820,19 +972,58 @@ export class Sessions {
 
   /**
    * What a runtime refuses when a session is opened on it, as its installed self says: whether,
-   * for one, it takes the host's tools (`mcpServers`). Nothing when it cannot be asked.
+   * for one, it takes the host's tools (`mcpServers`). Nothing when it cannot be asked. On
+   * another machine than this one, it is asked there.
    */
-  async refusedOf(runtimeId: string): Promise<RefusedSessionOptions> {
-    const runtime = this.#runtimes.get(runtimeId);
+  async refusedOf(
+    runtimeId: string,
+    machineId?: string | null,
+  ): Promise<RefusedSessionOptions> {
+    // This machine's is asked as this machine's, whatever name it was given.
+    const machine = this.#machineNamed(machineId);
+    const runtime = this.#runtimeOf(runtimeId, machine);
     if (runtime === undefined) return {};
     try {
       const installation = await this.#installed(runtime, {
         runtime: runtimeId,
       });
-      return refusalsOf(runtime, installation);
+      const refused = refusalsOf(runtime, installation);
+      // On an SSH machine the host's tools cross as a stdio server the machine starts
+      // (`ssh/runtimes.ts`): a runtime that takes those, and no credentials with them, is given
+      // them all the same.
+      return machine === null
+        ? refused
+        : { ...refused, mcpServerCredentials: undefined };
     } catch {
       return {};
     }
+  }
+
+  /** A machine as named by a caller, when it is not this one: null for this one's (by id or unnamed). */
+  #machineNamed(machineId: string | null | undefined): string | null {
+    return machineId !== null &&
+      machineId !== undefined &&
+      machineId !== this.#primary.id
+      ? machineId
+      : null;
+  }
+
+  /** The machine an agent's sessions are on, when it is not this one: null for this one's. */
+  #machineOf(agent: Pick<AgentSnapshot, "machineId">): string | null {
+    return agent.machineId !== null && agent.machineId !== this.#primary.id
+      ? agent.machineId
+      : null;
+  }
+
+  /**
+   * The runtime a session opens on: this machine's, or the thin client of an SSH machine's (which
+   * is not there while the machine is not linked, and is said so as a page shows a refusal).
+   */
+  #runtimeOf(runtimeId: string, machineId: string | null): Runtime | undefined {
+    if (machineId === null) return this.#runtimes.get(runtimeId);
+    const remote = this.#remote(machineId);
+    remote.require();
+    return remote.get(runtimeId);
   }
 
   /** Show every session a conversation's member points at, for clients that follow one. */
@@ -884,6 +1075,7 @@ export class Sessions {
       updatedAt: now,
       lastSeq: 0,
       context: null,
+      remoteSeq: null,
     };
     this.#store.transaction(() => {
       this.#insert(record);
@@ -969,6 +1161,78 @@ export class Sessions {
   /** The runtime session that is open for this one, while one is. */
   live(recordId: string): Live | undefined {
     return this.#live.get(recordId);
+  }
+
+  /**
+   * Take up again a session of an SSH machine that a host starting again finds there: the agent's
+   * runtime session on the machine is attached from what the transcript stood at, and the turn
+   * under way there, if any, is a turn of this host's until it ends (`outcome`; null where none
+   * was). `tools` serves the host's tools to it again, as the ones it was opened with.
+   * `gone` when the machine no longer has it, with why, in the machine's or the host's words.
+   */
+  async rejoin(
+    record: SessionRecord,
+    agent: AgentSnapshot,
+    tools?: TaskToolServer | undefined,
+  ): Promise<
+    | { live: Live; outcome: Promise<RunOutcome> | null }
+    | { gone: true; why: string }
+  > {
+    const machineId = this.#machineOf(agent);
+    if (machineId === null || record.nativeId === null)
+      return { gone: true, why: "the session is not on an SSH machine" };
+    const remote = this.#remote(machineId);
+    const runtime = remote.get(record.runtime);
+    if (runtime === undefined)
+      return {
+        gone: true,
+        why: `${record.runtime} is not a runtime that SSH host has`,
+      };
+    let taken: Taken;
+    try {
+      taken = await remote.resume(
+        runtime,
+        record.nativeId,
+        tools === undefined ? undefined : remote.servedOf(tools.server),
+      );
+    } catch (error) {
+      return { gone: true, why: messageOf(error) };
+    }
+    if (taken.dead)
+      return {
+        gone: true,
+        why: taken.reason ?? "the session is over on the machine",
+      };
+    const live = new Live({
+      record,
+      session: taken.session,
+      resumed: true,
+      instructed: true,
+      warn: this.#warn,
+      onCommit: (open, rows, fold, seq) =>
+        this.#append(open.record, rows, fold, seq),
+      onChange: (open) => this.#changed(open.record.id),
+      onIdle: (open) => void this.#letGo(open),
+      onContext: (open, saved) => this.#saveContext(open.record, saved),
+      skipBefore: record.remoteSeq ?? -1,
+      underWay: taken.underWay,
+      remote: true,
+      closed: (handler) => remote.onClosed(handler),
+      tools,
+    });
+    this.#live.set(record.id, live);
+    this.#changed(record.id);
+    return { live, outcome: live.rejoined };
+  }
+
+  /**
+   * Let go of every session of an SSH machine that is open, as the host stops (`Live.detach`):
+   * nothing is asked of the machine, the turns go on there, and whoever waited for one is let on
+   * his own. A task's run that worked in one knows better than to take that for its end.
+   */
+  detachRemote(): void {
+    for (const live of [...this.#live.values()])
+      if (live.remote && !live.detached && !live.gone) this.#detach(live);
   }
 
   /** Words into the turn of this session, when one is under way and the runtime takes them. */
@@ -1109,16 +1373,26 @@ export class Sessions {
 
   /**
    * Close every open runtime session; turns under way are stopped and end with them. What the end
-   * of a run would have done for its session is done here first: no run is left to.
+   * of a run would have done for its session is done here first: no run is left to. A session of
+   * an SSH machine is let go of and not ended (`Live.detach`): it goes on there, and the host that
+   * starts after takes it up again.
    */
   async closeAll(): Promise<void> {
     for (const [sessionId, owed] of [...this.#owed]) {
       this.#owed.delete(sessionId);
       owed();
     }
+    this.detachRemote();
     await Promise.all(
       [...this.#live.values()].map((live) => this.#letGo(live)),
     );
+  }
+
+  /** Let go of a session of an SSH machine as the host stops: nothing is asked of the machine. */
+  #detach(live: Live): void {
+    if (!this.#live.delete(live.record.id)) return;
+    live.detach();
+    this.#changed(live.record.id);
   }
 
   /**
@@ -1348,19 +1622,25 @@ export class Sessions {
     const again = this.#live.get(first.id);
     if (again !== undefined) return again;
 
-    const runtime = this.#runtimes.get(first.runtime);
+    const machineId = this.#machineOf(agent);
+    const remote = machineId === null ? null : this.#remote(machineId);
+    const runtime = this.#runtimeOf(first.runtime, machineId);
     if (runtime === undefined)
       throw new Unavailable(
-        `${first.runtime} is not a runtime this machine has`,
+        machineId === null
+          ? `${first.runtime} is not a runtime this machine has`
+          : `${first.runtime} is not a runtime that SSH host has`,
       );
-    const installation = await this.#installed(runtime, first);
+    const installation = await this.#installed(runtime, first, machineId);
     // A level nobody asked for needs no list from the runtime (which can be slow to give one).
     const askEffort =
       agent.thinkingLevel === null
         ? undefined
         : effortFor(
             agent.thinkingLevel,
-            await this.#runtimes.effortsFor(first.runtime, first.model),
+            remote === null
+              ? await this.#runtimes.effortsFor(first.runtime, first.model)
+              : await remote.effortsFor(first.runtime, first.model),
           );
     // A task's session is opened with the host's tools; a conversation's is asked nothing of the kind.
     const tools =
@@ -1423,11 +1703,16 @@ export class Sessions {
       resumed: record.nativeId !== null,
       instructed: options.instructed,
       warn: this.#warn,
-      onCommit: (open, rows, fold) => this.#append(open.record, rows, fold),
+      onCommit: (open, rows, fold, seq) =>
+        this.#append(open.record, rows, fold, seq),
       onChange: (open) => this.#changed(open.record.id),
       onIdle: (open) => void this.#letGo(open),
       onContext: (open, saved) => this.#saveContext(open.record, saved),
       tools,
+      remote: remote !== null,
+      ...(remote === null
+        ? {}
+        : { closed: (handler) => remote.onClosed(handler) }),
     });
     // What the runtime calls it is how the conversation is continued next time.
     record.nativeId = session.id;
@@ -1490,8 +1775,14 @@ export class Sessions {
     effort: string | undefined,
     record: SessionRecord,
   ): Promise<Session> {
+    // On an SSH machine the session is the machine's, opened for this record of it by name.
+    const open =
+      runtime instanceof ThinRuntime
+        ? (built: SessionOptions) =>
+            runtime.runtimes.open(runtime, installation, built, record.id)
+        : (built: SessionOptions) => runtime.session(installation, built);
     try {
-      return await runtime.session(installation, options.build(true));
+      return await open(options.build(true));
     } catch (error) {
       // The model does not take the level (its list was stale, or it said nothing): the turn runs
       // on the model's own default rather than not at all.
@@ -1504,13 +1795,14 @@ export class Sessions {
       this.#warn(
         `[sessions] ${record.runtime} would not take effort ${effort}; the session opens on the model's default`,
       );
-      return await runtime.session(installation, options.build(false));
+      return await open(options.build(false));
     }
   }
 
   async #installed(
     runtime: Runtime,
     record: Pick<SessionRecord, "runtime">,
+    machineId: string | null = null,
   ): Promise<AvailableInstallation> {
     let found;
     try {
@@ -1519,12 +1811,13 @@ export class Sessions {
       throw unavailable(record, error);
     }
     if (found?.kind === "available") return found;
+    const where = machineId === null ? "this machine" : "that SSH host";
     throw new Unavailable(
       found?.kind === "not_found"
-        ? `${runtime.brand.name} is not installed on this machine`
+        ? `${runtime.brand.name} is not installed on ${where}`
         : found === undefined
-          ? `${runtime.brand.name} cannot be looked for on this machine`
-          : `${runtime.brand.name} cannot run here: ${found.reason}`,
+          ? `${runtime.brand.name} cannot be looked for on ${where}`
+          : `${runtime.brand.name} cannot run there: ${found.reason}`,
     );
   }
 
@@ -1540,6 +1833,7 @@ export class Sessions {
       updatedAt: now,
       lastSeq: 0,
       context: null,
+      remoteSeq: null,
     };
     this.#store.transaction(() => {
       this.#store.run(
@@ -1580,7 +1874,7 @@ export class Sessions {
 
   #insert(record: SessionRecord): void {
     this.#store.run(
-      "INSERT INTO session (id, agent_id, conversation_id, task_id, runtime, native_id, cwd, model, retired, created_at, updated_at, last_seq, context_used, context_window, context_observed_at, context_model, context_compacted_at, context_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO session (id, agent_id, conversation_id, task_id, runtime, native_id, cwd, model, retired, created_at, updated_at, last_seq, context_used, context_window, context_observed_at, context_model, context_compacted_at, context_reason, remote_seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       record.id,
       record.agentId,
       record.conversationId,
@@ -1594,6 +1888,7 @@ export class Sessions {
       record.updatedAt,
       record.lastSeq,
       ...contextOf(record.context),
+      record.remoteSeq,
     );
   }
 
@@ -1602,6 +1897,7 @@ export class Sessions {
     record: SessionRecord,
     rows: readonly AgentMessage[],
     fold: Fold,
+    remoteSeq: number | null = null,
   ): void {
     const now = this.#now();
     this.#store.transaction(() => {
@@ -1617,14 +1913,18 @@ export class Sessions {
         );
         if (row.role === "assistant") this.#noteUsage(record, row, fold, now);
       }
+      // On an SSH machine's session, where its stream stands too: a host taking the session up
+      // again folds nothing twice.
       this.#store.run(
-        "UPDATE session SET last_seq = ?, updated_at = ? WHERE id = ?",
+        "UPDATE session SET last_seq = ?, updated_at = ?, remote_seq = COALESCE(?, remote_seq) WHERE id = ?",
         seq,
         now,
+        remoteSeq,
         record.id,
       );
       record.lastSeq = seq;
       record.updatedAt = now;
+      if (remoteSeq !== null) record.remoteSeq = remoteSeq;
     });
   }
 

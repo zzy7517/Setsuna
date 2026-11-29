@@ -119,7 +119,7 @@ export class Runtimes {
   }
 }
 
-function missing(id: string, label: string): AgentRuntimeInfo {
+export function missing(id: string, label: string): AgentRuntimeInfo {
   return {
     id: id as AgentRuntimeInfo["id"],
     label,
@@ -128,7 +128,7 @@ function missing(id: string, label: string): AgentRuntimeInfo {
   };
 }
 
-async function infoOf(
+export async function infoOf(
   runtime: Runtime,
   warn: (message: string) => void,
 ): Promise<AgentRuntimeInfo> {

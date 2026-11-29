@@ -1,0 +1,1155 @@
+/*
+ * The runtimes of an SSH machine, as the host has them: thin clients over the remote program
+ * (`ssh/remote.ts`, `apps/remote`), built on oar's kernel SPI the way a community runtime is
+ * (`createSessionKernel` to hold the stream, `sealSession` to derive the face over it). They run
+ * no CLI here: `open()` asks the daemon there to open a session, and every record it streams back
+ * (`session.record`) is replayed into a kernel of the host's own, in order, with the id and the
+ * time it had there, so the host's stream is the machine's, seq for seq. A control is sent as
+ * `session.control`; its answer is read off the two records the daemon's kernel wrote for it, as
+ * a local adapter's is. After the verification report's §2.
+ *
+ * Why mirror everything and not just fold the events: only so do the two streams agree on `seq`,
+ * which is what `session.attach {afterSeq}` resumes from when the connection is made again, and
+ * only so do controls the machine starts on its own appear here too. The mirrors are the
+ * machine's (one `RemoteRuntimes` per machine), and outlive a connection: a new client of the
+ * daemon is `joined`, and goes on feeding them.
+ *
+ * The host's tools for a task's session do not cross: what crosses is a bridge (`McpBridge`). The
+ * daemon turns its id into a stdio MCP server for the CLI there (this program, `mcp --bridge`),
+ * which hands the CLI's JSON-RPC lines to the daemon, which hands them to the host as `mcp.write`;
+ * each is posted to the host's own tool server here, and the answer goes back the same way. The
+ * tools, and the token that reaches them, never leave this process.
+ *
+ * What a runtime is on the machine (installed, which models, whether it takes the host's tools)
+ * is asked of the machine (`runtime.inventory`): each CLI's own `--version` runs there, not here.
+ */
+import { createHash, randomUUID } from "node:crypto";
+import {
+  createSessionKernel,
+  sealSession,
+  type SessionKernel,
+} from "@botiverse/oar/kernel";
+import {
+  ModelConfirmationError,
+  ResumeCwdError,
+  RuntimeFailureError,
+  SessionNotFoundError,
+  SessionUnavailableError,
+  UnsupportedOptionError,
+  type AuthStatus,
+  type AuthStatusOptions,
+  type AvailableInstallation,
+  type ControlResult,
+  type ContextBreakdown,
+  type Cursor,
+  type InventoryReader,
+  type InventoryResult,
+  type InstallationProbeOptions,
+  type InstallationSnapshot,
+  type InputOptions,
+  type ListModelsOptions,
+  type ListModelsResult,
+  type McpServer,
+  type McpToolsListChanged,
+  type ManualCompaction,
+  type ModelLister,
+  type PlacementRequest,
+  type PromptOptions,
+  type RawEvent,
+  type RawEventObserver,
+  type ResumedSessionOptions,
+  type Runtime,
+  type RuntimeBrand,
+  type RuntimePlatform,
+  type Session,
+  type SessionCapabilities,
+  type SessionCapabilityDeclaration,
+  type SessionOptions,
+  type SessionResources,
+} from "@botiverse/oar";
+import type { AgentRuntimeInfo } from "@eta/client-contracts";
+import { ErrorCode } from "@setsuna/remote/protocol";
+import { infoOf } from "../runtimes";
+import { Refusal } from "../wire";
+import { RemoteProgram, RemoteRefusal } from "./remote";
+
+/** What the machine says of a runtime (`runtime.inventory`): its declarations and what it found installed. */
+export interface Inventory {
+  readonly id: string;
+  readonly brand: RuntimeBrand;
+  readonly execution: "process" | "in_process" | null;
+  readonly placement: PlacementRequest;
+  readonly minVersion?: string;
+  readonly verifiedPlatforms?: readonly RuntimePlatform[];
+  readonly installation: InstallationSnapshot | undefined;
+  readonly refusedSessionOptions?: Record<string, string>;
+  readonly resumedSessionOptions?: ResumedSessionOptions;
+  readonly mcpToolsListChanged?: McpToolsListChanged;
+  readonly manualCompaction?: ManualCompaction;
+  readonly capabilities?: SessionCapabilityDeclaration;
+  readonly has: {
+    listModels: boolean;
+    authStatus: boolean;
+    install: boolean;
+    login: boolean;
+  };
+}
+
+/** Which of the optional members the session on the machine has. */
+export interface Members {
+  readonly steer: boolean;
+  readonly withdraw: boolean;
+  readonly stopTask: boolean;
+  readonly compact: boolean;
+  readonly answerQuestion: boolean;
+  readonly resources: boolean;
+  readonly contextBreakdown: boolean;
+  readonly nativeSessionFile: boolean;
+  readonly lastModelRequest: boolean;
+}
+
+/** What `session.start` answers: what the session is, as the machine opened it. */
+export interface Started {
+  readonly sessionId: string;
+  readonly hostId: string;
+  readonly runtimeId: string;
+  readonly capabilities: SessionCapabilities;
+  readonly placement: Session["placement"];
+  readonly members: Members;
+  readonly lastSeq: number;
+}
+
+/** What `session.attach` answers: the same of a session the host takes up again, and how far its records were replayed. */
+export interface Attached {
+  readonly sessionId: string;
+  readonly hostId: string;
+  readonly runtimeId: string;
+  readonly capabilities: SessionCapabilities;
+  readonly placement: Session["placement"];
+  readonly members: Members;
+  readonly fromSeq: number;
+  readonly toSeq: number;
+  readonly replayed: number;
+  readonly dead: boolean;
+  readonly reason: string | null;
+  /** The host's tools the session was opened with, by bridge: served again by a host that takes the session up. */
+  readonly bridges: readonly { bridgeId: string; name: string }[];
+}
+
+/** What `session.members` answers. */
+export interface MembersReply {
+  readonly resources?: SessionResources | { error: string } | null;
+  readonly contextBreakdown?: ContextBreakdown | { error: string } | null;
+  readonly nativeSessionFile?: string | { error: string } | null;
+  readonly model: unknown;
+  readonly effort: unknown;
+  readonly usage: unknown;
+  readonly contextUsage: unknown;
+  readonly status: unknown;
+  readonly dead: boolean;
+  readonly reason: string | null;
+  readonly firstSeq: number;
+  readonly lastSeq: number;
+}
+
+/** A session the daemon has, as `daemon.status` says of it. */
+export interface RemoteSessionStatus {
+  readonly sessionId: string;
+  readonly hostId: string;
+  readonly runtimeId: string;
+  readonly cwd: string | null;
+  readonly live: boolean;
+  readonly reason: string | null;
+  readonly startedAt?: number;
+  readonly ageMs: number;
+}
+
+/** The daemon no longer has the records after `afterSeq`: the host must open the conversation again, not resume. */
+export class GapError extends Error {
+  constructor(
+    readonly sessionId: string,
+    readonly afterSeq: number,
+    readonly earliestSeq: number | null,
+  ) {
+    super(
+      `records after seq ${afterSeq} of session ${sessionId} are gone on the machine${earliestSeq === null ? "" : ` (earliest kept: ${earliestSeq})`}`,
+    );
+    this.name = "GapError";
+  }
+}
+
+/** The machine is not to be asked: it is not linked right now, or its remote program is not running (`machine_offline`). */
+export function offline(machineId: string): Refusal {
+  return new Refusal(
+    "machine_offline",
+    "That SSH host is not linked right now, so nothing can be asked of it: connect it, and try again.",
+    { machineId },
+  );
+}
+
+/** What oar threw on the machine, rebuilt here as the class it was: the words are oar's own, and the data carries what the class knows. */
+export function rebuildRemoteError(error: RemoteRefusal): Error {
+  const data = (error.data ?? {}) as Record<string, unknown>;
+  switch (data.kind) {
+    case "unsupported_option": {
+      if (data.resumeCwd !== undefined) {
+        const details = data.resumeCwd as ConstructorParameters<
+          typeof ResumeCwdError
+        >[1];
+        return new ResumeCwdError(error.message, details);
+      }
+      return new UnsupportedOptionError(data.option as never, error.message);
+    }
+    case "session_not_found":
+      return new SessionNotFoundError(String(data.sessionId), error.message, {
+        method: "oar/open",
+        native: {},
+      });
+    case "session_unavailable":
+      return new SessionUnavailableError(
+        String(data.sessionId),
+        error.message,
+        {
+          reason: data.reason as "archived" | "in_use",
+          method: "oar/open",
+          native: {},
+        },
+      );
+    case "runtime_failure":
+      return new RuntimeFailureError(data.failure as never, error.message, {
+        status: data.status as number | undefined,
+      });
+    case "model_confirmation":
+      return new ModelConfirmationError(error.message, {
+        requested: String(data.requested),
+        reported: (data.reported as string | null) ?? null,
+      });
+    default: {
+      const rebuilt = new Error(error.message);
+      rebuilt.name = String(data.name ?? "Error");
+      return rebuilt;
+    }
+  }
+}
+
+/** How long an answer of the machine's about its runtimes stands before it is asked again. */
+const STANDS_MS = 60_000;
+
+const unsupported = async <T>(): Promise<InventoryResult<T>> => ({
+  kind: "unsupported",
+  code: "transport_unavailable",
+  reason:
+    "The runtime runs on another machine; this inventory is not carried over there.",
+});
+
+/** One session's stream as the host holds it: the machine's records, in a kernel of the host's own. */
+export class Mirror {
+  readonly kernel: SessionKernel;
+  #lastSeq = -1;
+  #waiters: (() => void)[] = [];
+  #closed: { reason: string } | null = null;
+  /** Records came with a seq past what was expected: never applied, and the session is not to be read on. */
+  gap: GapError | null = null;
+
+  constructor(readonly sessionId: string) {
+    this.kernel = createSessionKernel(sessionId);
+  }
+
+  /** The last record applied (-1 before the first). */
+  get lastSeq(): number {
+    return this.#lastSeq;
+  }
+
+  get closed(): { reason: string } | null {
+    return this.#closed;
+  }
+
+  /** Replay one of the machine's records into the kernel: false for one already there, a throw for a hole. */
+  apply(record: RawEvent): boolean {
+    if (record.seq <= this.#lastSeq) return false;
+    if (record.seq !== this.#lastSeq + 1) {
+      this.gap = new GapError(this.sessionId, this.#lastSeq, record.seq);
+      throw this.gap;
+    }
+    const at = {
+      receivedAt: record.receivedAt,
+      sessionId: record.sessionId,
+      agentPath: record.agentPath,
+      ...(record.spanId === undefined ? {} : { spanId: record.spanId }),
+      ...(record.kind === "request" ? { id: record.id } : {}),
+    };
+    if (record.kind === "frame") this.kernel.frame(record.body, at);
+    else if (record.kind === "request")
+      this.kernel.request(record.direction, record.body, at);
+    else this.kernel.respond(record.requestId, record.body, at);
+    this.#lastSeq = record.seq;
+    this.#wake();
+    return true;
+  }
+
+  /** The machine's stream ended for this session (it was disposed, or its process went). */
+  markClosed(reason: string): void {
+    this.#closed = { reason };
+    this.#wake();
+  }
+
+  /** The request and response records of a control the machine's kernel recorded under `requestId`. */
+  pair(requestId: string): ControlResult | null {
+    const records = this.kernel.records();
+    const request = records.find(
+      (record: RawEvent): record is Extract<RawEvent, { kind: "request" }> =>
+        record.kind === "request" && record.id === requestId,
+    );
+    const response = records.find(
+      (record: RawEvent): record is Extract<RawEvent, { kind: "response" }> =>
+        record.kind === "response" && record.requestId === requestId,
+    );
+    return request === undefined || response === undefined
+      ? null
+      : { request, response };
+  }
+
+  /** Resolves once the pair is there: the daemon answers a control after the records it is read off, so it is, as a rule. */
+  async pairWhen(
+    requestId: string,
+    ms = 30_000,
+  ): Promise<ControlResult | null> {
+    return await this.#wait(() => this.pair(requestId), ms);
+  }
+
+  /** Resolves once every record up to `seq` is applied (at once when they already are). */
+  async until(seq: number, ms = 30_000): Promise<void> {
+    if (this.#lastSeq >= seq) return;
+    await this.#wait(
+      () => true,
+      ms,
+      () => this.#lastSeq >= seq,
+    );
+  }
+
+  async #wait<T>(
+    read: () => T,
+    ms: number,
+    done: () => boolean = () => read() !== null,
+  ): Promise<T | null> {
+    if (done()) return read();
+    return await new Promise<T | null>((resolve) => {
+      const timer = setTimeout(() => {
+        this.#waiters = this.#waiters.filter((entry) => entry !== check);
+        // Not a throw: the caller decides what a stream that stopped short means.
+        resolve(null);
+      }, ms);
+      const check = (): void => {
+        if (!done()) {
+          this.#waiters.push(check);
+          return;
+        }
+        clearTimeout(timer);
+        resolve(read());
+      };
+      this.#waiters.push(check);
+    });
+  }
+
+  #wake(): void {
+    const waiters = this.#waiters;
+    this.#waiters = [];
+    for (const waiter of waiters) waiter();
+  }
+}
+
+/** What `Session.answerQuestion` answers with (oar exports the type from no entry point; it is read off the member). */
+type AnswerOutcome = Awaited<
+  ReturnType<NonNullable<Session["answerQuestion"]>>
+>;
+
+/** The host's end of the tool bridge (`mcp-bridge.ts` of the verification report). */
+export class McpBridge {
+  readonly #served = new Map<
+    string,
+    {
+      url: string;
+      headers: Readonly<Record<string, string>>;
+      mcpSessionId: string | null;
+    }
+  >();
+  readonly #fetch: typeof fetch;
+  #warn: (message: string) => void;
+  /** How lines go out: over the machine's client of the moment. */
+  #out: ((method: string, params: Record<string, unknown>) => void) | null =
+    null;
+
+  constructor(
+    warn: (message: string) => void,
+    fetchImpl: typeof fetch = fetch,
+  ) {
+    this.#warn = warn;
+    this.#fetch = fetchImpl;
+  }
+
+  /** The client the bridge's lines travel on from now on; null when the machine is not connected. */
+  set out(out:
+    | ((method: string, params: Record<string, unknown>) => void)
+    | null) {
+    this.#out = out;
+  }
+
+  /** The entry is the host's served tools (an http entry): it stays here and only its name crosses. */
+  served(
+    server: McpServer,
+  ): { url: string; headers: Readonly<Record<string, string>> } | null {
+    if (!("type" in server) || server.type !== "http") return null;
+    return { url: server.url, headers: { ...(server.headers ?? {}) } };
+  }
+
+  /** A bridge the host is about to ask the machine for: answered from now on when the CLI there writes. */
+  register(
+    bridgeId: string,
+    served: { url: string; headers: Readonly<Record<string, string>> },
+  ): void {
+    this.#served.set(bridgeId, { ...served, mcpSessionId: null });
+  }
+
+  /** The host closes a bridge: its tools stopped being served. */
+  close(
+    bridgeId: string,
+    reason = "the host stopped serving these tools",
+  ): void {
+    if (this.#served.delete(bridgeId))
+      this.#out?.("mcp.close", { bridgeId, reason });
+  }
+
+  /** The machine says the CLI's MCP server process is gone, or the bridge is closed. */
+  remoteClosed(bridgeId: string): void {
+    this.#served.delete(bridgeId);
+  }
+
+  /** The CLI's MCP client wrote a line (through the daemon): post it to the host's tools; answer with a line. */
+  async fromRemote(bridgeId: string, data: string): Promise<void> {
+    const entry = this.#served.get(bridgeId);
+    const ids = idsOf(data);
+    if (entry === undefined) {
+      this.#answerError(
+        bridgeId,
+        ids,
+        `no bridge ${bridgeId} on the host`,
+        ErrorCode.unknown_bridge,
+      );
+      return;
+    }
+    try {
+      const response = await this.#fetch(entry.url, {
+        method: "POST",
+        headers: {
+          ...entry.headers,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          ...(entry.mcpSessionId === null
+            ? {}
+            : { "mcp-session-id": entry.mcpSessionId }),
+        },
+        body: data,
+      });
+      const session = response.headers.get("mcp-session-id");
+      if (session !== null) entry.mcpSessionId = session;
+      // 202: a notification, or a request answered on a stream (a stdio server has none): nothing to say.
+      if (response.status === 202) return;
+      const text = await response.text();
+      if (text === "") {
+        this.#answerError(
+          bridgeId,
+          ids,
+          `the host's tool server answered ${response.status} with an empty body`,
+          ErrorCode.bridge_disconnected,
+        );
+        return;
+      }
+      this.#toRemote(bridgeId, text);
+    } catch (error) {
+      this.#answerError(
+        bridgeId,
+        ids,
+        `the host's tool server could not be reached: ${error instanceof Error ? error.message : String(error)}`,
+        ErrorCode.bridge_disconnected,
+      );
+    }
+  }
+
+  #toRemote(bridgeId: string, data: string): void {
+    this.#out?.("mcp.write", { bridgeId, data });
+  }
+
+  /** A failure the CLI's client must hear as a JSON-RPC error, never as silence. */
+  #answerError(
+    bridgeId: string,
+    ids: (number | string)[],
+    message: string,
+    code: number,
+  ): void {
+    this.#warn(`[ssh] bridge ${bridgeId.slice(0, 8)}: ${message}`);
+    if (ids.length === 0) return;
+    this.#toRemote(
+      bridgeId,
+      `${JSON.stringify({ jsonrpc: "2.0", id: ids[0], error: { code, message } })}\n`,
+    );
+  }
+}
+
+function idsOf(line: string): (number | string)[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line);
+  } catch {
+    return [];
+  }
+  const one = (value: unknown): (number | string)[] =>
+    typeof value === "object" &&
+    value !== null &&
+    "id" in value &&
+    (typeof (value as { id: unknown }).id === "number" ||
+      typeof (value as { id: unknown }).id === "string")
+      ? [(value as { id: number | string }).id]
+      : [];
+  return Array.isArray(parsed) ? parsed.flatMap(one) : one(parsed);
+}
+
+/** One remote runtime, as thin as the `Runtime` contract allows. */
+export class ThinRuntime implements Runtime {
+  readonly skills: InventoryReader<never> = unsupported;
+  readonly commands: InventoryReader<never> = unsupported;
+  readonly mcpServers: InventoryReader<never> = unsupported;
+  readonly tools: InventoryReader<never> = unsupported;
+
+  constructor(
+    readonly runtimes: RemoteRuntimes,
+    readonly id: string,
+    private readonly declared: PlacementRequest = "auto",
+  ) {}
+
+  get placement(): PlacementRequest {
+    return this.declared;
+  }
+
+  withPlacement(placement: PlacementRequest): Runtime {
+    return new ThinRuntime(this.runtimes, this.id, placement);
+  }
+
+  /** What the machine declared; unknown until the first inventory. */
+  get #inventory(): Inventory | undefined {
+    return this.runtimes.inventory(this.id);
+  }
+
+  get brand(): RuntimeBrand {
+    return this.#inventory?.brand ?? { name: this.id, icon: null };
+  }
+
+  get execution(): "process" | "in_process" | null {
+    return this.#inventory?.execution ?? null;
+  }
+
+  get minVersion(): string | undefined {
+    return this.#inventory?.minVersion;
+  }
+
+  get verifiedPlatforms(): readonly RuntimePlatform[] | undefined {
+    return this.#inventory?.verifiedPlatforms;
+  }
+
+  get refusedSessionOptions(): Record<string, string> | undefined {
+    return this.#inventory?.refusedSessionOptions;
+  }
+
+  get resumedSessionOptions(): ResumedSessionOptions | undefined {
+    return this.#inventory?.resumedSessionOptions;
+  }
+
+  get mcpToolsListChanged(): McpToolsListChanged | undefined {
+    return this.#inventory?.mcpToolsListChanged;
+  }
+
+  get manualCompaction(): ManualCompaction | undefined {
+    return this.#inventory?.manualCompaction;
+  }
+
+  /** Pure and synchronous, as the contract asks: what the last inventory said for this runtime. */
+  sessionCapabilities(
+    installation: AvailableInstallation,
+  ): SessionCapabilityDeclaration {
+    void installation;
+    return this.#inventory?.capabilities ?? {};
+  }
+
+  /** What the machine has installed of it: asked there, and kept a minute. */
+  readonly installation = async (
+    options?: InstallationProbeOptions,
+  ): Promise<InstallationSnapshot> => {
+    const inventory = await this.runtimes.ask(this.id, options);
+    return inventory.installation ?? { kind: "not_found" };
+  };
+
+  readonly listModels: ModelLister = async (
+    installation: AvailableInstallation,
+    options?: ListModelsOptions,
+  ): Promise<ListModelsResult> =>
+    await this.runtimes.rpc<ListModelsResult>("runtime.models", {
+      runtimeId: this.id,
+      installation,
+      options,
+    });
+
+  async authStatus(
+    installation: AvailableInstallation,
+    options?: AuthStatusOptions,
+  ): Promise<AuthStatus> {
+    return await this.runtimes.rpc<AuthStatus>("runtime.authStatus", {
+      runtimeId: this.id,
+      installation,
+      options,
+    });
+  }
+
+  /** Open a session on the machine for whoever asks by name; the host opens through `RemoteRuntimes.open`. */
+  readonly session = async (
+    installation: AvailableInstallation,
+    options: SessionOptions,
+  ): Promise<Session> =>
+    await this.runtimes.open(this, installation, options, randomUUID());
+}
+
+/** What comes of taking a session up again (`RemoteRuntimes.resume`). */
+export interface Taken {
+  readonly session: Session;
+  /** The machine's session is over: nothing can run in it again. */
+  readonly dead: boolean;
+  readonly reason: string | null;
+  /** A turn is under way on the machine, after the records replayed: whoever takes the session up folds what it says from here. */
+  readonly underWay: boolean;
+}
+
+/**
+ * Whether a turn is under way at the end of what the machine keeps of a session, read off its
+ * events from the start: a prompt request begins one, and its end, a refusal of it, or the
+ * process going ends it. Synchronous, and nothing is left subscribed.
+ */
+function turnUnderWay(session: Session): boolean {
+  let going = false;
+  let begun = "";
+  const off = session.events(
+    (event) => {
+      // A subagent's steps ride on the call they work in: they say nothing of the turn itself.
+      if (event.agentPath.length > 0) return;
+      switch (event.kind) {
+        case "turn_started":
+          going = true;
+          begun = event.requestId;
+          break;
+        case "turn_ended":
+          going = false;
+          break;
+        case "control_rejected":
+          if (event.requestId === begun) going = false;
+          break;
+        case "exited":
+          going = false;
+          break;
+        default:
+      }
+    },
+    { cursor: { sessionId: session.id, afterSeq: -1 } },
+  );
+  off();
+  return going;
+}
+
+/** Every runtime of one SSH machine as a thin client, over whatever client of its daemon is joined now. */
+export class RemoteRuntimes {
+  readonly #thin = new Map<string, ThinRuntime>();
+  readonly #mirrors = new Map<string, Mirror>();
+  readonly #inventories = new Map<
+    string,
+    { at: number; inventory: Inventory }
+  >();
+  readonly #bridge: McpBridge;
+  #program: RemoteProgram | null = null;
+  #offs: (() => void)[] = [];
+  readonly #now: () => number;
+  readonly #warn: (message: string) => void;
+  /** Told when the machine says a session is over there. */
+  readonly #closed = new Set<(sessionId: string, reason: string) => void>();
+  #infos: { at: number; infos: AgentRuntimeInfo[] } | undefined;
+
+  constructor(
+    readonly machineId: string,
+    options: { warn: (message: string) => void; now?: () => number },
+  ) {
+    this.#warn = options.warn;
+    this.#now = options.now ?? Date.now;
+    this.#bridge = new McpBridge(options.warn);
+  }
+
+  /** The machine's runtimes, by id; none before a client of its daemon was joined. */
+  get ids(): readonly string[] {
+    return [...this.#thin.keys()];
+  }
+
+  get(id: string): ThinRuntime | undefined {
+    return this.#thin.get(id);
+  }
+
+  /** The client of the machine's daemon that is joined now; null when the machine is not connected. */
+  get joined(): RemoteProgram | null {
+    return this.#program;
+  }
+
+  /** The client, or `machine_offline` as a page shows it: the machine is not connected, or its program is not running. */
+  require(): RemoteProgram {
+    if (this.#program === null) throw offline(this.machineId);
+    return this.#program;
+  }
+
+  /** Where the host serves an MCP server of its own, when it is one that stays here (`McpBridge.served`): what a session taken up again is served from. */
+  servedOf(
+    server: McpServer,
+  ): { url: string; headers: Readonly<Record<string, string>> } | undefined {
+    return this.#bridge.served(server) ?? undefined;
+  }
+
+  /** A mirror the host holds for a session of the machine, when it holds one. */
+  mirrorOf(sessionId: string): Mirror | undefined {
+    return this.#mirrors.get(sessionId);
+  }
+
+  /** Told when the machine says a session is over there (ended from its page, its process gone, or what it kept of it lost); what it returns stops that. */
+  onClosed(handler: (sessionId: string, reason: string) => void): () => void {
+    this.#closed.add(handler);
+    return () => {
+      this.#closed.delete(handler);
+    };
+  }
+
+  /** A new client of the daemon is joined: the runtimes, the mirrors and the bridges speak over it from now on. Before it is attached again, so that the first record replayed is fed too. */
+  joinedBy(program: RemoteProgram): void {
+    for (const off of this.#offs.splice(0)) off();
+    this.#program = program;
+    for (const id of program.hello.runtimes)
+      if (!this.#thin.has(id)) this.#thin.set(id, new ThinRuntime(this, id));
+    this.#bridge.out = (method, params) => program.notify(method, params);
+    this.#offs.push(
+      program.on("session.record", (params) => this.#record(params)),
+      program.on("session.closed", (params) =>
+        this.#ended(
+          String(params.sessionId),
+          String(params.reason ?? "closed"),
+        ),
+      ),
+      program.on("session.gap", (params) =>
+        this.#ended(
+          String(params.sessionId),
+          "what the machine kept of it was lost",
+        ),
+      ),
+      program.on(
+        "mcp.write",
+        (params) =>
+          void this.#bridge.fromRemote(
+            String(params.bridgeId),
+            String(params.data ?? ""),
+          ),
+      ),
+      program.on("mcp.close", (params) =>
+        this.#bridge.remoteClosed(String(params.bridgeId)),
+      ),
+      program.onEnd(() => {
+        if (this.#program === program) {
+          this.#program = null;
+          this.#bridge.out = null;
+        }
+      }),
+    );
+  }
+
+  /** The machine's session is over, or cannot be read on from: whoever holds a face over it is told. */
+  #ended(sessionId: string, reason: string): void {
+    this.#mirrors.get(sessionId)?.markClosed(reason);
+    for (const handler of [...this.#closed]) handler(sessionId, reason);
+  }
+
+  /** A request answered with its result; what oar threw there is rebuilt here as the class it was. */
+  async rpc<T>(
+    method: string,
+    params: Record<string, unknown> = {},
+    limitMs?: number,
+  ): Promise<T> {
+    try {
+      return await this.require().request<T>(method, params, limitMs);
+    } catch (error) {
+      if (
+        error instanceof RemoteRefusal &&
+        error.remoteCode === ErrorCode.runtime_error
+      )
+        throw rebuildRemoteError(error);
+      throw error;
+    }
+  }
+
+  /** What the machine says of a runtime now (its CLI is asked there): kept a minute unless `fresh`. */
+  async ask(
+    runtimeId: string,
+    options?: InstallationProbeOptions,
+  ): Promise<Inventory> {
+    const kept = this.#inventories.get(runtimeId);
+    if (
+      options === undefined &&
+      kept !== undefined &&
+      this.#now() - kept.at < STANDS_MS
+    )
+      return kept.inventory;
+    const inventory = await this.rpc<Inventory>(
+      "runtime.inventory",
+      { runtimeId, options },
+      120_000,
+    );
+    this.#inventories.set(runtimeId, { at: this.#now(), inventory });
+    return inventory;
+  }
+
+  inventory(runtimeId: string): Inventory | undefined {
+    return this.#inventories.get(runtimeId)?.inventory;
+  }
+
+  /** The machine's runtimes as `agents.runtimes` shows them (`runtimes.ts`), each asked there and kept a minute. */
+  async infos(fresh = false): Promise<AgentRuntimeInfo[]> {
+    if (
+      !fresh &&
+      this.#infos !== undefined &&
+      this.#now() - this.#infos.at < STANDS_MS
+    )
+      return this.#infos.infos;
+    if (fresh) this.#inventories.clear();
+    const infos: AgentRuntimeInfo[] = [];
+    for (const id of this.ids) {
+      // Each CLI's own `--version` and model list are asked for on the machine, through the thin runtime.
+      try {
+        infos.push(await infoOf(this.get(id)!, this.#warn));
+      } catch (error) {
+        if (error instanceof RemoteRefusal && error.remoteCode === -1)
+          throw offline(this.machineId);
+        throw error;
+      }
+    }
+    this.#infos = { at: this.#now(), infos };
+    return infos;
+  }
+
+  /**
+   * The reasoning-effort levels a model of a runtime there takes, in the runtime's spelling;
+   * undefined when they are not known (`runtimes.ts`, `effortsFor`).
+   */
+  async effortsFor(
+    runtimeId: string,
+    model: string | null,
+  ): Promise<readonly string[] | undefined> {
+    if (model === null) return undefined;
+    const listed = (await this.infos())
+      .find((info) => info.id === runtimeId)
+      ?.models.find((entry) => entry.id === model);
+    return listed === undefined || listed.effortsUnknown === true
+      ? undefined
+      : listed.efforts;
+  }
+
+  /**
+   * Open a session on the machine and hold its stream here. `hostId` is how the host names
+   * the session it opens for (its own record of it): the machine refuses a second live session
+   * for the same name.
+   */
+  async open(
+    runtime: ThinRuntime,
+    installation: AvailableInstallation,
+    given: SessionOptions,
+    hostId: string,
+  ): Promise<Session> {
+    const program = this.require();
+    // The host's tools do not cross: what crosses is a bridge name, which the machine turns into a
+    // stdio MCP server for the CLI there.
+    const bridges: { name: string; bridgeId: string }[] = [];
+    const forwarded: McpServer[] = [];
+    for (const server of given.mcpServers ?? []) {
+      const served = this.#bridge.served(server);
+      if (served === null) {
+        forwarded.push(server);
+        continue;
+      }
+      const bridgeId = randomUUID();
+      bridges.push({ name: server.name, bridgeId });
+      this.#bridge.register(bridgeId, served);
+    }
+    const { mcpServers: _dropped, ...rest } = given;
+    const options: SessionOptions = {
+      ...rest,
+      ...(forwarded.length === 0 ? {} : { mcpServers: forwarded }),
+    };
+    let started: Started;
+    try {
+      started = await this.rpc<Started>(
+        "session.start",
+        {
+          hostId,
+          runtimeId: runtime.id,
+          placement: runtime.placement,
+          installation,
+          options,
+          mcp: bridges.map(({ name, bridgeId }) => ({ name, bridgeId })),
+        },
+        180_000,
+      );
+    } catch (error) {
+      for (const { bridgeId } of bridges) this.#bridge.remoteClosed(bridgeId);
+      // The machine still has the session this record names (a host that stopped before it could
+      // write the id down, or one that let an idle session go on there): it is taken up, not begun.
+      const open =
+        error instanceof RemoteRefusal &&
+        error.remoteCode === ErrorCode.already_exists
+          ? (error.data as { sessionId?: unknown } | undefined)?.sessionId
+          : undefined;
+      if (typeof open !== "string") throw error;
+      const served =
+        given.mcpServers?.length === 1
+          ? this.#bridge.served(given.mcpServers[0]!)
+          : null;
+      return (await this.resume(runtime, open, served ?? undefined)).session;
+    }
+    program.adopt(started.sessionId, started.hostId, false, null);
+    const mirror = this.hold(started.sessionId);
+    await mirror.until(started.lastSeq);
+    return sealMirror(mirror, started, runtime, this);
+  }
+
+  /**
+   * Take up a session the machine still has, as a host that started again does: its records
+   * from what the machine keeps, and the face over them. `dead` when the machine's session is
+   * over: nothing can run in it again, and the caller opens the conversation again.
+   */
+  async resume(
+    runtime: ThinRuntime,
+    sessionId: string,
+    served?:
+      | { url: string; headers: Readonly<Record<string, string>> }
+      | undefined,
+  ): Promise<Taken> {
+    const program = this.require();
+    // Everything the machine keeps: the stream is derived from the session's start where that
+    // is kept, and from the earliest record kept where it is not.
+    const attach = async (afterSeq: number): Promise<Attached> =>
+      await this.rpc<Attached>(
+        "session.attach",
+        { sessionId, afterSeq },
+        120_000,
+      );
+    let attached: Attached;
+    try {
+      attached = await attach(-1);
+    } catch (error) {
+      if (
+        !(error instanceof RemoteRefusal) ||
+        error.remoteCode !== ErrorCode.gap
+      )
+        throw error;
+      const earliest = Number(
+        (error.data as { earliestSeq?: number })?.earliestSeq ?? 0,
+      );
+      attached = await attach(earliest - 1);
+    }
+    program.adopt(sessionId, attached.hostId, attached.dead, attached.reason);
+    // The host's tools the session was opened with are served from here again (a host that started
+    // again has new ones), or, with none to serve them, answer nothing.
+    const again = served ?? null;
+    for (const { bridgeId } of attached.bridges)
+      if (again === null) this.#bridge.remoteClosed(bridgeId);
+      else this.#bridge.register(bridgeId, again);
+    const mirror = this.hold(sessionId);
+    await mirror.until(attached.toSeq);
+    const session = sealMirror(
+      mirror,
+      { ...attached, lastSeq: attached.toSeq },
+      runtime,
+      this,
+    );
+    return {
+      session,
+      dead: attached.dead,
+      reason: attached.reason,
+      underWay: turnUnderWay(session),
+    };
+  }
+
+  /** The sessions the machine has, as `daemon.status` says of them. */
+  async sessionsOf(): Promise<RemoteSessionStatus[]> {
+    const status = await this.rpc<{
+      sessions: RemoteSessionStatus[];
+    }>("daemon.status");
+    return status.sessions;
+  }
+
+  /** End a session of the machine there, as its own dispose would. */
+  async stop(sessionId: string): Promise<void> {
+    await this.rpc("session.control", { sessionId, op: "dispose" }, 30_000);
+  }
+
+  /** Hold the stream of a session from now on (records of it may have come first). */
+  hold(sessionId: string): Mirror {
+    let mirror = this.#mirrors.get(sessionId);
+    if (mirror === undefined) {
+      mirror = new Mirror(sessionId);
+      this.#mirrors.set(sessionId, mirror);
+    }
+    return mirror;
+  }
+
+  #record(params: Record<string, unknown>): void {
+    const sessionId = String(params.sessionId);
+    const record = params.record as RawEvent | undefined;
+    if (record === undefined) return;
+    let mirror = this.#mirrors.get(sessionId);
+    if (mirror === undefined) {
+      // Records of a session whose open has not answered yet.
+      mirror = this.hold(sessionId);
+    }
+    try {
+      mirror.apply(record);
+    } catch (error) {
+      if (!(error instanceof GapError)) throw error;
+      // What came is past a hole: the session is not to be read on from here.
+      mirror.markClosed("a record came that the host cannot place");
+    }
+  }
+}
+
+/** The face over a mirror; `sealSession` derives the rest (the folds, `events()`, `deliver`). */
+function sealMirror(
+  mirror: Mirror,
+  started: Started,
+  runtime: ThinRuntime,
+  runtimes: RemoteRuntimes,
+): Session {
+  const control = async (
+    op: string,
+    args: Record<string, unknown>,
+  ): Promise<ControlResult> => {
+    const clientOperationId = randomUUID();
+    const payloadFingerprint = createHash("sha256")
+      .update(JSON.stringify({ op, args }))
+      .digest("hex");
+    const answer = await runtimes.rpc<{ requestId?: string }>(
+      "session.control",
+      {
+        sessionId: mirror.sessionId,
+        op,
+        args,
+        clientOperationId,
+        payloadFingerprint,
+      },
+    );
+    if (answer.requestId === undefined)
+      throw new Error(
+        `the machine answered ${op} without naming its request record`,
+      );
+    const pair = await mirror.pairWhen(answer.requestId);
+    if (pair === null)
+      throw new Error(
+        `the machine answered ${op}, but its records did not come`,
+      );
+    return pair;
+  };
+  const members = async (): Promise<MembersReply> =>
+    await runtimes.rpc<MembersReply>("session.members", {
+      sessionId: mirror.sessionId,
+    });
+  const { members: has } = started;
+  // `compact` and `answerQuestion` answer with an outcome of their own, not with a record pair:
+  // they take the machine's answer as it is (the fourth step's finding). `compact` is not carried:
+  // the host calls none of these.
+  return sealSession({
+    id: mirror.sessionId,
+    capabilities: started.capabilities,
+    prompt: async (input: string, options?: PromptOptions) =>
+      await control("prompt", { input, options }),
+    ...(has.steer
+      ? {
+          steer: async (input: string, options?: InputOptions) =>
+            await control("steer", { input, options }),
+        }
+      : {}),
+    queue: async (input: string, options?: InputOptions) =>
+      await control("queue", { input, options }),
+    ...(has.withdraw
+      ? {
+          withdraw: async (inputId: string) =>
+            await control("withdraw", { value: inputId }),
+        }
+      : {}),
+    ...(has.stopTask
+      ? {
+          stopTask: async (taskId: string) =>
+            await control("stopTask", { value: taskId }),
+        }
+      : {}),
+    ...(has.answerQuestion
+      ? {
+          answerQuestion: async (
+            requestId: unknown,
+            answer: unknown,
+          ): Promise<AnswerOutcome> =>
+            await runtimes.rpc<AnswerOutcome>("session.control", {
+              sessionId: mirror.sessionId,
+              op: "answerQuestion",
+              args: { requestId, answer },
+              clientOperationId: randomUUID(),
+              payloadFingerprint: createHash("sha256")
+                .update(
+                  JSON.stringify({
+                    op: "answerQuestion",
+                    args: { requestId, answer },
+                  }),
+                )
+                .digest("hex"),
+            }),
+        }
+      : {}),
+    abort: async () => await control("abort", {}),
+    rawEvents: (observer: RawEventObserver, cursor?: Cursor) =>
+      mirror.kernel.rawEvents(observer, cursor),
+    records: () => mirror.kernel.records(),
+    graph: () => mirror.kernel.graph(),
+    ...(has.resources
+      ? {
+          resources: async (): Promise<SessionResources | null> =>
+            ((await members()).resources as
+              | SessionResources
+              | null
+              | undefined) ?? null,
+        }
+      : {}),
+    ...(has.contextBreakdown
+      ? {
+          contextBreakdown: async (): Promise<ContextBreakdown | null> =>
+            ((await members()).contextBreakdown as
+              | ContextBreakdown
+              | null
+              | undefined) ?? null,
+        }
+      : {}),
+    ...(has.nativeSessionFile
+      ? {
+          nativeSessionFile: async (): Promise<string | null> =>
+            ((await members()).nativeSessionFile as
+              | string
+              | null
+              | undefined) ?? null,
+        }
+      : {}),
+    dispose: async () => {
+      await control("dispose", {});
+    },
+  });
+}
