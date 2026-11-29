@@ -9,7 +9,10 @@
  * The lab's coding CLIs are scripted ones (`apps/remote/test/fixtures/`), put on each machine by
  * the test beside the program: no real one is ever run. Skipped unless `SETSUNA_REMOTE_LAB` names
  * the lab's directory, which holds `ssh/remote-lab` (the three aliases, reached by the lab's key)
- * and `node/` (the official Node archive, to spare the download; without it the host fetches it).
+ * and `node/` (the official Node archive: served to the host from a listener of the test's own, so
+ * that its curl is asked as it is of nodejs.org without the network; without it, the host fetches
+ * it from there). The archive is kept where the host keeps it, under the data directory, whose
+ * `node/` the host makes itself: nothing of the test's is there first.
  * Nothing of the user's own is read: the config is copied into a scratch directory with its
  * `UserKnownHostsFile` turned to a file of the test's own, and every ssh is given that copy.
  * Run it with no agent of the user's in reach:
@@ -17,14 +20,16 @@
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import {
-  copyFileSync,
+  createReadStream,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
@@ -56,6 +61,28 @@ const TIMINGS = {
 const UP_MS = 180_000;
 /** Where the scripted runtime is put on each machine, beside the program. */
 const FIXTURES = ".setsuna-remote/test";
+
+/** A file of this computer's served over HTTP to this computer alone: what a listener of the test's own gives the host's curl, in nodejs.org's place. */
+async function servedHere(
+  file: string,
+  name: string,
+): Promise<{ dist: string; close: () => Promise<void> }> {
+  const server = createServer((asked, answer) => {
+    if (asked.url !== `/${name}`) {
+      answer.statusCode = 404;
+      answer.end();
+      return;
+    }
+    answer.setHeader("content-type", "application/gzip");
+    createReadStream(file).pipe(answer);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as { port: number };
+  return {
+    dist: `http://127.0.0.1:${port}`,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}
 
 /** The build the host sends, as its build says of it. */
 function built(): { sha256: string } {
@@ -108,12 +135,14 @@ async function station(
   const dataDir = join(dir, "data");
   mkdirSync(join(dataDir, "ssh"), { recursive: true, mode: 0o700 });
   writeFileSync(join(dataDir, "ssh", "known_hosts"), "", { mode: 0o600 });
-  // The official archive, when the lab has it: the host finds it kept, and checks it by its checksum.
+  // The official archive, when the lab has it: served to the host from here, and checked by it
+  // against its pinned checksum. Nothing is put under the data directory for it: the host makes
+  // `node/` itself and fetches the archive into it, as on a first connection anywhere.
   const archive = NODE_BUILDS["linux-x64"]["tar.gz"].file;
-  if (options.node !== false && existsSync(join(LAB!, "node", archive))) {
-    mkdirSync(join(dataDir, "node"), { recursive: true });
-    copyFileSync(join(LAB!, "node", archive), join(dataDir, "node", archive));
-  }
+  const release =
+    options.node !== false && existsSync(join(LAB!, "node", archive))
+      ? await servedHere(join(LAB!, "node", archive), archive)
+      : null;
   const world = await World.start({
     dataDir,
     runtimes: registryOf(CLAUDE),
@@ -130,7 +159,10 @@ async function station(
           "60000",
           ...(options.daemonArgs ?? []),
         ],
-        node: { dir: join(dataDir, "node") },
+        node: {
+          dir: join(dataDir, "node"),
+          ...(release === null ? {} : { dist: release.dist }),
+        },
         startMs: 120_000,
         pollMs: 250,
         remote: {
@@ -218,10 +250,12 @@ async function station(
     ).includes("yes");
   const halt = async (): Promise<void> => {
     await world.stop();
+    await release?.close();
     rmSync(dir, { recursive: true, force: true });
   };
   return {
     world,
+    dataDir,
     alias,
     call,
     connection,
@@ -503,8 +537,13 @@ describe.skipIf(LAB === undefined)(
         });
         const log = await s.details(host.id);
         expect(log).toContain(
-          "no Node.js 22 or later on the machine: bringing nodejs.org's tar.gz build for linux-x64",
+          "no Node.js 24 or later on the machine: bringing nodejs.org's tar.gz build for linux-x64",
         );
+        // Fetched by the host's own curl into a directory the host made, checked by its checksum,
+        // and nothing half-fetched left beside it.
+        expect(readdirSync(join(s.dataDir, "node")).sort()).toEqual([
+          NODE_BUILDS["linux-x64"]["tar.gz"].file,
+        ]);
         expect(log).toContain("is unpacked there");
         expect(log).toContain("the remote program is up");
         const hello = await s.world.host.ssh

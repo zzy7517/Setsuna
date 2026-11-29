@@ -37,6 +37,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { RemoteBundle } from "../src/ssh/deploy";
 import type { NodeOptions } from "../src/ssh/node-runtime";
 import type { Timings } from "../src/ssh/connection";
 import { section, until, type WorldOptions } from "./world";
@@ -84,6 +85,19 @@ export interface Plan {
    * tools it wants the "host" to have (and no node, for one that has none).
    */
   path?: string;
+  /**
+   * The `SHELL` the commands run with, as the machine's login shell: a script of the test's that
+   * takes `-l` and `-c` and does what a login shell there would (put a Node on its PATH, or not).
+   * Without it the probe falls back to this machine's `/bin/sh -l`, which reads this computer's
+   * own profiles.
+   */
+  shell?: string;
+  /**
+   * A command given its input (a file being put on the "host") is given only this many bytes of
+   * it, then an end: a transfer cut clean, as one is when the connection goes under it and the
+   * far side sees the end of what came before the error.
+   */
+  truncate?: number;
 }
 
 /** How long things wait in a test: the ladder and the rest of `Timings`, short. */
@@ -159,7 +173,22 @@ const command = async (p, over, dies) => {
     process.stdout.write(p.says);
     return;
   }
-  const run = spawn("sh", ["-c", args.at(-1)], { cwd: HOME_DIR, env: { HOME: HOME_DIR, PATH: p.path ?? process.env.PATH, LANG: "C" }, stdio: "inherit", detached: true });
+  const env = { HOME: HOME_DIR, PATH: p.path ?? process.env.PATH, LANG: "C", ...(p.shell === undefined ? {} : { SHELL: p.shell }) };
+  const cut = p.truncate === undefined ? undefined : Math.max(0, p.truncate);
+  const run = spawn("sh", ["-c", args.at(-1)], { cwd: HOME_DIR, env, stdio: cut === undefined ? "inherit" : ["pipe", "inherit", "inherit"], detached: true });
+  if (cut !== undefined) {
+    // The first bytes of what is given, then an end of it: as a connection that goes under a transfer leaves it on the far side.
+    let left = cut;
+    process.stdin.on("data", (chunk) => {
+      if (left <= 0) return;
+      const take = Math.min(left, chunk.length);
+      run.stdin.write(chunk.subarray(0, take));
+      left -= take;
+      if (left <= 0) { run.stdin.end(); process.stdin.destroy(); }
+    });
+    process.stdin.on("end", () => run.stdin.end());
+    process.stdin.resume();
+  }
   let overAndOut = false;
   const watch = dies ? setInterval(() => { if (!existsSync(control)) { overAndOut = true; try { process.kill(-run.pid, "SIGKILL"); } catch {} } }, 20) : undefined;
   const code = await new Promise((resolve) => run.on("close", (code) => resolve(code)));
@@ -369,6 +398,8 @@ export async function yard(
     idleMs?: number;
     /** How the Node brought to a machine is fetched and kept; a test scripts it. */
     node?: NodeOptions;
+    /** What is sent as the program: left out, the build of this checkout; a test gives another build. */
+    bundle?: () => Promise<RemoteBundle>;
   } = {},
   make: (home: string) => void = () => undefined,
 ) {
@@ -426,6 +457,7 @@ export async function yard(
           requestMs: 10_000,
         },
         ...(options.node === undefined ? {} : { node: options.node }),
+        ...(options.bundle === undefined ? {} : { bundle: options.bundle }),
       },
     },
   };

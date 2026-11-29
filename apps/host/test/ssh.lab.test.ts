@@ -16,7 +16,10 @@
  *     "password": "the account's password", "passphrase": "the encrypted key's",
  *     "container": "the lab's container, for the server ending a connection" }
  *
- * `container` left out, that last is not tried. Nothing of the user's own is read: the lab's
+ * `container` left out, that last is not tried. The lab's machine has no Node, so every connection
+ * brings nodejs.org's to it: the archive is looked for under the lab's `node/` first (checked by its
+ * checksum, as one fetched would be), and fetched from nodejs.org when it is not there.
+ * Nothing of the user's own is read: the lab's
  * config is copied into a scratch directory with its `UserKnownHostsFile` turned to a file of
  * the test's own, and every ssh is given that copy (`-F`). Run it with no agent of the user's
  * in reach: `env -u SSH_AUTH_SOCK SETSUNA_SSH_LAB=<dir> pnpm exec vitest run apps/host/test/ssh.lab.test.ts`.
@@ -196,6 +199,15 @@ async function station(kept: { ours?: string; theirs?: string } = {}): Promise<{
       configDir: dir,
       runMs: UP_MS,
       timings: TIMINGS,
+      // Where the Node brought to the lab's machine is kept: the lab's own directory, with the
+      // official archive in it, so that no connection of these fetches 58 MB to put a program on a
+      // machine these tests only talk ssh to.
+      remote: {
+        node: { dir: join(LAB!, "node") },
+        // A daemon left by a host that stops (as these do at their end) ends a minute after, not
+        // a quarter of an hour later.
+        daemonArgs: ["--idle-ms", "60000"],
+      },
     },
   });
   await world.follow("sshHosts");
@@ -261,6 +273,9 @@ async function station(kept: { ours?: string; theirs?: string } = {}): Promise<{
 
 describe.skipIf(lab === undefined)(
   "the kept connection against a real sshd",
+  // Against the real programs, with a program to put on the machine: the first connection of all
+  // is the one that takes the time.
+  { timeout: 120_000 },
   () => {
     /** The lab's key as `known_hosts` names the host, and a key that is not the lab's. */
     let target: string;

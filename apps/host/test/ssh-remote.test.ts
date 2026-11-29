@@ -19,6 +19,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -34,10 +35,12 @@ import type {
   ProjectResults,
   ReposResult,
   SshConnection,
+  SshHostResults,
 } from "@eta/client-contracts";
 import { section, until } from "./world";
 import { reads } from "./sentence";
 import { FENCE, repository, usual, yard } from "./sshyard";
+import { bundleOf, type RemoteBundle } from "../src/ssh/deploy";
 import { sha256Of } from "../src/ssh/node-runtime";
 import type { RemoteHello } from "../src/ssh/remote";
 import { describe, expect, it } from "vitest";
@@ -60,6 +63,42 @@ function built(): { sha256: string } {
   return meta;
 }
 
+/**
+ * Another build of the program, as a later one of the host's is sent: the build of this checkout
+ * first, then the same program with one line more (another hash, the same ways), for a daemon of
+ * the one build to be met by a connection with the other.
+ */
+async function anotherBuild() {
+  // Three up from this file's directory: the checkout's root.
+  const first = await bundleOf(join(import.meta.dirname, "..", "..", ".."))();
+  const dir = mkdtempSync(join(tmpdir(), "setsuna-build-"));
+  const program = join(dir, "setsuna-remote.cjs");
+  writeFileSync(
+    program,
+    `${readFileSync(first.program, "utf8")}\n// another build of the same program\n`,
+  );
+  const another: RemoteBundle = {
+    program,
+    relay: first.relay,
+    sha256: sha256Of(program),
+    relaySha256: first.relaySha256,
+  };
+  let sent = 0;
+  return {
+    first,
+    another,
+    /** What a connection is given to put there: the first build once, the other ever after. */
+    bundle: async (): Promise<RemoteBundle> => (sent++ === 0 ? first : another),
+    close: () => rmSync(dir, { recursive: true, force: true }),
+  };
+}
+
+/** A refusal as a client reads it: the host's sentence, and the code and params it explains it by. */
+type Refused = {
+  message: string;
+  problem: { code: string; params?: Record<string, string> };
+};
+
 const mode = (path: string): number => lstatSync(path).mode & 0o777;
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
@@ -74,6 +113,11 @@ async function stages(
     const connection: SshConnection | undefined = lab.connection(hostId);
     const key = `${connection?.status}:${connection?.stage ?? "-"}`;
     if (seen.at(-1) !== key) seen.push(key);
+    // How the program stands is said of a connection that is up, and of no other.
+    if (connection?.program !== undefined && connection.status !== "connected")
+      throw new Error(
+        `the connection is ${key} and already says of its program: ${JSON.stringify(connection.program)}`,
+      );
     if (connection?.status === "connected") return seen;
     if (connection?.status === "error" || connection?.status === "auth-failed")
       throw new Error(
@@ -105,6 +149,135 @@ const eventsOf = (
 /** What the probe says of a machine that cannot run the program. */
 const saysOf = (home: string, lines: string[]): string =>
   [FENCE, `home=${home}`, "os=Linux", "git=yes", ...lines].join("\n") + "\n";
+
+/**
+ * A "host" with the tools the deploy needs and no node on the PATH of a command, and the login
+ * shells it might have: one that puts no Node on its PATH (`none`), and one that puts a Node where
+ * a version manager does, under the home (`nvm`). The fake `ssh` is given the tools as the PATH of
+ * every command and one of the shells as its `SHELL` (`sshyard.ts`, `plan`); without the shell,
+ * the probe would read this computer's own profiles through `/bin/sh -l`.
+ */
+function machineWithoutNode() {
+  const fixture = mkdtempSync(join(tmpdir(), "setsuna-node-fixture-"));
+  const tools = join(fixture, "tools");
+  mkdirSync(tools);
+  for (const tool of [
+    "sh",
+    "git",
+    "tar",
+    "sha256sum",
+    "setsid",
+    "env",
+    "dirname",
+    "basename",
+    "cat",
+    "mv",
+    "mkdir",
+    "chmod",
+    "ls",
+    "tr",
+    "awk",
+    "df",
+    "uname",
+    "getconf",
+    "grep",
+    "wc",
+    "id",
+    "rm",
+    "cut",
+    "sleep",
+    "cp",
+    "tail",
+    "gzip",
+  ])
+    symlinkSync(
+      execFileSync("sh", ["-c", `command -v ${tool}`], {
+        encoding: "utf8",
+      }).trim(),
+      join(tools, tool),
+    );
+  const shell = (name: string, body: string): string => {
+    const path = join(fixture, name);
+    // A login shell of the machine's: `-l` is what it is asked as, and it is no more than a shell.
+    writeFileSync(
+      path,
+      `#!/bin/sh\n[ "$1" = "-l" ] && shift\n${body}exec /bin/sh "$@"\n`,
+      { mode: 0o755 },
+    );
+    return path;
+  };
+  /** A Node of the test's under a directory, run as the machine's own would be. */
+  const nodeAt = (dir: string): string => {
+    mkdirSync(dir, { recursive: true });
+    const path = join(dir, "node");
+    writeFileSync(path, `#!/bin/sh\nexec ${process.execPath} "$@"\n`, {
+      mode: 0o755,
+    });
+    return path;
+  };
+  return {
+    fixture,
+    tools,
+    shell,
+    nodeAt,
+    /** A "Node of nodejs.org" of the test's: an archive of the shape of its, whose node is this machine's. */
+    archive: (): { path: string; sha256: string } => {
+      const name = "node-v24.22.3-linux-x64";
+      mkdirSync(join(fixture, name, "bin"), { recursive: true });
+      writeFileSync(
+        join(fixture, name, "bin", "node"),
+        `#!/bin/sh\nexec ${process.execPath} "$@"\n`,
+        { mode: 0o755 },
+      );
+      writeFileSync(
+        join(fixture, name, "README.md"),
+        "a stand-in for nodejs.org's build\n",
+      );
+      const path = join(fixture, "node-fixture.tar.gz");
+      execFileSync("tar", ["-czf", path, "-C", fixture, name]);
+      return { path, sha256: sha256Of(path) };
+    },
+    /** A fetch of the test's, asked as curl is: asked for the archive, and gives it, or fails with these words. */
+    fetch: (
+      gives: { path: string } | { words: string },
+    ): { program: string; asked: string } => {
+      const program = join(fixture, "curl");
+      const asked = join(fixture, "asked.log");
+      writeFileSync(
+        program,
+        `#!/bin/sh
+out=""; url=""
+while [ $# -gt 0 ]; do case "$1" in --output) out="$2"; shift;; *.tar.gz|*.tar.xz) url="$1";; esac; shift; done
+printf '%s\\n' "$url" >> ${asked}
+${
+  "path" in gives
+    ? `cp ${gives.path} "$out"`
+    : `printf '%s\\n' ${JSON.stringify(gives.words)} >&2; exit 23`
+}
+`,
+        { mode: 0o755 },
+      );
+      return { program, asked };
+    },
+    /** The options of the host's, as the host's are: kept under the data directory, which nothing made yet. */
+    node: (data: string, fetch: string, sum: string) => ({
+      dir: join(data, "node"),
+      fetch,
+      dist: "https://nodejs.invalid/dist/v24.22.3",
+      builds: {
+        "linux-x64": {
+          "tar.gz": { file: "node-fixture.tar.gz", sha256: sum },
+          "tar.xz": { file: "node-fixture.tar.gz", sha256: sum },
+        },
+        "linux-arm64": {
+          "tar.gz": { file: "node-fixture.tar.gz", sha256: sum },
+          "tar.xz": { file: "node-fixture.tar.gz", sha256: sum },
+        },
+      },
+    }),
+    close: () => rmSync(fixture, { recursive: true, force: true }),
+  };
+}
 
 describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
   it("is put on the machine by a connection, stage by stage, and joined", async () => {
@@ -138,6 +311,8 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
           nodeVersion: expect.stringMatching(/^v\d+\.\d+/),
           platform: "linux",
         },
+        // How the program stands, for a page: running.
+        program: { status: "running", failure: null },
       });
       // On the machine: the two files under the root, named by the build, and the daemon's own
       // files, each the user's alone.
@@ -718,8 +893,6 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
           "room=100000000",
           "daemon=none",
           "socket=no",
-          "versions=",
-          "runtimes=",
         ]),
       });
       await lab.connect(host.id);
@@ -728,9 +901,14 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
       const text =
         "The machine runs Linux on musl (as Alpine does), for which Setsuna brings no Node.js, so its remote program cannot run there.";
       const next =
-        "Install Node.js 22 or later on the machine (its own package will do), then connect again; its folders can be walked meanwhile.";
+        "Install Node.js 24 or later on the machine (its own package will do), then connect again; its folders can be walked meanwhile.";
       expect(reads(text)).toBe(true);
       expect(reads(next)).toBe(true);
+      // How the program stands, for a page: failed, with the sentence and the step.
+      expect(up.program).toEqual({
+        status: "failed",
+        failure: { kind: "other", text, next },
+      });
       expect((await lab.details(host.id)).log).toContain(text);
       expect(world.host.ssh.program(host.machineId)).toBeNull();
       // Its folders can still be walked (with `sh -c`, as in the second phase), and nothing else
@@ -750,124 +928,50 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
         );
       expect(refused).toBe(`unsupported: ${text} / ${next}`);
       expect(() => world.host.ssh.requireProgram(host.machineId)).toThrow(text);
+      // Every word of the refusal is a page's.
+      expect(reads(text)).toBe(true);
+      expect(reads(next)).toBe(true);
     } finally {
       await lab.close();
     }
   });
 
   it("brings Node to a machine that has none, checked by its checksum, sent once", async () => {
-    // The login shell of this machine may put a Node on its PATH: then the machine is not one without.
-    let loginHasNode = true;
-    try {
-      execFileSync("/bin/sh", ["-lc", "command -v node"], { stdio: "ignore" });
-    } catch {
-      loginHasNode = false;
-    }
-    if (loginHasNode) return;
-    // A Node of the test's: an archive of the shape nodejs.org's, whose node is this machine's.
-    const fixture = mkdtempSync(join(tmpdir(), "setsuna-node-fixture-"));
-    const name = `node-v24.22.3-linux-x64`;
-    mkdirSync(join(fixture, name, "bin"), { recursive: true });
-    writeFileSync(
-      join(fixture, name, "bin", "node"),
-      `#!/bin/sh\nexec ${process.execPath} "$@"\n`,
-      { mode: 0o755 },
-    );
-    writeFileSync(
-      join(fixture, name, "README.md"),
-      "a stand-in for nodejs.org's build\n",
-    );
-    const archive = join(fixture, "node-fixture.tar.gz");
-    execFileSync("tar", ["-czf", archive, "-C", fixture, name]);
-    const sum = sha256Of(archive);
-    // A "host" with the tools the deploy needs and no node on its PATH.
-    const tools = join(fixture, "tools");
-    mkdirSync(tools);
-    for (const tool of [
-      "sh",
-      "git",
-      "tar",
-      "sha256sum",
-      "setsid",
-      "env",
-      "dirname",
-      "basename",
-      "cat",
-      "mv",
-      "mkdir",
-      "chmod",
-      "ls",
-      "tr",
-      "awk",
-      "df",
-      "uname",
-      "getconf",
-      "grep",
-      "wc",
-      "id",
-      "rm",
-      "cut",
-      "sleep",
-      "cp",
-    ])
-      symlinkSync(
-        execFileSync("sh", ["-c", `command -v ${tool}`], {
-          encoding: "utf8",
-        }).trim(),
-        join(tools, tool),
-      );
-    // The fetch of the test's: asked for the archive, and gives it.
-    const fetch = join(fixture, "curl");
-    const askedLog = join(fixture, "asked.log");
-    writeFileSync(
-      fetch,
-      `#!/bin/sh
-out=""; url=""
-while [ $# -gt 0 ]; do case "$1" in --output) out="$2"; shift;; *.tar.gz|*.tar.xz) url="$1";; esac; shift; done
-printf '%s\\n' "$url" >> ${askedLog}
-cp ${archive} "$out"
-`,
-      { mode: 0o755 },
-    );
+    const m = machineWithoutNode();
+    const archive = m.archive();
+    const fetch = m.fetch({ path: archive.path });
+    // The data directory of this "host's", as a host's is: there, and with no `node/` under it,
+    // which nothing makes for the host (a first real connection found none).
+    const data = join(m.fixture, "data");
+    mkdirSync(data, { mode: 0o700 });
     const lab = await yard(
-      {
-        node: {
-          dir: join(fixture, "kept"),
-          fetch,
-          dist: "https://nodejs.invalid/dist/v24.22.3",
-          builds: {
-            "linux-x64": {
-              "tar.gz": { file: "node-fixture.tar.gz", sha256: sum },
-              "tar.xz": { file: "node-fixture.tar.gz", sha256: sum },
-            },
-            "linux-arm64": {
-              "tar.gz": { file: "node-fixture.tar.gz", sha256: sum },
-              "tar.xz": { file: "node-fixture.tar.gz", sha256: sum },
-            },
-          },
-        },
-      },
+      { node: m.node(data, fetch.program, archive.sha256) },
       usual,
     );
     try {
       const { world } = lab;
       const { host } = await lab.lab();
-      lab.ssh.plan({ path: tools });
+      lab.ssh.plan({ path: m.tools, shell: m.shell("login-sh-none", "") });
       await lab.connect(host.id);
       const up = await lab.standing(host.id, "connected");
-      expect(up.failure).toBeNull();
-      expect(up.remote?.nodeVersion).toMatch(/^v\d+\.\d+/);
       const log = (await lab.details(host.id)).log;
+      expect(up.failure).toBeNull();
+      expect(up.program, log).toEqual({ status: "running", failure: null });
+      expect(up.remote?.nodeVersion).toMatch(/^v\d+\.\d+/);
       expect(log).toContain(
-        "no Node.js 22 or later on the machine: bringing nodejs.org's tar.gz build for linux-x64",
+        "no Node.js 24 or later on the machine: bringing nodejs.org's tar.gz build for linux-x64",
       );
       expect(log).toContain("is unpacked there");
+      // Made by the host, for the archive alone.
+      expect(mode(join(data, "node"))).toBe(0o700);
+      expect(readdirSync(join(data, "node"))).toEqual(["node-fixture.tar.gz"]);
       // Fetched once, from the release, checked by its checksum and kept; sent once, and unpacked
       // under the program's root by its checksum's name.
-      expect(readFileSync(askedLog, "utf8")).toBe(
+      expect(readFileSync(fetch.asked, "utf8")).toBe(
         `https://nodejs.invalid/dist/v24.22.3/node-fixture.tar.gz\n`,
       );
-      expect(sha256Of(join(fixture, "kept", "node-fixture.tar.gz"))).toBe(sum);
+      const sum = archive.sha256;
+      expect(sha256Of(join(data, "node", "node-fixture.tar.gz"))).toBe(sum);
       const runtimes = join(lab.home, ".setsuna-remote", "runtimes");
       expect(existsSync(join(runtimes, `${sum}.tar.gz`))).toBe(true);
       expect(existsSync(join(runtimes, `node-${sum}`, "bin", "node"))).toBe(
@@ -879,7 +983,9 @@ cp ${archive} "$out"
         .map((one) => one.at(-1)!)
         .find((one) => one.includes("'daemon'"))!;
       expect(start).toContain(`node-${sum}/bin/node`);
-      // A second connection sends nothing again: the archive is there under its name.
+      // A second connection sends nothing again: the archive is there under its name. The Node
+      // unpacked from it is broken meanwhile, as an unpacking cut short would leave it: it is
+      // made again from the archive, and not sent for again.
       const before = lab.ssh.over().length;
       await lab.disconnect(host.id);
       await until(
@@ -887,13 +993,19 @@ cp ${archive} "$out"
           !existsSync(join(lab.home, ".setsuna-remote", "run", "agent-1.pid")),
         "the daemon to stop",
       );
+      const brought = join(runtimes, `node-${sum}`, "bin", "node");
+      writeFileSync(brought, "#!/bin/sh\nexit 1\n");
       await lab.connect(host.id);
       await lab.standing(host.id, "connected");
       expect(
-        readFileSync(askedLog, "utf8").split("\n").filter(Boolean),
+        readFileSync(fetch.asked, "utf8").split("\n").filter(Boolean),
       ).toHaveLength(1);
       const log2 = (await lab.details(host.id)).log;
-      expect(log2).toContain("is there already");
+      expect(log2).toContain(`${sum}.tar.gz is there already`);
+      // (Said of both connections: the first unpacking and this one.)
+      expect(log2.split("is unpacked there")).toHaveLength(3);
+      expect(readFileSync(brought, "utf8")).toContain(process.execPath);
+      expect(existsSync(join(runtimes, `node-${sum}.part`))).toBe(false);
       expect(
         lab.ssh
           .over()
@@ -906,7 +1018,393 @@ cp ${archive} "$out"
       await lab.disconnect(host.id);
     } finally {
       await lab.close();
-      rmSync(fixture, { recursive: true, force: true });
+      m.close();
+    }
+  });
+
+  it("finds the Node of the login shell's PATH when the command's has none, and runs the program on it", async () => {
+    const m = machineWithoutNode();
+    // As a version manager leaves it: under the home, and on the PATH of the login shell only.
+    const lab = await yard({}, (home) => {
+      usual(home);
+      m.nodeAt(join(home, ".nvm", "bin"));
+    });
+    try {
+      const { world } = lab;
+      const { host } = await lab.lab();
+      lab.ssh.plan({
+        path: m.tools,
+        shell: m.shell(
+          "login-sh-nvm",
+          'PATH="$HOME/.nvm/bin:$PATH"\nexport PATH\n',
+        ),
+      });
+      await lab.connect(host.id);
+      const up = await lab.standing(host.id, "connected");
+      expect(up.failure).toBeNull();
+      expect(up.program).toEqual({ status: "running", failure: null });
+      const node = join(lab.home, ".nvm", "bin", "node");
+      const log = (await lab.details(host.id)).log;
+      expect(log).toContain(
+        `Node ${process.version} is on the login shell's PATH (${node})`,
+      );
+      // Nothing is brought for a machine that has a Node that will do.
+      expect(log).not.toContain("bringing nodejs.org's");
+      expect(
+        readdirSync(join(lab.home, ".setsuna-remote", "runtimes")),
+      ).toEqual([]);
+      // The daemon is started with that Node, by where the login shell has it.
+      const start = lab.ssh
+        .over()
+        .map((one) => one.at(-1)!)
+        .find((one) => one.includes("'daemon'"))!;
+      expect(start).toContain(`'${node}'`);
+      const hello = await world.host.ssh
+        .requireProgram(host.machineId)
+        .request<RemoteHello>("hello");
+      expect(hello.node).toBe(process.version);
+      await lab.disconnect(host.id);
+    } finally {
+      await lab.close();
+      m.close();
+    }
+  });
+
+  it("connects without the program when Node cannot be fetched, and keeps what the fetch said out of the sentence", async () => {
+    const m = machineWithoutNode();
+    const sum = sha256Of(m.archive().path);
+    const fetch = m.fetch({
+      words: "curl: (23) Failure writing output to destination.",
+    });
+    const data = join(m.fixture, "data");
+    mkdirSync(data, { mode: 0o700 });
+    const lab = await yard({ node: m.node(data, fetch.program, sum) }, usual);
+    try {
+      const { world } = lab;
+      const { host } = await lab.lab();
+      lab.ssh.plan({ path: m.tools, shell: m.shell("login-sh-none", "") });
+      await lab.connect(host.id);
+      const up = await lab.standing(host.id, "connected");
+      expect(up.remote, (await lab.details(host.id)).log).toBeNull();
+      const text =
+        "Node.js could not be fetched from nodejs.org to be brought to the host.";
+      const next =
+        "Check this computer's network connection and its proxy settings, or install Node.js on the host, then connect again.";
+      expect(up.program).toEqual({
+        status: "failed",
+        failure: { kind: "other", text, next },
+      });
+      expect(reads(text)).toBe(true);
+      expect(reads(next)).toBe(true);
+      // A sentence names no program, status or path: what the fetch said is the Details' alone.
+      expect(`${text} ${next}`).not.toMatch(/curl|\(|\/tmp/);
+      const log = (await lab.details(host.id)).log;
+      expect(log).toContain(
+        `the remote program could not be put there: ${text} (${fetch.program} ended with status 23: curl: (23) Failure writing output to destination.)`,
+      );
+      // The directory was made for the archive, and nothing half-fetched was left in it.
+      expect(readdirSync(join(data, "node"))).toEqual([]);
+      // Asked of what needs the program, the refusal is the sentence, with the step in the detail:
+      // both as a page shows a failure.
+      const error = await world
+        .call("projects", "scanNested", {
+          machineId: host.machineId,
+          path: "~",
+        })
+        .then(
+          () => {
+            throw new Error("scanNested was answered");
+          },
+          (refused: unknown) => refused as Refused,
+        );
+      expect(error.problem.code).toBe("unsupported");
+      expect(error.message).toBe(text);
+      expect(error.problem.params?.detail).toBe(next);
+      expect(reads(error.message)).toBe(true);
+      expect(reads(error.problem.params!.detail!)).toBe(true);
+      expect(() => world.host.ssh.requireProgram(host.machineId)).toThrow(text);
+      // Its folders can still be walked, by a command of their own over the connection, as in the
+      // second phase: nothing is asked of a program there.
+      const before = lab.ssh.over().length;
+      const listed = await world.call<PlaceListing>("places", "list", {
+        machineId: host.machineId,
+        path: "~",
+      });
+      expect(listed.entries.map((one) => one.name)).toContain("repo");
+      expect(lab.ssh.over().length).toBeGreaterThan(before);
+      expect(lab.ssh.alone()).toHaveLength(0);
+    } finally {
+      await lab.close();
+      m.close();
+    }
+  });
+
+  it("keeps a program of another build for the session it has, and takes its place at the next connection", async () => {
+    const builds = await anotherBuild();
+    const lab = await yard({ bundle: builds.bundle }, usual);
+    try {
+      const { world } = lab;
+      const { host } = await lab.lab();
+      const ssh = world.host.ssh;
+      await lab.connect(host.id);
+      await lab.standing(host.id, "connected");
+      expect(lab.connection(host.id)).toMatchObject({
+        remote: { version: builds.first.sha256 },
+        program: { status: "running", failure: null },
+      });
+      // A session with a turn that outlasts the connection.
+      const first = ssh.requireProgram(host.machineId);
+      const { sessionId } = await first.startSession(
+        {
+          hostId: "task-3",
+          runtimeId: "scripted",
+          installation: {
+            kind: "available",
+            via: "executable",
+            command: process.execPath,
+            version: "0.0.0-test",
+          },
+          options: {
+            cwd: lab.home,
+            env: { SETSUNA_SCRIPT_TICK_MS: "40", SETSUNA_SCRIPT_COUNT: "3000" },
+          },
+        },
+        30_000,
+      );
+      await first.request("session.control", {
+        sessionId,
+        op: "prompt",
+        args: { input: "a turn that outlasts the connection" },
+      });
+      // The connection goes and is made again with another build to put there: the one running
+      // has work under way, so it is kept, and the page is told that an update waits.
+      lab.ssh.drop();
+      await lab.standing(host.id, "reconnecting");
+      const kept = await lab.standing(host.id, "connected");
+      expect(kept).toMatchObject({
+        remote: { version: builds.first.sha256 },
+        program: { status: "update-pending", failure: null },
+      });
+      const log = (await lab.details(host.id)).log;
+      expect(log).toContain(
+        "the remote program there is another build with work under way: it is kept until that ends, and this build takes its place at the next connection",
+      );
+      // The new build is put beside it, for the next time; the old one still answers.
+      const versions = join(lab.home, ".setsuna-remote", "versions");
+      expect(readdirSync(versions).sort()).toEqual(
+        [builds.first, builds.another]
+          .flatMap((one) => [`${one.sha256}.cjs`, `${one.sha256}.relay.cjs`])
+          .sort(),
+      );
+      expect(
+        await ssh.requireProgram(host.machineId).request<RemoteHello>("hello"),
+      ).toMatchObject({ sha256: builds.first.sha256 });
+      // The session ends; the disconnect stops the daemon with no session alive in it; the next
+      // connection puts the new build in its place, and takes the old one away.
+      await ssh
+        .requireProgram(host.machineId)
+        .request("session.control", { sessionId, op: "dispose" });
+      await lab.disconnect(host.id);
+      await until(
+        () =>
+          !existsSync(join(lab.home, ".setsuna-remote", "run", "agent-1.pid")),
+        "the daemon to stop",
+      );
+      await lab.connect(host.id);
+      const replaced = await lab.standing(host.id, "connected");
+      expect(replaced).toMatchObject({
+        remote: { version: builds.another.sha256 },
+        program: { status: "running", failure: null },
+      });
+      expect(readdirSync(versions).sort()).toEqual([
+        `${builds.another.sha256}.cjs`,
+        `${builds.another.sha256}.relay.cjs`,
+      ]);
+      expect((await lab.details(host.id)).log).toContain(
+        `took ${builds.first.sha256}.cjs away, a build no longer run`,
+      );
+      await lab.disconnect(host.id);
+    } finally {
+      await lab.close();
+      builds.close();
+    }
+  });
+
+  it("replaces a program of another build that has no session, at the first connection after the host's restart", async () => {
+    const builds = await anotherBuild();
+    const lab = await yard({ bundle: builds.bundle }, usual);
+    let next: Awaited<ReturnType<typeof lab.again>> | undefined;
+    try {
+      const { host } = await lab.lab();
+      await lab.connect(host.id);
+      await lab.standing(host.id, "connected");
+      // The host stops as a crash would leave it: the daemon there stays, with no session.
+      await lab.world.halt();
+      next = await lab.again();
+      await next.call("sshHosts", "connect", { hostId: host.id });
+      const stood = async () => {
+        await until(
+          () =>
+            next!.sshHosts().find((one) => one.id === host.id)?.connection
+              ?.status === "connected",
+          "the connection to be connected again",
+        );
+        return next!.sshHosts().find((one) => one.id === host.id)!.connection!;
+      };
+      const up = await stood();
+      expect(up).toMatchObject({
+        remote: { version: builds.another.sha256 },
+        program: { status: "running", failure: null },
+      });
+      const { log } = await next.call<SshHostResults["details"]>(
+        "sshHosts",
+        "details",
+        {
+          hostId: host.id,
+        },
+      );
+      expect(log.indexOf("stopping the remote program there")).toBeGreaterThan(
+        0,
+      );
+      expect(log).toContain("the remote program is up");
+      expect(
+        readdirSync(join(lab.home, ".setsuna-remote", "versions")).sort(),
+      ).toEqual([
+        `${builds.another.sha256}.cjs`,
+        `${builds.another.sha256}.relay.cjs`,
+      ]);
+      await next.call("sshHosts", "disconnect", { hostId: host.id });
+      await until(
+        () =>
+          !existsSync(join(lab.home, ".setsuna-remote", "run", "agent-1.pid")),
+        "the daemon to stop",
+      );
+    } finally {
+      // The host of the restart's; the first stopped already, its directory the yard's to take.
+      await (next ?? lab.world).stop();
+      await lab.stopDaemon();
+      rmSync(lab.dir, { recursive: true, force: true });
+      builds.close();
+    }
+  });
+
+  it("leaves nothing under a file's name when its transfer is cut short, and sends it whole at the next connection", async () => {
+    const lab = await yard({}, usual);
+    try {
+      const { host } = await lab.lab();
+      const { sha256 } = built();
+      const versions = join(lab.home, ".setsuna-remote", "versions");
+      // The transfers of the first connection are cut after their first kilobyte: what arrives
+      // is not what was sent, and nothing of it is kept under the name it was going to have.
+      lab.ssh.plan({ truncate: 1024 });
+      await lab.connect(host.id);
+      const up = await lab.standing(host.id, "connected");
+      const text =
+        "Setsuna's remote program could not be put on the machine, or what arrived was not what was sent.";
+      const next =
+        "Check that there is room in the home directory on the machine and that it can be written to, then connect again.";
+      const log = (await lab.details(host.id)).log;
+      expect(up.program, log).toEqual({
+        status: "failed",
+        failure: { kind: "other", text, next },
+      });
+      expect(reads(text)).toBe(true);
+      expect(reads(next)).toBe(true);
+      expect(readdirSync(versions)).toEqual([]);
+      // Said in the Details: what arrived there, not what was sent.
+      expect(log).toContain(
+        `sending ${sha256}.relay.cjs did not go (1): wrong `,
+      );
+      expect(log).not.toContain(`put ${sha256}`);
+      // The next connection sends it whole, and the program runs.
+      lab.ssh.plan({});
+      await lab.disconnect(host.id);
+      await lab.connect(host.id);
+      const again = await lab.standing(host.id, "connected");
+      const log2 = (await lab.details(host.id)).log;
+      expect(again.program, log2).toEqual({ status: "running", failure: null });
+      expect(log2).toContain(
+        `put ${sha256}.relay.cjs there (${statSync(join(import.meta.dirname, "..", "..", "remote", "dist", "setsuna-remote-relay.cjs")).size} bytes, by its hash)`,
+      );
+      expect(sha256Of(join(versions, `${sha256}.cjs`))).toBe(sha256);
+      expect(readdirSync(versions).sort()).toEqual([
+        `${sha256}.cjs`,
+        `${sha256}.relay.cjs`,
+      ]);
+      await lab.disconnect(host.id);
+    } finally {
+      await lab.close();
+    }
+  });
+
+  it("sends a file again that is there under its name and is not what it is named by, as the machine itself says", async () => {
+    const lab = await yard({}, usual);
+    try {
+      const { host } = await lab.lab();
+      const { sha256 } = built();
+      const versions = join(lab.home, ".setsuna-remote", "versions");
+      await lab.connect(host.id);
+      await lab.standing(host.id, "connected");
+      await lab.disconnect(host.id);
+      await until(
+        () =>
+          !existsSync(join(lab.home, ".setsuna-remote", "run", "agent-1.pid")),
+        "the daemon to stop",
+      );
+      // Under the program's name: the first kilobyte of it, as a naming before checking would
+      // have left it; and what a transfer cut short leaves beside it.
+      const program = join(versions, `${sha256}.cjs`);
+      const whole = readFileSync(program);
+      const half = whole.subarray(0, 1024);
+      writeFileSync(program, half);
+      const halfSum = sha256Of(program);
+      writeFileSync(join(versions, "left.part"), "half of something\n");
+      // The probe reads what is there by its hash, not by its name: the file is sent again over
+      // it, and the half-written one is taken away.
+      const before = lab.ssh.over().length;
+      await lab.connect(host.id);
+      const up = await lab.standing(host.id, "connected");
+      const log = (await lab.details(host.id)).log;
+      expect(up.program, log).toEqual({ status: "running", failure: null });
+      expect(log).toContain(
+        `${sha256}.cjs is there but not what it is named by (the machine says ${halfSum}): it is sent again`,
+      );
+      expect(sha256Of(program)).toBe(sha256);
+      expect(readFileSync(program).equals(whole)).toBe(true);
+      expect(existsSync(join(versions, "left.part"))).toBe(false);
+      expect(
+        lab.ssh
+          .over()
+          .slice(before)
+          .filter((one) => one.at(-1)!.includes('cat > "$f.part"')),
+      ).toHaveLength(1);
+      expect(log).toContain(`${sha256}.relay.cjs is there already`);
+      await lab.disconnect(host.id);
+    } finally {
+      await lab.close();
+    }
+  });
+
+  it("writes the time of each line of the Details as this computer's clock shows it", async () => {
+    // A fixed moment, 10:32:03 on UTC: what the Details say of it is the time here.
+    const moment = Date.parse("2026-11-29T10:32:03.000Z");
+    const lab = await yard({ now: () => moment }, usual);
+    try {
+      const { host } = await lab.lab();
+      await lab.connect(host.id);
+      await lab.standing(host.id, "connected");
+      const { log } = await lab.details(host.id);
+      const at = new Date(moment);
+      const here = [at.getHours(), at.getMinutes(), at.getSeconds()]
+        .map((one) => String(one).padStart(2, "0"))
+        .join(":");
+      expect(log).not.toBe("");
+      for (const line of log.split("\n"))
+        expect(line.startsWith(`${here} `)).toBe(true);
+      // Not UTC's, where this computer's clock is not on UTC.
+      if (here !== "10:32:03") expect(log.includes("10:32:03 ")).toBe(false);
+    } finally {
+      await lab.close();
     }
   });
 });
