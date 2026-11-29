@@ -26,7 +26,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { section, until, World, type WorldOptions } from "./world";
 import { CLAUDE, refused, registryOf } from "./world";
 
@@ -299,13 +299,18 @@ describe("a new project", () => {
   });
   /**
    * A global git config of the test's own, so what git knows of an author is said here and not
-   * by the machine's: `withAuthor` false is a git that has none.
+   * by the machine's: `withAuthor` false is a git that has none. Its directory is made once for
+   * this file's tests and taken away at the end: one for each asking is a directory left in the
+   * machine's temporary directory for as long as it stands.
    */
+  let configDir: string | undefined;
+  afterAll(() => {
+    if (configDir !== undefined)
+      rmSync(configDir, { recursive: true, force: true });
+  });
   function authorConfig(withAuthor: boolean): void {
-    const file = join(
-      mkdtempSync(join(tmpdir(), "setsuna-gitconfig-")),
-      "config",
-    );
+    configDir ??= mkdtempSync(join(tmpdir(), "setsuna-gitconfig-"));
+    const file = join(configDir, "config");
     writeFileSync(
       file,
       withAuthor
