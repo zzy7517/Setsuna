@@ -16,20 +16,37 @@
  *   mcp {servers}   the stdio MCP servers it is to run, as MCP's client
  *   prompt|steer {text, inputId}   abort {}   dispose {}
  *
- * Knobs (environment, as a session's `options.env` gives them):
+ * Knobs (environment, as a session's `options.env` gives them; or a file in the directory it
+ * works in, `.setsuna-script-cli.json`, with the same names after the prefix: TICK_MS, COUNT,
+ * TOOL, MODEL. A session a host opens gives no environment, and its directory is the test's):
  *   SETSUNA_SCRIPT_TICK_MS   ms between pieces in a turn (default 300)
  *   SETSUNA_SCRIPT_COUNT     pieces a turn (default 8)
  *   SETSUNA_SCRIPT_TOOL      "call": every turn calls the first MCP server's first tool
  *   SETSUNA_SCRIPT_SIGNAL_LOG  a file: the signals it receives are written there
  *   SETSUNA_SCRIPT_LOG       a file: its own trace of what it heard
+ *
+ * A brief that tells of `finish_task` (a task's) is answered as an executor would: the tool is
+ * called by name with a summary, whatever the knobs say.
  */
 import { spawn } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
 const env = process.env;
-const tick = Number(env.SETSUNA_SCRIPT_TICK_MS ?? 300);
-const count = Number(env.SETSUNA_SCRIPT_COUNT ?? 8);
-const toolMode = env.SETSUNA_SCRIPT_TOOL ?? "none";
+const file = (() => {
+  try {
+    return JSON.parse(
+      readFileSync(join(process.cwd(), ".setsuna-script-cli.json"), "utf8"),
+    );
+  } catch {
+    return {};
+  }
+})();
+const knob = (name, fallback) =>
+  env[`SETSUNA_SCRIPT_${name}`] ?? file[name] ?? fallback;
+const tick = Number(knob("TICK_MS", 300));
+const count = Number(knob("COUNT", 8));
+const toolMode = knob("TOOL", "none");
 const signalLog = env.SETSUNA_SCRIPT_SIGNAL_LOG;
 const traceFile = env.SETSUNA_SCRIPT_LOG;
 const log = (line) => {
@@ -88,7 +105,7 @@ const steers = [];
 
 say({
   n: "ready",
-  model: env.SETSUNA_SCRIPT_MODEL ?? "scripted-1",
+  model: knob("MODEL", "scripted-1"),
   pid: process.pid,
   // What it was started with, for the tests: the PATH's first entry, and any of the probe's markers.
   path0: (env.PATH ?? "").split(":")[0],
@@ -122,12 +139,22 @@ async function runTurn(input, inputId) {
       say({ n: "text", text: ` (steered: ${steered}) `, messageId });
     }
   }
-  if (!aborted && turn === mine && toolMode === "call" && servers.length > 0) {
+  // A task's brief names finish_task: an executor calls it, with a summary of its own.
+  const finish = /call finish_task/.test(input);
+  if (
+    !aborted &&
+    turn === mine &&
+    (toolMode === "call" || finish) &&
+    servers.length > 0
+  ) {
     const server = servers[0];
     const callId = `call-${Date.now()}`;
     try {
       const listed = await server.request("tools/list", {});
-      const tool = listed.result?.tools?.[0];
+      const tools = listed.result?.tools ?? [];
+      const tool = finish
+        ? (tools.find((one) => one.name === "finish_task") ?? tools[0])
+        : tools[0];
       say({
         n: "tool",
         phase: "started",
@@ -137,7 +164,9 @@ async function runTurn(input, inputId) {
       });
       const called = await server.request("tools/call", {
         name: tool?.name ?? "finish_task",
-        arguments: { summary: input, from: `pid ${process.pid}` },
+        arguments: finish
+          ? { summary: `Done, from the scripted CLI: ${input.slice(0, 60)}` }
+          : { summary: input, from: `pid ${process.pid}` },
       });
       const text = (called.result?.content ?? [])
         .map((part) => part.text ?? "")
