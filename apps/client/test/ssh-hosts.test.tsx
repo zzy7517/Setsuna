@@ -146,6 +146,46 @@ test("a host whose key changed offers its Details, where the way to forget the o
   await app.waitFor("label:Copy log");
 });
 
+test("a host whose remote program did not start there says so under its status, then why and what to do in the host's words", async () => {
+  const app = await pane({ urlScheme: "eta://fixture/program-failed" });
+  await app.waitFor("text:The remote program is not running");
+  // The connection itself is up: the row still says Connected, with Disconnect.
+  expect(
+    app
+      .texts()
+      .some((text) => text.startsWith("The host's system has no glibc")),
+  ).toBe(true);
+  expect(
+    app.texts().some((text) => text.startsWith("Use a host with glibc")),
+  ).toBe(true);
+  expect(app.shows("label:Disconnect")).toBe(true);
+  // Nothing is said of it in Chinese but the host's own sentences, which stay English.
+  const zh = await pane({
+    urlScheme: "eta://fixture/program-failed",
+    locale: "zh-CN",
+  });
+  await zh.waitFor("text:远端程序没有启动");
+  expect(
+    zh
+      .texts()
+      .some((text) => text.startsWith("The host's system has no glibc")),
+  ).toBe(true);
+});
+
+test("a host whose remote program waits there to be swapped for a newer one says so in a muted line", async () => {
+  const app = await pane({ urlScheme: "eta://fixture/program-update" });
+  await app.waitFor(
+    "text:The remote program has an update; it is put on when the tasks running there finish",
+  );
+  expect(app.shows("text:The remote program is not running")).toBe(false);
+  expect(app.shows("label:Disconnect")).toBe(true);
+  const zh = await pane({
+    urlScheme: "eta://fixture/program-update",
+    locale: "zh-CN",
+  });
+  await zh.waitFor("text:远端程序有更新，等任务结束再换上");
+});
+
 test("Connect brings a connection up; the row follows it and ends with Disconnect", async () => {
   const app = await pane();
   await app.press("label:Connect");

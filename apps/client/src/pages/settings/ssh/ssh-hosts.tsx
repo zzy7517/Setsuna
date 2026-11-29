@@ -27,6 +27,7 @@ import { useHost } from "../../../services/host";
 import {
   sshAddress,
   sshConnectionNotes,
+  sshProgram,
   sshStatus,
   sshVerbLabel,
   type SshTone,
@@ -299,6 +300,32 @@ export function SshHostRow(props: {
                     />
                   </If>
                 </View>
+              </>
+            )}
+          </If>
+          <If when={sshProgram(item())}>
+            {(program) => (
+              <>
+                <Label
+                  variant="small"
+                  tone={program().tone}
+                  weight={weight.regular}
+                >
+                  {program().title}
+                </Label>
+                {/* Why, and what to do: the host's sentences, as a connection's failure is shown. */}
+                <If when={program().failure}>
+                  {(why) => (
+                    <>
+                      <Label variant="small" tone="red" weight={weight.regular}>
+                        {why().text}
+                      </Label>
+                      <Label variant="small" tone="muted">
+                        {why().next}
+                      </Label>
+                    </>
+                  )}
+                </If>
               </>
             )}
           </If>

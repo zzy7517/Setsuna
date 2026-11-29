@@ -180,6 +180,31 @@ test("on a host that reaches its hosts for a command at a time, every host is pi
   expect(picks(app)).toEqual(["pick m-box"]);
 });
 
+test("a host that is up but whose remote program is not running, or waits to be swapped, says so under its name, and is picked as any host that is up", async () => {
+  const app = await picker({
+    urlScheme: "eta://fixture/picker-program-failed",
+  });
+  await openList(app);
+  expect(app.texts()).toContain("Connected · Remote program not running");
+  // In place of the "Connected - SSH" every host that is up has.
+  expect(app.texts()).not.toContain("Connected - SSH");
+  await app.press("label:lab");
+  await app.waitUntil(() => !app.shows("label:lab"));
+  expect(app.texts()).toContain("lab");
+  expect(count(app, "sshHosts.connect")).toBe(0);
+  const update = await picker({
+    urlScheme: "eta://fixture/picker-program-update",
+  });
+  await openList(update);
+  expect(update.texts()).toContain("Connected · Update pending");
+  const zh = await picker({
+    urlScheme: "eta://fixture/picker-program-failed",
+    locale: "zh-CN",
+  });
+  await openList(zh, true);
+  expect(zh.texts()).toContain("已连接 · 远端程序未启动");
+});
+
 test("Add remote host opens the form where the picker is; what it adds is in the list, not picked", async () => {
   const app = await picker();
   await openList(app);

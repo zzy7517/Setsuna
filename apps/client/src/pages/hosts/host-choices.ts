@@ -2,6 +2,7 @@ import type { MachineView, SshHostView } from "@eta/client-contracts";
 import { localizedText, uiText } from "../../i18n";
 import { follow, useHost } from "../../services/host";
 import {
+  sshProgramDetail,
   sshStatus,
   useSshConnections,
   useSshHosts,
@@ -85,7 +86,10 @@ export function useHostChoices(): () => HostChoice[] {
         return {
           machineId: one.machineId,
           name: one.name,
-          detail: `${status.word ?? uiText("sshStatusDisconnected")} - ${uiText("sshHostSsh")}`,
+          // A connected host whose remote program is not running, or waits to be swapped, says so instead.
+          detail:
+            sshProgramDetail(one) ??
+            `${status.word ?? uiText("sshStatusDisconnected")} - ${uiText("sshHostSsh")}`,
           tone: status.tone,
           closed: undefined,
           up: status.ready,

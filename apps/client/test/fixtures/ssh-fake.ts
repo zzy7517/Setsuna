@@ -99,6 +99,30 @@ const base: SshHostView = {
   updatedAt: now,
 };
 
+/** Why the remote program did not start on a host, as the host of the third phase tells it: one sentence, with what to do. */
+const programNotStarted: SshFailure = {
+  kind: "other",
+  text: "The host's system has no glibc, so the program's build does not load there.",
+  next: "Use a host with glibc, or one of the musl builds when there is one.",
+};
+/** What the remote program said of itself on `lab`, by what the URL says of it (nothing special: it runs). */
+const programOf = (variant: string): SshConnection["program"] | undefined =>
+  variant.includes("program-failed")
+    ? { status: "failed", failure: programNotStarted }
+    : variant.includes("program-update")
+      ? { status: "update-pending", failure: null }
+      : undefined;
+/** `lab` once connected, with what the URL says of its remote program. */
+const labUp = (variant: string): SshHostView => {
+  const { connection: standing, ...rest } = lab;
+  return {
+    ...rest,
+    connection: {
+      ...standing!,
+      program: programOf(variant),
+    },
+  };
+};
 const lab: SshHostView = {
   ...base,
   id: "s-lab",
@@ -289,6 +313,8 @@ const opsOf = (variant: string) =>
  *
  * - nothing special: the host of the third phase, which keeps a connection to each SSH host;
  * - "prompt": connecting `box` asks for a word first (the dialog of `sshHosts.prompt`);
+ * - "program-failed" / "program-update": the remote program on `lab`, connected, did not
+ *   start there / waits to be swapped for a newer one;
  * - "phase2": the host of the second phase, which reaches its hosts for a command at a time
  *   (no `connect`): the rows fall back to the last test;
  * - "plain": a host without the section's op at all, as eta's host is;
@@ -335,7 +361,7 @@ export function sshFakeHost(variant: string): {
             name: `box-${at + 1}`,
           }))
         : [lab, build, edge, relay, nas, old, broken, vault, box]
-  ).map(phase2 ? strip : (one) => one);
+  ).map(phase2 ? strip : (one) => (one.id === "s-lab" ? labUp(variant) : one));
   let prompt: SshCredentialPrompt | null = null;
   const projects: ProjectView[] = [];
   const withSsh = !variant.includes("plain");
@@ -402,7 +428,11 @@ export function sshFakeHost(variant: string): {
         home: "/home/ada",
         os: "linux",
         lastTest: { at: now, ok: true, failure: null },
-        connection: connection("connected", { remote, at: now }),
+        connection: connection("connected", {
+          remote,
+          at: now,
+          program: one.id === "s-lab" ? programOf(variant) : undefined,
+        }),
       };
     hosts = hosts.map((entry) => (entry.id === id ? next : entry));
     publish();

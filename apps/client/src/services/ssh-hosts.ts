@@ -2,6 +2,7 @@ import type {
   FlowMachine,
   SshConnectionStatus,
   SshCredentialPrompt,
+  SshFailure,
   SshHostView,
 } from "@eta/client-contracts";
 import { WireError } from "@eta/client-contracts/wire";
@@ -186,6 +187,41 @@ export function sshConnectionNotes(host: SshHostView): string[] {
 /** Whether an SSH host's standing connection is up. */
 export const sshUp = (host: SshHostView) =>
   host.connection?.status === "connected";
+
+/** How the remote program stands on a connected host, as a row says of it. */
+export interface SshProgramNote {
+  tone: "warning" | "muted";
+  /** Setsuna's own sentence; what came of it is the host's, under it. */
+  title: string;
+  failure: SshFailure | null;
+}
+
+/**
+ * What a row adds of the remote program on a connected SSH host: that it did not start there
+ * (the machine can be browsed, but nothing runs on it), with the host's own sentence of why and
+ * what to do; or that an older one is still running there until its tasks finish. Nothing when
+ * it runs, when the host puts no program anywhere, or before it is connected.
+ */
+export function sshProgram(host: SshHostView): SshProgramNote | undefined {
+  const program = host.connection?.program;
+  if (!program || program.status === "running") return undefined;
+  return program.status === "failed"
+    ? {
+        tone: "warning",
+        title: uiText("sshProgramFailed"),
+        failure: program.failure,
+      }
+    : { tone: "muted", title: uiText("sshProgramUpdate"), failure: null };
+}
+
+/** What the picker says under a connected host's name of its remote program; nothing when it runs. */
+export function sshProgramDetail(host: SshHostView): string | undefined {
+  const program = host.connection?.program;
+  if (!program || program.status === "running") return undefined;
+  return program.status === "failed"
+    ? uiText("sshProgramFailedShort")
+    : uiText("sshProgramUpdateShort");
+}
 
 /**
  * An SSH host as the places flow lists it (`flow.ts`): a machine of the kind `ssh`, always

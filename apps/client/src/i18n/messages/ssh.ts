@@ -60,6 +60,17 @@ export const sshMessages = {
   sshTestAgain: ["Test again", "再测一次"],
   sshEditDots: ["Edit…", "编辑…"],
   sshDetails: ["Details…", "详情…"],
+  /** How the remote program stands on a connected host, as its row says it (Setsuna's own: orca puts no program anywhere). */
+  sshProgramFailed: ["The remote program is not running", "远端程序没有启动"],
+  sshProgramUpdate: [
+    "The remote program has an update; it is put on when the tasks running there finish",
+    "远端程序有更新，等任务结束再换上",
+  ],
+  sshProgramFailedShort: [
+    "Connected · Remote program not running",
+    "已连接 · 远端程序未启动",
+  ],
+  sshProgramUpdateShort: ["Connected · Update pending", "已连接 · 有更新待换"],
   sshRemoveDots: ["Remove…", "移除…"],
 
   /* Details */
