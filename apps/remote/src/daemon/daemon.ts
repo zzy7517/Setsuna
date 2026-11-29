@@ -116,6 +116,8 @@ interface Entry {
   readonly runtimeId: string;
   readonly session: Session;
   readonly startedAt: number;
+  /** The directory it was asked to work in (the host's `options.cwd`), for `daemon.status`. */
+  readonly cwd: string | null;
   readonly ops: Map<string, { fingerprint: string; result: unknown }>;
   readonly ring: Ring;
   dead: boolean;
@@ -619,6 +621,7 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
       runtimeId,
       session,
       startedAt: began,
+      cwd: typeof given.cwd === "string" ? given.cwd : null,
       ops: new Map(),
       ring,
       dead: false,
@@ -654,25 +657,13 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
       sessionId: entry.sessionId,
       targetSeq,
       reply: () => {
-        const session = entry.session;
-        const members = {
-          steer: session.steer !== undefined,
-          withdraw: session.withdraw !== undefined,
-          stopTask: session.stopTask !== undefined,
-          compact: session.compact !== undefined,
-          answerQuestion: session.answerQuestion !== undefined,
-          resources: session.resources !== undefined,
-          contextBreakdown: session.contextBreakdown !== undefined,
-          nativeSessionFile: session.nativeSessionFile !== undefined,
-          lastModelRequest: session.lastModelRequest !== undefined,
-        };
         return {
           sessionId: entry.sessionId,
           hostId,
           runtimeId,
           capabilities: session.capabilities,
           placement: session.placement,
-          members,
+          members: membersOf(entry),
           lastSeq: entry.ring.lastSeq,
         };
       },
@@ -829,6 +820,22 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
     };
   };
 
+  /** Which of the optional members the session has. */
+  const membersOf = (entry: Entry): Record<string, boolean> => {
+    const session = entry.session;
+    return {
+      steer: session.steer !== undefined,
+      withdraw: session.withdraw !== undefined,
+      stopTask: session.stopTask !== undefined,
+      compact: session.compact !== undefined,
+      answerQuestion: session.answerQuestion !== undefined,
+      resources: session.resources !== undefined,
+      contextBreakdown: session.contextBreakdown !== undefined,
+      nativeSessionFile: session.nativeSessionFile !== undefined,
+      lastModelRequest: session.lastModelRequest !== undefined,
+    };
+  };
+
   const members = async (entry: Entry): Promise<Record<string, unknown>> => {
     const session = entry.session;
     const safe = async <T>(
@@ -889,8 +896,10 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
       sessionId: entry.sessionId,
       hostId: entry.hostId,
       runtimeId: entry.runtimeId,
+      cwd: entry.cwd,
       live: !entry.dead,
       reason: entry.reason,
+      startedAt: entry.startedAt,
       records: entry.ring.length,
       bytes: entry.ring.bytes,
       firstSeq: entry.ring.firstSeq,
@@ -1230,6 +1239,9 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
             reason: entry.reason,
             capabilities: entry.session.capabilities,
             placement: entry.session.placement,
+            // Which of the optional members it has, as the start said: a host that takes the
+            // session up again (after its own restart) derives its face from this.
+            members: membersOf(entry),
           },
           sessionId,
           toSeq,
