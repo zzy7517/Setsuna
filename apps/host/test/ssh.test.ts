@@ -1,14 +1,16 @@
 /*
- * SSH hosts (`ssh/hosts.ts`, `ssh/run.ts`, `ssh/config.ts`, `ssh/failure.ts`, after orca), with
- * a fake `ssh` for the program: it writes down the arguments it is given, runs the remote
- * command with this machine's `sh` in a yard that stands for the host (so the scripts are run
- * as they are written, fence and quoting included), and fails as a plan tells it to. The
- * repositories on the "host" are real git, in a temporary directory; the user's own `~/.ssh`
- * is never read: the host is given a config directory of the test's own.
+ * SSH hosts (`ssh/hosts.ts`, `ssh/run.ts`, `ssh/config.ts`, `ssh/failure.ts`,
+ * `ssh/askpass.ts`, `ssh/knownhosts.ts`, `ssh/connection.ts`, after orca), with a fake `ssh` for
+ * the program: it writes down the arguments it is given, runs the remote command with this
+ * machine's `sh` in a yard that stands for the host (so the scripts are run as they are written,
+ * fence and quoting included), and fails, asks for a word, brings a master up and drops it as a
+ * plan tells it to. The repositories on the "host" are real git, in a temporary directory; the
+ * user's own `~/.ssh` is never read: the host is given a config directory of the test's own.
  *
  * The calls go through a real client on the host's WebSocket (`world.ts`), so what is asserted
  * of a slow connection is asserted of the pipe: which calls wait for it, and what a call that
- * waited writes when it comes back.
+ * waited writes when it comes back. What the real `ssh` does with the arguments, and the real
+ * askpass, is `ssh.lab.test.ts`'s, on a server of the test's own.
  */
 import type {
   PlaceCapabilities,
@@ -31,6 +33,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -40,147 +43,17 @@ import { describe, expect, it } from "vitest";
 import { remoteKey } from "../src/projects";
 import { configArgs, sshArgs } from "../src/ssh/run";
 import { reads } from "./sentence";
-import { refused, registryOf, until, World, type WorldOptions } from "./world";
-import { CLAUDE } from "./world";
-
-/** What the fake `ssh` does, as a test tells it; it is read before every call. */
-interface Plan {
-  /** Printed on stdout before the command's own output: a login banner. */
-  banner?: string;
-  /** Fail the next `times` connections with these words and this status. */
-  fail?: { stderr: string; code: number; times: number };
-  /** What `ssh -G` prints, `{alias}` being the alias it was asked of; `configError` makes it fail instead. */
-  config?: string;
-  configError?: string;
-  /** How long `ssh -G` does nothing, in milliseconds. */
-  configSleep?: number;
-  /** How long a connection does nothing, in milliseconds: a host that does not answer. */
-  sleep?: number;
-  /** Say more than a command may. */
-  flood?: boolean;
-  /** Printed instead of running the command: what a host says of itself, as a test writes it, fence included. */
-  says?: string;
-}
-
-const WHO = ["-c", "user.name=Tests", "-c", "user.email=tests@example.invalid"];
-const git = (cwd: string, ...args: string[]): string =>
-  execFileSync("git", ["-C", cwd, ...WHO, ...args], {
-    encoding: "utf8",
-  }).trim();
-
-/** The fake `ssh`, its plan, and the directory the user's config is read from. */
-function fake(programDir: string, home: string) {
-  const log = join(programDir, "calls.log");
-  const plan = join(programDir, "plan.json");
-  const times = join(programDir, "times.log");
-  const configDir = join(programDir, "ssh-of-the-user");
-  mkdirSync(configDir, { recursive: true });
-  const program = join(programDir, "ssh");
-  writeFileSync(
-    program,
-    `#!${process.execPath}
-import { spawnSync } from "node:child_process";
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
-const LOG = ${JSON.stringify(log)}, PLAN = ${JSON.stringify(plan)}, TIMES = ${JSON.stringify(times)}, HOME_DIR = ${JSON.stringify(home)};
-const args = process.argv.slice(2);
-appendFileSync(LOG, JSON.stringify(args) + "\\n");
-let plan = {};
-try { plan = JSON.parse(readFileSync(PLAN, "utf8")); } catch {}
-const wait = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-if (args.includes("-G")) {
-  // When each \`ssh -G\` began and ended: a test reads how many were asked at once.
-  appendFileSync(TIMES, "s " + Date.now() + "\\n");
-  if (plan.configSleep) wait(plan.configSleep);
-  appendFileSync(TIMES, "e " + Date.now() + "\\n");
-  process.stderr.write(plan.configError ?? "");
-  process.stdout.write((plan.config ?? "").replaceAll("{alias}", args.at(-1)));
-  process.exitCode = plan.configError ? 255 : 0;
-} else {
-  if (plan.banner) process.stdout.write(plan.banner);
-  if (plan.sleep) wait(plan.sleep);
-  if (plan.flood) process.stdout.write("x".repeat(2 * 1024 * 1024));
-  if (plan.fail && plan.fail.times > 0) {
-    plan.fail.times -= 1;
-    writeFileSync(PLAN, JSON.stringify(plan));
-    process.stderr.write(plan.fail.stderr);
-    process.exitCode = plan.fail.code;
-  } else if (plan.says !== undefined) {
-    process.stdout.write(plan.says);
-  } else {
-    // What the host's login shell does with the command it is sent.
-    const run = spawnSync("sh", ["-c", args.at(-1)], {
-      cwd: HOME_DIR,
-      encoding: "utf8",
-      env: { HOME: HOME_DIR, PATH: process.env.PATH, LANG: "C" },
-    });
-    process.stdout.write(run.stdout ?? "");
-    process.stderr.write(run.stderr ?? "");
-    process.exitCode = run.status ?? 1;
-  }
-}
-`,
-  );
-  chmodSync(program, 0o755);
-  writeFileSync(plan, "{}");
-  /** The arguments of every call; nothing, when there was none. */
-  const calls = (): string[][] => {
-    try {
-      return readFileSync(log, "utf8")
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => JSON.parse(line) as string[]);
-    } catch {
-      return [];
-    }
-  };
-  return {
-    program,
-    configDir,
-    /** The arguments of every call, as ssh was given them. */
-    calls,
-    /** The connections so far: every call that was not `ssh -G`. */
-    connections: (): string[][] =>
-      calls().filter((args) => !args.includes("-G")),
-    /** How many `ssh -G` were ever under way at once, at the most. */
-    mostAskedAtOnce: (): number => {
-      let now = 0;
-      let most = 0;
-      try {
-        for (const line of readFileSync(times, "utf8").split("\n")) {
-          if (line.startsWith("s ")) now += 1;
-          if (line.startsWith("e ")) now -= 1;
-          most = Math.max(most, now);
-        }
-      } catch {
-        // Asked of nothing.
-      }
-      return most;
-    },
-    /** What the fake does from now on. */
-    plan(next: Plan): void {
-      writeFileSync(plan, JSON.stringify(next));
-    },
-  };
-}
-
-/** A repository with one commit on `main`. */
-function repository(dir: string): void {
-  mkdirSync(dir, { recursive: true });
-  git(dir, "init", "--quiet", "-b", "main");
-  writeFileSync(join(dir, "README.md"), "# Repo\n");
-  git(dir, "add", ".");
-  git(dir, "commit", "--quiet", "-m", "First");
-}
-
-/** A home on the "host": a repository with a subdirectory, a plain folder, a hidden one, one with a space in its name, and a file. */
-function usual(home: string): void {
-  repository(join(home, "repo"));
-  mkdirSync(join(home, "repo", "packages", "ui"), { recursive: true });
-  mkdirSync(join(home, "srv", "site"), { recursive: true });
-  mkdirSync(join(home, ".config"), { recursive: true });
-  mkdirSync(join(home, "my docs"), { recursive: true });
-  writeFileSync(join(home, "notes.txt"), "not a directory\n");
-}
+import {
+  escapeRegExp,
+  FAILURES,
+  FENCE,
+  type Plan,
+  repository,
+  usual,
+  yard,
+} from "./sshyard";
+import { refused, until } from "./world";
+import { CLAUDE, registryOf, World } from "./world";
 
 /** The user's config, as a test writes it where the host reads it. */
 const CONFIG = `
@@ -201,22 +74,6 @@ Host after-match
   HostName after.example
 `;
 
-/** A connection that failed as ssh says it does, by kind: OpenSSH's own words. */
-const FAILURES: Record<SshFailureKind, string> = {
-  "host-key":
-    "No ED25519 host key is known for [127.0.0.1]:2222 and you have requested strict checking.\nHost key verification failed.\n",
-  auth: "lab@127.0.0.1: Permission denied (publickey).\n",
-  refused: "ssh: connect to host 127.0.0.1 port 2223: Connection refused\n",
-  "host-name":
-    "ssh: Could not resolve hostname nope.invalid: Name or service not known\n",
-  unreachable: "ssh: connect to host 10.9.8.7 port 22: No route to host\n",
-  timeout: "ssh: connect to host 10.9.8.7 port 22: Connection timed out\n",
-  other: "kex_exchange_identification: Connection closed by remote host\n",
-};
-
-/** What the script prints before its answer. */
-const FENCE = "@@setsuna@@";
-
 /** A config whose aliases all reach one computer, port and user: one way in, under many names. */
 const ONE_WAY = `
 Host box1 box2 far spare spare2 spare3 spare4 spare5
@@ -233,74 +90,6 @@ const ROUTE = {
   /** A token in the proxy that only ssh can expand: the route is not known. */
   unknown: "hostname 10.9.9.9\nport 2200\nuser lab\nproxycommand nc %C\n",
 } as const;
-
-/** A host on a scratch directory with the fake `ssh`, and a yard that stands for the computer it reaches. */
-async function yard(
-  options: {
-    runs?: boolean;
-    config?: string;
-    /** How long a command on the host has; the short time of a test unless a test says a host is only slow. */
-    runMs?: number;
-    /** How long all the `ssh -G` of one call may take together; a test gives less. */
-    resolveMs?: number;
-    /** The time the SSH hosts read; a test moves it. */
-    now?: () => number;
-  } = {},
-  make: (home: string) => void = () => undefined,
-) {
-  const dir = mkdtempSync(join(tmpdir(), "setsuna-ssh-"));
-  const home = join(dir, "the-host", "home");
-  mkdirSync(home, { recursive: true });
-  make(home);
-  const ssh = fake(join(dir, "program"), home);
-  writeFileSync(join(ssh.configDir, "config"), options.config ?? "");
-  mkdirSync(join(ssh.configDir, "conf.d"), { recursive: true });
-  writeFileSync(
-    join(ssh.configDir, "conf.d", "one"),
-    "Host included\n  HostName inc.example\n  Port 2200\n",
-  );
-  const world = await World.start({
-    runtimes: registryOf(CLAUDE),
-    taskRuns: options.runs ?? false,
-    ssh: {
-      program: ssh.program,
-      // A config file and a known_hosts of the test's own.
-      args: [
-        "-F",
-        join(ssh.configDir, "config"),
-        "-o",
-        "UserKnownHostsFile=/nowhere",
-      ],
-      configDir: ssh.configDir,
-      runMs: options.runMs ?? 1_500,
-      ...(options.resolveMs === undefined
-        ? {}
-        : { resolveMs: options.resolveMs }),
-      ...(options.now === undefined ? {} : { now: options.now }),
-    },
-  });
-  await world.follow("sshHosts");
-  /** `~` in the config is under the directory the config is in. */
-  const userHome = join(ssh.configDir, "..");
-  const add = (args: Record<string, unknown>) =>
-    world.call<SshHostResults["add"]>("sshHosts", "add", args);
-  /** The lab, as most tests reach it. */
-  const lab = (args: Record<string, unknown> = {}) =>
-    add({ host: "lab", port: 2222, username: "lab", ...args });
-  const test = (hostId: string) =>
-    world.call<SshHostResults["test"]>("sshHosts", "test", { hostId });
-  const addProject = (machineId: string, path: string, name?: string) =>
-    world.call<ProjectResults["add"]>("projects", "add", {
-      machineId,
-      path,
-      ...(name === undefined ? {} : { name }),
-    });
-  const close = async () => {
-    await world.stop();
-    rmSync(dir, { recursive: true, force: true });
-  };
-  return { dir, home, ssh, world, userHome, add, lab, test, addProject, close };
-}
 
 /** A key file that is there and is nobody's to read: that it is there is all the host may know of it. */
 function keyFile(): { path: string; drop: () => void } {
@@ -782,8 +571,6 @@ describe("the user's ssh config", () => {
       expect(ssh.calls()[0]).toEqual([
         "-F",
         join(ssh.configDir, "config"),
-        "-o",
-        "UserKnownHostsFile=/nowhere",
         "-G",
         "--",
         "nas",
@@ -951,11 +738,9 @@ describe("the user's ssh config", () => {
           .map((at) => at.at(-1))
           .sort(),
       ).toEqual(["box1", "box2", "far"]);
-      expect(ssh.calls()[0]!.slice(0, 5)).toEqual([
+      expect(ssh.calls()[0]!.slice(0, 3)).toEqual([
         "-F",
         join(ssh.configDir, "config"),
-        "-o",
-        "UserKnownHostsFile=/nowhere",
         "-G",
       ]);
       // A host there is already, brought from the config by its alias: an alias with its route is that host.
@@ -1300,7 +1085,7 @@ describe("the user's ssh config", () => {
 });
 
 describe("connecting to a host", () => {
-  it("is one ssh per command, in batch mode, trusting the user's known_hosts and learning nothing", async () => {
+  it("is one ssh per command, asking through the host's helper, taking a key not known and writing no other file", async () => {
     const key = keyFile();
     const { world, lab, test, ssh, close } = await yard();
     try {
@@ -1309,22 +1094,22 @@ describe("connecting to a host", () => {
         proxyCommand: "nc %h %p",
       });
       expect((await test(host.id)).host.lastTest).toMatchObject({ ok: true });
-      const at = ssh.connections()[0]!;
+      const at = ssh.alone()[0]!;
+      const own = join(world.dataDir, "ssh");
       // What a test puts first, so that nothing of the user's own is reached.
-      expect(at.slice(0, 4)).toEqual([
-        "-F",
-        join(ssh.configDir, "config"),
-        "-o",
-        "UserKnownHostsFile=/nowhere",
-      ]);
-      // Nothing may prompt; the host's key is the user's own known_hosts', and nothing is
-      // written to it; a connection is shared over a socket of the host's own directory. These
-      // connections only read a directory: what the config would add to one is off.
+      expect(at.slice(0, 2)).toEqual(["-F", join(ssh.configDir, "config")]);
+      // A word may be asked, through the helper of the host's own and nowhere else: so ssh is
+      // not in batch mode, and asks once. The host's key is looked for in the host's own file
+      // first and in the user's after it (OpenSSH's default, as `ssh -G` said nothing of it): a
+      // key not known is taken and written to the host's own alone, and none of the host's
+      // other keys is learned. A connection is shared over a socket of the host's own directory.
+      // These connections only read a directory: what the config would add to one is off.
+      const said = at.join(" ");
       for (const pair of [
         "-T",
-        "-o BatchMode=yes",
-        "-o StrictHostKeyChecking=yes",
+        "-o StrictHostKeyChecking=accept-new",
         "-o UpdateHostKeys=no",
+        `-o UserKnownHostsFile=${own}/known_hosts ~/.ssh/known_hosts ~/.ssh/known_hosts2`,
         "-o ConnectTimeout=10",
         "-o ServerAliveInterval=15",
         "-o ServerAliveCountMax=3",
@@ -1332,15 +1117,15 @@ describe("connecting to a host", () => {
         "-o ForwardAgent=no",
         "-o ForwardX11=no",
         "-o PermitLocalCommand=no",
+        "-o NumberOfPasswordPrompts=1",
         "-o ControlMaster=auto",
         "-o ControlPersist=60",
       ])
-        expect(at.join(" ")).toContain(pair);
+        expect(said).toContain(pair);
+      expect(said).not.toContain("BatchMode");
       const socket = at.find((one) => one.startsWith("ControlPath="));
       expect(socket).toMatch(
-        new RegExp(
-          `^ControlPath=${escapeRegExp(join(world.dataDir, "ssh"))}/[0-9a-f]{16}$`,
-        ),
+        new RegExp(`^ControlPath=${escapeRegExp(own)}/[0-9a-f]{16}$`),
       );
       // What the record says of the route, then the destination, then the one command.
       const end = at.indexOf("--");
@@ -1356,6 +1141,35 @@ describe("connecting to a host", () => {
       ]);
       expect(at.slice(end, -1)).toEqual(["--", "lab"]);
       expect(at.at(-1)).toMatch(/^sh -c '/);
+      // What ssh was told of asking: the helper in the host's own directory, forced, a display
+      // named for an ssh older than the forcing, and a socket of this one ssh's.
+      expect(ssh.told()[0]).toEqual({
+        askpass: join(own, "askpass"),
+        require: "force",
+        display: process.env.DISPLAY ?? ":0",
+        socket: expect.stringMatching(
+          new RegExp(`^${escapeRegExp(own)}/ask-[0-9a-f]{16}\\.sock$`),
+        ),
+      });
+      // The helper is a two-line wrapper around the node that runs the host, and beside it the
+      // helper's own source; the host's `known_hosts` is the user's alone to read. The socket
+      // of a command is gone when the command is.
+      expect(readFileSync(join(own, "askpass"), "utf8")).toBe(
+        `#!/bin/sh\nexec '${process.execPath}' '${join(own, "askpass-helper.mjs")}' "$@"\n`,
+      );
+      expect(readFileSync(join(own, "askpass-helper.mjs"), "utf8")).toBe(
+        readFileSync(
+          join(import.meta.dirname, "..", "src", "ssh", "askpass-helper.mjs"),
+          "utf8",
+        ),
+      );
+      expect(statSync(join(own, "askpass")).mode & 0o777).toBe(0o700);
+      expect(statSync(join(own, "known_hosts")).mode & 0o777).toBe(0o600);
+      expect(existsSync(ssh.told()[0]!.socket!)).toBe(false);
+      // One helper, made once: the next command is told of the same, and of a socket of its own.
+      await test(host.id);
+      expect(ssh.told()[1]).toMatchObject({ askpass: join(own, "askpass") });
+      expect(ssh.told()[1]!.socket).not.toBe(ssh.told()[0]!.socket);
       // A jump host instead, as another way in.
       await world.call("sshHosts", "update", {
         hostId: host.id,
@@ -1363,11 +1177,45 @@ describe("connecting to a host", () => {
         jumpHost: "jump@bastion",
       });
       await test(host.id);
-      const jumped = ssh.connections()[1]!;
+      const jumped = ssh.alone().at(-1)!;
       expect(
         jumped.slice(jumped.indexOf("--") - 2, jumped.indexOf("--")),
       ).toEqual(["-J", "jump@bastion"]);
       expect(jumped.some((one) => one.startsWith("ProxyCommand="))).toBe(false);
+      // What the user's config says of the key is asked of ssh itself, once for a way in, and
+      // kept: their files, after the host's own, and their word on a key not known.
+      ssh.plan({
+        config:
+          "hostname 10.9.9.9\nport 2200\nuser lab\nuserknownhostsfile /u/kh /u/kh2\nstricthostkeychecking yes\n",
+      });
+      const { host: strict } = await lab({ host: "strict.example" });
+      expect((await test(strict.id)).host.lastTest).toMatchObject({ ok: true });
+      const asked = ssh.alone().at(-1)!.join(" ");
+      expect(asked).toContain(
+        `-o UserKnownHostsFile=${own}/known_hosts /u/kh /u/kh2`,
+      );
+      expect(asked).toContain("-o StrictHostKeyChecking=yes");
+      // `none` is how the user says no file of theirs: the host's own is the one then.
+      ssh.plan({
+        config:
+          "hostname 10.9.9.9\nport 2200\nuser lab\nuserknownhostsfile none\nstricthostkeychecking false\n",
+      });
+      const { host: lax } = await lab({ host: "lax.example" });
+      await test(lax.id);
+      const laxSaid = ssh.alone().at(-1)!.join(" ");
+      expect(laxSaid).toContain(`-o UserKnownHostsFile=${own}/known_hosts `);
+      expect(laxSaid).not.toContain("/u/kh");
+      expect(laxSaid).toContain("-o StrictHostKeyChecking=no");
+      // `ssh -G` failing says nothing: OpenSSH's defaults are read for the user, and a key not
+      // known is taken.
+      ssh.plan({ configError: "ssh: bad config\n" });
+      const { host: unsaid } = await lab({ host: "unsaid.example" });
+      await test(unsaid.id);
+      const unsaidArgs = ssh.alone().at(-1)!.join(" ");
+      expect(unsaidArgs).toContain(
+        `-o UserKnownHostsFile=${own}/known_hosts ~/.ssh/known_hosts ~/.ssh/known_hosts2`,
+      );
+      expect(unsaidArgs).toContain("-o StrictHostKeyChecking=accept-new");
     } finally {
       await close();
       key.drop();
@@ -3013,6 +2861,3 @@ describe("what is kept", () => {
     }
   });
 });
-
-const escapeRegExp = (text: string): string =>
-  text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

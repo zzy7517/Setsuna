@@ -1,0 +1,462 @@
+/*
+ * The yard of the SSH tests (`ssh.test.ts`, `ssh-connection.test.ts`): a fake `ssh` and a host
+ * started with it, on a scratch directory.
+ *
+ * The fake `ssh` writes down the arguments it is given, runs the remote command with this
+ * machine's `sh` in a directory that stands for the host (so the scripts are run as they are
+ * written, fence and quoting included), and fails, asks for a word, brings a master up and drops
+ * it as a plan tells it to. The repositories on the "host" are real git, in a temporary directory;
+ * the user's own `~/.ssh` is never read: the host is given a config directory of the test's own.
+ */
+import type {
+  PlaceListing,
+  ProjectResults,
+  SshConfigHostResolved,
+  SshConnection,
+  SshConnectionStatus,
+  SshCredentialPrompt,
+  SshFailureKind,
+  SshHostResults,
+} from "@eta/client-contracts";
+import { execFileSync } from "node:child_process";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Timings } from "../src/ssh/connection";
+import { section, until, type WorldOptions } from "./world";
+import { CLAUDE, registryOf, World } from "./world";
+
+/** A path as a regular expression matches it literally. */
+export const escapeRegExp = (text: string): string =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** What an ssh was told of asking, through its environment. */
+export interface Told {
+  askpass: string | null;
+  require: string | null;
+  display: string | null;
+  socket: string | null;
+}
+
+/** What the fake `ssh` does, as a test tells it; it is read before every call, and by a master as it runs. */
+export interface Plan {
+  /** Printed on stdout before the command's own output: a login banner. */
+  banner?: string;
+  /** Fail the next `times` connections with these words and this status. */
+  fail?: { stderr: string; code: number; times: number };
+  /** What `ssh -G` prints, `{alias}` being the alias it was asked of; `configError` makes it fail instead. */
+  config?: string;
+  configError?: string;
+  /** How long `ssh -G` does nothing, in milliseconds. */
+  configSleep?: number;
+  /** How long a connection does nothing, in milliseconds, before it asks or answers: a host that is slow to answer. */
+  sleep?: number;
+  /** Say more than a command may. */
+  flood?: boolean;
+  /** Printed instead of running the command: what a host says of itself, as a test writes it, fence included. */
+  says?: string;
+  /**
+   * ssh needs a word, as it does for a password or an encrypted key: it asks the helper it was
+   * told of, as the real one does. `question` is what it asks (a password's by default); `wrong`
+   * has the host refuse the word it was given.
+   */
+  ask?: { question?: string; wrong?: boolean };
+  /** `-O check` never says a master is up. */
+  checkFails?: boolean;
+}
+
+/** How long things wait in a test: the ladder and the rest of `Timings`, short. */
+export const SHORT: Timings = {
+  ladder: [20, 30, 50, 50, 60, 60, 70, 80, 90],
+  stableMs: 150,
+  askMs: 400,
+  pollMs: 10,
+  readyMs: 2_000,
+};
+
+const WHO = ["-c", "user.name=Tests", "-c", "user.email=tests@example.invalid"];
+const git = (cwd: string, ...args: string[]): string =>
+  execFileSync("git", ["-C", cwd, ...WHO, ...args], {
+    encoding: "utf8",
+  }).trim();
+
+/**
+ * The fake `ssh`, its plan, and the directory the user's config is read from. It stands for the
+ * four ways the host runs ssh: `ssh -G`; a command in one connection (the second phase's), which
+ * may ask the helper for a word first; a master (`-N`), which comes up after what it is told to
+ * do and stays up, as a socket file, until the host takes it away or a test drops it; and a
+ * command over that master, and `-O check`, which work only while the socket is.
+ */
+function fake(programDir: string, home: string) {
+  const log = join(programDir, "calls.log");
+  const plan = join(programDir, "plan.json");
+  const times = join(programDir, "times.log");
+  const asked = join(programDir, "asked.log");
+  const dropFile = join(programDir, "drop.json");
+  const configDir = join(programDir, "ssh-of-the-user");
+  mkdirSync(configDir, { recursive: true });
+  const program = join(programDir, "ssh");
+  writeFileSync(
+    program,
+    `#!${process.execPath}
+import { spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, readFileSync, writeFileSync, unlinkSync } from "node:fs";
+const LOG = ${JSON.stringify(log)}, PLAN = ${JSON.stringify(plan)}, TIMES = ${JSON.stringify(times)}, ASKED = ${JSON.stringify(asked)}, DROP = ${JSON.stringify(dropFile)}, HOME_DIR = ${JSON.stringify(home)};
+const args = process.argv.slice(2);
+const plan = () => { try { return JSON.parse(readFileSync(PLAN, "utf8")); } catch { return {}; } };
+const wait = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const after = (flag) => args.at(args.indexOf(flag) + 1);
+const control = args.find((one) => one.startsWith("ControlPath="))?.slice("ControlPath=".length) ?? (args.includes("-S") ? after("-S") : undefined);
+const noSocket = \`Control socket connect(\${control}): No such file or directory\\n\`;
+/** Asks the helper ssh was told of, as ssh does when it needs a word: the word, or null when it was declined (or when there is no helper, as in batch mode, where nothing is asked). */
+const ask = (told) => {
+  const helper = process.env.SSH_ASKPASS;
+  if (told === undefined || helper === undefined) return null;
+  const question = told.question ?? "lab@127.0.0.1's password: ";
+  const run = spawnSync(helper, [question], { encoding: "utf8", env: process.env });
+  appendFileSync(ASKED, JSON.stringify({ question, status: run.status, stdout: run.stdout, socket: process.env.SETSUNA_SSH_ASKPASS ?? null }) + "\\n");
+  return run.status === 0 ? run.stdout.replace(/\\n$/, "") : null;
+};
+/** What a connection says when the word it was given did not do. */
+const refused = () => { process.stderr.write("lab@127.0.0.1: Permission denied (publickey,password).\\n"); process.exit(255); };
+/** What the plan says of a command: to fail, to say, or to run the command with this machine's sh. */
+const command = (p, over) => {
+  if (over && p.sleep) wait(p.sleep);
+  if (p.flood) process.stdout.write("x".repeat(2 * 1024 * 1024));
+  if (p.fail && p.fail.times > 0) {
+    p.fail.times -= 1;
+    writeFileSync(PLAN, JSON.stringify(p));
+    process.stderr.write(p.fail.stderr);
+    process.exitCode = p.fail.code;
+  } else if (p.says !== undefined) {
+    process.stdout.write(p.says);
+  } else {
+    const run = spawnSync("sh", ["-c", args.at(-1)], { cwd: HOME_DIR, encoding: "utf8", env: { HOME: HOME_DIR, PATH: process.env.PATH, LANG: "C" } });
+    process.stdout.write(run.stdout ?? "");
+    process.stderr.write(run.stderr ?? "");
+    process.exitCode = run.status ?? 1;
+  }
+};
+const main = () => {
+  // What the call was given, and told of asking, in one line written at once: a test reads each ssh's own, whatever the order they began in.
+  const told = { askpass: process.env.SSH_ASKPASS ?? null, require: process.env.SSH_ASKPASS_REQUIRE ?? null, display: process.env.DISPLAY ?? null, socket: process.env.SETSUNA_SSH_ASKPASS ?? null };
+  appendFileSync(LOG, JSON.stringify({ args, told }) + "\\n");
+  const p = plan();
+  if (args.includes("-G")) {
+    // When each \`ssh -G\` began and ended: a test reads how many were asked at once.
+    appendFileSync(TIMES, "s " + Date.now() + "\\n");
+    if (p.configSleep) wait(p.configSleep);
+    appendFileSync(TIMES, "e " + Date.now() + "\\n");
+    process.stderr.write(p.configError ?? "");
+    process.stdout.write((p.config ?? "").replaceAll("{alias}", args.at(-1)));
+    process.exitCode = p.configError ? 255 : 0;
+    return;
+  }
+  if (args.includes("-O")) {
+    // Whether the master is up: it is while its socket is.
+    if (existsSync(control) && p.checkFails !== true) process.stdout.write("Master running (pid=1)\\n");
+    else { process.stderr.write(noSocket); process.exitCode = 255; }
+  } else if (args.includes("-N")) {
+    // The master of a kept connection: up after what it is told to do first, and up until its
+    // socket goes or it is dropped.
+    if (p.sleep) wait(p.sleep);
+    if (p.fail && p.fail.times > 0) {
+      p.fail.times -= 1; writeFileSync(PLAN, JSON.stringify(p));
+      process.stderr.write(p.fail.stderr); process.exit(p.fail.code);
+    }
+    if (p.ask !== undefined) { const word = ask(p.ask); if (word === null || p.ask.wrong === true) refused(); }
+    writeFileSync(control, String(process.pid));
+    process.on("SIGTERM", () => process.exit(0));
+    setInterval(() => {
+      if (!existsSync(control)) process.exit(0);
+      if (!existsSync(DROP)) return;
+      const how = JSON.parse(readFileSync(DROP, "utf8"));
+      unlinkSync(DROP);
+      process.stderr.write(how.stderr ?? "");
+      process.exit(how.code ?? 255);
+    }, 20);
+  } else if (args.includes("ControlMaster=no")) {
+    // A command over the master: only while the master is.
+    if (existsSync(control)) command(p, true);
+    else { process.stderr.write(noSocket); process.exitCode = 255; }
+  } else {
+    // One command in one connection, as the second phase ran them; it may need a word first.
+    if (p.banner) process.stdout.write(p.banner);
+    if (p.sleep) wait(p.sleep);
+    if (p.ask !== undefined) { const word = ask(p.ask); if (word === null || p.ask.wrong === true) refused(); }
+    command(p, false);
+  }
+};
+main();
+`,
+  );
+  chmodSync(program, 0o755);
+  writeFileSync(plan, "{}");
+  /** What each call was given and told: its arguments, and of asking (a `-G` is told nothing: it connects to none). */
+  const callsOf = (): { args: string[]; told: Told }[] => {
+    try {
+      return readFileSync(log, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as { args: string[]; told: Told });
+    } catch {
+      return [];
+    }
+  };
+  /** The lines of a log, each one JSON; nothing, when there is none. */
+  const lines = (path: string): Record<string, unknown>[] => {
+    try {
+      return readFileSync(path, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+    } catch {
+      return [];
+    }
+  };
+  /** The connections so far, by what they were given: every call that was not `ssh -G`. */
+  const connections = (): string[][] =>
+    callsOf()
+      .map((one) => one.args)
+      .filter((one) => !one.includes("-G"));
+  const withArgs = (...flags: string[]): string[][] =>
+    connections().filter((one) => flags.every((flag) => one.includes(flag)));
+  return {
+    program,
+    configDir,
+    /** The arguments of every call, as ssh was given them. */
+    calls: (): string[][] => callsOf().map((one) => one.args),
+    /** The connections so far: every call that was not `ssh -G`. */
+    connections,
+    /** The masters started (`-N`). */
+    masters: () => withArgs("-N"),
+    /** The `ssh -O check` asked. */
+    checks: () => withArgs("-O"),
+    /** The commands run over a master (`ControlMaster=no`). */
+    over: () => withArgs("ControlMaster=no"),
+    /** The commands run in one connection of their own. */
+    alone: (): string[][] =>
+      connections().filter(
+        (one) =>
+          !one.includes("-N") &&
+          !one.includes("-O") &&
+          !one.includes("ControlMaster=no"),
+      ),
+    /** How many `ssh -G` were ever under way at once, at the most. */
+    mostAskedAtOnce: (): number => {
+      let now = 0;
+      let most = 0;
+      try {
+        for (const line of readFileSync(times, "utf8").split("\n")) {
+          if (line.startsWith("s ")) now += 1;
+          if (line.startsWith("e ")) now -= 1;
+          most = Math.max(most, now);
+        }
+      } catch {
+        // Asked of nothing.
+      }
+      return most;
+    },
+    /** What each connection was told of asking, in the order of `connections`: the helper, and the socket that is its own. */
+    told: (): Told[] =>
+      callsOf()
+        .filter((one) => !one.args.includes("-G"))
+        .map((one) => one.told),
+    /** What the helper was asked and what it answered, in order. */
+    asked: (): {
+      question: string;
+      status: number | null;
+      stdout: string;
+      socket: string | null;
+    }[] => lines(asked) as never,
+    /** The master on `socket`: up while its socket is and its process lives. */
+    masterUp: (socket: string): boolean => {
+      try {
+        process.kill(Number(readFileSync(socket, "utf8")), 0);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    /** Have every master that is up end as a dropped connection does. */
+    drop: (stderr = "Connection to lab closed by remote host.\n", code = 255) =>
+      writeFileSync(dropFile, JSON.stringify({ stderr, code })),
+    /** What the fake does from now on. */
+    plan(next: Plan): void {
+      writeFileSync(plan, JSON.stringify(next));
+    },
+  };
+}
+
+/** A repository with one commit on `main`. */
+export function repository(dir: string): void {
+  mkdirSync(dir, { recursive: true });
+  git(dir, "init", "--quiet", "-b", "main");
+  writeFileSync(join(dir, "README.md"), "# Repo\n");
+  git(dir, "add", ".");
+  git(dir, "commit", "--quiet", "-m", "First");
+}
+
+/** A home on the "host": a repository with a subdirectory, a plain folder, a hidden one, one with a space in its name, and a file. */
+export function usual(home: string): void {
+  repository(join(home, "repo"));
+  mkdirSync(join(home, "repo", "packages", "ui"), { recursive: true });
+  mkdirSync(join(home, "srv", "site"), { recursive: true });
+  mkdirSync(join(home, ".config"), { recursive: true });
+  mkdirSync(join(home, "my docs"), { recursive: true });
+  writeFileSync(join(home, "notes.txt"), "not a directory\n");
+}
+
+/** A connection that failed as ssh says it does, by kind: OpenSSH's own words. */
+export const FAILURES: Record<SshFailureKind, string> = {
+  "host-key":
+    "No ED25519 host key is known for [127.0.0.1]:2222 and you have requested strict checking.\nHost key verification failed.\n",
+  auth: "lab@127.0.0.1: Permission denied (publickey).\n",
+  refused: "ssh: connect to host 127.0.0.1 port 2223: Connection refused\n",
+  "host-name":
+    "ssh: Could not resolve hostname nope.invalid: Name or service not known\n",
+  unreachable: "ssh: connect to host 10.9.8.7 port 22: No route to host\n",
+  timeout: "ssh: connect to host 10.9.8.7 port 22: Connection timed out\n",
+  other: "kex_exchange_identification: Connection closed by remote host\n",
+};
+
+/** What the script prints before its answer. */
+export const FENCE = "@@setsuna@@";
+
+/** A host on a scratch directory with the fake `ssh`, and a yard that stands for the computer it reaches. */
+export async function yard(
+  options: {
+    runs?: boolean;
+    config?: string;
+    /** How long a command on the host has; the short time of a test unless a test says a host is only slow. */
+    runMs?: number;
+    /** How long all the `ssh -G` of one call may take together; a test gives less. */
+    resolveMs?: number;
+    /** The time the SSH hosts read; a test moves it. */
+    now?: () => number;
+    /** How long the connections wait, on top of `SHORT`. */
+    timings?: Partial<Timings>;
+  } = {},
+  make: (home: string) => void = () => undefined,
+) {
+  const dir = mkdtempSync(join(tmpdir(), "setsuna-ssh-"));
+  const home = join(dir, "the-host", "home");
+  mkdirSync(home, { recursive: true });
+  make(home);
+  const ssh = fake(join(dir, "program"), home);
+  writeFileSync(join(ssh.configDir, "config"), options.config ?? "");
+  mkdirSync(join(ssh.configDir, "conf.d"), { recursive: true });
+  writeFileSync(
+    join(ssh.configDir, "conf.d", "one"),
+    "Host included\n  HostName inc.example\n  Port 2200\n",
+  );
+  const starting: WorldOptions = {
+    runtimes: registryOf(CLAUDE),
+    taskRuns: options.runs ?? false,
+    ssh: {
+      program: ssh.program,
+      // A config file of the test's own, so that nothing of the user's is reached: the fake reads
+      // no `known_hosts` at all.
+      args: ["-F", join(ssh.configDir, "config")],
+      configDir: ssh.configDir,
+      runMs: options.runMs ?? 1_500,
+      ...(options.resolveMs === undefined
+        ? {}
+        : { resolveMs: options.resolveMs }),
+      ...(options.now === undefined ? {} : { now: options.now }),
+      timings: { ...SHORT, ...options.timings },
+    },
+  };
+  const world = await World.start(starting);
+  await world.follow("sshHosts");
+  /** `~` in the config is under the directory the config is in. */
+  const userHome = join(ssh.configDir, "..");
+  /**
+   * Another host, started where the first kept everything (the first is to be halted first, with
+   * `World.halt`, which leaves the directory): a start after a stop.
+   */
+  const again = async (): Promise<World> => {
+    const next = await World.start({ ...starting, dataDir: world.dataDir });
+    await next.follow("sshHosts");
+    return next;
+  };
+  const add = (args: Record<string, unknown>) =>
+    world.call<SshHostResults["add"]>("sshHosts", "add", args);
+  /** The lab, as most tests reach it. */
+  const lab = (args: Record<string, unknown> = {}) =>
+    add({ host: "lab", port: 2222, username: "lab", ...args });
+  const test = (hostId: string) =>
+    world.call<SshHostResults["test"]>("sshHosts", "test", { hostId });
+  const addProject = (machineId: string, path: string, name?: string) =>
+    world.call<ProjectResults["add"]>("projects", "add", {
+      machineId,
+      path,
+      ...(name === undefined ? {} : { name }),
+    });
+  /** Ask for the connection to be kept up; it returns at once. */
+  const connect = (hostId: string) =>
+    world.call<SshHostResults["connect"]>("sshHosts", "connect", { hostId });
+  const disconnect = (hostId: string) =>
+    world.call<SshHostResults["disconnect"]>("sshHosts", "disconnect", {
+      hostId,
+    });
+  const submit = (promptId: string, value: string | null) =>
+    world.call<SshHostResults["submit"]>("sshHosts", "submit", {
+      promptId,
+      value,
+    });
+  const details = (hostId: string) =>
+    world.call<SshHostResults["details"]>("sshHosts", "details", { hostId });
+  /** The connection of a host as the page holds it. */
+  const connection = (hostId: string): SshConnection | undefined =>
+    world.sshHosts().find((one) => one.id === hostId)?.connection;
+  /** The word ssh is waiting for, as the page holds it. */
+  const prompt = (): SshCredentialPrompt | null | undefined =>
+    section<SshCredentialPrompt | null | undefined>(
+      world.client,
+      "sshHosts",
+      "prompt",
+    );
+  /** Wait until the host's connection is in a status, and give it. */
+  const standing = async (
+    hostId: string,
+    status: SshConnectionStatus,
+  ): Promise<SshConnection> => {
+    await until(
+      () => connection(hostId)?.status === status,
+      `the connection to be ${status} (it reads ${connection(hostId)?.status})`,
+    );
+    return connection(hostId)!;
+  };
+  const close = async () => {
+    await world.stop();
+    rmSync(dir, { recursive: true, force: true });
+  };
+  return {
+    dir,
+    home,
+    ssh,
+    world,
+    again,
+    userHome,
+    add,
+    lab,
+    test,
+    addProject,
+    connect,
+    disconnect,
+    submit,
+    details,
+    connection,
+    prompt,
+    standing,
+    close,
+  };
+}

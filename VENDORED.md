@@ -483,7 +483,10 @@ and the form's one file under `src/renderer/`:
 | `hosts.ts`: the rules                                                                                                                                                           | `../ipc/ssh/ssh-target-crud-handlers.ts` (a host is a record), `ssh:testConnection`, `filesystem/ssh-remote-directory-browse.ts` (the listing's `command ls`), `targets/ssh-target-readoption.ts`                                               |
 | `hosts.ts`: `routeKey`, `proxyOf` and what the import, and the picker, do with them                                                                                             | `targets/ssh-target-identity.ts` (`sshRouteKey`) and `targets/ssh-target-route-resolution.ts` (`findSshRouteDuplicates`, `RESOLVE_CONCURRENCY`), for system `ssh` alone                                                                         |
 | `hosts.ts`: the directory the control sockets go in (`#socketDirectory`)                                                                                                        | `ensurePrivateDirectory` of `system-transport/ssh-control-socket.ts`                                                                                                                                                                            |
-| `run.ts`: the arguments, written out                                                                                                                                            | `system-transport/system-ssh-args.ts` and `system-transport/ssh-control-socket.ts`; nothing copied, and eta's `packages/eta-ssh/src/transport.ts` (batch mode, the key left to OpenSSH, a control socket) as the design                         |
+| `run.ts`: the arguments, written out                                                                                                                                            | `system-transport/system-ssh-args.ts` and `system-transport/ssh-control-socket.ts`; nothing copied, and eta's `packages/eta-ssh/src/transport.ts` (the key left to OpenSSH, a control socket) as the design                                     |
+| `connection.ts`: the ladder of tries, what is stable, what is tried again and what is not, and the time a connection has                                                        | `connection/reconnect/ssh-reconnect-ladder.ts` (`RECONNECT_BACKOFF_MS`), `ssh-reconnect-error-classification.ts`, `connection/ssh-connection-timing.ts` (`STABLE_CONNECTION_MS`)                                                                |
+| `askpass.ts`: a word of the user asked while the connection is being made, one at a time, declined when nobody answers                                                          | `connection/ssh-connection-timing.ts` (`SSH_CREDENTIAL_TIMEOUT_MS`); the way of asking is OpenSSH's (`SSH_ASKPASS`), and Setsuna's own: orca asks in its own handshake (ssh2)                                                                   |
+| `knownhosts.ts`: a key known is taken, one changed is refused with the remedy, one not known is taken and remembered                                                            | `host-keys/ssh-host-key-decision.ts`                                                                                                                                                                                                            |
 
 **Ported, function for function:** the parsing of what a person types for a host; the reading of
 `~/.ssh/config` for its concrete aliases (no `*`, `?` or `!` in a pattern, a `Match` block ending
@@ -515,18 +518,48 @@ The failure kinds are orca's six (host key, sign-in, refused, name, unreachable,
 from OpenSSH's own stderr rather than ssh2's errors, the sign-in one by `isAuthError`'s rule
 ("permission denied" counts only as ssh says it of a sign-in: the ways it offered in brackets, or
 asking to try again, since a proxy command of the user's may print the same words); a key's
-passphrase is the agent's here, so orca's kind for it is folded into the sign-in one; and the
-sentences are this host's, written for a page to show (one line, no code, under 240 characters)
-with a next step for each.
+passphrase is asked of the user here, as orca asks for it, where orca has a kind of its own for
+one ssh2 could not unlock; and the sentences are this host's, written for a page to show (one
+line, no code, under 240 characters) with a next step for each.
 
-**Different on purpose:** a connection here only reads a directory, so `-o ClearAllForwardings=yes`,
-`-o ForwardAgent=no`, `-o ForwardX11=no` and `-o PermitLocalCommand=no` go with every call, and the
-forwardings, the agent and the `LocalCommand` of the user's config do not apply to it. orca's
-connection is the user's way of working on the host, and leaves them to the config.
+**The kept connection** (`connection.ts`), on orca's connection model: asked for by the user
+(`sshHosts.connect`, which returns at once; how it goes is read off the host's `connection`),
+made when asked and kept up while they do not say else, and made again when it goes. The ladder
+is orca's, `1, 2, 5, 5, 10, 10, 10, 30, 30` seconds, nine tries in a row and then giving up; a
+connection that held `STABLE_CONNECTION_MS` (a minute) makes the next drop count from the start;
+and the classes are orca's — a sign-in refused and a host's key changed are never tried again,
+the rest are. The statuses are the model's, put into words for a page (`disconnected`,
+`connecting`, `connected`, `reconnecting`, `reconnection-failed`, `auth-failed`, `error`). A
+word of the user is asked one at a time, and is declined when nobody answers in
+`SSH_CREDENTIAL_TIMEOUT_MS` (two minutes): a declined word is a refused sign-in, told apart in
+the sentence, and is not tried again either. Changed, since the connection here is the system
+`ssh`'s and not a handshake of Setsuna's: it is a master process the host holds (`ssh -N`,
+`ControlMaster=yes`, on a socket of its own), asked whether it is up by `ssh -O check` (which
+says so only once signed in) and lost when that process ends, where orca's ends are events of
+its own connection; the master is bounded in the time it has to come up (a word waited for is
+no time), which orca's handshake is by its own; and a connection that was up and ended is said
+apart from one that never was (`failureOfDrop`). How the last asking ended is kept for a page
+opened since the host's start again (`auth-failed`, `reconnection-failed`, `error`); the
+connection itself is not brought back on its own (the fourth step's).
+
+**Different on purpose:** a connection here only reads a directory and runs what Setsuna's own
+asks of it, so `-o ClearAllForwardings=yes`, `-o ForwardAgent=no`, `-o ForwardX11=no` and
+`-o PermitLocalCommand=no` go with every call, and the forwardings, the agent and the
+`LocalCommand` of the user's config do not apply to it. orca's connection is the user's way of
+working on the host, and leaves them to the config.
 
 **Setsuna's own, beyond orca's:** a host is a machine too (`machine`, kind `ssh`), so a project on
-it is a machine and a path and the places flow walks it; the script is run after
-`-o UpdateHostKeys=no`, so nothing is ever written to `known_hosts`; and what orca puts on the
+it is a machine and a path and the places flow walks it; a word of the user is asked through
+OpenSSH's askpass (`askpass.ts`: `SSH_ASKPASS` forced with `SSH_ASKPASS_REQUIRE=force`, the helper
+a small program of the host's own in the data directory, which brings each question to a Unix
+socket of that one `ssh`'s and waits there for the word — nothing of the word is in ssh's
+arguments, the log or the state), where orca asks in its own handshake; orca keeps the keys it
+takes in a store of its own and reads `known_hosts` itself, where here the system `ssh` does both
+and is only told where to look (`knownhosts.ts`: `UserKnownHostsFile` with the host's own file
+under the data directory first and the user's after it, `StrictHostKeyChecking=accept-new`, so
+that a key seen the first time is written to the host's file and never to the user's, a key the
+user's file has is honoured, a key that changed is refused whichever file has the old one, and
+the user's own `StrictHostKeyChecking yes` or `no` is kept); and what orca puts on the
 computer it connects to, a server of its own, is not here: a host is reached with `ssh` alone, and
 nothing runs on it. And these rules, each with a test:
 
@@ -553,7 +586,21 @@ nothing runs on it. And these rules, each with a test:
   connection asks every time;
 - a line of `ssh -G`'s output with a NUL in it is not read;
 - `projects.files` is refused for a project on a host, as a task or a conversation is: its files
-  are the host's to read, and the same path here is another computer's.
+  are the host's to read, and the same path here is another computer's;
+- a command for a host goes over the master when the connection is up, and waits while one is
+  being made; when nothing is kept (`disconnected`, or an asking that ended for good) it is one
+  `ssh` of its own, as in the second phase, and asks for a word the same way; over the master it
+  asks nothing (`BatchMode=yes`, `ControlMaster=no`, so it never becomes a master itself);
+- a word is asked once (`NumberOfPasswordPrompts=1`): a wrong one is the sign-in's refusal, not a
+  question again; the time a command has is not spent while a word is waited for; an empty word
+  is a declined one;
+- where the socket directory cannot be the user's own (open to the group or the world, a link, or
+  Windows), no connection is kept (`connect` is refused `unsupported`), and nothing is asked:
+  `ssh` runs in batch mode there, as it did when nothing could be asked;
+- what is kept for the Details of a host is the last 300 lines and 64 KiB of what came of its
+  dealings, the oldest first, and no word of the user's is in it; for a key that changed it holds
+  the `ssh-keygen -R` command for each file OpenSSH named, which a page does not show in a
+  sentence.
 
 ## multica — multica-ai/multica, design only
 
