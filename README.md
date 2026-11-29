@@ -114,12 +114,12 @@ pnpm dev:client                                 # 客户端 dev server → http:
 
 ```sh
 pnpm check          # 类型检查：主机 tsc + 客户端 nsh check
-pnpm test           # vitest：主机与三个包（39 个文件，506 个用例）
+pnpm test           # vitest：主机与三个包（39 个文件，511 个用例）
 pnpm test:client    # 客户端：nsh test（928 个用例，约 20 秒）
 pnpm format         # dprint
 ```
 
-主机测试不起真实进程：运行时用 oar 的脚本化实现（或测试里的一个按脚本说话的假会话），管道测试开真实的 WebSocket。任务的运行（`test/task-runs.test.ts`）也是脚本化的模型在跑，但它像真的一样经 MCP 去调主机的工具；仓库、worktree 和分支都是真的 git，在临时目录里——项目的用例（`test/projects.test.ts`）也是：添加、去重、新建、回滚都用真的 git 走一遍；git 的探测与运行（`test/git.test.ts`）同样：没有 git 时靠标记判断、bare 仓库、带空格或中文的路径、超时后连同子进程一起停。SSH 主机（`test/ssh.test.ts`）不起真的 `ssh`：测试给主机注入一个假的 `ssh` 脚本，它记下每次的参数、按脚本回答、按脚本失败——添加时各种写法和校验、去重、从 config 导入和 `ssh -G` 回填、六类连接失败各自的话和下一步、远端目录列表、远端添加项目、移除主机后项目还在、远端项目上的任务和对话被拒绝、日志和状态里没有敏感内容，都这样走一遍；导入时按路由去重（读不出路由就退回按别名）、`Include` 的大小和数量上限与循环、`ssh -G` 的畸形输出、带引号、换行、通配符和各种符号的目录名（断言传给远端的命令原文）、一条慢连接不挡住同一条连接后面的调用、测试进行中主机被改或被移除、连接失败后几秒内的直接回答、「测试连接」每次都真连并记下这一次听到的东西、导入里有 config 没有的别名时整次拒绝、选择器按路由把别名标成已添加（`ssh -G` 读不出路由就按别名）、远端项目的文件列表被拒绝、socket 目录不是用户独占时不复用连接、远端回报的 home 和 os 的校验、列表超过上限时可见目录在前，也都是。机器负载很高时客户端偶有用例超时，加 `-j 2` 重跑：`node scripts/nsh.mjs test -j 2`。
+主机测试不起真实进程：运行时用 oar 的脚本化实现（或测试里的一个按脚本说话的假会话），管道测试开真实的 WebSocket。任务的运行（`test/task-runs.test.ts`）也是脚本化的模型在跑，但它像真的一样经 MCP 去调主机的工具；仓库、worktree 和分支都是真的 git，在临时目录里——项目的用例（`test/projects.test.ts`）也是：添加、去重、新建、回滚都用真的 git 走一遍；git 的探测与运行（`test/git.test.ts`）同样：没有 git 时靠标记判断、bare 仓库、带空格或中文的路径、超时后连同子进程一起停。SSH 主机（`test/ssh.test.ts`）不起真的 `ssh`：测试给主机注入一个假的 `ssh` 脚本，它记下每次的参数、按脚本回答、按脚本失败——添加时各种写法和校验、去重、从 config 导入和 `ssh -G` 回填、六类连接失败各自的话和下一步、远端目录列表、远端添加项目、移除主机后项目还在、远端项目上的任务和对话被拒绝、日志和状态里没有敏感内容，都这样走一遍；导入时按路由去重（读不出路由就退回按别名）、`Include` 的大小和数量上限与循环、`ssh -G` 的畸形输出、带引号、换行、通配符和各种符号的目录名（断言传给远端的命令原文）、一条慢连接不挡住同一条连接后面的调用、测试进行中主机被改或被移除、连接失败后几秒内的直接回答、「测试连接」每次都真连并记下这一次听到的东西、两个测试并发时留下后开始的那个的结果、主机在连接进行中被移除再重新添加时不带着旧的失败和旧的自述、导入里有 config 没有的别名时整次拒绝、导入先按别名找已有的主机、`ssh -G` 卡住时导入在时限内结束、不复用连接时传 `-S none`、选择器按路由把别名标成已添加（`ssh -G` 读不出路由就按别名）、远端项目的文件列表被拒绝、socket 目录不是用户独占时不复用连接、远端回报的 home 和 os 的校验、列表超过上限时可见目录在前，也都是。机器负载很高时客户端偶有用例超时，加 `-j 2` 重跑：`node scripts/nsh.mjs test -j 2`。
 
 ## 安全须知
 
@@ -128,7 +128,7 @@ pnpm format         # dprint
 - 浏览器页面来源不在白名单里的 WebSocket 握手会被拒绝，防止别的网页借浏览器驱动主机。
 - 任务的工具走本机回环：主机在 `127.0.0.1` 的一个临时端口上把四个工具交给运行时（oar 的 `serveMcpTools`），每个任务会话一份、各带一个令牌，会话收掉时端口也关掉。
 - 数据目录里是全部对话记录（明文 SQLite），任务的 worktree 也在里面（`worktrees/`），SSH 连接复用的 socket 也在里面（`ssh/`）。
-- **SSH 主机**：主机用系统自带的 `ssh`，每条命令一个子进程。主机自己**不起 shell**，参数以数组传给 `ssh`；远端那头的脚本是 `sh -c` 加逐字的单引号，用户填的路径不会被拼进命令里。但 `ssh` 自己会在本机起 shell：**`ProxyCommand` 由你的登录 shell 执行**，`~/.ssh/config` 里的 `Match exec` 也会在本机执行命令，所以 ProxyCommand 只填自己看得懂的。固定带上的选项是 `BatchMode=yes`（绝不提示密码或口令）、`StrictHostKeyChecking=yes`（主机的密钥不在 `known_hosts` 里就拒绝连接，不会自动接受）、`UpdateHostKeys=no`（不往 `known_hosts` 里写）、连接超时 10 秒和保活；这些连接只用来浏览，所以还固定关掉了端口转发、agent 转发、X11 转发和 `LocalCommand`（`ClearAllForwardings=yes`、`ForwardAgent=no`、`ForwardX11=no`、`PermitLocalCommand=no`），你的 ssh 配置里给它们写的转发对这些连接不生效。端口、用户、identity file、ProxyCommand、Jump Host 按登记的记录传（手动登记的主机，ProxyCommand 和 Jump Host 只能填一个：ssh 只认一条进路），从 `~/.ssh/config` 导入且没改过的主机只按别名拨号，配置里其余的一切照旧生效。**存下的只有**主机或别名、端口、用户名、identity file 的路径、ProxyCommand、Jump Host、来源和最后一次测试的结果；**不存也不收**密码和私钥内容（identity file 只检查文件在不在，不读）。主机日志里只有失败的类别和 `ssh` 自己的错误输出。`~/.ssh/config` 只读；`known_hosts` 既不读也不写，交给 `ssh` 自己。**令牌能做的还有一件**：监听非回环地址或给了 `--token-file` 时，拿到令牌的客户端可以添加带任意 ProxyCommand 的 SSH 主机——也就是以你的身份在本机执行命令——并能读到 `~/.ssh/config` 的别名、密钥路径和 ProxyCommand 原文。令牌本来就等于「能让智能体以你的身份执行命令」，这一条是同一个道理，写在这里免得只看 ProxyCommand 时忘了。
+- **SSH 主机**：主机用系统自带的 `ssh`，每条命令一个子进程。主机自己**不起 shell**，参数以数组传给 `ssh`；远端那头的脚本是 `sh -c` 加逐字的单引号，用户填的路径不会被拼进命令里。但 `ssh` 自己会在本机起 shell：**`ProxyCommand` 由你的登录 shell 执行**，`~/.ssh/config` 里的 `Match exec` 也会在本机执行命令，所以 ProxyCommand 只填自己看得懂的。固定带上的选项是 `BatchMode=yes`（绝不提示密码或口令）、`StrictHostKeyChecking=yes`（主机的密钥不在 `known_hosts` 里就拒绝连接，不会自动接受）、`UpdateHostKeys=no`（不往 `known_hosts` 里写）、连接超时 10 秒和保活；这些连接只用来浏览，所以还固定关掉了端口转发、agent 转发、X11 转发和 `LocalCommand`（`ClearAllForwardings=yes`、`ForwardAgent=no`、`ForwardX11=no`、`PermitLocalCommand=no`），你的 ssh 配置里给它们写的转发对这些连接不生效；不用我们自己的 socket 复用连接时（socket 目录不是你独占的），会传 `-S none`，这些连接也不会并进你 config 里自己的 master。端口、用户、identity file、ProxyCommand、Jump Host 按登记的记录传（手动登记的主机，ProxyCommand 和 Jump Host 只能填一个：ssh 只认一条进路），从 `~/.ssh/config` 导入且没改过的主机只按别名拨号，配置里其余的一切照旧生效。**存下的只有**主机或别名、端口、用户名、identity file 的路径、ProxyCommand、Jump Host、来源和最后一次测试的结果；**不存也不收**密码和私钥内容（identity file 只检查文件在不在，不读）。主机日志里只有失败的类别和 `ssh` 自己的错误输出。`~/.ssh/config` 只读；`known_hosts` 既不读也不写，交给 `ssh` 自己。**令牌能做的还有一件**：监听非回环地址或给了 `--token-file` 时，拿到令牌的客户端可以添加带任意 ProxyCommand 的 SSH 主机——也就是以你的身份在本机执行命令——并能读到 `~/.ssh/config` 的别名、密钥路径和 ProxyCommand 原文。令牌本来就等于「能让智能体以你的身份执行命令」，这一条是同一个道理，写在这里免得只看 ProxyCommand 时忘了。
 - 主机自己不发 `Content-Security-Policy`。放到不可信网络之前，在反向代理层加 TLS 和 CSP；nsh 构建时给出的最小策略是 `script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob: data:`。
 
 ## 已知限制与路线
@@ -139,7 +139,7 @@ pnpm format         # dprint
 - **声明不接受主机工具的运行时不能执行任务**（oar 里拒绝 `mcpServers` 的那些）。这样的运行轮到它启动时才失败（两个槽都占着时先显示排队），任务的时间线上留一句说明，换一个运行时上的智能体再试。Claude Code 不在此列：任务的执行是用真实的 Claude Code 整段验证过的。
 - **设置 → 任务里有两项存着但不生效**：「先由创建任务的负责人回答」和「任务草稿」。它们管的是向用户提问和草稿，主机现在没有对应物。另两项是生效的：自动归档的静默期（设置 → 已归档），以及「任务完成后让负责人验收」——它照 eta 的规矩，智能体建的任务一汇报，就先叫醒建任务的智能体来看结果；现在任务都由用户建，所以暂时没有可叫醒的对象。
 - **附件**：主机没有 `conversations.attach`，客户端的附件按钮是隐藏的。
-- **远程机器**：Machines 只有本机；eta 的 SSH 安装、手机配对码没有做。能加的是 SSH 主机（见上）：登记、测试连接、浏览目录、添加远端目录为项目。**在远端跑智能体、建 worktree、开对话还没做**，远端项目上的任务和对话会被明确拒绝；常驻连接与自动重连、端口转发、在远端克隆或新建项目、同步 `~/.ssh/config`、远端的目录搜索也都没有。主机密钥只能先在终端里 `ssh` 一次来信任，界面上没有确认密钥的步骤。远端的登录 shell 要能照原样转交一条命令（`sh -c …`；sh、bash、zsh 没问题），fish、tcsh、PowerShell、Windows 上的 OpenSSH 服务没有验证；`ssh` 参数的行为只在本机的 OpenSSH 9.9 上验证过。
+- **远程机器**：Machines 只有本机；eta 的 SSH 安装、手机配对码没有做。能加的是 SSH 主机（见上）：登记、测试连接、浏览目录、添加远端目录为项目。**在远端跑智能体、建 worktree、开对话还没做**，远端项目上的任务和对话会被明确拒绝；常驻连接与自动重连、端口转发、在远端克隆或新建项目、同步 `~/.ssh/config`、远端的目录搜索也都没有。主机密钥只能先在终端里 `ssh` 一次来信任，界面上没有确认密钥的步骤。远端的登录 shell 要能照原样转交一条命令（`sh -c …`），只在登录 shell 是 bash、`sh` 是 dash 的环境上验证过（本机和实验用的 sshd）；zsh、fish、tcsh、PowerShell、Windows 上的 OpenSSH 服务没有验证；`ssh` 参数的行为只在本机的 OpenSSH 9.9 上验证过。
 - **其他运行方式**：Claude Code 完整验证过，任务的执行也是用它验证的。Codex 主机侧链路是通的（能拉起、送提示、把失败和停止写回），但它在一台开发机上拿不到模型回复（429，直接跑 `codex exec` 也一直重连），这是 Codex 到所配置模型服务之间的事。Pi、Antigravity 等没实测。
 - **上下文读数**：Claude Code 在带工具调用的回合里没有可用读数，成员行显示 N/A（与 eta 的行为一致）；单次调用的回合有读数。
 - **原生端**：没有打包验证，见上面「多端」。

@@ -35,11 +35,15 @@ export interface SshOptions {
   socketDir?: string | undefined;
   /** How long a command has; a test gives less than the minute a person would wait for. */
   runMs?: number | undefined;
+  /** How long all the `ssh -G` of one call may take together (an import's, the picker's); a test gives less. */
+  resolveMs?: number | undefined;
 }
 
 /** How long a command on a host has; `ssh -G` gets less. */
 export const RUN_MS = 20_000;
 export const CONFIG_MS = 5_000;
+/** How long all the `ssh -G` of one call may take together: past it, what is not known is left unknown. */
+export const RESOLVE_MS = 10_000;
 /** The most a command may say, on each of its streams, before it is stopped. */
 const MAX_STDOUT = 1024 * 1024;
 const MAX_STDERR = 64 * 1024;
@@ -127,7 +131,10 @@ export function controlSocket(
 /**
  * The arguments of a connection to `route`: what a test puts first, what every call has, the
  * sharing, then what the record says of the route, then the destination. What is empty is not
- * said: `ProxyCommand=none` on the command line would silence a proxy the config names.
+ * said: `ProxyCommand=none` on the command line would silence a proxy the config names. With no
+ * socket of the host's own to share over, none of the user's is used either (`-S none`, as orca
+ * does): left to the config, its `ControlMaster` and `ControlPath` would take a connection of
+ * this host's into a master of the user's own, kept where the user keeps it.
  */
 export function sshArgs(
   route: SshRoute,
@@ -140,6 +147,8 @@ export function sshArgs(
   if (socket !== null) {
     args.push("-o", "ControlMaster=auto", "-o", `ControlPath=${socket}`);
     args.push("-o", `ControlPersist=${CONTROL_PERSIST}`);
+  } else {
+    args.push("-S", "none");
   }
   if (options.explicit !== false) {
     if (route.port !== 22) args.push("-p", String(route.port));

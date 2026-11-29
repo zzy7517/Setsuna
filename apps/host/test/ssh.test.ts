@@ -38,6 +38,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { remoteKey } from "../src/projects";
+import { configArgs, sshArgs } from "../src/ssh/run";
 import { reads } from "./sentence";
 import { refused, registryOf, until, World, type WorldOptions } from "./world";
 import { CLAUDE } from "./world";
@@ -240,6 +241,8 @@ async function yard(
     config?: string;
     /** How long a command on the host has; the short time of a test unless a test says a host is only slow. */
     runMs?: number;
+    /** How long all the `ssh -G` of one call may take together; a test gives less. */
+    resolveMs?: number;
     /** The time the SSH hosts read; a test moves it. */
     now?: () => number;
   } = {},
@@ -270,6 +273,9 @@ async function yard(
       ],
       configDir: ssh.configDir,
       runMs: options.runMs ?? 1_500,
+      ...(options.resolveMs === undefined
+        ? {}
+        : { resolveMs: options.resolveMs }),
       ...(options.now === undefined ? {} : { now: options.now }),
     },
   });
@@ -871,6 +877,58 @@ describe("the user's ssh config", () => {
     }
   });
 
+  it("imports an alias a host is already, by that alias, as that host, without asking ssh", async () => {
+    const { world, ssh, add, close } = await yard({ config: CONFIG });
+    try {
+      // Typed by hand as the alias, as a form may take it: the port and the user as typed, not
+      // as the config says of the alias.
+      const { host } = await add({ host: "nas" });
+      expect(host).toMatchObject({
+        host: "nas",
+        port: 22,
+        username: "",
+        configHost: "nas",
+        source: "manual",
+      });
+      // By its route the alias would be another host (`ssh -G` says where the config sends it);
+      // by its name it is the host there is, and ssh is asked nothing.
+      ssh.plan({ config: "hostname 127.0.0.1\nport 2222\nuser lab\n" });
+      expect(
+        await world.call("sshHosts", "importConfig", { aliases: ["NAS"] }),
+      ).toMatchObject({ added: 0, existed: 1, hosts: [{ id: host.id }] });
+      expect(ssh.calls()).toEqual([]);
+      expect(world.sshHosts()).toHaveLength(1);
+    } finally {
+      await close();
+    }
+  });
+
+  it("ends an import within its time when `ssh -G` does not answer, adding each alias as the alias says", async () => {
+    const many = Array.from({ length: 6 }, (_, at) => `a${at + 1}`);
+    const { world, ssh, close } = await yard({
+      config: `Host ${many.join(" ")}\n  HostName 10.9.9.9\n`,
+      resolveMs: 300,
+    });
+    try {
+      // `ssh -G` does not answer: as a config's `Match exec` waiting on something would keep it.
+      ssh.plan({ configSleep: 3_000 });
+      const started = Date.now();
+      expect(
+        await world.call("sshHosts", "importConfig", { aliases: many }),
+      ).toMatchObject({ added: many.length, existed: 0 });
+      const took = Date.now() - started;
+      // Within the time the asking has together: not a round of it for every four aliases.
+      expect(took).toBeGreaterThanOrEqual(280);
+      expect(took).toBeLessThan(1_500);
+      // No route was read, so each alias is a host of its own, as the alias says.
+      expect(world.sshHosts().map((one) => one.host)).toEqual(many);
+      // Four were asked at once, no more.
+      expect(ssh.calls().length).toBe(4);
+    } finally {
+      await close();
+    }
+  }, 15_000);
+
   it("imports two aliases that are one way in as one host, by where `ssh -G` says they connect", async () => {
     const imported = (world: World, aliases: string[]) =>
       world.call<SshHostResults["importConfig"]>("sshHosts", "importConfig", {
@@ -1383,6 +1441,15 @@ describe("connecting to a host", () => {
       );
       await world.call("sshHosts", "remove", { hostId: other.id });
       await refused(second, "unknown_host");
+      // Said as a person reads it, with no id in it, and as a page shows it.
+      const gone = await second.then(
+        () => "",
+        (error: WireError) => error.message,
+      );
+      expect(gone).toBe(
+        "that SSH host was forgotten while it was being tested",
+      );
+      expect(reads(gone)).toBe(true);
       expect(world.sshHosts()).toHaveLength(1);
       expect(
         world.host.store.get<{ home: string | null }>(
@@ -1526,6 +1593,12 @@ describe("connecting to a host", () => {
           .connections()
           .at(-1)!
           .some((one) => one.startsWith("ControlPath="));
+      /** `-S none`: no connection shared, not over a socket of the user's config either (orca's rule). */
+      const onItsOwn = (): boolean => {
+        const at = ssh.connections().at(-1)!;
+        const s = at.indexOf("-S");
+        return s !== -1 && at[s + 1] === "none";
+      };
       // Each test connects, to the host as it is reached then: each test here is of the host on
       // another port.
       let port = 2222;
@@ -1536,14 +1609,18 @@ describe("connecting to a host", () => {
       };
       await test(host.id);
       expect(shared()).toBe(true);
-      // Open to the group or to others: a socket in it would be a way into a session, so none is put there.
+      expect(onItsOwn()).toBe(false);
+      // Open to the group or to others: a socket in it would be a way into a session, so none is
+      // put there, and none of the user's config is used either.
       chmodSync(sockets, 0o755);
       await again();
       expect(shared()).toBe(false);
+      expect(onItsOwn()).toBe(true);
       // Made the user's again, it is used again.
       chmodSync(sockets, 0o700);
       await again();
       expect(shared()).toBe(true);
+      expect(onItsOwn()).toBe(false);
       // A link where the directory should be is not followed.
       const elsewhere = join(world.dataDir, "elsewhere");
       mkdirSync(elsewhere, { mode: 0o700 });
@@ -1551,6 +1628,23 @@ describe("connecting to a host", () => {
       symlinkSync(elsewhere, sockets);
       await again();
       expect(shared()).toBe(false);
+      expect(onItsOwn()).toBe(true);
+      // With no directory to put a socket in, or one whose path is too long for a socket, the
+      // same: none of the user's is used. `ssh -G` reads the config only, and takes neither.
+      const route = {
+        host: "lab",
+        port: 2222,
+        username: "lab",
+        identityFile: "",
+        proxyCommand: "",
+        jumpHost: "",
+      };
+      const without = sshArgs(route);
+      expect(without).toEqual(expect.arrayContaining(["-S", "none"]));
+      expect(without.some((one) => one.startsWith("ControlPath="))).toBe(false);
+      const long = sshArgs(route, { socketDir: `/${"long".repeat(40)}` });
+      expect(long).toEqual(expect.arrayContaining(["-S", "none"]));
+      expect(configArgs("lab", {})).toEqual(["-G", "--", "lab"]);
     } finally {
       await close();
     }
@@ -1650,6 +1744,143 @@ describe("connecting to a host", () => {
       expect((await test(host.id)).host.lastTest).toMatchObject({ ok: true });
       expect(await folder()).toMatchObject({ path: home });
       expect(ssh.connections()).toHaveLength(7);
+    } finally {
+      await close();
+    }
+  }, 15_000);
+
+  it("forgets a failure it remembered once the host answers, whichever connection says so", async () => {
+    /** How a call ended, by its code and the kind of failure ssh's was; `answered` when it did. */
+    const how = (call: Promise<unknown>): Promise<string> =>
+      call.then(
+        () => "answered",
+        (error: WireError) =>
+          `${error.problem?.code}:${String(error.problem?.params?.kind)}`,
+      );
+    const { world, lab, test, ssh, close } = await yard(
+      { runMs: 10_000 },
+      usual,
+    );
+    try {
+      const { host } = await lab();
+      const folder = (): Promise<unknown> =>
+        world.call("places", "list", { machineId: host.machineId });
+      // A folder is asked for: its connection is slow, and will answer.
+      ssh.plan({ sleep: 600 });
+      const browsing = folder();
+      await until(
+        () => ssh.connections().length === 1,
+        "the browse's connection to begin",
+      );
+      // A test meanwhile fails at once.
+      ssh.plan({ fail: { stderr: FAILURES.refused, code: 255, times: 1 } });
+      expect((await test(host.id)).host.lastTest).toMatchObject({
+        ok: false,
+        failure: { kind: "refused" },
+      });
+      // The browse answers after that: the host has answered since the failure, and it is not
+      // answered with any more.
+      ssh.plan({});
+      expect(await how(browsing)).toBe("answered");
+      // Asked for now, it is the host that is asked (of what it is, and the listing), not the
+      // failure answered with: the browse's answer was not kept, as a newer asking had taken its
+      // place, so the host is asked once more.
+      const before = ssh.connections().length;
+      expect(await how(folder())).toBe("answered");
+      expect(ssh.connections()).toHaveLength(before + 2);
+    } finally {
+      await close();
+    }
+  }, 15_000);
+
+  it("keeps nothing of a host forgotten while a connection was under way when it is brought back", async () => {
+    /** How a call ended, by its code and the kind of failure ssh's was; `answered` when it did. */
+    const how = (call: Promise<unknown>): Promise<string> =>
+      call.then(
+        () => "answered",
+        (error: WireError) =>
+          `${error.problem?.code}:${String(error.problem?.params?.kind)}`,
+      );
+    const { world, home, lab, test, ssh, close } = await yard({}, usual);
+    try {
+      const { host } = await lab();
+      const folder = (): Promise<unknown> =>
+        world.call("places", "list", { machineId: host.machineId });
+      // Said of itself once.
+      expect((await test(host.id)).host).toMatchObject({ home, os: "linux" });
+      // Forgotten and added again at once: the same record, brought back as described now. What
+      // it said of itself before is not said of it.
+      await world.call("sshHosts", "remove", { hostId: host.id });
+      expect(await lab()).toMatchObject({
+        existed: false,
+        host: { id: host.id, home: null, os: null, lastTest: null },
+      });
+      // A connection is under way, slow, and fails; the host is forgotten before that comes.
+      ssh.plan({
+        sleep: 600,
+        fail: { stderr: FAILURES.refused, code: 255, times: 1 },
+      });
+      const browsing = folder();
+      await until(
+        () => ssh.connections().length === 2,
+        "the connection to begin",
+      );
+      await world.call("sshHosts", "remove", { hostId: host.id });
+      expect(await how(browsing)).toBe("ssh_failed:refused");
+      // Added again at once: no failure of the host that was forgotten is answered with.
+      ssh.plan({});
+      await lab();
+      expect(await folder()).toMatchObject({ path: home });
+      // The connection asked for now, of what the host is, and the listing: no shortcut.
+      expect(ssh.connections()).toHaveLength(4);
+    } finally {
+      await close();
+    }
+  }, 15_000);
+
+  it("keeps the result of the test begun last when two tests of one host answer out of order", async () => {
+    let clock = 1_000;
+    const { world, lab, test, ssh, close } = await yard({
+      runMs: 10_000,
+      now: () => clock,
+    });
+    try {
+      const { host } = await lab();
+      // One client's test begins first, is slow, and fails.
+      ssh.plan({
+        sleep: 600,
+        fail: { stderr: FAILURES.refused, code: 255, times: 1 },
+      });
+      const slow = test(host.id);
+      await until(
+        () => ssh.connections().length === 1,
+        "the slow connection to begin",
+      );
+      // Another client's test begins later and answers first: it connects.
+      clock = 2_000;
+      ssh.plan({});
+      expect((await test(host.id)).host.lastTest).toMatchObject({
+        at: 2_000,
+        ok: true,
+      });
+      // The slow one answers last: begun earlier, its result is the older one, and is not kept
+      // over the newer.
+      ssh.plan({});
+      expect((await slow).host.lastTest).toMatchObject({
+        at: 2_000,
+        ok: true,
+        failure: null,
+      });
+      expect(world.sshHosts()[0]!.lastTest).toMatchObject({
+        at: 2_000,
+        ok: true,
+      });
+      expect(
+        world.host.store.get<{ at: number; ok: number }>(
+          "SELECT last_test_at AS at, last_test_ok AS ok FROM ssh_host WHERE id = ?",
+          host.id,
+        ),
+      ).toEqual({ at: 2_000, ok: 1 });
     } finally {
       await close();
     }

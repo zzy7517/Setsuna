@@ -52,6 +52,7 @@ import {
   CONNECTION_FAILED,
   failureOfRun,
   remoteCommand,
+  RESOLVE_MS,
   type SshOptions,
   type SshRoute,
   type SshRun,
@@ -183,8 +184,15 @@ export class SshHosts {
 
   require(id: string): SshHostRecord {
     const record = this.get(id);
+    // No id in the sentence: it is shown as it is, and a row of letters says nothing to a person.
     if (record === undefined)
-      throw new Refusal("unknown_host", `no SSH host is ${id}`, { hostId: id });
+      throw new Refusal(
+        "unknown_host",
+        "no SSH host of that id is registered",
+        {
+          hostId: id,
+        },
+      );
     return record;
   }
 
@@ -302,6 +310,14 @@ export class SshHosts {
         forgotten.id,
       );
       const record = this.require(forgotten.id);
+      // Brought back as it is described now: what the host said of itself before, and a failure
+      // remembered of it, say nothing of this (a connection asked of it before may answer after).
+      this.#facts.delete(forgotten.id);
+      this.#failed.delete(forgotten.id);
+      this.#store.run(
+        "UPDATE machine SET home = NULL, os = NULL WHERE id = ?",
+        forgotten.machineId,
+      );
       this.#nameMachine(record);
       return { record, existed: false };
     }
@@ -490,8 +506,17 @@ export class SshHosts {
     // The connection was made to the host as it was when the call came (which may be a while
     // ago, and another client may have changed it since): if it was forgotten, there is no host
     // to say it of; if how it is reached changed, what came of that is not said of this one.
-    const now = this.require(id);
+    const now = this.get(id);
+    if (now === undefined)
+      throw new Refusal(
+        "unknown_host",
+        "that SSH host was forgotten while it was being tested",
+        { hostId: id },
+      );
     if (!sameRoute(this.routeOf(now), this.routeOf(record))) return now;
+    // Another client's test may have been answered meanwhile: what is kept is the result of the
+    // test begun last, not of the one that answered last.
+    if (now.lastTest !== null && now.lastTest.at > at) return now;
     this.#store.run(
       `UPDATE ssh_host SET last_test_at = ?, last_test_ok = ?, ${failure === null ? "last_test_kind = NULL, last_test_text = NULL, last_test_next = NULL" : "last_test_kind = ?, last_test_text = ?, last_test_next = ?"}, updated_at = ? WHERE id = ?`,
       at,
@@ -606,12 +631,15 @@ export class SshHosts {
 
   /**
    * Add the hosts of these aliases as the config describes them; nothing is connected to. An
-   * alias whose route is the route of a host there is already, or of an alias added earlier in
-   * this call, is that host (`existed`): two names for one way in are one host (orca's
-   * `sshRouteKey`, `routeKey` below). A route that could not be read is never the same as
-   * another, and its alias is added as the alias says, as every one was. An alias the config
-   * does not name refuses the whole call (`unknown_alias`) before anything is added or asked of
-   * ssh: one import is all of it or none.
+   * alias a host is already, by that alias as the host is named (as the picker reads it), is
+   * that host (`existed`), whatever its route, and is not asked of ssh: a host typed by hand as
+   * the alias and the alias imported would be two records dialing one alias. So is one whose
+   * route is the route of a host there is already, or of an alias added earlier in this call:
+   * two names for one way in are one host (orca's `sshRouteKey`, `routeKey` below). A route
+   * that could not be read, or was not read in time, is never the same as another, and its
+   * alias is added as the alias says, as every one was. An alias the config does not name
+   * refuses the whole call (`unknown_alias`) before anything is added or asked of ssh: one
+   * import is all of it or none.
    */
   async importConfig(aliases: readonly string[]): Promise<{
     records: SshHostRecord[];
@@ -638,18 +666,35 @@ export class SshHosts {
       return entry;
     });
     const existing = this.list();
-    const routes = await this.#routeKeys(entries, existing);
+    /** What became of an alias: a host there is already by it, the first there is. */
+    const done = new Map<string, SshHostRecord>();
+    for (const one of existing) {
+      const key = normalizeSshConfigAlias(one.host);
+      if (!done.has(key)) done.set(key, one);
+    }
+    // Only the aliases no host is already are asked of ssh.
+    const asked = entries.flatMap((entry, at) =>
+      done.has(normalizeSshConfigAlias(entry.host)) ? [] : [at],
+    );
+    const routes = await this.#routeKeys(
+      asked.map((at) => entries[at]!),
+      existing,
+    );
     /** The host a route is already, by its key; the first there is. */
     const byRoute = new Map<string, SshHostRecord>();
     routes.existing.forEach((key, at) => {
       if (key !== "") byRoute.set(key, existing[at]!);
     });
+    /** The route of each alias asked of ssh, by its place among the entries; empty where none was read. */
+    const keyOf = new Map(asked.map((at, i) => [at, routes.wanted[i] ?? ""]));
     const records: SshHostRecord[] = [];
     let added = 0;
     let existed = 0;
     for (const [at, entry] of entries.entries()) {
-      const key = routes.wanted[at] ?? "";
-      const same = key === "" ? undefined : byRoute.get(key);
+      const key = keyOf.get(at) ?? "";
+      const same =
+        done.get(normalizeSshConfigAlias(entry.host)) ??
+        (key === "" ? undefined : byRoute.get(key));
       const result =
         same === undefined
           ? this.add(
@@ -668,6 +713,7 @@ export class SshHosts {
       records.push(result.record);
       if (result.existed) existed += 1;
       else added += 1;
+      done.set(normalizeSshConfigAlias(entry.host), result.record);
       if (key !== "") byRoute.set(key, result.record);
     }
     return { records, added, existed };
@@ -678,7 +724,9 @@ export class SshHosts {
    * another (`routeKey`): an alias as `ssh -G` resolves it; a host that came from the config by
    * the same, read for its alias; one described by hand by what its record says, which is what
    * ssh is given for it. Empty where the route is not known. Nothing is asked of ssh when there
-   * is one alone, and at most `RESOLVE_CONCURRENCY` `ssh -G` run at once.
+   * is one alone, and at most `RESOLVE_CONCURRENCY` `ssh -G` run at once. All the asking
+   * together has `resolveMs` (an import is an ordered call, and a config's `Match exec` may
+   * hold `ssh -G` up): what is not answered by then is not known.
    */
   async #routeKeys(
     wanted: readonly SshConfigHost[],
@@ -710,7 +758,9 @@ export class SshHosts {
           : [],
       ),
     ];
-    if (wanted.length + existing.length < 2) return keys;
+    // Nothing is asked of ssh when a route is of no use here: no alias left to place, or one
+    // thing alone to compare.
+    if (wanted.length === 0 || wanted.length + existing.length < 2) return keys;
     /** What `ssh -G` says of an alias in this call: an alias is asked once, whoever it is for (a host of the config's is usually among the aliases). */
     const heard = new Map<string, Promise<string>>();
     const keyOf = (alias: string): Promise<string> => {
@@ -723,10 +773,24 @@ export class SshHosts {
       return asking;
     };
     let next = 0;
+    // The asking together has its time; a `ssh -G` that is not answered by then is left unknown
+    // (and stopped by its own time, `CONFIG_MS`), and none is started after it.
+    let over = false;
+    let stop: (() => void) | undefined;
+    const budget = new Promise<null>((done) => {
+      const timer = setTimeout(() => {
+        over = true;
+        done(null);
+      }, this.#options.resolveMs ?? RESOLVE_MS);
+      timer.unref?.();
+      stop = () => clearTimeout(timer);
+    });
     const worker = async (): Promise<void> => {
       while (next < asks.length) {
         const ask = asks[next++]!;
-        keys[ask.side][ask.at] = await keyOf(ask.alias);
+        keys[ask.side][ask.at] = over
+          ? ""
+          : ((await Promise.race([keyOf(ask.alias), budget])) ?? "");
       }
     };
     await Promise.all(
@@ -735,6 +799,7 @@ export class SshHosts {
         worker,
       ),
     );
+    stop?.();
     return keys;
   }
 
@@ -802,15 +867,19 @@ export class SshHosts {
     }
     const asked: Promise<RemoteFacts> = this.#askFacts(record)
       .then((facts) => {
-        // Only what is kept is this asking's: the record may have been changed meanwhile, and
-        // another asking for it be under way.
-        if (this.#facts.get(record.id) === asked)
-          this.#failed.delete(record.id);
+        // Any connection to the host as it is now clears a failure remembered of it, this
+        // asking's or another's: a browse's slow connection may answer after a test's quick one
+        // failed, and the host has answered since.
+        if (this.#stillThis(record)) this.#failed.delete(record.id);
         return facts;
       })
       .catch((error: unknown) => {
+        // Only what is kept is this asking's: the record may have been changed meanwhile, and
+        // another asking for it be under way.
         if (this.#facts.get(record.id) === asked) this.#facts.delete(record.id);
-        if (error instanceof SshRefused)
+        // A failure is remembered of the host as it is now, as `#askFacts` writes of it: asked
+        // of a host that was changed or forgotten meanwhile, it is not said of it.
+        if (error instanceof SshRefused && this.#stillThis(record))
           this.#failed.set(record.id, {
             route: this.routeOf(record),
             at: this.#now(),
@@ -820,6 +889,17 @@ export class SshHosts {
       });
     this.#facts.set(record.id, asked);
     return asked;
+  }
+
+  /**
+   * Whether a connection asked of `record` was asked of the host as it is now: the host is
+   * still there, and reached the way `record` says.
+   */
+  #stillThis(record: SshHostRecord): boolean {
+    const now = this.get(record.id);
+    return (
+      now !== undefined && sameRoute(this.routeOf(now), this.routeOf(record))
+    );
   }
 
   async #askFacts(record: SshHostRecord): Promise<RemoteFacts> {

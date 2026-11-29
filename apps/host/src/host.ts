@@ -78,6 +78,8 @@ export interface HostOptions {
         configDir?: string | undefined;
         /** How long a command on a host has; a test gives less. */
         runMs?: number | undefined;
+        /** How long all the `ssh -G` of one call may take together; a test gives less. */
+        resolveMs?: number | undefined;
         /** The time the SSH hosts read; a test moves it (how long a failure is remembered). */
         now?: (() => number) | undefined;
       }
@@ -211,6 +213,9 @@ export async function startHost(options: HostOptions): Promise<Host> {
         ? {}
         : { configDir: options.ssh.configDir }),
       ...(options.ssh?.runMs === undefined ? {} : { runMs: options.ssh.runMs }),
+      ...(options.ssh?.resolveMs === undefined
+        ? {}
+        : { resolveMs: options.ssh.resolveMs }),
       ...(options.ssh?.now === undefined ? {} : { now: options.ssh.now }),
     }),
   });

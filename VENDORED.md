@@ -439,18 +439,21 @@ divergent home is left out.
 
 **Rules, rewritten:** a host is a record and nothing more; tested by connecting, each time it is asked; browsed with
 one `sh -c` over a directory, a name a line; forgotten without a file being touched, its projects
-kept and claimed back when the same host is added again. Imported from the config by its concrete
-aliases, and an alias the config does not name refuses the whole import before anything is added;
-two names for one way in are one host, as orca's import tells them apart (`sshRouteKey`:
+kept and claimed back when the same host is added again, as it is described then (what it said of
+itself before is not said of it). Imported from the config by its concrete aliases, an alias a host
+is already by its name being that host whatever its route; an alias the config does not name
+refuses the whole import before anything is added; two names for one way in are one host, as orca's import tells them apart (`sshRouteKey`:
 the host name whatever its case, the port, the user as spelled, and the proxy with OpenSSH's
 `%h %p %r %n %%` expanded), here for system `ssh` alone: an alias as `ssh -G` resolves it, a host
 that came from the config by the same for its alias, and one described by hand by what its record
 says, which is what ssh is given for it. A route that cannot be read (ssh could not say, or a
-token only ssh expands) never matches another, and the alias is added as the alias says; at most
-four `ssh -G` run at once, each alias once. The picker says an alias is added when a host there is
+token only ssh expands, or a `ssh -G` not answered within the ten seconds all of a call's have
+together) never matches another, and the alias is added as the alias says; at most four `ssh -G`
+run at once, each alias once. The picker says an alias is added when a host there is
 already is its way in, by the same key (by its alias alone when `ssh -G` could not say), so that
 it offers to import none that would come to nothing. A control socket is put in the host's directory only while that
-directory is the user's alone, as `ensurePrivateDirectory` reads it: otherwise nothing is shared.
+directory is the user's alone, as `ensurePrivateDirectory` reads it: otherwise nothing is shared,
+and `-S none` keeps a connection out of a master of the user's config too, as orca's does.
 The failure kinds are orca's six (host key, sign-in, refused, name, unreachable, timeout), read
 from OpenSSH's own stderr rather than ssh2's errors, the sign-in one by `isAuthError`'s rule
 ("permission denied" counts only as ssh says it of a sign-in: the ways it offered in brackets, or
