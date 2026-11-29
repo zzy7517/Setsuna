@@ -1,6 +1,8 @@
 import type {
   BoardTaskDetail,
   BoardTaskView,
+  ConversationSummary,
+  MemberView,
   ProjectView,
 } from "@eta/client-contracts";
 import { WireError } from "@eta/client-contracts/wire";
@@ -137,10 +139,64 @@ const board = {
   },
 };
 
-function Fixture(props: { board: "yes" | "none"; restore: "ok" | "fails" }) {
+/** The groups of the first project (and one of another), for a host that makes groups (`talks`). */
+const talks = (): ConversationSummary[] => {
+  const member = (agentId: string): MemberView => ({
+    agentId,
+    sessionId: null,
+    lastSeq: 0,
+    status: "idle",
+  });
+  const base = {
+    kind: "group" as const,
+    archived: false,
+    stewardId: "ada",
+    lastSeq: 0,
+    readSeq: 0,
+    unread: 0,
+    lastMessageAt: now,
+    createdAt: now,
+    updatedAt: now,
+  };
+  return [
+    {
+      ...base,
+      id: "c-planners",
+      projectId: "p-notes",
+      name: "Planners",
+      participants: [member("ada"), member("lin")],
+      preview: "Ship it Friday",
+    },
+    {
+      ...base,
+      id: "c-quiet",
+      projectId: "p-notes",
+      name: "Quiet",
+      participants: [member("lin")],
+      preview: "",
+    },
+    {
+      ...base,
+      id: "c-elsewhere",
+      projectId: "p-other",
+      name: "Elsewhere",
+      participants: [member("ada")],
+      preview: "Not this project's",
+    },
+  ];
+};
+
+function Fixture(props: {
+  board: "yes" | "none";
+  restore: "ok" | "fails";
+  talks: "yes" | "none";
+}) {
   const host = createHost();
   const calls = signal<string[]>([]);
   const newTask = signal(false);
+  /** A group opened from the page's Groups tab, and the project a group is made in from it. */
+  const openConversation = signal("");
+  const newGroupIn = signal("");
   const newTaskProject = signal("");
   /** The task open in a project's page, and the related ones under it, as the workspace keeps them. */
   const opened = signal("");
@@ -175,7 +231,14 @@ function Fixture(props: { board: "yes" | "none"; restore: "ok" | "fails" }) {
   host.state.update((state) => ({
     ...state,
     status: "open",
-    ops: ["projects.add", "projects.update", "tasks.create"],
+    ops: [
+      "projects.add",
+      "projects.update",
+      "tasks.create",
+      ...(props.talks === "none"
+        ? []
+        : ["conversations.create", "sshHosts.connect"]),
+    ],
     targets: {
       ...state.targets,
       ...(props.board === "none" ? {} : board),
@@ -190,7 +253,11 @@ function Fixture(props: { board: "yes" | "none"; restore: "ok" | "fails" }) {
         },
       },
       projects: { version: 1, revisions: {}, sections: { list: projects } },
-      conversations: { version: 1, revisions: {}, sections: { list: [] } },
+      conversations: {
+        version: 1,
+        revisions: {},
+        sections: { list: props.talks === "none" ? [] : talks() },
+      },
     },
   }));
   // A host that has said hello, and (with `board: "none"`) says nothing of tasks.
@@ -256,6 +323,7 @@ function Fixture(props: { board: "yes" | "none"; restore: "ok" | "fails" }) {
       <View style={{ flex: 1 }}>
         <Text>{`Opened task: ${opened()}`}</Text>
         <Text>{calls().join("\n")}</Text>
+        <Text>{`Opened group: ${openConversation()} · New group in: ${newGroupIn()}`}</Text>
         <View style={{ flex: 1 }}>
           <Projects
             layout={layout()}
@@ -268,6 +336,8 @@ function Fixture(props: { board: "yes" | "none"; restore: "ok" | "fails" }) {
               newTaskProject.set(projectId);
               newTask.set(true);
             }}
+            onOpenConversation={(id) => openConversation.set(id)}
+            onNewGroup={(projectId) => newGroupIn.set(projectId)}
           />
         </View>
         <If when={newTask()}>
@@ -286,11 +356,14 @@ function Fixture(props: { board: "yes" | "none"; restore: "ok" | "fails" }) {
 
 void Storage.getItem("board").then((board) =>
   Storage.getItem("restore").then((restore) =>
-    mount(() => (
-      <Fixture
-        board={board === "none" ? "none" : "yes"}
-        restore={restore === "fails" ? "fails" : "ok"}
-      />
-    )),
+    Storage.getItem("talks").then((talks) =>
+      mount(() => (
+        <Fixture
+          board={board === "none" ? "none" : "yes"}
+          restore={restore === "fails" ? "fails" : "ok"}
+          talks={talks === "yes" ? "yes" : "none"}
+        />
+      )),
+    ),
   ),
 );

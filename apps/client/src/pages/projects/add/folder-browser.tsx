@@ -26,7 +26,7 @@ import { control, icon, opacity, space } from "../../../components/tokens";
 import { uiText } from "../../../i18n";
 import { follow, useHost } from "../../../services/host";
 import { sshUp, useSshHosts } from "../../../services/ssh-hosts";
-import { failureText, placeFailure } from "../../new-conversation/place-errors";
+import { failureText, placeFailure } from "../../new-group/place-errors";
 
 /** The list's height: it scrolls within, so the dialog around it does not move from folder to folder (orca's). */
 export const browserListHeight = 240;
@@ -543,6 +543,11 @@ export function FolderBrowser(props: {
           (shown()
             ? uiText(props.machineId ? "apOpensHost" : "apOpensHere", {
                 path: shown()!.display,
+                // The host's own name: "this host" would read as the computer in hand.
+                name:
+                  sshHosts().find(
+                    (entry) => entry.machineId === props.machineId,
+                  )?.name ?? "",
               })
             : "")}
       </Label>

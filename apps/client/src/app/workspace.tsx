@@ -34,7 +34,7 @@ import { ConversationEmpty } from "../pages/chat/conversation-empty";
 import { Pending } from "../pages/chat/pending";
 import { ReconnectingBanner } from "../pages/connection/reconnecting-banner";
 import { More } from "../pages/more";
-import { NewConversation } from "../pages/new-conversation";
+import { NewGroup } from "../pages/new-group";
 import { Onboard } from "../pages/onboarding";
 import { PhoneHostSetup } from "../pages/onboarding/phone-host-setup";
 import { Plugins } from "../pages/plugins/plugins";
@@ -179,6 +179,8 @@ export function Workspace(props: {
     mobileOpen.set(shown);
   }
   const newGroup = signal(false);
+  /** The project a group is made in from its page; nothing from the sidebar. */
+  const newGroupProject = signal<string | undefined>(undefined);
   /** The template gallery, open on a template id ("" for none in particular). */
   const templateGallery = signal<string | undefined>(undefined);
   // A template link (`eta://template?id=…`, `?template=…`) opens the gallery on it.
@@ -620,6 +622,11 @@ export function Workspace(props: {
             <Projects
               layout={props.layout}
               taskId={task()}
+              onOpenConversation={open}
+              onNewGroup={(projectId) => {
+                newGroupProject.set(projectId);
+                newGroup.set(true);
+              }}
               onOpenTask={openTask}
               onRelatedTask={openRelatedTask}
               onCloseTask={closeTask}
@@ -743,10 +750,14 @@ export function Workspace(props: {
         }}
       </If>
       <If when={newGroup()}>
-        <NewConversation
+        <NewGroup
           layout={props.layout}
+          projectId={newGroupProject()}
           onOpen={open}
-          onClose={() => newGroup.set(false)}
+          onClose={() => {
+            newGroup.set(false);
+            newGroupProject.set(undefined);
+          }}
         />
       </If>
       <If when={templateGallery() !== undefined}>

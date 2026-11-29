@@ -42,7 +42,7 @@ import {
 import { useHostConnect } from "../../hosts/host-list";
 import { HostSelector } from "../../hosts/host-selector";
 import { SshDetailsDialog } from "../../settings/ssh/ssh-details-dialog";
-import { placeFailure } from "../../new-conversation/place-errors";
+import { placeFailure } from "../../new-group/place-errors";
 import { projectFailure, type ProjectFailure } from "../project-failure";
 import { toastAddedMany, useAddProject } from "./added";
 import { CloneStep } from "./clone-step";
@@ -861,7 +861,16 @@ function NestedStep(props: {
                       size={control.md}
                       onChange={(on) => tick(one().path, on)}
                     />
-                    <Icon name="gitBranch" size={space[16]} tone="muted" />
+                    <View
+                      style={{
+                        width: space[20],
+                        height: space[20],
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      <Icon name="gitBranch" size={space[16]} tone="muted" />
+                    </View>
                     <Label variant="small" lines={1} style={grow}>
                       {one().name}
                     </Label>

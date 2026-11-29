@@ -60,8 +60,8 @@ export const addProjectMessages = {
   apBrowserFile: ["Files can't be opened as a project", "文件不能作为项目打开"],
   apOpensHere: ["Opens as a project · {{path}}", "将作为项目打开 · {{path}}"],
   apOpensHost: [
-    "Opens as a project on this host · {{path}}",
-    "将在这台主机上作为项目打开 · {{path}}",
+    "Opens as a project on {{name}} · {{path}}",
+    "将在 {{name}} 上作为项目打开 · {{path}}",
   ],
   apNotDirectory: ["{{path}} isn't a directory", "{{path}} 不是目录"],
   apNotFound: ["{{path}} doesn't exist", "{{path}} 不存在"],

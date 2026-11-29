@@ -1,5 +1,7 @@
 import type {
+  AgentView,
   CloneView,
+  ConversationSummary,
   MachineView,
   NestedScan,
   PlaceCapabilities,
@@ -234,7 +236,9 @@ const projectAt = (path: string, machineId?: string): ProjectView =>
  * (`projects.add` refused), "create-fail" (`projects.createFresh` refused), "scan-unsupported"
  * (the host cannot look through an SSH host's folders yet), "drops" (`lab`
  * is away while its connection is down; the fixture's buttons take that connection down and
- * bring it back).
+ * bring it back), "group-fail" (`conversations.create` refused). It has an agent on each
+ * machine (`Ada` on this computer, `LabClaude` on `lab`, `NasCodex` on `nas`) and keeps the
+ * groups made.
  */
 export function placesFakeHost(variant: string) {
   const { host, calls, extra } = sshFakeHost(variant);
@@ -276,8 +280,58 @@ export function placesFakeHost(variant: string) {
     "places.clone",
     "places.cancelClone",
     "places.remember",
+    "conversations.create",
   ];
-  extra.targets.machines = section([local]);
+  const sshMachine = (id: string, name: string): MachineView => ({
+    ...local,
+    id,
+    kind: "ssh",
+    name,
+    home: homeOf(id),
+  });
+  extra.targets.machines = section([
+    local,
+    sshMachine("m-lab", "lab"),
+    sshMachine("m-nas", "nas"),
+    sshMachine("m-box", "box"),
+  ]);
+  // An agent on each machine a project can be on: this computer, and two SSH hosts.
+  const agent = (
+    id: string,
+    name: string,
+    runtime: AgentView["runtime"],
+    machineId: string | null,
+  ): AgentView => ({
+    id,
+    name,
+    instructions: "",
+    persona: "",
+    runtime,
+    model: null,
+    thinkingLevel: null,
+    machineId,
+    plugins: [],
+    skippedPlugins: [],
+    systemRole: null,
+    avatarSeed: null,
+    avatarSeeds: [],
+    home: "",
+    homeProjectId: "",
+    status: "idle",
+    createdAt: now,
+    updatedAt: now,
+  });
+  const agents = [
+    agent("a-ada", "Ada", "claude", "m-studio"),
+    agent("a-lab", "LabClaude", "claude", "m-lab"),
+    agent("a-nas", "NasCodex", "codex", "m-nas"),
+  ];
+  const conversations = signal<ConversationSummary[]>([]);
+  extra.targets.agents = section(agents);
+  const publishTalks = () => {
+    extra.targets.conversations = section(conversations());
+    publish();
+  };
   const publish = () => {
     extra.targets.projects = section(projects);
     extra.targets.places = section({ recent: [], clones: clones() });
@@ -291,6 +345,7 @@ export function placesFakeHost(variant: string) {
     }));
   };
   publish();
+  publishTalks();
   const log = (target: string, action: string, args: unknown) =>
     calls.update((lines) => [
       ...lines,
@@ -453,6 +508,33 @@ export function placesFakeHost(variant: string) {
         repositories: [],
         truncated: false,
       }) as T;
+    }
+    if (target === "conversations" && action === "create") {
+      log(target, action, args);
+      if (variant.includes("group-fail"))
+        throw new WireError("server", "other", {
+          code: "other",
+          params: { detail: "that machine runs no agent yet" },
+        });
+      const made: ConversationSummary = {
+        id: `c-${conversations().length + 1}`,
+        projectId: input.projectId,
+        kind: "group",
+        name: input.name || "A group",
+        archived: false,
+        stewardId: input.stewardId ?? null,
+        participants: [],
+        lastSeq: 0,
+        readSeq: 0,
+        unread: 0,
+        preview: "",
+        lastMessageAt: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      conversations.set([...conversations(), made]);
+      publishTalks();
+      return { conversation: made } as T;
     }
     if (target === "projects" && action === "add") {
       log(target, action, args);
