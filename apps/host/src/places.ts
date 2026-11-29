@@ -5,13 +5,17 @@
  *
  * This host has one machine of its own, so every op is answered by it: what a daemon would answer
  * over a link in eta is the same code, in this process. A machine that is an SSH host
- * (`ssh/hosts.ts`) is answered over `ssh`: its home can be walked and a path resolved there,
- * and nothing else is done on it from here (`unsupported`).
+ * (`ssh/hosts.ts`) is answered over `ssh` by the same code there, in Setsuna's remote program
+ * (`ssh/remote.ts`), once the host is connected: its folders are walked, a path resolved, a folder
+ * made, a repository searched for and cloned. A host that is not connected, or a machine that
+ * cannot run the program, is walked with `sh -c` alone (`ssh/hosts.ts`), and does nothing else
+ * from here (`unsupported`). The recent directories are this machine's alone.
  */
 import type {
   CloneProgress,
   CloneView,
   MachinePlaceOp,
+  MachinePlaceReply,
   PlaceListing,
   PlaceRef,
   PlaceSearchResult,
@@ -19,11 +23,11 @@ import type {
   RecentPlace,
 } from "@eta/client-contracts";
 import { isCloneable } from "@eta/client-contracts";
-import type { PathRules } from "@eta/places";
-import { Places as MachinePlaces } from "@eta/places";
+import { PathRules, Places as MachinePlaces } from "@eta/places";
 import type { Wire } from "./pipe/wire-service";
 import type { ProjectRecord, Projects } from "./projects";
 import type { SshHosts } from "./ssh/hosts";
+import { posix } from "node:path";
 import type { Store } from "./store";
 import { newId } from "./store";
 import { type Args, op, publish, Refusal } from "./wire";
@@ -181,7 +185,18 @@ export class Places {
         { unordered: true },
       ),
       op(this.#wire, "places", "search", async (args) => {
-        this.#localOnly(args);
+        const remote = this.#remote(args);
+        if (remote !== undefined)
+          return this.#found(
+            (await this.#ssh!.place(remote, {
+              op: "search",
+              query: args.string("query"),
+              ...(args.optionalInteger("limit") === undefined
+                ? {}
+                : { limit: args.optionalInteger("limit") }),
+            })) as PlaceSearchResult,
+            remote,
+          );
         return this.#found(
           await machine.search(
             args.string("query"),
@@ -190,12 +205,22 @@ export class Places {
         );
       }),
       op(this.#wire, "places", "mkdir", async (args) => {
-        this.#localOnly(args);
-        return machine.mkdir(args.string("parent"), args.string("name"));
+        const remote = this.#remote(args);
+        return remote === undefined
+          ? machine.mkdir(args.string("parent"), args.string("name"))
+          : this.#ssh!.place(remote, {
+              op: "mkdir",
+              parent: args.string("parent"),
+              name: args.string("name"),
+            });
       }),
       op(this.#wire, "places", "repos", async (args) => {
-        this.#localOnly(args);
-        return machine.repos(args.string("query"));
+        const remote = this.#remote(args);
+        // An empty query is the account's own repositories, as the contracts say.
+        const query = args.optionalString("query") ?? "";
+        return remote === undefined
+          ? machine.repos(query)
+          : this.#ssh!.place(remote, { op: "repos", query });
       }),
       op(this.#wire, "places", "clone", async (args) => {
         const url = args.string("url");
@@ -227,7 +252,43 @@ export class Places {
             },
           );
         const protocol = asked;
-        this.#localOnly(args);
+        const remote = this.#remote(args);
+        // On an SSH host the machine reads the parent and clones there (`ssh/hosts.ts`): a path
+        // is joined by POSIX rules, as every SSH host's are.
+        if (remote !== undefined) {
+          // Asked of the machine's program: refused before anything is asked of ssh when there is none.
+          this.#ssh!.requireProgram(remote);
+          const parent = await this.#ssh!.resolve(
+            remote,
+            args.string("parent"),
+          );
+          if (!parent.directory)
+            throw new Refusal(
+              parent.exists ? "not_directory" : "not_found",
+              "there is no folder at that path on the host",
+              { path: parent.path },
+            );
+          const target = posix.join(parent.path, askedName ?? repoName(url));
+          if ((await this.#ssh!.resolve(remote, target)).exists)
+            throw new Refusal(
+              "exists",
+              "there is already something at that path",
+              { path: target },
+            );
+          return {
+            clone: this.#startClone(
+              url,
+              protocol,
+              target,
+              remote,
+              new PathRules(
+                "posix",
+                (await this.#ssh!.facts(this.#ssh!.requireMachine(remote)))
+                  .home,
+              ),
+            ),
+          };
+        }
         const parent = await this.directory(args.string("parent"));
         const target = machine.rules.join(parent, askedName ?? repoName(url));
         // Said here, as the call's own failure, and not as a clone that ended at once.
@@ -275,15 +336,6 @@ export class Places {
       });
     // Says `unknown_machine` itself when no SSH host is that machine.
     return this.#ssh.requireMachine(machineId).machineId;
-  }
-
-  /** What is done on this machine alone: refused with `unsupported` for an SSH host. */
-  #localOnly(args: Args): void {
-    if (this.#remote(args) === undefined) return;
-    throw new Refusal(
-      "unsupported",
-      "searching, cloning and making directories are done on this machine alone; an SSH host's folders can only be walked",
-    );
   }
 
   /** How a path is written for a person. */
@@ -361,25 +413,37 @@ export class Places {
     };
   }
 
-  #found(found: PlaceSearchResult): PlaceSearchResult {
+  #found(
+    found: PlaceSearchResult,
+    machineId = this.#machineId,
+  ): PlaceSearchResult {
     return {
       ...found,
       matches: found.matches.map((match) =>
-        withProject(match, this.#projectAt(this.#machineId, match.path)),
+        withProject(match, this.#projectAt(machineId, match.path)),
       ),
     };
   }
 
+  /**
+   * A clone under way: this machine's, or an SSH host's through its remote program (`remote`,
+   * `rules` being that host's for how its path is shown).
+   */
   #startClone(
     url: string,
     protocol: "https" | "ssh" | undefined,
     target: string,
+    remote?: string,
+    rules?: PathRules,
   ): CloneView {
     const view: CloneView = {
       id: newId(),
-      machineId: this.#machineId,
+      machineId: remote ?? this.#machineId,
       repo: url,
-      target: this.#machine.ref(target),
+      target:
+        remote === undefined
+          ? this.#machine.ref(target)
+          : { path: target, display: rules!.display(target) },
       status: "running",
       progress: null,
       failure: null,
@@ -396,14 +460,23 @@ export class Places {
       target,
       ...(protocol === undefined ? {} : { protocol }),
     };
-    void this.#machine
-      .serve(op, {
-        signal: stopping.signal,
-        emit: (event) => {
-          view.progress = event as CloneProgress;
-          this.#wire.push("places");
-        },
-      })
+    const asked: Promise<MachinePlaceReply> =
+      remote === undefined
+        ? this.#machine.serve(op, {
+            signal: stopping.signal,
+            emit: (event) => {
+              view.progress = event as CloneProgress;
+              this.#wire.push("places");
+            },
+          })
+        : this.#ssh!.serve(remote, op, {
+            signal: stopping.signal,
+            emit: (event) => {
+              view.progress = event as CloneProgress;
+              this.#wire.push("places");
+            },
+          });
+    void asked
       .then((answer) => {
         view.status = answer.ok ? "done" : "cancelled";
         if (!answer.ok) view.failure = answer.failure;

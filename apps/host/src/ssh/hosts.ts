@@ -7,7 +7,10 @@
  * browsed with one `sh -c` over the directory (`ssh-remote-directory-browse.ts`), and forgotten
  * without a file being touched, its projects remembered and claimed back when the same host is
  * added again (`ssh-target-readoption.ts`). What orca puts on the computer it connects to, a
- * server of its own, is not here yet: a host is reached with `ssh` alone.
+ * server of its own, is here as Setsuna's own (`apps/remote`): once the connection is kept, the
+ * program is put on the machine and joined (`ssh/deploy.ts`), and what a machine does with its
+ * places and its repositories is asked of it there (`ssh/remote.ts`), by the same code as this
+ * machine answers with. A machine that cannot run it is still walked with `sh -c` alone, as before.
  *
  * A host is a machine too (`machine`, kind `ssh`): a project is a machine and a path. A command
  * is one `ssh` child process (`run.ts`), the script passed through `sh -c` with every path
@@ -24,8 +27,12 @@
  * (`test`, `#askFacts`): another client may have changed or forgotten it meanwhile.
  */
 import type {
+  MachinePlaceOp,
+  MachinePlaceReply,
+  NestedScan,
   PlaceCapabilities,
   PlaceEntry,
+  PlaceFailure,
   PlaceListing,
   PlaceResolved,
   SshConfigHostResolved,
@@ -52,6 +59,14 @@ import type { Row, Store } from "../store";
 import { newId } from "../store";
 import { Args, op, publish, Refusal } from "../wire";
 import { Askpass, type Channel, type Word } from "./askpass";
+import { bundleOf, Deployer, type Machine, type RemoteBundle } from "./deploy";
+import type { NodeOptions } from "./node-runtime";
+import {
+  RemoteProgram,
+  RemoteRefusal,
+  type RemoteOptions,
+  type RemoteSession,
+} from "./remote";
 import {
   configWorld,
   loadSshConfig,
@@ -109,12 +124,29 @@ export interface RemoteFacts {
   git: boolean;
 }
 
+/** How the remote program is put on machines and joined; a test gives a scripted Node and shorter times. */
+export type RemoteHostOptions = {
+  /** More for the daemon's start: a test's scripted runtime, a shorter idle time. */
+  readonly daemonArgs?: readonly string[];
+  /** What is built: a test says where from. */
+  readonly bundle?: () => Promise<RemoteBundle>;
+  /** The Node brought to a machine that has none: where it is kept, how it is fetched; a test scripts both. */
+  readonly node?: NodeOptions;
+  /** How long the daemon has to come up, and how often it is asked. */
+  readonly startMs?: number;
+  readonly pollMs?: number;
+  /** How the client of the program waits (`ssh/remote.ts`). */
+  readonly remote?: Omit<RemoteOptions, "sha256">;
+};
+
 export type SshHostsOptions = SshOptions & {
   /** Where `~/.ssh/config` is read: the user's `~/.ssh` unless a test says another. */
   configDir?: string | undefined;
   now?: (() => number) | undefined;
   /** How long things wait, as a test shortens them; `connection.ts`'s are the defaults. */
   timings?: Partial<Timings> | undefined;
+  /** The remote program on the machines (`ssh/deploy.ts`); left out, it is built from this checkout and brought as pinned. */
+  remote?: RemoteHostOptions | undefined;
 };
 
 /** The most a name may be long. */
@@ -178,6 +210,10 @@ export class SshHosts {
   readonly #links: Links;
   /** What each host said of itself, by record, for as long as the record is as it was. */
   readonly #facts = new Map<string, Promise<RemoteFacts>>();
+  /** What each machine has, as the last probe over a connection found it: for the deploying that follows. */
+  readonly #machines = new Map<string, Machine>();
+  /** What puts the remote program on a machine and joins it (`ssh/deploy.ts`). */
+  readonly #deployer: Deployer;
   /** The last time a host that could not be reached, by record, for `FAILED_MS`: for the calls that pass by it. */
   readonly #failed = new Map<
     string,
@@ -225,6 +261,21 @@ export class SshHosts {
       options,
       world: () => this.#world(),
     });
+    const remote = options.remote ?? {};
+    this.#deployer = new Deployer({
+      bundle:
+        remote.bundle ??
+        bundleOf(
+          join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", ".."),
+        ),
+      node: remote.node ?? { dir: join(options.dataDir, "node") },
+      ...(remote.daemonArgs === undefined
+        ? {}
+        : { daemonArgs: remote.daemonArgs }),
+      ...(remote.startMs === undefined ? {} : { startMs: remote.startMs }),
+      ...(remote.pollMs === undefined ? {} : { pollMs: remote.pollMs }),
+      ...(remote.remote === undefined ? {} : { remote: remote.remote }),
+    });
     this.#links = new Links({
       store,
       program: () => this.#program(),
@@ -243,8 +294,20 @@ export class SshHosts {
           if (this.#facts.get(record.id) === asked)
             this.#facts.delete(record.id);
         });
-        await asked;
+        const facts = await asked;
+        const machine = this.#machines.get(record.id);
+        if (machine === undefined) throw new SshRefused(UNREADABLE, false);
+        void facts;
+        return machine;
       },
+      deploy: (record, link, machine) => {
+        this.#note(
+          record,
+          `the machine: ${machine.os || "an unknown system"} on ${machine.arch || "an unknown processor"}, ${machine.libc}${machine.node === null ? ", no Node on the PATH of a command" : `, Node ${machine.node.version} at ${machine.node.path}`}`,
+        );
+        return this.#deployer.bringUp(record.id, link, machine);
+      },
+      stopping: (record, program) => this.#stopping(record, program),
       moved: () => this.#wire.pushNow("sshHosts"),
       note: (record, line) => this.#note(record, line),
       warn: options.warn,
@@ -307,23 +370,190 @@ export class SshHosts {
     return record;
   }
 
+  /** The client of the remote program joined over a machine's connection (`ssh/remote.ts`); null when none is: not connected, or a machine that cannot run it. */
+  program(machineId: string): RemoteProgram | null {
+    const record = this.byMachine(machineId);
+    return record === undefined ? null : this.#joined(record);
+  }
+
+  #joined(record: SshHostRecord): RemoteProgram | null {
+    const link = this.#links.get(record);
+    return link.status === "connected" ? link.program : null;
+  }
+
   /**
-   * The refusal for what only a connected host can do (`projects.scanNested` on its folders):
-   * the machine has to be an SSH host's (`unknown_machine`), and the host has to be connected
-   * (`not_connected`, as the contracts say of it). The scan of a host's folders over the kept
-   * connection is the third step's; until it is here, a connected host says it cannot (`unsupported`).
+   * The client of the remote program on a machine; refused in a sentence when there is none to
+   * ask: the host is not connected (`not_connected`), or the machine cannot run the program and
+   * what it lacks is said (`unsupported`, with the step in the detail).
    */
-  notConnected(machineId: string): Refusal {
+  requireProgram(machineId: string): RemoteProgram {
     const record = this.requireMachine(machineId);
-    if (this.#links.get(record).status === "connected")
-      return new Refusal(
-        "unsupported",
-        "looking through the folders of that SSH host for repositories is not here yet",
+    const program = this.#joined(record);
+    if (program !== null) return program;
+    const link = this.#links.get(record);
+    if (link.status !== "connected")
+      throw new Refusal(
+        "not_connected",
+        "that SSH host is not connected, so nothing can be asked of it",
+        { machineId },
       );
-    return new Refusal(
-      "not_connected",
-      "that SSH host is not connected, so its folders cannot be looked through",
+    const failure = link.deployed?.failure ?? null;
+    throw new Refusal(
+      "unsupported",
+      failure === null
+        ? "Setsuna's remote program is not running on that SSH host"
+        : failure.text,
+      { machineId, ...(failure === null ? {} : { detail: failure.next }) },
     );
+  }
+
+  /**
+   * One of a machine's place ops (`MachinePlaceOp`), answered there by the same code as this
+   * machine answers with (`@eta/places`, in the remote program). What git says of a clone comes
+   * to `emit` as it does; a signal stops it there. The machine's answer is the reply whole, a
+   * failure being the machine's and not a thrown error, as on this machine.
+   */
+  async serve(
+    machineId: string,
+    op: MachinePlaceOp,
+    hooks: {
+      emit?: ((event: unknown) => void) | undefined;
+      signal?: AbortSignal | undefined;
+    } = {},
+  ): Promise<MachinePlaceReply> {
+    const program = this.requireProgram(machineId);
+    const callId = newId();
+    const emit = hooks.emit;
+    const off =
+      emit === undefined
+        ? () => undefined
+        : program.on("places.event", (params) => {
+            if (params.callId === callId) emit(params.event);
+          });
+    const cancel = (): void => program.notify("places.cancel", { callId });
+    hooks.signal?.addEventListener("abort", cancel);
+    try {
+      // A clone may take its minutes.
+      return await program.request<MachinePlaceReply>(
+        "places.serve",
+        { callId, op },
+        10 * 60_000,
+      );
+    } catch (error) {
+      throw this.#unreached(error);
+    } finally {
+      off();
+      hooks.signal?.removeEventListener("abort", cancel);
+    }
+  }
+
+  /** One of a machine's place ops answered, or refused as this machine's own would refuse it: for the ops that do not stream. */
+  place(machineId: string, op: MachinePlaceOp): Promise<unknown> {
+    return this.#place(this.requireProgram(machineId), op);
+  }
+
+  /** A machine's answer of its own (`ok: false` being its failure), turned into the refusal this machine's would throw. */
+  #place(program: RemoteProgram, op: MachinePlaceOp): Promise<unknown> {
+    return program
+      .request<MachinePlaceReply>("places.serve", { callId: newId(), op })
+      .then((reply) => {
+        if (reply.ok) return reply.value;
+        throw placeRefusal(reply.failure);
+      })
+      .catch((error: unknown) => {
+        throw this.#unreached(error);
+      });
+  }
+
+  /** Git run on the machine by the remote program, for the host's own rules (a new project's first commit); what came of it, as it ended. */
+  async git(
+    machineId: string,
+    args: readonly string[],
+    cwd: string,
+  ): Promise<{
+    code: number | null;
+    stdout: string;
+    stderr: string;
+    missing: boolean;
+    timedOut: boolean;
+  }> {
+    const program = this.requireProgram(machineId);
+    try {
+      return await program.request("git.run", { args, cwd });
+    } catch (error) {
+      throw this.#unreached(error);
+    }
+  }
+
+  /** The repositories inside a folder of the machine, found there by the same scan as here (`@setsuna/reposcan`). */
+  async scanNested(machineId: string, path: string): Promise<NestedScan> {
+    const program = this.requireProgram(machineId);
+    try {
+      return await program.request<NestedScan>("repos.scan", { path });
+    } catch (error) {
+      if (error instanceof RemoteRefusal && error.remoteCode !== -1)
+        throw new Refusal(
+          "other",
+          "the folders on that SSH host could not be looked through",
+          { detail: error.message.slice(0, 200) },
+        );
+      throw this.#unreached(error);
+    }
+  }
+
+  /** A task's worktree on the machine, made by the rules the host applies here (`tasks/workspace.ts`): `worktree.create`, `worktree.remove` or `worktree.list`, as the program takes them. */
+  async worktree(
+    machineId: string,
+    method: "worktree.create" | "worktree.remove" | "worktree.list",
+    params: Record<string, unknown>,
+  ): Promise<unknown> {
+    const program = this.requireProgram(machineId);
+    try {
+      return await program.request(method, params);
+    } catch (error) {
+      if (error instanceof RemoteRefusal && error.remoteCode === -32005)
+        throw new Refusal("other", error.message, {
+          detail: JSON.stringify(error.data ?? {}).slice(0, 300),
+        });
+      throw this.#unreached(error);
+    }
+  }
+
+  /**
+   * The failure of a call to a machine whose program could not be reached: the connection went
+   * under the call, or it did not answer. Anything else is thrown as it was.
+   */
+  #unreached(error: unknown): unknown {
+    if (!(error instanceof RemoteRefusal) || error.remoteCode !== -1)
+      return error;
+    return new Refusal(
+      "offline",
+      "the connection to that SSH host went before its remote program answered",
+    );
+  }
+
+  /**
+   * Before the connection is taken down on purpose: the remote program is stopped when no
+   * session is alive in it, so that nothing of Setsuna's is left running on the machine; one
+   * with a session alive keeps running, and ends by itself when that is over (the fourth step
+   * tells the sessions to stop).
+   */
+  async #stopping(
+    record: SshHostRecord,
+    program: RemoteProgram | null,
+  ): Promise<void> {
+    if (program === null) return;
+    const stopped = await program
+      .request("daemon.stop", {}, 10_000)
+      .then(() => true)
+      .catch(() => false);
+    this.#note(
+      record,
+      stopped
+        ? "the remote program stopped: no session was alive in it"
+        : "the remote program keeps running there: a session is alive in it, or it did not answer",
+    );
+    program.close();
   }
 
   view(record: SshHostRecord): SshHostView {
@@ -597,6 +827,7 @@ export class SshHosts {
     );
     this.#facts.delete(id);
     this.#failed.delete(id);
+    this.#machines.delete(id);
     this.#links.forget(id);
     this.#kept.delete(id);
     return { hostId: id, machineId: record.machineId, projects };
@@ -1032,6 +1263,8 @@ export class SshHosts {
       `printf 'home=%s\\n' "\${HOME:-$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6)}"`,
       `printf 'os=%s\\n' "$(uname -s 2>/dev/null)"`,
       "if command -v git >/dev/null 2>&1; then printf 'git=yes\\n'; else printf 'git=no\\n'; fi",
+      // What the machine has, for putting the remote program on it (`ssh/deploy.ts`): one asking.
+      ...Deployer.PROBE,
     ].join("\n");
     const answered = await run(script);
     const lines = afterFence(answered.code === 0 ? answered.stdout : "");
@@ -1044,6 +1277,7 @@ export class SshHosts {
       os: reportedOs(lines.find((line) => line.startsWith("os="))?.slice(3)),
       git: lines.includes("git=yes"),
     };
+    this.#machines.set(record.id, Deployer.machine(lines));
     // Asked of the host as it was when the call came. If the record was forgotten or changed
     // meanwhile, what came of it is not said of the machine.
     const now = this.get(record.id);
@@ -1063,9 +1297,23 @@ export class SshHosts {
     return new PathRules("posix", (await this.facts(record)).home);
   }
 
-  /** What a machine can do with its places from here: walk them, and nothing else. */
+  /**
+   * What a machine can do with its places from here: what its own `@eta/places` can when the
+   * remote program runs there (making folders, cloning, its git and gh); walking alone otherwise.
+   */
   async capabilities(machineId: string): Promise<PlaceCapabilities> {
-    const facts = await this.facts(this.requireMachine(machineId));
+    const record = this.requireMachine(machineId);
+    const program = this.#joined(record);
+    if (program !== null) {
+      const found = (await this.#place(program, {
+        op: "capabilities",
+      })) as Omit<PlaceCapabilities, "cloneParent">;
+      return {
+        ...found,
+        cloneParent: { path: found.home, display: "~" },
+      };
+    }
+    const facts = await this.facts(record);
     return {
       flavor: "posix",
       home: facts.home,
@@ -1079,6 +1327,13 @@ export class SshHosts {
   /** A typed path by the host's rules, and what is there. */
   async resolve(machineId: string, raw: string): Promise<PlaceResolved> {
     const record = this.requireMachine(machineId);
+    const program = this.#joined(record);
+    // The machine reads its own path (`places.serve`): what `~` is, and what is there.
+    if (program !== null)
+      return (await this.#place(program, {
+        op: "resolve",
+        path: raw,
+      })) as PlaceResolved;
     const rules = await this.rules(record);
     const resolved = rules.resolve(raw);
     if (!resolved.ok)
@@ -1116,6 +1371,15 @@ export class SshHosts {
     files = false,
   ): Promise<PlaceListing> {
     const record = this.requireMachine(machineId);
+    const program = this.#joined(record);
+    if (program !== null) {
+      // The machine lists its own folder as this machine's is listed (`Places.list` there).
+      return (await this.#place(program, {
+        op: "list",
+        ...(raw === undefined ? {} : { path: raw }),
+        files,
+      })) as PlaceListing;
+    }
     const rules = await this.rules(record);
     const resolved = rules.resolve(raw ?? "~");
     if (!resolved.ok)
@@ -1219,6 +1483,30 @@ export class SshHosts {
     raw: string,
   ): Promise<{ root: string; repository: boolean }> {
     const record = this.requireMachine(machineId);
+    const program = this.#joined(record);
+    if (program !== null) {
+      // The machine reads its own markers and its own git (`repos.root`, `@setsuna/reposcan` there).
+      const rules = await this.rules(record);
+      const resolved = rules.resolve(raw);
+      if (!resolved.ok)
+        throw new Refusal(
+          resolved.failure.code,
+          "that is not a path on the host",
+        );
+      try {
+        const found = await program.request<{
+          root: string | null;
+          repository: boolean;
+        }>("repos.root", { path: resolved.path });
+        return {
+          // What the machine's git said the root is, when that is a path: else the directory asked for.
+          root: reportedPath(found.root ?? undefined) ?? resolved.path,
+          repository: found.repository === true,
+        };
+      } catch (error) {
+        throw this.#unreached(error);
+      }
+    }
     const rules = await this.rules(record);
     const resolved = rules.resolve(raw);
     if (!resolved.ok)
@@ -1925,6 +2213,37 @@ function reportedPath(raw: string | undefined): string | null {
     posix.isAbsolute(raw)
     ? raw
     : null;
+}
+
+/** What a machine's own failure of a place op is called here, as a page shows it (`PlaceProblem`, in this host's words). */
+const PLACE_SAID: Record<PlaceFailure["code"], string> = {
+  offline: "The SSH host is not connected right now.",
+  timeout: "The SSH host did not answer in time.",
+  unsupported: "That cannot be done on that SSH host.",
+  not_found: "There is nothing at that path on the SSH host.",
+  denied: "The SSH host did not allow that.",
+  not_directory: "That path on the SSH host is not a folder.",
+  exists: "There is something at that path on the SSH host already.",
+  invalid: "That is not a path, or a folder's name, on the SSH host.",
+  not_absolute: "That path is relative to nothing on the SSH host.",
+  auth: "The SSH host could not sign in to the repository.",
+  network: "The SSH host could not reach the repository.",
+  repo_not_found: "The repository was not found from the SSH host.",
+  cancelled: "It was stopped.",
+  no_git: "Git is not installed on the SSH host.",
+  gh_signed_out: "The gh on the SSH host is not signed in.",
+  other: "The SSH host could not do that.",
+};
+
+/** A machine's failure as this machine's own would be thrown: the code, and what the machine said in the detail. */
+function placeRefusal(failure: PlaceFailure): Refusal {
+  return new Refusal(
+    failure.code,
+    PLACE_SAID[failure.code] ?? PLACE_SAID.other!,
+    failure.detail === undefined
+      ? undefined
+      : { detail: failure.detail.slice(0, 300) },
+  );
 }
 
 /** The system a host said it has (`uname -s`), lower-cased; "" when it is not a name. */

@@ -16,13 +16,15 @@
  * its own.
  *
  * How it stands (`SshConnectionStatus`): `disconnected`, nothing kept; `connecting`, the first
- * try under way; `connected`, up (the master is up and the host answered of itself over it);
+ * try under way; `deploying`, the master is up and Setsuna's remote program is being put on the
+ * machine and joined (`ssh/deploy.ts`, stage by stage); `connected`, up (the master is up, the
+ * host answered of itself over it, and the program is joined when the machine can run one);
  * `reconnecting`, it went and a try is under way or waiting; `reconnection-failed`, nine tries
  * in a row failed and nothing is tried until the user asks; `auth-failed`, the sign-in was
  * refused (or its word declined), and nothing is tried until the user asks; `error`, any other
  * end that trying again would not mend (the host's key changed, the host is not one ssh can
- * run on). `deploying` and the stages before `connecting` are the third step's, to be put in
- * `#attempt` before the master is made.
+ * run on). The program's end is the connection's: when its client is over, the connection is
+ * made again, and the program is joined once more, with the sessions attached where they were.
  *
  * A command for a host goes over the master when it is up, and waits while one is being made;
  * when nothing is kept the command is one `ssh` of its own, as in the second phase (`hosts.ts`,
@@ -49,8 +51,10 @@ import {
   SshRefused,
   TOO_SLOW,
 } from "./failure";
+import type { Deployed, Machine } from "./deploy";
 import type { SshHostRecord } from "./hosts";
 import { KnownHosts } from "./knownhosts";
+import type { RemoteProgram } from "./remote";
 import {
   CHECK_MS,
   checkArgs,
@@ -65,6 +69,8 @@ import {
   type SshRunError,
   slaveArgs,
   spawnSsh,
+  spawnSshStream,
+  type SshStream,
 } from "./run";
 
 /**
@@ -125,15 +131,27 @@ export interface LinkDeps {
   now(): number;
   timings: Timings;
   /**
-   * What the host says of itself, over the connection: a connection is `connected` when this
-   * answers, and the try failed when it throws.
+   * What the host says of itself, over the connection, and what the machine has: a connection is
+   * on its way when this answers, and the try failed when it throws.
    */
   probe(
     record: SshHostRecord,
     run: (script: string) => Promise<SshRun>,
-  ): Promise<void>;
-  /** Before the connection is taken down on purpose, what runs on the host is stopped: none yet (the fourth step's). */
-  stopping?: ((record: SshHostRecord) => Promise<void>) | undefined;
+  ): Promise<Machine>;
+  /**
+   * Put Setsuna's remote program on the machine and join it, stage by stage over this connection
+   * (`ssh/deploy.ts`); what the machine lacks is said, never thrown, and the connection stands
+   * without a program then.
+   */
+  deploy(
+    record: SshHostRecord,
+    link: Link,
+    machine: Machine,
+  ): Promise<Deployed>;
+  /** Before the connection is taken down on purpose, what runs on the host is stopped while there is a connection to tell it to (`ssh/hosts.ts`). */
+  stopping?:
+    | ((record: SshHostRecord, program: RemoteProgram | null) => Promise<void>)
+    | undefined;
   /** The host's view moved. */
   moved(record: SshHostRecord): void;
   /** A line for the Details of the host. */
@@ -233,6 +251,10 @@ export class Link {
   attempts = 0;
   at: number;
   remote: SshRemoteInfo | null = null;
+  /** The client of the remote program, while one is joined over this connection. */
+  program: RemoteProgram | null = null;
+  /** What the last deploying came to: why no program runs, when none does, and whether a newer build waits. */
+  deployed: Deployed | null = null;
   /** The user asked for it up: it is kept up, and made again when it goes. */
   #want = false;
   /** Which bringing-up is under way: one stopped is left alone by all it started. */
@@ -241,7 +263,7 @@ export class Link {
   #delay = 0;
   #master: { child: SshChild; socket: string; channel: Channel } | null = null;
   /** The commands over the master, and whether each was stopped for the connection going. */
-  readonly #slaves = new Map<SshChild, boolean>();
+  readonly #slaves = new Map<SshChild | SshStream, boolean>();
   #timer: ReturnType<typeof setTimeout> | null = null;
   #stable: ReturnType<typeof setTimeout> | null = null;
   /** Told when how the connection stands moves, for a command that waits for it. */
@@ -334,9 +356,10 @@ export class Link {
     const generation = this.#generation + 1;
     this.#generation = generation;
     this.#clear();
-    // What runs on the host is stopped first, while the connection is there to tell it to (the
-    // fourth step's); then the connection goes.
-    await (this.deps.stopping?.(this.#record) ?? Promise.resolve());
+    // What runs on the host is stopped first, while the connection is there to tell it to
+    // (`ssh/hosts.ts`: the daemon, when no session is alive in it); then the connection goes.
+    await (this.deps.stopping?.(this.#record, this.program) ??
+      Promise.resolve());
     // The host was forgotten, or asked to connect again, while that ran: this one is nothing now.
     if (generation !== this.#generation) return;
     this.#takeDown();
@@ -367,12 +390,23 @@ export class Link {
     return await ways.once();
   }
 
-  /** A script over the master. One still running when the connection goes is stopped, and refused as the connection went. */
-  async command(script: string): Promise<SshRun> {
+  /** The arguments of a command over the master, as `slaveArgs` writes them. */
+  async #slave(script: string): Promise<string[]> {
     const { deps } = this;
     const master = this.#master;
     if (master === null) throw new SshRefused(this.failure ?? INTERNAL, false);
     const keys = await deps.known.keys(this.#route, this.#byAlias);
+    return slaveArgs(
+      this.#route,
+      { ...deps.options, keys, explicit: !this.#byAlias },
+      master.socket,
+      script,
+    );
+  }
+
+  /** A script over the master. One still running when the connection goes is stopped, and refused as the connection went. */
+  async command(script: string): Promise<SshRun> {
+    const { deps } = this;
     const generation = this.#generation;
     let child: SshChild | undefined;
     /** Whether this one was stopped for the connection going. */
@@ -381,12 +415,7 @@ export class Link {
     try {
       const run = await runSsh(
         deps.program(),
-        slaveArgs(
-          this.#route,
-          { ...deps.options, keys, explicit: !this.#byAlias },
-          master.socket,
-          script,
-        ),
+        await this.#slave(script),
         deps.options.runMs ?? RUN_MS,
         undefined,
         (spawned) => {
@@ -403,6 +432,40 @@ export class Link {
     } finally {
       if (child !== undefined) this.#slaves.delete(child);
     }
+  }
+
+  /**
+   * A script over the master with its stdio as pipes, for what streams both ways or is given its
+   * input (the remote program's relay and files, `ssh/deploy.ts`); it runs until it ends or the
+   * connection goes, which stops it.
+   */
+  async stream(script: string): Promise<SshStream> {
+    const stream = spawnSshStream(
+      this.deps.program(),
+      await this.#slave(script),
+    );
+    this.#slaves.set(stream, false);
+    void stream.done.then(
+      () => this.#slaves.delete(stream),
+      () => this.#slaves.delete(stream),
+    );
+    return stream;
+  }
+
+  /** What is being done to bring the connection up (`deploying`), told as the stage moves. */
+  deploying(stage: SshConnectionStage): void {
+    this.stage = stage;
+    if (this.status === "connected" || this.status === "deploying") {
+      this.#set("deploying");
+      return;
+    }
+    this.#save();
+    this.deps.moved(this.#record);
+  }
+
+  /** A line for the Details of the host. */
+  note(line: string): void {
+    this.#note(line);
   }
 
   /** The host was forgotten or changed in how it is reached: its connection is nothing now, and a command that waited is let on its own. */
@@ -501,16 +564,43 @@ export class Link {
       );
       await this.#ready(master, clock, socket, () => declined, generation);
       if (generation !== this.#generation) return;
-      await deps.probe(record, (script) => this.command(script));
+      // The machine is asked what it has, and the program is put on it and joined, as the stages say.
+      this.stage = "probing";
+      this.#set("deploying");
+      const machine = await deps.probe(record, (script) =>
+        this.command(script),
+      );
       if (generation !== this.#generation) return;
+      const deployed = await deps.deploy(record, this, machine);
+      if (generation !== this.#generation) {
+        deployed.program?.close();
+        return;
+      }
       this.#master.channel.close();
       this.stage = null;
       this.failure = null;
+      this.remote = deployed.program?.remote ?? null;
+      this.program = deployed.program;
+      this.deployed = deployed;
       this.#note(
         `connected in ${((Date.now() - started) / 1000).toFixed(1)} s`,
       );
       this.#set("connected");
       master.done.then((run) => this.#dropped(generation, run));
+      // The program's client ending is the connection going: the daemon died, or its ssh did.
+      deployed.program?.ended.then((end) => {
+        if (
+          generation !== this.#generation ||
+          this.program !== deployed.program
+        )
+          return;
+        this.#note(`the remote program's connection ended: ${end.why}`);
+        this.#dropped(generation, {
+          code: end.code ?? -1,
+          stdout: "",
+          stderr: end.stderr,
+        });
+      });
       // Held this long, the next drop counts from the start of the ladder.
       this.#stable = setTimeout(() => {
         if (this.status !== "connected") return;
@@ -707,10 +797,11 @@ export class Link {
     return `${route.username === "" ? "" : `${route.username}@`}${route.host}:${route.port}`;
   }
 
-  /** The master and what runs over it, stopped; the socket gone with it. */
+  /** The master and what runs over it, stopped; the socket gone with it. The program's client is one of them, and is nothing now. */
   #takeDown(): void {
     const master = this.#master;
     this.#master = null;
+    this.program = null;
     for (const child of this.#slaves.keys()) {
       this.#slaves.set(child, true);
       child.kill();

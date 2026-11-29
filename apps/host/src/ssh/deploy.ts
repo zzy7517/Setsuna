@@ -1,0 +1,783 @@
+/*
+ * Putting Setsuna's remote program on an SSH host, and joining it (`apps/remote`; the host's end
+ * of the protocol is `ssh/remote.ts`). This is what a connection does once the master is up
+ * (`ssh/connection.ts`), stage by stage, each shown on the host's `connection`:
+ *
+ * - `probing`: one script over the connection asks what the machine has (`Machine`): its system,
+ *   its C library, a Node to run the program (on the PATH of a command, else on the PATH of its
+ *   login shell, else the one the host brings, `ssh/node-runtime.ts`), the room for it, and
+ *   whether a daemon is already there.
+ * - `uploading`: the program's two files, named by their content hash under `~/.setsuna-remote/
+ *   versions`, sent through the connection's stdin and checked by the machine's own `sha256sum`;
+ *   and Node, when it is brought, unpacked under `~/.setsuna-remote/runtimes`.
+ * - `updating`: a daemon of another build is there. With no session alive it is stopped and
+ *   replaced; with one alive it is left to finish its work and the host joins it as it is, and
+ *   the new build is put beside it for the next time (said in the Details of the host).
+ * - `starting`: the daemon started detached from the connection, with a clean environment (no
+ *   variable of the SSH session), waiting to be asked of itself.
+ * - `connecting`: the relay over the connection (`ssh/remote.ts`), its hello checked against the
+ *   build expected.
+ *
+ * Everything is under the user's own home on the machine, as orca keeps its own; nothing is put
+ * elsewhere and nothing is run as another user. What a stage cannot do is one sentence with a
+ * step (`Deployed.failure`), and the connection is still made: a machine that cannot run agents
+ * can have its folders walked, as in the second phase.
+ *
+ * A file is sent once: its name on the machine is what it is checked to be (the build's hash, the
+ * archive's), and what is there under that name is not sent again.
+ */
+import { execFile } from "node:child_process";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+import type { SshConnectionStage, SshFailure } from "@eta/client-contracts";
+import { Refusal } from "../wire";
+import {
+  RemoteProgram,
+  type RemoteOptions,
+  type RemoteSession,
+} from "./remote";
+import {
+  glibcOk,
+  MIN_GLIBC,
+  MIN_NODE,
+  NodeFailure,
+  nodeOk,
+  obtainNode,
+  targetOf,
+  type NodeArchive,
+  type NodeKind,
+  type NodeOptions,
+  type NodeTarget,
+} from "./node-runtime";
+import { shellQuote, type SshRun, type SshStream } from "./run";
+
+/** What a kept connection lets the deploy do (`ssh/connection.ts`, `Link`). */
+export interface LinkAccess {
+  /** A script through `sh -c` over the connection, as it ended. */
+  command(script: string): Promise<SshRun>;
+  /** A script over the connection with its stdio as pipes: given its input, or streaming. */
+  stream(script: string): Promise<SshStream>;
+  deploying(stage: SshConnectionStage): void;
+  note(line: string): void;
+}
+
+/** The built remote program, as the host sends it. */
+export interface RemoteBundle {
+  readonly program: string;
+  readonly relay: string;
+  /** The program's content hash: the build's name. */
+  readonly sha256: string;
+  /** The relay's own: it is another file, checked by its own hash. */
+  readonly relaySha256: string;
+}
+
+/** The machine as the probe found it. */
+export interface Machine {
+  /** `uname -s`, lower-cased: `linux`, `darwin`, ... */
+  os: string;
+  /** `uname -m`: `x86_64`, `aarch64`, `arm64`, ... */
+  arch: string;
+  libc: "glibc" | "musl" | "unknown";
+  /** The C library's version when it said one (`2.34`). */
+  glibc: string | null;
+  /** Node on the PATH of a command: where, and which version. */
+  node: { path: string; version: string } | null;
+  readonly have: ReadonlySet<string>;
+  /** Room in the home directory, in bytes; null when it did not say. */
+  room: number | null;
+  /** A daemon there already, by its pid file: living, and the build it is. */
+  daemon: { pid: number; sha256: string } | null;
+  socket: boolean;
+  /** What is under `versions/`, by name: the builds the machine has. */
+  readonly versions: string[];
+  /** What is under `runtimes/`, by name: the Node archives and unpackings. */
+  readonly runtimes: string[];
+}
+
+/** What the deploy came to. */
+export interface Deployed {
+  /** The client of the daemon, when one runs; null when the machine cannot run it. */
+  program: RemoteProgram | null;
+  /** Why none runs, when none does: a sentence and a step for the page. */
+  failure: SshFailure | null;
+  /** A newer build is on the machine, kept from replacing a daemon with work under way. */
+  update: boolean;
+}
+
+/** A stage that could not be done: the page's sentence and step. */
+export class DeployFailure extends Refusal {
+  readonly failure: SshFailure;
+  constructor(text: string, next: string) {
+    super("remote_deploy_failed", text, { detail: text });
+    this.failure = { kind: "other", text, next };
+  }
+}
+
+export interface DeployOptions {
+  /** The built program, built when it is not or when its sources are newer. */
+  readonly bundle: () => Promise<RemoteBundle>;
+  readonly node: NodeOptions;
+  /** More for the daemon's start, as a test gives it a scripted runtime and a short idle time. */
+  readonly daemonArgs?: readonly string[] | undefined;
+  /** How long the daemon has to come up, and how often it is asked. */
+  readonly startMs?: number;
+  readonly pollMs?: number;
+  /** How long the relay's sentinel and hello have, and the rest of `RemoteOptions`. */
+  readonly remote?: Omit<RemoteOptions, "sha256"> | undefined;
+}
+
+/** Which Node runs the program. */
+type Node =
+  /**
+   * On the machine: its own, on the PATH of a command or of its login shell, or one brought
+   * earlier and unpacked. `word` is it as a word of a script there.
+   */
+  | {
+      readonly kind: "machine";
+      readonly word: string;
+      readonly version: string;
+    }
+  /** The one the host brings: the archive on this computer, sent and unpacked before it runs. */
+  | {
+      readonly kind: "brought";
+      readonly target: NodeTarget;
+      readonly archive: NodeArchive;
+      readonly archiveKind: NodeKind;
+      readonly local: string;
+    };
+
+const DEFAULT_START_MS = 45_000;
+const DEFAULT_POLL_MS = 250;
+/** What the machine needs room for, when Node is brought: the archive, what it unpacks to, the program. */
+const ROOM_NEEDED = 300 * 1024 * 1024;
+/** How long a daemon asked to stop has to go before the new one is started anyway. */
+const STOP_MS = 10_000;
+
+/** A path under the program's root on the machine, as a word of a script there: `$HOME` is read there. */
+const at = (...parts: string[]): string =>
+  `"$HOME/.setsuna-remote/${parts.join("/")}"`;
+
+/** The lines after the fence: what the script said, a login banner left out. */
+export function afterFence(stdout: string, fence: string): string[] {
+  const lines = stdout.split("\n");
+  const at = lines.indexOf(fence);
+  return at === -1 ? [] : lines.slice(at + 1).filter((line) => line !== "");
+}
+
+/** Whether a word is a content hash, as a build's file is named by. */
+const HASH = /^[0-9a-f]{64}$/;
+
+/** What may be a path a machine reported of itself. */
+const PATH_OK = /^\/[^\u0000-\u001f\u007f]{0,4095}$/;
+
+export class Deployer {
+  readonly #options: DeployOptions;
+  /** The sessions the host has on each machine, by host id: every client of a machine shares its map. */
+  readonly #sessions = new Map<string, Map<string, RemoteSession>>();
+
+  constructor(options: DeployOptions) {
+    this.#options = options;
+  }
+
+  sessions(hostId: string): Map<string, RemoteSession> {
+    let sessions = this.#sessions.get(hostId);
+    if (sessions === undefined) {
+      sessions = new Map();
+      this.#sessions.set(hostId, sessions);
+    }
+    return sessions;
+  }
+
+  /* ---------------------------------------------------------------- the probe */
+
+  /**
+   * What the probe asks beyond what `ssh/hosts.ts` asks of a host for itself (its home, its
+   * system, its git), in the same script: the machine's make, its Node, what it has to unpack
+   * with, the room it has, and what is there of the program already.
+   */
+  static readonly PROBE: readonly string[] = [
+    `printf 'arch=%s\\n' "$(uname -m 2>/dev/null)"`,
+    "libc=unknown",
+    "if command -v ldd >/dev/null 2>&1 && ldd --version 2>&1 | grep -qi musl; then libc=musl",
+    "elif [ -e /lib/ld-musl-x86_64.so.1 ] || [ -e /lib/ld-musl-aarch64.so.1 ]; then libc=musl",
+    `elif g="$(getconf GNU_LIBC_VERSION 2>/dev/null)"; then libc=glibc; printf 'glibc=%s\\n' "\${g#glibc }"`,
+    "fi",
+    `printf 'libc=%s\\n' "$libc"`,
+    `if n="$(command -v node 2>/dev/null)"; then printf 'node=%s\\n' "$n"; printf 'nodeversion=%s\\n' "$(node --version 2>/dev/null)"; else printf 'node=none\\n'; fi`,
+    `for t in xz sha256sum setsid tar; do if command -v "$t" >/dev/null 2>&1; then printf 'have=%s\\n' "$t"; fi; done`,
+    `printf 'room=%s\\n' "$(df -Pk "$HOME" 2>/dev/null | awk 'NR==2 {print $4}')"`,
+    `r="$HOME/.setsuna-remote"`,
+    `if [ -r "$r/run/agent-1.pid" ]; then read -r p s h < "$r/run/agent-1.pid"; if kill -0 "$p" 2>/dev/null; then printf 'daemon=%s %s\\n' "$p" "$h"; else printf 'daemon=stale\\n'; fi; else printf 'daemon=none\\n'; fi`,
+    `if [ -S "$r/run/agent-1.sock" ]; then printf 'socket=yes\\n'; else printf 'socket=no\\n'; fi`,
+    `printf 'versions=%s\\n' "$(ls "$r/versions" 2>/dev/null | tr '\\n' ' ')"`,
+    `printf 'runtimes=%s\\n' "$(ls "$r/runtimes" 2>/dev/null | tr '\\n' ' ')"`,
+  ];
+
+  /** The login shell's Node, asked of the shell the user logs in to: a script of its own, run only when the command's Node will not do. */
+  static readonly LOGIN_PROBE: readonly string[] = [
+    `printf '%s\\n' ${shellQuote("@@setsuna@@")}`,
+    `s="\${SHELL:-}"; [ -x "$s" ] || s=/bin/sh`,
+    `"$s" -l -c ${shellQuote("command -v node 2>/dev/null; node --version 2>/dev/null")} 2>/dev/null | { read -r n; read -r v; printf 'login-node=%s\\nlogin-nodeversion=%s\\n' "$n" "$v"; }`,
+  ];
+
+  /** The machine as the probe's lines say of it. */
+  static machine(lines: readonly string[]): Machine {
+    const of = (key: string): string | undefined =>
+      lines.find((line) => line.startsWith(`${key}=`))?.slice(key.length + 1);
+    const nodePath = of("node");
+    const [pid, sha256] = (of("daemon") ?? "").split(" ");
+    const libc = of("libc");
+    const glibc = of("glibc");
+    const words = (key: string): string[] =>
+      (of(key) ?? "").split(/\s+/).filter((one) => one !== "");
+    return {
+      os: (of("os") ?? "").toLowerCase(),
+      arch: of("arch") ?? "",
+      libc: libc === "glibc" || libc === "musl" ? libc : "unknown",
+      glibc:
+        libc === "glibc" && glibc !== undefined && /^\d+\.\d+$/.test(glibc)
+          ? glibc
+          : null,
+      node:
+        nodePath !== undefined && nodePath !== "none" && PATH_OK.test(nodePath)
+          ? { path: nodePath, version: of("nodeversion") ?? "" }
+          : null,
+      have: new Set(words("have")),
+      room: /^\d+$/.test(of("room") ?? "") ? Number(of("room")) * 1024 : null,
+      daemon:
+        pid !== undefined &&
+        /^\d+$/.test(pid) &&
+        sha256 !== undefined &&
+        HASH.test(sha256)
+          ? { pid: Number(pid), sha256 }
+          : null,
+      socket: of("socket") === "yes",
+      versions: words("versions"),
+      runtimes: words("runtimes"),
+    };
+  }
+
+  /* ---------------------------------------------------------------- bringing it up */
+
+  /**
+   * Bring the program up on the machine and join it, as the stages say. What the machine lacks is
+   * `failure`, with no program, never thrown: the connection stands without one. Only the
+   * connection going, or a fault of the host's own, throws.
+   */
+  async bringUp(
+    hostId: string,
+    link: LinkAccess,
+    machine: Machine,
+  ): Promise<Deployed> {
+    const note = (line: string): void => link.note(line);
+    try {
+      link.deploying("probing");
+      const node = await this.#node(machine, link, note);
+      const bundle = await this.#options.bundle();
+      link.deploying("uploading");
+      // Node brought is sent and unpacked before anything runs; what is there under its name is not sent again.
+      const runner =
+        node.kind === "brought"
+          ? await this.#unpack(link, node, machine, note)
+          : node;
+      let running = machine.daemon;
+      // A daemon there already is asked of itself before anything is put in its place.
+      let kept: RemoteProgram | null = null;
+      if (running !== null && machine.socket) {
+        const existing = await this.#join(hostId, link, runner, running.sha256);
+        if (running.sha256 === bundle.sha256) {
+          note(
+            `the remote program is running there already (${bundle.sha256.slice(0, 12)})`,
+          );
+          return { program: existing, failure: null, update: false };
+        }
+        const status = await existing.request<{
+          sessions: { live: boolean }[];
+        }>("daemon.status");
+        if (status.sessions.some((one) => one.live)) {
+          // Left to finish its work: the new build is put beside it, and takes its place when that is done.
+          link.deploying("updating");
+          await this.#sendIfAbsent(
+            link,
+            bundle.relay,
+            at("versions", `${bundle.sha256}.relay.cjs`),
+            `${bundle.sha256}.relay.cjs`,
+            machine.versions.includes(`${bundle.sha256}.relay.cjs`),
+            bundle.relaySha256,
+            note,
+          );
+          await this.#sendIfAbsent(
+            link,
+            bundle.program,
+            at("versions", `${bundle.sha256}.cjs`),
+            `${bundle.sha256}.cjs`,
+            machine.versions.includes(`${bundle.sha256}.cjs`),
+            bundle.sha256,
+            note,
+          );
+          note(
+            "the remote program there is another build with work under way: it is kept until that ends, and this build takes its place at the next connection",
+          );
+          return { program: existing, failure: null, update: true };
+        }
+        link.deploying("updating");
+        note(
+          `stopping the remote program there (${running.sha256.slice(0, 12)}) to put this build in its place`,
+        );
+        await existing
+          .request("daemon.stop", {}, 10_000)
+          .catch(() => undefined);
+        existing.close();
+        await this.#gone(link, running.pid, note);
+        running = null;
+      }
+      if (running !== null)
+        throw new DeployFailure(
+          "Another remote program of Setsuna is running on the machine but does not answer, so this one was not started beside it.",
+          "Log in to the machine and end the process named in the Details of the host, then connect again.",
+        );
+      link.deploying("uploading");
+      const relayThere = machine.versions.includes(
+        `${bundle.sha256}.relay.cjs`,
+      );
+      const programThere = machine.versions.includes(`${bundle.sha256}.cjs`);
+      if (relayThere && programThere)
+        note(
+          `this build (${bundle.sha256.slice(0, 12)}) is on the machine already`,
+        );
+      await this.#sendIfAbsent(
+        link,
+        bundle.relay,
+        at("versions", `${bundle.sha256}.relay.cjs`),
+        `${bundle.sha256}.relay.cjs`,
+        relayThere,
+        bundle.relaySha256,
+        note,
+      );
+      await this.#sendIfAbsent(
+        link,
+        bundle.program,
+        at("versions", `${bundle.sha256}.cjs`),
+        `${bundle.sha256}.cjs`,
+        programThere,
+        bundle.sha256,
+        note,
+      );
+      link.deploying("starting");
+      await this.#start(
+        link,
+        runner,
+        at("versions", `${bundle.sha256}.cjs`),
+        machine,
+      );
+      await this.#up(link);
+      const program = await this.#join(hostId, link, runner, bundle.sha256);
+      note(
+        `the remote program is up (${bundle.sha256.slice(0, 12)}) on Node ${program.hello.node}; it keeps ${program.hello.runtimes.join(", ")}`,
+      );
+      await this.#sweep(link, bundle.sha256, note);
+      return { program, failure: null, update: false };
+    } catch (error) {
+      const failure =
+        error instanceof DeployFailure
+          ? error.failure
+          : error instanceof NodeFailure
+            ? { kind: "other" as const, text: error.text, next: error.next }
+            : null;
+      if (failure === null) {
+        // A fault of the host's own, or the connection going: said in the Details, and thrown for the link.
+        note(
+          `the remote program could not be put there: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        throw error;
+      }
+      note(`the remote program could not be put there: ${failure.text}`);
+      return { program: null, failure, update: false };
+    }
+  }
+
+  /** Which Node runs the program: the machine's own when it will do, else the one the host brings. */
+  async #node(
+    machine: Machine,
+    link: LinkAccess,
+    note: (line: string) => void,
+  ): Promise<Node> {
+    if (machine.node !== null && nodeOk(machine.node.version))
+      return {
+        kind: "machine",
+        word: shellQuote(machine.node.path),
+        version: machine.node.version,
+      };
+    if (machine.node !== null)
+      note(
+        `the Node on the machine's PATH is ${machine.node.version}, too old for the program`,
+      );
+    // The PATH of the login shell, where a version manager puts its Node.
+    const asked = await link.command(Deployer.LOGIN_PROBE.join("\n"));
+    const login = afterFence(asked.stdout, "@@setsuna@@");
+    const path = login
+      .find((line) => line.startsWith("login-node="))
+      ?.slice("login-node=".length);
+    const version =
+      login
+        .find((line) => line.startsWith("login-nodeversion="))
+        ?.slice("login-nodeversion=".length) ?? "";
+    if (path !== undefined && PATH_OK.test(path) && nodeOk(version)) {
+      note(`Node ${version} is on the login shell's PATH (${path})`);
+      return { kind: "machine", word: shellQuote(path), version };
+    }
+    // The one the host brings: for a machine a build is pinned for.
+    const target = targetOf(machine.os, machine.arch, machine.libc);
+    if (target === null) {
+      if (machine.libc === "musl")
+        throw new DeployFailure(
+          "The machine runs Linux on musl (as Alpine does), for which Setsuna brings no Node.js, so its remote program cannot run there.",
+          `Install Node.js ${MIN_NODE} or later on the machine (its own package will do), then connect again; its folders can be walked meanwhile.`,
+        );
+      throw new DeployFailure(
+        `The machine has no Node.js that Setsuna can use, and Setsuna brings none for ${machine.os === "" ? "its system" : machine.os} on ${machine.arch === "" ? "its processor" : machine.arch}.`,
+        `Install Node.js ${MIN_NODE} or later on the machine, then connect again; its folders can be walked meanwhile.`,
+      );
+    }
+    if (
+      machine.libc === "glibc" &&
+      machine.glibc !== null &&
+      !glibcOk(machine.glibc)
+    )
+      throw new DeployFailure(
+        `The machine's C library is glibc ${machine.glibc}, older than the ${MIN_GLIBC} that the Node.js Setsuna brings needs.`,
+        `Install Node.js ${MIN_NODE} or later on the machine, or update its system, then connect again.`,
+      );
+    if (!machine.have.has("tar"))
+      throw new DeployFailure(
+        "The machine has no tar, which Setsuna needs to unpack the Node.js it brings.",
+        `Install tar on the machine, or Node.js ${MIN_NODE} or later, then connect again.`,
+      );
+    if (machine.room !== null && machine.room < ROOM_NEEDED)
+      throw new DeployFailure(
+        "There is not enough room in the home directory on the machine for Node.js and Setsuna's remote program.",
+        "Free some space in the home directory on the machine, then connect again.",
+      );
+    const archiveKind: NodeKind = machine.have.has("xz") ? "tar.xz" : "tar.gz";
+    note(
+      `no Node.js ${MIN_NODE} or later on the machine: bringing nodejs.org's ${archiveKind} build for ${target}`,
+    );
+    const { path: local, archive } = await obtainNode(
+      target,
+      archiveKind,
+      this.#options.node,
+    );
+    return { kind: "brought", target, archive, archiveKind, local };
+  }
+
+  /** Send the Node brought and unpack it under the program's root; the node to run, once it ran there. */
+  async #unpack(
+    link: LinkAccess,
+    node: Node & { kind: "brought" },
+    machine: Machine,
+    note: (line: string) => void,
+  ): Promise<Node & { kind: "machine" }> {
+    const name = `${node.archive.sha256}.${node.archiveKind}`;
+    const dir = at("runtimes", `node-${node.archive.sha256}`);
+    await this.#sendIfAbsent(
+      link,
+      node.local,
+      at("runtimes", name),
+      name,
+      machine.runtimes.includes(name),
+      node.archive.sha256,
+      note,
+    );
+    const flag = node.archiveKind === "tar.xz" ? "-J" : "-z";
+    const script = [
+      `d=${dir}`,
+      'mkdir -p "$d" && chmod 700 "$d" 2>/dev/null',
+      `if [ ! -x "$d/bin/node" ]; then tar ${flag} -xf ${at("runtimes", name)} -C "$d" --strip-components=1 || { printf "failed\\n"; exit 1; }; fi`,
+      `"$d/bin/node" --version`,
+    ].join("\n");
+    const run = await link.command(script);
+    const version = run.stdout.trim().split("\n").at(-1) ?? "";
+    if (run.code !== 0 || !/^v\d+\./.test(version)) {
+      note(
+        `unpacking Node there did not go (${run.code}): ${run.stderr.trim().slice(0, 200)}`,
+      );
+      throw new DeployFailure(
+        "The Node.js Setsuna brought could not be unpacked or started on the machine.",
+        `Install Node.js ${MIN_NODE} or later on the machine, then connect again.`,
+      );
+    }
+    note(`Node ${version} is unpacked there`);
+    return {
+      kind: "machine",
+      word: at("runtimes", `node-${node.archive.sha256}`, "bin", "node"),
+      version,
+    };
+  }
+
+  /** Send a file through the connection unless it is there under its name, and have the machine check it. */
+  async #sendIfAbsent(
+    link: LinkAccess,
+    local: string,
+    remote: string,
+    name: string,
+    there: boolean,
+    sha256: string,
+    note: (line: string) => void,
+  ): Promise<void> {
+    if (there) {
+      note(`${name} is there already`);
+      return;
+    }
+    const bytes = readFileSync(local);
+    const script = [
+      `f=${remote}`,
+      'd="$(dirname "$f")"',
+      'mkdir -p "$d" && chmod 700 "$d" 2>/dev/null',
+      'cat > "$f.part" && mv -f "$f.part" "$f" || { printf "failed\\n"; exit 1; }',
+      'if command -v sha256sum >/dev/null 2>&1; then sha256sum "$f" | cut -d" " -f1; else printf "bytes=%s\\n" "$(wc -c < "$f")"; fi',
+    ].join("\n");
+    const stream = await link.stream(script);
+    stream.stdin.on("error", () => undefined);
+    stream.stdin.end(bytes);
+    const run = await stream.done;
+    const said = run.stdout.trim();
+    const checked = said === sha256 || said === `bytes=${bytes.length}`;
+    if (run.code !== 0 || !checked) {
+      note(
+        `sending ${name} did not go (${run.code}): ${run.stderr.trim().slice(0, 200)}`,
+      );
+      throw new DeployFailure(
+        "Setsuna's remote program could not be put on the machine, or what arrived was not what was sent.",
+        "Check that there is room in the home directory on the machine and that it can be written to, then connect again.",
+      );
+    }
+    note(
+      `put ${name} there (${bytes.length} bytes, ${said.startsWith("bytes=") ? "by its size" : "by its hash"})`,
+    );
+  }
+
+  /** Start the daemon, detached from the connection, with nothing of the SSH session in its environment. */
+  async #start(
+    link: LinkAccess,
+    node: Node & { kind: "machine" },
+    program: string,
+    machine: Machine,
+  ): Promise<void> {
+    const args = [
+      shellQuote("daemon"),
+      shellQuote("--root"),
+      at(),
+      ...(this.#options.daemonArgs ?? []).map(shellQuote),
+    ];
+    // Nothing of the SSH session: the login shell's own PATH is captured by the daemon itself.
+    const env = [
+      "env",
+      "-i",
+      'HOME="$HOME"',
+      'USER="$(id -un)"',
+      'LOGNAME="$(id -un)"',
+      'SHELL="${SHELL:-}"',
+      'PATH="$PATH"',
+      "TERM=dumb",
+      node.word,
+      program,
+      ...args,
+    ];
+    const run = [
+      "exec",
+      ...(machine.have.has("setsid") ? ['"$(command -v setsid)"'] : []),
+      ...env,
+      `</dev/null >>${at("logs", "daemon.out")} 2>&1`,
+    ];
+    const script = [
+      `r=${at()}`,
+      'mkdir -p "$r/run" "$r/logs" "$r/versions" "$r/runtimes" "$r/worktrees" && chmod 700 "$r" "$r/run" 2>/dev/null',
+      `( trap '' HUP; ${run.join(" ")} ) &`,
+      `printf 'started\\n'`,
+    ].join("\n");
+    const started = await link.command(script);
+    if (started.code !== 0 || !started.stdout.includes("started"))
+      throw new DeployFailure(
+        "Setsuna's remote program could not be started on the machine.",
+        "Look at what is kept of the attempt in the Details of the host, then connect again.",
+      );
+    link.note(
+      `the remote program is started there (${node.version === "" ? "Node " : `Node ${node.version}, `}detached from this connection)`,
+    );
+  }
+
+  /** Until the daemon's socket is there, or the time is spent. */
+  async #up(link: LinkAccess): Promise<void> {
+    const end = Date.now() + (this.#options.startMs ?? DEFAULT_START_MS);
+    for (;;) {
+      const asked = await link.command(
+        `if [ -S ${at("run", "agent-1.sock")} ]; then printf 'up\\n'; fi`,
+      );
+      if (asked.stdout.includes("up")) return;
+      if (Date.now() > end)
+        throw new DeployFailure(
+          "Setsuna's remote program did not come up on the machine in time.",
+          "Look at what is kept of the attempt in the Details of the host, then connect again.",
+        );
+      await new Promise((resolve) =>
+        setTimeout(resolve, this.#options.pollMs ?? DEFAULT_POLL_MS),
+      );
+    }
+  }
+
+  /** Until the daemon of a pid is gone, or the time is spent (it is left to go on its own then). */
+  async #gone(
+    link: LinkAccess,
+    pid: number,
+    note: (line: string) => void,
+  ): Promise<void> {
+    const end = Date.now() + STOP_MS;
+    for (;;) {
+      const asked = await link.command(
+        `if kill -0 ${pid} 2>/dev/null; then printf 'living\\n'; fi`,
+      );
+      if (!asked.stdout.includes("living")) return;
+      if (Date.now() > end) {
+        note(
+          `the remote program there (pid ${pid}) did not stop in time: the new one is started anyway`,
+        );
+        return;
+      }
+      await new Promise((resolve) =>
+        setTimeout(resolve, this.#options.pollMs ?? DEFAULT_POLL_MS),
+      );
+    }
+  }
+
+  /** Join the daemon over the connection, expecting the build `sha256`: the relay of that build, on the machine. */
+  async #join(
+    hostId: string,
+    link: LinkAccess,
+    node: Node & { kind: "machine" },
+    sha256: string,
+  ): Promise<RemoteProgram> {
+    const script = `exec ${node.word} ${at("versions", `${sha256}.relay.cjs`)} connect --root ${at()}`;
+    return await RemoteProgram.open(
+      await link.stream(script),
+      { sha256, ...(this.#options.remote ?? {}) },
+      this.sessions(hostId),
+    );
+  }
+
+  /** Take away the builds that are neither the one running nor this one. */
+  async #sweep(
+    link: LinkAccess,
+    sha256: string,
+    note: (line: string) => void,
+  ): Promise<void> {
+    const asked = await link.command(
+      `read -r p s h < ${at("run", "agent-1.pid")} 2>/dev/null; printf '%s\\n' "$h"`,
+    );
+    const running = asked.stdout.trim();
+    const keep = new Set([sha256, ...(HASH.test(running) ? [running] : [])]);
+    const script = `for f in ${at("versions")}/*; do [ -e "$f" ] || continue; n="$(basename "$f")"; case "$n" in ${[...keep].map((one) => `${one}*`).join("|")}) ;; *) rm -f "$f"; printf 'gone %s\\n' "$n";; esac; done`;
+    const run = await link.command(script);
+    for (const line of run.stdout
+      .split("\n")
+      .filter((line) => line.startsWith("gone ")))
+      note(`took ${line.slice(5)} away, a build no longer run`);
+  }
+}
+
+/** Where the built program is: `apps/remote/dist`, built by `scripts/remote.mjs` when it is not or when what it is made of is newer. */
+export function bundleOf(root: string): () => Promise<RemoteBundle> {
+  const dist = join(root, "apps", "remote", "dist");
+  let building: Promise<RemoteBundle> | undefined;
+  return () => {
+    building ??= (async () => {
+      const read = (): RemoteBundle | null => {
+        try {
+          const parsed = JSON.parse(
+            readFileSync(join(dist, "setsuna-remote.meta.json"), "utf8"),
+          ) as {
+            file: string;
+            sha256: string;
+            relay: { file: string; sha256: string };
+          };
+          // The build names its files from the checkout's root.
+          return {
+            program: join(root, parsed.file),
+            relay: join(root, parsed.relay.file),
+            sha256: parsed.sha256,
+            relaySha256: parsed.relay.sha256,
+          };
+        } catch {
+          return null;
+        }
+      };
+      let bundle = read();
+      if (bundle === null || stale(dist, root)) {
+        await new Promise<void>((resolve, reject) =>
+          execFile(
+            process.execPath,
+            [join(root, "scripts", "remote.mjs"), "build"],
+            { cwd: root, maxBuffer: 16 * 1024 * 1024 },
+            (error, _stdout, stderr) =>
+              error === null
+                ? resolve()
+                : reject(
+                    new DeployFailure(
+                      "Setsuna's remote program is not built on this computer and could not be built.",
+                      `Look at what is kept of the attempt in the Details of the host (${stderr.toString().trim().split("\n").at(-1)?.slice(0, 160) ?? "nothing was said"}), then connect again.`,
+                    ),
+                  ),
+          ),
+        );
+        bundle = read();
+        if (bundle === null)
+          throw new DeployFailure(
+            "Setsuna's remote program could not be built on this computer.",
+            "Look at what is kept of the attempt in the Details of the host, then connect again.",
+          );
+      }
+      return bundle;
+    })();
+    return building;
+  };
+}
+
+/** Whether anything the bundle is made of changed since it was built. */
+function stale(dist: string, root: string): boolean {
+  let built: number;
+  try {
+    built = statSync(join(dist, "setsuna-remote.cjs")).mtimeMs;
+  } catch {
+    return true;
+  }
+  const newest = (dir: string): number => {
+    let most = 0;
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return 0;
+    }
+    for (const entry of entries) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) most = Math.max(most, newest(path));
+      else if (/\.(ts|mts|cjs|mjs|json)$/.test(entry.name)) {
+        try {
+          most = Math.max(most, statSync(path).mtimeMs);
+        } catch {
+          // Gone meanwhile: nothing of it.
+        }
+      }
+    }
+    return most;
+  };
+  for (const part of [
+    "apps/remote/src",
+    "apps/remote/package.json",
+    "scripts/remote.mjs",
+    "packages/reposcan/src",
+    "packages/places/src",
+    "packages/client-contracts/src",
+  ])
+    if (newest(join(root, part)) > built) return true;
+  return false;
+}

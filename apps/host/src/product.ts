@@ -24,8 +24,9 @@ import type {
   ThinkingLevel,
 } from "@eta/client-contracts";
 import { isThinkingLevel } from "@eta/client-contracts";
+import { PathRules } from "@eta/places";
 import { mkdir, readdir, rm, stat } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, join, posix } from "node:path";
 import { Agents, type AgentSnapshot } from "./agents";
 import type { Args } from "./wire";
 import { type Engine, Engine as EngineClass } from "./conversations/engine";
@@ -435,10 +436,126 @@ export function registerProduct(deps: ProductDeps): Product {
      * project. Only what this call made is taken away on a failure.
      */
     op(wire, "projects", "createFresh", async (args) => {
-      onPrimary(args);
+      const machineId = args.nullableString("machineId") ?? primary.id;
       const name = (args.optionalString("name") ?? "").trim();
       if (name === "")
         throw new Refusal("name_required", "a new project needs a name");
+      // On an SSH host the folder is made there by its remote program and git runs there, by the
+      // same rules (`ssh/hosts.ts`): the machine has to be connected and to run the program.
+      if (machineId !== primary.id) {
+        // Asked of the machine's program: refused before anything is asked of ssh when there is none.
+        ssh.requireProgram(machineId);
+        const record = ssh.requireMachine(machineId);
+        const rules = new PathRules("posix", (await ssh.facts(record)).home);
+        if (!folderNameOk(name, rules))
+          throw new Refusal(
+            "name_invalid",
+            'a project\'s name is one folder\'s name: no separator or control character, not "." or ".." or ".git", and nothing a folder cannot be called',
+            { name },
+          );
+        const parent = await ssh.resolve(machineId, args.string("parent"));
+        if (!parent.exists)
+          throw new Refusal(
+            "not_found",
+            "there is nothing at that path on the host",
+            { path: parent.path },
+          );
+        if (!parent.directory)
+          throw new Refusal(
+            "not_directory",
+            `${parent.path} is not a directory`,
+            { path: parent.path },
+          );
+        const target = posix.join(parent.path, name);
+        const known = await projects.atSpellings(machineId, target);
+        if (known !== undefined) {
+          const result = added({ record: known, existed: true });
+          projectMoved();
+          return result;
+        }
+        const there = await ssh.resolve(machineId, target);
+        if (there.exists) {
+          if (!there.directory)
+            throw new Refusal("not_directory", `${target} is not a directory`, {
+              path: target,
+            });
+          if ((await ssh.listing(machineId, target)).entries.length > 0)
+            throw new Refusal(
+              "target_not_empty",
+              `${name} already exists at this location and is not empty`,
+              {
+                name,
+                path: target,
+              },
+            );
+        } else {
+          const made = await ssh.serve(machineId, {
+            op: "mkdir",
+            parent: parent.path,
+            name,
+          });
+          if (!made.ok)
+            throw new Refusal(
+              "create_directory_failed",
+              `${target} could not be made on the host`,
+              {
+                path: target,
+                detail: made.failure.detail ?? made.failure.code,
+              },
+            );
+        }
+        const init = await ssh.git(machineId, ["init", "--quiet"], target);
+        if (init.missing)
+          throw new Refusal(
+            "no_git",
+            "git is not installed on the SSH host, so a new project cannot be made a repository",
+          );
+        if (init.code !== 0)
+          throw new Refusal(
+            "git_init_failed",
+            `git init failed on the host: ${init.stderr.trim().slice(0, 200)}`,
+            {
+              path: target,
+              detail: init.stderr.trim().slice(0, 200),
+            },
+          );
+        const commit = await ssh.git(
+          machineId,
+          ["commit", "--quiet", "--allow-empty", "-m", "Initial commit"],
+          target,
+        );
+        if (commit.code !== 0) {
+          const said = commit.stderr.trim();
+          if (
+            /tell me who you are|unable to auto-detect email address/i.test(
+              said,
+            )
+          )
+            throw new Refusal(
+              "git_identity_missing",
+              "git on the SSH host has no user name or email set, so the first commit could not be made",
+              { path: target, detail: said.slice(0, 200) },
+            );
+          throw new Refusal(
+            "git_commit_failed",
+            `the first commit failed on the host: ${said.slice(0, 200)}`,
+            {
+              path: target,
+              detail: said.slice(0, 200),
+            },
+          );
+        }
+        const result = added(
+          await projects.addRemote({
+            machineId,
+            path: target,
+            repository: true,
+            name,
+          }),
+        );
+        projectMoved();
+        return result;
+      }
       if (!folderNameOk(name, places.rules))
         throw new Refusal(
           "name_invalid",
@@ -529,18 +646,36 @@ export function registerProduct(deps: ProductDeps): Product {
       },
       { unordered: true },
     ),
-    // The repositories inside a directory, for adding several projects at once (`nested.ts`,
-    // after orca's scan before an import). On this machine, read of its own filesystem. On an
-    // SSH host they are the host's to find, once it is connected: until then the call is refused
-    // as the contracts say, for there is nothing here that can look.
+    // The repositories inside a directory, for adding several projects at once
+    // (`@setsuna/reposcan`, after orca's scan before an import). On this machine, read of its own
+    // filesystem. On an SSH host, found there by the same scan over the kept connection
+    // (`ssh/hosts.ts`): the host has to be connected, as the contracts say.
     op(
       wire,
       "projects",
       "scanNested",
       async (args) => {
         const machineId = args.nullableString("machineId") ?? primary.id;
-        if (machineId !== primary.id) throw ssh.notConnected(machineId);
-        return await scanNested(await places.directory(args.string("path")));
+        const path = args.string("path");
+        if (machineId !== primary.id) {
+          // Asked of the machine's program: refused before anything is asked of ssh when there is none.
+          ssh.requireProgram(machineId);
+          const there = await ssh.resolve(machineId, path);
+          if (!there.exists)
+            throw new Refusal(
+              "not_found",
+              "there is nothing at that path on the host",
+              { path: there.path },
+            );
+          if (!there.directory)
+            throw new Refusal(
+              "not_directory",
+              `${there.path} is not a directory`,
+              { path: there.path },
+            );
+          return await ssh.scanNested(machineId, there.path);
+        }
+        return await scanNested(await places.directory(path));
       },
       { unordered: true },
     ),
