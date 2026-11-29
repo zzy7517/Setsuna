@@ -107,26 +107,33 @@ test("picking this computer, or a host that is up, names it on the trigger and c
   );
 });
 
-test("a host not up cannot be picked; Connect beside it brings it up, and once it is up it is picked", async () => {
+test("choosing a host that is not up picks it and brings its connection up on the spot; Connect beside it does the same", async () => {
   const app = await picker();
   await openList(app);
-  expect(app.enabled("label:box")).toBe(false);
-  expect(picks(app)).toEqual([]);
-
-  await app.press("label:box >> label:Connect");
+  await app.press("label:box");
   await app.waitUntil(() => count(app, "sshHosts.connect") === 1);
   expect(args(app, "sshHosts.connect")).toEqual({ hostId: "s-box" });
-  // Once it is up it is picked, and the list closes; nothing is picked before.
-  await app.waitUntil(() => picks(app).length === 1);
+  // Picked at once, the list closed, the trigger naming it; how the connection goes is the
+  // page's to draw.
   expect(picks(app)).toEqual(["pick m-box"]);
   await app.waitUntil(() => !app.shows("label:lab"));
   await app.waitUntil(() => app.texts().includes("box"));
+
+  await openList(app);
+  // Up by now: no Connect beside it, and it is the one marked.
+  await app.waitUntil(() => !app.shows("label:box >> label:Connect"));
+  expect(String(app.accessibility("label:box")?.checked)).toBe("true");
+
+  await app.press("label:nas >> label:Connect");
+  await app.waitUntil(() => count(app, "sshHosts.connect") === 2);
+  expect(args(app, "sshHosts.connect")).toEqual({ hostId: "s-nas" });
+  expect(picks(app)).toEqual(["pick m-box", "pick m-nas"]);
 });
 
-test("a host that fails to come up says why in a toast, and is not picked", async () => {
+test("a connection brought up from the picker that fails says why in a toast, unless the page draws it", async () => {
   const app = await picker();
   await openList(app);
-  await app.press("label:nas >> label:Connect");
+  await app.press("label:nas");
   await app.waitUntil(() => count(app, "sshHosts.connect") === 1);
   await app.waitFor("id:toast");
   expect(
@@ -134,8 +141,9 @@ test("a host that fails to come up says why in a toast, and is not picked", asyn
       .texts()
       .some((text) => text.startsWith("The host did not accept a key")),
   ).toBe(true);
-  expect(picks(app)).toEqual([]);
-  // The list is still open, the host still not up, with its way to try again.
+  // Chosen all the same, and when the list opens again it is not up, with its way to try again.
+  expect(picks(app)).toEqual(["pick m-nas"]);
+  await openList(app);
   expect(app.shows("label:nas >> label:Connect")).toBe(true);
   expect(app.shows("text:Auth failed - SSH")).toBe(true);
 });
@@ -143,8 +151,9 @@ test("a host that fails to come up says why in a toast, and is not picked", asyn
 test("the word ssh waits for is asked while the connection is made, and answered sends it on", async () => {
   const app = await picker({ urlScheme: "eta://fixture/picker-prompt" });
   await openList(app);
-  await app.press("label:box >> label:Connect");
+  await app.press("label:box");
   await app.waitFor("text:SSH key passphrase");
+  expect(picks(app)).toEqual(["pick m-box"]);
   expect(app.shows("label:Unlock")).toBe(true);
   await app.type("label:Passphrase for /home/dev/.ssh/id_box", "open sesame");
   await app.press("label:Unlock");
@@ -153,8 +162,9 @@ test("the word ssh waits for is asked while the connection is made, and answered
     promptId: "p-s-box",
     value: "open sesame",
   });
-  await app.waitUntil(() => picks(app).length === 1);
-  expect(picks(app)).toEqual(["pick m-box"]);
+  // Up once the word is taken: the host's list says so.
+  await openList(app);
+  await app.waitUntil(() => !app.shows("label:box >> label:Connect"));
 });
 
 test("on a host that reaches its hosts for a command at a time, every host is picked as it is", async () => {
@@ -237,10 +247,11 @@ test("on a phone the list is a sheet: titled by what is picked, closed by its bu
   await app.press("label:lab");
   await app.waitUntil(() => !app.shows("label:box"));
   expect(picks(app)).toEqual(["pick m-lab"]);
-  // A host not up: Connect, in the sheet.
+  // A host not up: Connect in the sheet picks it and brings it up.
   await app.press(trigger());
   await app.waitFor("label:box");
   await app.press("label:box >> label:Connect");
   await app.waitUntil(() => picks(app).length === 2);
   expect(picks(app).at(-1)).toBe("pick m-box");
+  await app.waitUntil(() => count(app, "sshHosts.connect") === 1);
 });

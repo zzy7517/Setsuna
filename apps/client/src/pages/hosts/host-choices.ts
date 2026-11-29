@@ -20,8 +20,10 @@ export interface HostChoice {
   /** How it stands, and what it is (`studio - Local`, `Connected - SSH`). */
   detail: string;
   tone: SshTone | undefined;
-  /** Why it cannot be picked now; a host that keeps connections has to be up first. */
-  closed: "offline" | "not connected" | undefined;
+  /** Why it cannot be picked: a machine that is offline. */
+  closed: "offline" | undefined;
+  /** A folder can be asked of it now: it is up, or reached whenever it is asked. */
+  up: boolean;
   /** Its connection is being brought up (signing in, deploying, or trying again after it dropped). */
   settling: boolean;
   /** The SSH host it is, when it is one. */
@@ -57,6 +59,7 @@ export function useHostChoices(): () => HostChoice[] {
         detail: primary ? `${primary.name} - ${local}` : local,
         tone: undefined,
         closed: undefined,
+        up: true,
         settling: false,
         ssh: undefined,
       },
@@ -72,6 +75,7 @@ export function useHostChoices(): () => HostChoice[] {
               : localizedText("Offline", "离线"),
             tone: online ? "green" : undefined,
             closed: online ? undefined : "offline",
+            up: online,
             settling: false,
             ssh: undefined,
           };
@@ -83,7 +87,8 @@ export function useHostChoices(): () => HostChoice[] {
           name: one.name,
           detail: `${status.word ?? uiText("sshStatusDisconnected")} - ${uiText("sshHostSsh")}`,
           tone: status.tone,
-          closed: status.ready ? undefined : "not connected",
+          closed: undefined,
+          up: status.ready,
           settling: status.verb === "connecting",
           ssh: one,
         };
