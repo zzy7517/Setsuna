@@ -190,7 +190,10 @@ test("a new project is named first, and made where the machine keeps clones unle
   expect(app.enabled("label:Create project")).toBe(false);
   // The fold over the location is closed on this computer; the line under it says where it will be.
   await app.type("label:Name", "my-app");
-  await app.waitUntil(() => app.texts().includes("~/clones/my-app"));
+  // The fold's head says where it will be; nothing is repeated under it.
+  await app.waitUntil(() =>
+    app.texts().includes("Git repository in ~/clones/my-app"),
+  );
   expect(app.enabled("label:Create project")).toBe(true);
   await app.press("label:Create project");
   await app.waitUntil(() => count(app, "projects.createFresh") === 1);

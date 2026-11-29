@@ -317,8 +317,8 @@ export function CreateStep(props: {
                 </View>
               </Disclosure.Content>
             </Disclosure.Root>
-            {/* While the fold is closed, the line under its head says where the project will be. */}
-            <If when={open() ? undefined : line()}>
+            {/* While the fold is closed, what is missing is said under its head; where the project will be, its head says. */}
+            <If when={open() || line()?.tone !== "red" ? undefined : line()}>
               {(said) => (
                 <View
                   style={{
