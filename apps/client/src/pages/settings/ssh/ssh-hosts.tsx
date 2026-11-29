@@ -1,0 +1,681 @@
+import type {
+  SshFailure,
+  SshHostResults,
+  SshHostView,
+} from "@eta/client-contracts";
+import type { JSX } from "nsh";
+import { signal, View } from "nsh";
+import {
+  ActionItem,
+  ActionMenu,
+  Button,
+  colors,
+  Field,
+  grow,
+  Header,
+  Label,
+  row,
+  SmoothScroll,
+} from "../../../components";
+import { EmptyState } from "../../../components/empty-state";
+import { MenuRule, canHover } from "../../../components/menu";
+import { StatusDot } from "../../../components/status-dot";
+import { showToast } from "../../../components/toast";
+import { control, icon, space, weight } from "../../../components/tokens";
+import { uiText, useText } from "../../../i18n";
+import { useHost } from "../../../services/host";
+import {
+  sshAddress,
+  sshStatus,
+  sshVerbLabel,
+  type SshTone,
+  useSshConnections,
+  useSshHosts,
+} from "../../../services/ssh-hosts";
+import { ConfirmDialog } from "../../../ui";
+import { emptyStyle, SectionHeader } from "../section";
+import { SshDetailsDialog } from "./ssh-details-dialog";
+import { SshHostForm } from "./ssh-host-form";
+
+/** Past this many hosts the count gives way to a filter (orca's list). */
+const filterFrom = 9;
+/** The header's filter box. */
+const filterWidth = { desktop: 160, phone: 120 } as const;
+/** The menu's trigger, over the row's right padding. */
+const menuSize = space[24];
+
+/** One thing the row's menu offers. */
+interface RowAction {
+  label: string;
+  disabled?: boolean;
+  red?: boolean;
+  run: () => void;
+}
+
+/** What a row says beside the name: the address, and which key stands for the host. */
+function metaOf(item: SshHostView): JSX.Element {
+  const key = item.identityFile.split(/[\\/]/).at(-1) ?? item.identityFile;
+  return (
+    <>
+      <Label
+        variant="small"
+        tone="mutedInk"
+        lines={1}
+        style={{ flexShrink: 1 }}
+      >
+        {sshAddress(item)}
+      </Label>
+      <If when={key !== ""}>
+        <Label variant="small" tone="muted" lines={1} style={{ flexShrink: 1 }}>
+          {`· ${key}`}
+        </Label>
+      </If>
+    </>
+  );
+}
+
+/** The dot and the word of a status; nothing at all while the host is simply not connected. */
+function StatusWord(props: {
+  word: string | undefined;
+  tone: SshTone | undefined;
+}) {
+  const c = colors();
+  return (
+    <If when={props.word}>
+      {(word) => (
+        <View style={{ ...row, gap: space[4], flexShrink: 0 }}>
+          <If when={props.tone}>
+            {(tone) => <StatusDot color={c()[tone()]} />}
+          </If>
+          <Label variant="small" tone="mutedInk" lines={1}>
+            {word()}
+          </Label>
+        </View>
+      )}
+    </If>
+  );
+}
+
+type Stage = NonNullable<SshHostView["connection"]>["stage"];
+
+/** What is being done to bring the connection up, in the host's own stage. */
+function stageLine(stage: Stage, name: string): string | undefined {
+  switch (stage) {
+    case "probing":
+      return uiText("sshStageProbing", { name });
+    case "uploading":
+      return uiText("sshStageUploading", { name });
+    case "updating":
+      return uiText("sshStageUpdating", { name });
+    case "starting":
+      return uiText("sshStageStarting", { name });
+    case "connecting":
+      return uiText("sshStageJoining", { name });
+    default:
+      return undefined;
+  }
+}
+
+/** The lines under a row's name while its connection is being brought up, or tried again. */
+function connectionNotes(host: SshHostView): string[] {
+  const now = host.connection;
+  if (!now) return [];
+  const out: string[] = [];
+  if (now.status === "deploying" || now.status === "connecting") {
+    if (now.stage !== null) out.push(stageLine(now.stage, host.name)!);
+    out.push(uiText("sshStageNote", { name: host.name }));
+  }
+  if (now.status === "reconnecting") out.push(uiText("sshConnectingNote"));
+  return out;
+}
+
+/**
+ * One SSH host, as orca's `SshTargetCard` draws it: its name, how it is reached and which key
+ * stands for it; how its connection stands (nothing while it is simply not connected); the
+ * button that brings it up or takes it down, which keeps its place and shows itself only
+ * while the pointer rests on the row or the keyboard is in it, so the list does not bristle
+ * with buttons; and its menu, where a connection is tested, the host edited, its details
+ * shown, or it forgotten. On a host that reaches its hosts for a command at a time there is
+ * no connection to show: the row says what the last connection came to, and offers the test.
+ */
+export function SshHostRow(props: {
+  item: SshHostView;
+  keeps: boolean;
+  phone: boolean;
+}) {
+  const host = useHost();
+  const c = colors();
+  const testing = signal(false);
+  const dialog = signal<"" | "edit" | "remove" | "details">("");
+  const hovered = signal(false);
+  const focused = signal(false);
+  const item = () => props.item;
+  const status = () => sshStatus(item(), props.keeps);
+  /** Why it is not up: the last attempt's; else, on a host that keeps no connection, what the last test came to. */
+  const failure = (): SshFailure | undefined =>
+    props.keeps
+      ? (item().connection?.failure ?? undefined)
+      : (item().lastTest?.failure ?? undefined);
+  const testLabel = () => uiText(testing() ? "sshTesting" : "sshTest");
+  /** The lane says a connection is being tested in the place of the status. */
+  const lane = () =>
+    testing()
+      ? { word: testLabel(), tone: undefined }
+      : { word: status().word, tone: status().tone };
+  /** The button keeps its place (so the row does not move), and shows itself when the row is hovered or focused; one that takes the connection down, or says it is coming up, is always there. */
+  const shown = () =>
+    status().verb === "disconnect" ||
+    status().verb === "connecting" ||
+    !canHover ||
+    hovered() ||
+    focused();
+
+  /** Bring the connection up, or take it down; how it goes is read off the row afterwards. */
+  async function toggle() {
+    const verb = status().verb;
+    if (testing()) return;
+    if (verb === "disconnect" && host.can("sshHosts.disconnect"))
+      await host.action(() =>
+        host.call("sshHosts", "disconnect", { hostId: item().id }),
+      );
+    else if (
+      (verb === "connect" || verb === "reconnect" || verb === "retry") &&
+      host.can("sshHosts.connect")
+    )
+      await host.action(() =>
+        host.call("sshHosts", "connect", { hostId: item().id }),
+      );
+  }
+  /** Connect once; what came of it the row shows, and a toast says. */
+  async function test() {
+    if (testing()) return;
+    testing.set(true);
+    const result = await host.action(() =>
+      host.call<SshHostResults["test"]>("sshHosts", "test", {
+        hostId: item().id,
+      }),
+    );
+    testing.set(false);
+    if (result === undefined) return;
+    const why = result.host.lastTest?.failure;
+    if (result.host.lastTest?.ok)
+      showToast({ title: uiText("sshTestOk"), tone: "green" });
+    else
+      showToast({
+        title: uiText("sshTestFailed"),
+        ...(why ? { body: `${why.text} ${why.next}` } : {}),
+        tone: "red",
+      });
+  }
+  const actions = (): RowAction[] => {
+    const out: RowAction[] = [];
+    if (host.can("sshHosts.test"))
+      out.push({
+        label: testLabel(),
+        // Said of a host that is up, or being brought up, by its connection already.
+        disabled: testing() || status().ready || status().verb === "connecting",
+        run: () => void test(),
+      });
+    if (host.can("sshHosts.update"))
+      out.push({ label: uiText("sshEditDots"), run: () => dialog.set("edit") });
+    if (host.can("sshHosts.details"))
+      out.push({
+        label: uiText("sshDetails"),
+        run: () => dialog.set("details"),
+      });
+    if (host.can("sshHosts.remove"))
+      out.push({
+        label: uiText("sshRemoveDots"),
+        red: true,
+        run: () => dialog.set("remove"),
+      });
+    return out;
+  };
+  const menuLabel = () => uiText("sshHostActions", { name: item().name });
+  const notes = () => connectionNotes(item());
+
+  /** The status and the button, together at the end of the row's first line, so what is said under it has the whole width; on a phone, on a line of their own under it. */
+  const trailing = () => (
+    <View style={{ ...row, gap: space[8], flexShrink: 0, marginLeft: "auto" }}>
+      <StatusWord word={lane().word} tone={lane().tone} />
+      {mainButton()}
+    </View>
+  );
+  const meta = () => (
+    <View style={{ ...row, gap: space[4], flexShrink: 1, minWidth: 0 }}>
+      {metaOf(item())}
+    </View>
+  );
+  const mainButton = () => (
+    <If when={status().verb !== "none"}>
+      <View
+        testID={`ssh-host-action-${item().id}`}
+        style={{
+          flexShrink: 0,
+          opacity: shown() ? 1 : 0,
+          pointerEvents: shown() ? "auto" : "none",
+        }}
+      >
+        <Button
+          label={sshVerbLabel(status().verb)}
+          tone="plain"
+          size={control.sm}
+          disabled={status().verb === "connecting"}
+          onPress={() => void toggle()}
+        />
+      </View>
+    </If>
+  );
+  return (
+    <>
+      <View
+        style={{
+          position: "relative",
+          borderBottomWidth: 1,
+          borderColor: c().border,
+        }}
+      >
+        <View
+          testID={`ssh-host-row-${item().id}`}
+          onFocusIn={() => focused.set(true)}
+          onFocusOut={() => focused.set(false)}
+          onMouseEnter={() => hovered.set(true)}
+          onMouseLeave={() => hovered.set(false)}
+          style={{
+            paddingLeft: space[16],
+            paddingTop: space[8],
+            paddingBottom: space[8],
+            paddingRight: space[16] + menuSize + space[8],
+            gap: space[2],
+          }}
+        >
+          <View style={{ ...row, gap: space[8], alignItems: "center" }}>
+            <Label weight={weight.strong} lines={1} style={{ flexShrink: 1 }}>
+              {item().name}
+            </Label>
+            <If when={!props.phone}>{meta()}</If>
+            <If when={!props.phone}>{trailing()}</If>
+          </View>
+          {/* A phone has not the width for the address beside the name: it goes under it. */}
+          <If when={props.phone}>{meta()}</If>
+          <If when={failure()}>
+            {(why) => (
+              <>
+                <Label variant="small" tone="red" weight={weight.regular}>
+                  {why().text}
+                </Label>
+                <View
+                  style={{ ...row, gap: space[8], alignItems: "flex-start" }}
+                >
+                  <Label variant="small" tone="muted" style={{ flex: 1 }}>
+                    {why().next}
+                  </Label>
+                  {/* With no connection to bring up, the way to try again is right here. */}
+                  <If when={!props.keeps && host.can("sshHosts.test")}>
+                    <Button
+                      label={uiText("sshTestAgain")}
+                      tone="ghost"
+                      size={control.sm}
+                      labelTone="muted"
+                      hoverTone="ink"
+                      busy={testing()}
+                      onPress={() => void test()}
+                    />
+                  </If>
+                </View>
+              </>
+            )}
+          </If>
+          <Each of={notes()} key={(line) => line}>
+            {(line) => (
+              <Label variant="small" tone="muted">
+                {line()}
+              </Label>
+            )}
+          </Each>
+        </View>
+        <If when={props.phone}>
+          <View
+            style={{
+              paddingLeft: space[16],
+              paddingRight: space[16],
+              paddingBottom: space[8],
+            }}
+          >
+            {trailing()}
+          </View>
+        </If>
+        <View style={{ position: "absolute", top: space[8], right: space[16] }}>
+          <ActionMenu
+            label={menuLabel()}
+            sheetTitle={menuLabel()}
+            disabled={testing()}
+            triggerStyle={{
+              minWidth: menuSize,
+              width: menuSize,
+              height: menuSize,
+              paddingHorizontal: 0,
+            }}
+            triggerHoverStyle={{ backgroundColor: c().border }}
+          >
+            <Each of={actions()} key={(entry) => entry.label}>
+              {(entry, index) => (
+                <>
+                  <If when={index() > 0 && entry().red}>
+                    <MenuRule
+                      style={{
+                        height: 1,
+                        marginVertical: space[4],
+                        backgroundColor: c().border,
+                      }}
+                    />
+                  </If>
+                  <ActionItem
+                    label={entry().label}
+                    disabled={entry().disabled}
+                    tone={entry().red ? "red" : undefined}
+                    onSelect={entry().run}
+                  />
+                </>
+              )}
+            </Each>
+          </ActionMenu>
+        </View>
+      </View>
+      <If when={dialog() === "edit"}>
+        <SshHostForm
+          phone={props.phone}
+          editing={item()}
+          onClose={() => dialog.set("")}
+        />
+      </If>
+      <If when={dialog() === "details"}>
+        <SshDetailsDialog
+          phone={props.phone}
+          item={item()}
+          onClose={() => dialog.set("")}
+        />
+      </If>
+      <If when={dialog() === "remove"}>
+        <RemoveSshHost
+          phone={props.phone}
+          item={item()}
+          onClose={() => dialog.set("")}
+        />
+      </If>
+    </>
+  );
+}
+
+/**
+ * Forgetting a host: what leaves with it, said before it does, and how many projects left
+ * once it has (the count is the host's, known only then).
+ */
+export function RemoveSshHost(props: {
+  item: SshHostView;
+  phone: boolean;
+  onClose: () => void;
+}) {
+  const host = useHost();
+  const busy = signal(false);
+  // A refusal is said where every action's is (`host.action`).
+  async function remove() {
+    if (busy()) return;
+    busy.set(true);
+    const result = await host.action(() =>
+      host.call<SshHostResults["remove"]>("sshHosts", "remove", {
+        hostId: props.item.id,
+      }),
+    );
+    busy.set(false);
+    if (result === undefined) return;
+    // What left the list with it, in the host's count (known only now): one, or more than one.
+    showToast({
+      title: uiText("sshHostForgotten", { name: props.item.name }),
+      ...(result.projects > 0
+        ? {
+            body: uiText(
+              result.projects === 1 ? "sshRemoveProject" : "sshRemoveProjects",
+              { count: result.projects },
+            ),
+          }
+        : {}),
+      tone: "blue",
+    });
+    props.onClose();
+  }
+  return (
+    <ConfirmDialog
+      title={uiText("sshRemoveTitle")}
+      description={uiText("sshRemoveDescription", { name: props.item.name })}
+      confirmLabel={uiText("sshRemoveDots")}
+      tone="danger"
+      phone={props.phone}
+      busy={busy()}
+      onConfirm={() => void remove()}
+      onClose={props.onClose}
+    />
+  );
+}
+
+/** The hosts of one source, under a heading that counts them; nothing when there are none. */
+function SshGroup(props: {
+  title: string;
+  hosts: SshHostView[];
+  keeps: boolean;
+  phone: boolean;
+}) {
+  const c = colors();
+  return (
+    <If when={props.hosts.length > 0}>
+      <View
+        style={{
+          ...row,
+          height: space[32],
+          paddingHorizontal: space[16],
+          gap: space[8],
+          borderBottomWidth: 1,
+          borderColor: c().border,
+          backgroundColor: c().surface,
+        }}
+      >
+        <Label variant="small" tone="mutedInk" weight={weight.strong} lines={1}>
+          {props.title}
+        </Label>
+        <Label variant="small" tone="muted">
+          {props.hosts.length}
+        </Label>
+      </View>
+      <Each of={props.hosts} key={(one) => one.id}>
+        {(one) => (
+          <SshHostRow item={one()} keeps={props.keeps} phone={props.phone} />
+        )}
+      </Each>
+    </If>
+  );
+}
+
+/**
+ * Settings › SSH hosts (after orca's `SshPane`): every computer reached with `ssh`, in two
+ * groups, those from `~/.ssh/config` and those added by hand, with the actions that sync the
+ * config and add one. Shown for a host that has `sshHosts.add`; what runs on a machine of the
+ * host's own is the Machines section.
+ */
+export function SshHostsPane(props: { phone: boolean; onBack: () => void }) {
+  const host = useHost();
+  const text = useText();
+  const c = colors();
+  const hosts = useSshHosts();
+  const keeps = useSshConnections();
+  const adding = signal(false);
+  const syncing = signal(false);
+  const filter = signal("");
+  const phone = () => props.phone;
+  /** What the filter leaves, by name or address. */
+  const shown = () => {
+    const words = filter().trim().toLowerCase();
+    return words === ""
+      ? hosts()
+      : hosts().filter(
+          (one) =>
+            one.name.toLowerCase().includes(words) ||
+            sshAddress(one).toLowerCase().includes(words),
+        );
+  };
+  /** Every alias of the config not added yet, brought in at once; nothing to do is said too. */
+  async function sync() {
+    if (syncing() || !host.can("sshHosts.configHosts")) return;
+    syncing.set(true);
+    const config = await host.action(() =>
+      host.call<SshHostResults["configHosts"]>("sshHosts", "configHosts", {}),
+    );
+    const aliases = (config?.hosts ?? [])
+      .filter((one) => !one.alreadyAdded)
+      .map((one) => one.alias);
+    if (config === undefined || aliases.length === 0) {
+      syncing.set(false);
+      if (config !== undefined)
+        showToast({ title: uiText("sshAlreadyInSync"), tone: "blue" });
+      return;
+    }
+    const result = await host.action(() =>
+      host.call<SshHostResults["importConfig"]>("sshHosts", "importConfig", {
+        aliases,
+      }),
+    );
+    syncing.set(false);
+    if (result !== undefined)
+      showToast({
+        title: uiText("sshSynced", { count: result.added }),
+        tone: "green",
+      });
+  }
+  const tall = () => phone();
+  const actionSize = () => (tall() ? control.md : undefined);
+  const actionStyle = () =>
+    tall() ? { paddingHorizontal: space[12], gap: space[4] } : undefined;
+  /** The page's two actions. A phone has not the width for them beside the title: they go under it. */
+  const actions = () => (
+    <>
+      <If
+        when={
+          host.can("sshHosts.importConfig") && host.can("sshHosts.configHosts")
+        }
+      >
+        <Button
+          label={uiText("sshSyncConfig")}
+          icon="refresh"
+          spinIcon
+          size={actionSize()}
+          style={actionStyle()}
+          disabled={syncing()}
+          onPress={() => void sync()}
+        />
+      </If>
+      <If when={host.can("sshHosts.add")}>
+        <Button
+          label={uiText("sshAddHost")}
+          icon="plus"
+          size={actionSize()}
+          style={actionStyle()}
+          onPress={() => adding.set(true)}
+        />
+      </If>
+    </>
+  );
+  return (
+    <>
+      <If when={phone()}>
+        <Header
+          title={text("settings")}
+          layout="phone"
+          onBack={props.onBack}
+          backIconSize={icon.md}
+        />
+      </If>
+      <SectionHeader
+        title={text("sshHosts")}
+        count={
+          hosts().length > 0 && hosts().length < filterFrom
+            ? uiText("sshHostsCount", { count: hosts().length })
+            : undefined
+        }
+        description={uiText("sshHostsHint")}
+        phone={tall()}
+      >
+        <If when={hosts().length >= filterFrom}>
+          <Field
+            label={uiText("sshFilterHosts")}
+            placeholder={uiText("sshFilterHosts")}
+            value={filter()}
+            compact
+            onChange={filter.set}
+            style={{
+              width: phone() ? filterWidth.phone : filterWidth.desktop,
+              backgroundColor: c().canvas,
+            }}
+          />
+        </If>
+        <If when={!phone()}>{actions()}</If>
+      </SectionHeader>
+      <If when={phone()}>
+        <View
+          style={{
+            ...row,
+            justifyContent: "flex-end",
+            gap: space[8],
+            paddingHorizontal: space[16],
+            paddingTop: space[8],
+          }}
+        >
+          {actions()}
+        </View>
+      </If>
+      <SmoothScroll style={grow} scrollbar={false}>
+        <If
+          when={hosts().length}
+          else={
+            <EmptyState
+              size="row"
+              status="empty"
+              loading={null}
+              error={null}
+              empty={{
+                title: uiText("sshNoHostsYet"),
+                description: uiText("noSshHostsHint"),
+              }}
+              style={emptyStyle}
+            />
+          }
+        >
+          <If when={shown().length === 0}>
+            <EmptyState
+              size="row"
+              status="empty"
+              loading={null}
+              error={null}
+              empty={{ title: uiText("sshNoHostsMatch") }}
+              announce
+              style={emptyStyle}
+            />
+          </If>
+          <SshGroup
+            title={uiText("sshFromConfigGroup")}
+            hosts={shown().filter((one) => one.source === "ssh-config")}
+            keeps={keeps()}
+            phone={phone()}
+          />
+          <SshGroup
+            title={uiText("sshManualGroup")}
+            hosts={shown().filter((one) => one.source === "manual")}
+            keeps={keeps()}
+            phone={phone()}
+          />
+        </If>
+      </SmoothScroll>
+      <If when={adding()}>
+        <SshHostForm phone={phone()} onClose={() => adding.set(false)} />
+      </If>
+    </>
+  );
+}

@@ -10,6 +10,8 @@ const args = (app: App, name: string) => {
   const line = calls(app).findLast((text) => text.startsWith(`${name} `)) ?? "";
   return JSON.parse(line.slice(name.length + 1));
 };
+const count = (app: App, name: string) =>
+  calls(app).filter((line) => line.startsWith(`${name} `)).length;
 
 /**
  * A popup is pressed once it has finished opening: while it moves, a press where its row is
@@ -25,139 +27,248 @@ async function settled(app: App, selector: string) {
   });
 }
 
-/** The menu's rows come after the failure block's retry, when there is one under the other row. */
-const inMenu = (label: string) => `label:${label} >> nth=1`;
+/** The dialog's own buttons, named within it: the page behind may have one of the same name. */
+const inAdd = (label: string) => `label:Add SSH host >> label:${label}`;
+const inEdit = (label: string) => `label:Edit SSH host >> label:${label}`;
 
-async function machines(
+async function pane(
   options: {
     width?: number;
     height?: number;
     locale?: "en-US" | "zh-CN";
     urlScheme?: string;
+    platform?: "web";
+    /** What the page shows once it is drawn; a host's name unless it has none to list. */
+    ready?: string;
   } = {},
 ) {
   const app = await open(fixture, {
     width: options.width ?? 1440,
-    height: options.height ?? 900,
+    height: options.height ?? 1000,
     locale: options.locale ?? "en-US",
     urlScheme: options.urlScheme ?? "eta://fixture/settings",
+    ...(options.platform ? { platform: options.platform } : {}),
   });
-  await app.waitFor("text:studio");
+  await app.waitFor(options.ready ?? "text:build");
   return app;
 }
 
-test("the section lists each SSH host with how it is reached, its key, and what the last connection came to", async () => {
-  const app = await machines();
-  await app.waitFor("text:SSH hosts");
+/** The row's menu, open alone: one open already is dismissed first. */
+async function menu(app: App, name: string) {
+  if (await app.shows("label:Edit…")) await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("label:Edit…"));
+  await app.press(`label:Actions for ${name}`);
+  await app.waitFor("label:Edit…");
+}
+
+test("each host is listed in its group with how it is reached, its key, and how its connection stands", async () => {
+  const app = await pane();
+  await app.waitFor("text:From ~/.ssh/config");
   const texts = app.texts();
   const shown = texts.join("\n");
   for (const text of [
     "SSH hosts",
-    "Add SSH host",
+    "Sync ~/.ssh/config",
+    "Add host",
+    "8 hosts",
+    // The two groups, the config's first.
+    "From ~/.ssh/config",
+    "Added by hand",
+    // A host that is up: its address and the name of its key file, not the whole path.
     "lab",
     "lab@lab",
-    "Key: id_lab",
-    "From ~/.ssh/config",
-    "Linux",
-    "/home/lab",
+    "· id_lab",
     "Connected",
-    "Last tested",
-    "nas",
-    "admin@nas.local:2222",
-    "Key: ssh agent",
-    "Failed",
-    // The host's own two sentences (`apps/host/src/ssh/failure.ts`), as the row shows them.
-    "The host's key is not in your known_hosts file, or it has changed, so the connection was stopped before signing in.",
-    "Run ssh to this host once in a terminal, check the key it shows, and try again.",
+    // One not connected says no status at all; one being brought up says which stage.
+    "box",
+    "ada@box.internal",
+    "Deploying…",
+    "Putting Setsuna's program on build…",
+    "The program runs on build, reached over your own SSH connection. Your code and files stay where they are.",
+    "Connecting…",
+    "Checking edge for what it has…",
+    "Reconnecting…",
+    "The connection dropped; getting it back…",
+    "deploy@build.internal:2222",
+    // Each way of failing, in a word.
+    "Auth failed",
+    "Reconnection failed",
+    "Error",
+    "The host did not accept a key: the user name may be wrong, the key may not be allowed there, or it is not loaded in the ssh agent.",
+    "Check the user name and the key; load an encrypted key with ssh-add, then try again.",
+    "Free up space on the host, then connect again.",
   ])
     expect(shown).toContain(text);
-  // Each row has its actions; eta's ways of adding a machine are not this host's.
-  expect(app.shows("label:Actions for lab")).toBe(true);
-  expect(app.shows("label:Actions for nas")).toBe(true);
-  expect(app.shows("label:Add machine")).toBe(false);
-  expect(app.shows("label:Connect phone")).toBe(false);
+  // The order: the config's two, then the six added by hand.
+  const order = [
+    "lab",
+    "relay",
+    "build",
+    "edge",
+    "nas",
+    "old-box",
+    "broken",
+    "box",
+  ].map((name) => shown.indexOf(`\n${name}\n`));
+  expect(
+    order.every((at, at2) => at >= 0 && (at2 === 0 || at > order[at2 - 1]!)),
+  ).toBe(true);
   // The whole identity path is not the list's to show, only the file's name.
   expect(texts).not.toContain("/home/dev/.ssh/id_lab");
+  // What the button does follows the status: down, nothing to press, again, or again from the start.
+  expect(app.shows("label:Disconnect")).toBe(true);
+  expect(app.enabled("label:Disconnect")).toBe(true);
+  expect(app.shows("label:Connect")).toBe(true);
+  expect(app.shows("label:Reconnect")).toBe(true);
+  expect(app.shows("label:Retry")).toBe(true);
+  expect(app.enabled("label:Connecting >> nth=0")).toBe(false);
+  // Each row has its actions; eta's ways of adding a machine are not this page's.
+  for (const name of ["lab", "box", "broken"])
+    expect(app.shows(`label:Actions for ${name}`)).toBe(true);
+  expect(app.shows("label:Add machine")).toBe(false);
 });
 
-test("in Chinese", async () => {
-  const app = await machines({ locale: "zh-CN" });
-  await app.waitFor("text:SSH 主机");
-  for (const text of [
-    "添加 SSH 主机",
-    "密钥：id_lab",
-    "来自 ~/.ssh/config",
-    "已连接",
-    "连接失败",
-  ])
-    expect(app.texts().join("\n")).toContain(text);
-});
-
-test("a host without the section's op shows none of it", async () => {
-  const app = await machines({ urlScheme: "eta://fixture/plain" });
-  await app.waitFor("text:studio");
-  expect(app.shows("text:SSH hosts")).toBe(false);
-  expect(app.shows("label:Add SSH host")).toBe(false);
-});
-
-test("Test connection asks the host to connect once, and the row shows what came of it", async () => {
-  const app = await machines();
-  // From the row's menu, for the host that connected before.
-  await app.press("label:Actions for lab");
-  await app.waitFor(inMenu("Test connection"));
-  await settled(app, inMenu("Test connection"));
-  await app.press(inMenu("Test connection"));
-  await app.waitUntil(() =>
-    calls(app).some((line) => line.startsWith("sshHosts.test")),
-  );
-  expect(args(app, "sshHosts.test")).toEqual({ hostId: "s-lab" });
-  // The row says what came of it.
-  await app.waitUntil(() =>
-    app.texts().some((text) => text.includes("/volume1")),
-  );
-
-  // Under a failure, the same is offered again right there.
-  await app.press("label:Test connection >> nth=0");
+test("Connect brings a connection up; the row follows it and ends with Disconnect", async () => {
+  const app = await pane();
+  await app.press("label:Connect");
+  await app.waitUntil(() => count(app, "sshHosts.connect") === 1);
+  expect(args(app, "sshHosts.connect")).toEqual({ hostId: "s-box" });
+  // The row says what is being done as it is, then that it is up; a host up has Disconnect.
   await app.waitUntil(
-    () =>
-      calls(app).filter((line) => line.startsWith("sshHosts.test")).length ===
-      2,
+    () => app.texts().filter((text) => text === "Connected").length === 2,
   );
-  expect(args(app, "sshHosts.test")).toEqual({ hostId: "s-nas" });
-  await app.waitUntil(() => !app.texts().includes("Failed"));
-  expect(app.texts().some((text) => text.includes("/volume1"))).toBe(true);
-  expect(app.texts()).not.toContain(
-    "The host's key is not in your known_hosts",
+  expect(app.shows("label:Disconnect >> nth=1")).toBe(true);
+  expect(app.shows("label:Connect")).toBe(false);
+
+  // And down again: only lab is left up.
+  await app.press("label:Disconnect >> nth=1");
+  await app.waitUntil(() => count(app, "sshHosts.disconnect") === 1);
+  expect(args(app, "sshHosts.disconnect")).toEqual({ hostId: "s-box" });
+  await app.waitUntil(
+    () => app.texts().filter((text) => text === "Connected").length === 1,
   );
-  expect(app.texts()).toContain("admin@nas.local:2222");
+  expect(app.shows("label:Connect")).toBe(true);
 });
 
-test("Remove asks first, then forgets the host; nothing else is called", async () => {
-  const app = await machines();
-  /** Remove from the nas row's menu; the menu is opened when it is not open already. */
-  const ask = async () => {
-    if (!app.shows("label:Remove")) await app.press("label:Actions for nas");
-    await app.waitFor("label:Remove");
-    await settled(app, "label:Remove");
-    await app.press("label:Remove");
-    await app.waitFor("text:Forget this SSH host?");
-  };
-  await ask();
-  // Cancelled, the host stays.
+test("a refused sign-in is connected again; what the host then says is a toast too", async () => {
+  const app = await pane();
+  await app.press("label:Reconnect");
+  await app.waitUntil(() => count(app, "sshHosts.connect") === 1);
+  expect(args(app, "sshHosts.connect")).toEqual({ hostId: "s-nas" });
+  // It is refused as before: the row says so still, with the way to try again.
+  await app.waitUntil(() => calls(app).length >= 1);
+  await app.waitFor("text:Auth failed");
+  expect(app.shows("label:Reconnect")).toBe(true);
+});
+
+test("a host up or being brought up is left as it is by Connect, and Test connection is closed to it", async () => {
+  const app = await pane();
+  await menu(app, "lab");
+  await settled(app, "label:Test connection");
+  expect(app.enabled("label:Test connection")).toBe(false);
+  await menu(app, "build");
+  await settled(app, "label:Test connection");
+  expect(app.enabled("label:Test connection")).toBe(false);
+  // One simply not connected is tested.
+  await menu(app, "box");
+  await settled(app, "label:Test connection");
+  expect(app.enabled("label:Test connection")).toBe(true);
+});
+
+test("on a pointer that can hover, Connect shows itself only while the row is hovered or focused", async () => {
+  const app = await pane({ platform: "web" });
+  const action = "id:ssh-host-action-s-box";
+  // In its place, but not shown; one that takes a connection down is always shown.
+  expect(app.viewStyle(action)?.opacity).toBe(0);
+  expect(app.viewStyle("id:ssh-host-action-s-lab")?.opacity).toBe(1);
+  await app.hover("id:ssh-host-row-s-box");
+  await app.waitUntil(() => app.viewStyle(action)?.opacity === 1);
+  await app.hover("id:ssh-host-row-s-lab");
+  await app.waitUntil(() => app.viewStyle(action)?.opacity === 0);
+});
+
+test("Test connection asks the host to connect once; the row says it, then a toast says what came of it", async () => {
+  const app = await pane({ urlScheme: "eta://fixture/slow" });
+  await menu(app, "box");
+  await settled(app, "label:Test connection");
+  await app.press("label:Test connection");
+  await app.waitUntil(() => count(app, "sshHosts.test") === 1);
+  expect(args(app, "sshHosts.test")).toEqual({ hostId: "s-box" });
+  // While it is at it, the row says so where the status stands, and offers nothing else.
+  await app.waitFor("text:Testing…");
+  expect(app.enabled("label:Actions for box")).toBe(false);
+  await app.waitUntil(() => !app.shows("text:Testing…"));
+  await app.waitFor("id:toast");
+  expect(app.texts()).toContain("Connection successful");
+
+  // One that fails: the toast says what to do about it, in the host's sentences.
+  await menu(app, "nas");
+  await app.press("label:Test connection");
+  await app.waitUntil(() => count(app, "sshHosts.test") === 2);
+  await app.waitUntil(() =>
+    app.texts().some((text) => text === "Connection test failed"),
+  );
+  expect(
+    app
+      .texts()
+      .some(
+        (text) =>
+          text.startsWith("The host did not accept a key") &&
+          text.endsWith("then try again."),
+      ),
+  ).toBe(true);
+});
+
+test("Details show what the program on the computer said of itself, and the log the host kept", async () => {
+  const app = await pane();
+  await menu(app, "lab");
+  await app.press("label:Details…");
+  await app.waitUntil(() => count(app, "sshHosts.details") === 1);
+  expect(args(app, "sshHosts.details")).toEqual({ hostId: "s-lab" });
+  await app.waitFor("text:lab: details");
+  const shown = app.texts().join("\n");
+  for (const text of [
+    "Program",
+    "9f2c71e",
+    "v24.11.1",
+    "linux · x64 · glibc",
+    "Linux",
+    "/home/lab",
+    "program 9f2c71e started (pid 4821)",
+  ])
+    expect(shown).toContain(text);
+  expect(app.shows("label:Copy log")).toBe(true);
+});
+
+test("Edit opens the form with the host as it is", async () => {
+  const app = await pane();
+  await menu(app, "nas");
+  await app.press("label:Edit…");
+  await app.waitFor("label:Edit SSH host");
+  expect(app.value("label:Host or alias")).toBe("nas.local");
+  expect(app.value("label:Port")).toBe("2222");
+  expect(app.shows("label:Fill from ~/.ssh/config…")).toBe(false);
+  await app.press("label:Cancel");
+  await app.waitUntil(() => !app.shows("label:Edit SSH host"));
+});
+
+test("Remove asks first, then forgets the host; how many projects left with it is said", async () => {
+  const app = await pane();
+  await menu(app, "nas");
+  await app.press("label:Remove…");
+  await app.waitFor("text:Forget this SSH host?");
   await app.press("label:Cancel");
   await app.waitUntil(() => !app.texts().includes("Forget this SSH host?"));
   expect(app.texts()).toContain("admin@nas.local:2222");
 
-  await ask();
-  // The dialog's own Remove: the last one, under the question.
-  const confirm = "label:Forget this SSH host? >> label:Remove";
+  await menu(app, "nas");
+  await app.press("label:Remove…");
+  const confirm = "label:Forget this SSH host? >> label:Remove…";
   await app.waitFor(confirm);
   await settled(app, confirm);
   await app.press(confirm);
   await app.waitUntil(() => !app.texts().includes("admin@nas.local:2222"));
   expect(args(app, "sshHosts.remove")).toEqual({ hostId: "s-nas" });
-  expect(app.texts()).toContain("lab@lab");
-  // One project left with it, said in the singular.
   await app.waitFor("id:toast");
   expect(app.texts()).toContain("Forgot nas");
   expect(app.texts()).toContain(
@@ -165,43 +276,64 @@ test("Remove asks first, then forgets the host; nothing else is called", async (
   );
 });
 
-test("once a host is forgotten, how many of its projects left the list is said", async () => {
-  const app = await machines();
-  await app.press("label:Actions for lab");
-  await app.waitFor("label:Remove");
-  await settled(app, "label:Remove");
-  await app.press("label:Remove");
-  const confirm = "label:Forget this SSH host? >> label:Remove";
-  await app.waitFor(confirm);
-  await settled(app, confirm);
-  await app.press(confirm);
-  await app.waitUntil(() => !app.texts().includes("lab@lab"));
+test("Sync ~/.ssh/config brings in every alias not added yet; with nothing new it says so", async () => {
+  const app = await pane();
+  await app.press("label:Sync ~/.ssh/config");
+  await app.waitUntil(() => count(app, "sshHosts.importConfig") === 1);
+  expect(args(app, "sshHosts.importConfig")).toEqual({
+    aliases: ["edge", "pi"],
+  });
   await app.waitFor("id:toast");
-  // The count is the host's: it is known once the host is forgotten, and said then.
-  expect(app.texts()).toContain("Forgot lab");
-  expect(app.texts()).toContain(
-    "Its 2 projects left the list; they come back if you add the host again.",
+  expect(app.texts()).toContain("Synced 2 hosts");
+  // Both are in the config's group now.
+  await app.waitFor("text:Added by hand");
+  const shown = app.texts().join("\n");
+  expect(shown.indexOf("\nedge\n")).toBeGreaterThan(
+    shown.indexOf("From ~/.ssh/config"),
+  );
+  expect(shown.indexOf("\nedge\n")).toBeLessThan(
+    shown.indexOf("Added by hand"),
   );
 });
 
-test("a system is shown as people name the two usual ones, and otherwise as the host said it", async () => {
-  const app = await machines({ urlScheme: "eta://fixture/settings-others" });
-  await app.waitFor("text:SSH hosts");
-  const shown = app.texts().join("\n");
-  expect(shown).toContain("Linux · /home/lab");
-  expect(shown).toContain("macOS · /Users/ada");
-  // Not a guess at what else there is: the host's own word, lower-cased as it keeps it.
-  expect(shown).toContain("freebsd · /home/ada");
-  expect(shown).not.toContain("FreeBSD");
-  // A host not reached yet has no system to show, and none is made up for it.
-  expect(app.texts()).toContain("Key: ssh agent");
+test("Add host opens the form, and the host it adds is listed, not connected", async () => {
+  const app = await pane();
+  await app.press("label:Add host");
+  await app.waitFor("label:Add SSH host");
+  expect(app.enabled(inAdd("Add host"))).toBe(false);
+  await app.type("label:Host or alias", "lab@127.0.0.1:2222");
+  await app.press(inAdd("Add host"));
+  await app.waitUntil(() => count(app, "sshHosts.add") === 1);
+  expect(args(app, "sshHosts.add")).toEqual({
+    name: "",
+    host: "127.0.0.1",
+    port: 2222,
+    username: "lab",
+    identityFile: "",
+    proxyCommand: "",
+    jumpHost: "",
+  });
+  await app.waitUntil(() => !app.shows("label:Host or alias"));
+  await app.waitFor("id:toast");
+  expect(app.texts()).toContain("lab@127.0.0.1 added");
+});
+
+test("a refused host is said in the dialog, and the form stays", async () => {
+  const app = await pane();
+  await app.press("label:Add host");
+  await app.waitFor("label:Host or alias");
+  await app.type("label:Host or alias", "admin@nas.local:2222");
+  await app.type("label:Identity file", "/nope/id");
+  await app.press(inAdd("Add host"));
+  await app.waitFor("text:There is no file at that path on this machine.");
+  expect(app.shows("label:Host or alias")).toBe(true);
+  expect(app.texts()).not.toContain("edge added");
 });
 
 test("Advanced says what each of its two fields is", async () => {
-  const app = await machines();
-  await app.press("label:Add SSH host");
+  const app = await pane();
+  await app.press("label:Add host");
   await app.waitFor("label:Host or alias");
-  // Closed until asked for.
   expect(
     app.texts().some((text) => text.includes("ssh runs this command")),
   ).toBe(false);
@@ -216,81 +348,59 @@ test("Advanced says what each of its two fields is", async () => {
   );
 });
 
-test("in Chinese, Advanced says the same", async () => {
-  const app = await machines({ locale: "zh-CN" });
-  await app.press("label:添加 SSH 主机");
-  await app.waitFor("label:主机或别名");
-  await app.press("label:高级");
-  await app.waitFor("label:Jump host");
-  const shown = app.texts().join("\n");
-  expect(shown).toContain(
-    "连接时 ssh 会在本机的 shell 里执行这条命令，只粘贴你看得懂的。",
-  );
-  expect(shown).toContain(
-    "经由这台主机连过去（ssh 的 -J）。用它时不要填 ProxyCommand。",
-  );
-});
-
-test("a proxy command beside a jump host is refused, in the host's own words", async () => {
-  const app = await machines();
-  await app.press("label:Add SSH host");
-  await app.waitFor("label:Host or alias");
-  await app.type("label:Host or alias", "edge");
-  await app.press("label:Advanced");
-  await app.waitFor("label:Jump host");
-  await app.type("label:Proxy command", "nc %h %p");
-  await app.type("label:Jump host", "bastion");
+test("the config's aliases are a page of their own: one fills the form in, or all are added", async () => {
+  const app = await pane();
   await app.press("label:Add host");
-  await app.waitFor(
-    "text:a host is reached through a jump host or through a proxy command, not both",
-  );
-  // The form stays, as it does for anything the host refused.
-  expect(app.shows("label:Host or alias")).toBe(true);
-  expect(app.texts()).not.toContain("edge added");
-});
-
-test("an alias of ~/.ssh/config fills the form in, and the form adds a host", async () => {
-  const app = await machines();
-  await app.press("label:Add SSH host");
   await app.waitFor("label:Host or alias");
   expect(app.value("label:Port")).toBe("22");
-  expect(app.enabled("label:Add host")).toBe(false);
-
-  // The picker lists the config's aliases, saying which is added.
-  await app.waitUntil(() =>
+  expect(app.enabled(inAdd("Add host"))).toBe(false);
+  // The form itself asks nothing of the config: only the page does.
+  expect(
     calls(app).some((line) => line.startsWith("sshHosts.configHosts")),
-  );
-  await app.press("label:Fill in from ~/.ssh/config…");
+  ).toBe(false);
+
+  await app.press("label:Fill from ~/.ssh/config…");
+  await app.waitFor("text:Choose from ~/.ssh/config");
   await app.waitFor("label:edge");
-  expect(app.texts()).toContain("root@edge.example:22");
-  expect(app.texts()).toContain("lab@127.0.0.1:22 · Added");
-  expect(app.shows("label:Import 1 not added")).toBe(true);
+  const shown = app.texts();
+  expect(shown).toContain("root@edge.example:22");
+  expect(shown).toContain("/home/dev/.ssh/id_edge");
+  expect(shown).toContain("Added");
+  expect(app.shows("label:Fill from ~/.ssh/config…")).toBe(false);
+  expect(app.shows("label:Add all (2)")).toBe(true);
+
+  // A filter that matches nothing says so.
+  await app.type("label:Filter hosts", "nothing");
+  await app.waitFor("text:No matching hosts");
+  await app.clear("label:Filter hosts");
+  await app.waitFor("label:edge");
+
   await app.press("label:edge");
   await app.waitUntil(() =>
     calls(app).some((line) => line.startsWith("sshHosts.resolveConfigHost")),
   );
   expect(args(app, "sshHosts.resolveConfigHost")).toEqual({ alias: "edge" });
+  // Back on the form, filled; the identity file is left to the config's keys, which it names.
+  await app.waitUntil(() => !app.shows("text:Choose from ~/.ssh/config"));
   await app.waitUntil(() => app.value("label:Host or alias") === "edge");
   expect(app.value("label:Name")).toBe("edge");
   expect(app.value("label:Username")).toBe("root");
   expect(app.value("label:Port")).toBe("22");
-  // The form leaves the identity file to the config's own keys, which it names.
   expect(app.value("label:Identity file")).toBe("");
   expect(app.texts()).toContain(
     "Keys in the config: /home/dev/.ssh/id_edge, /home/dev/.ssh/id_old",
   );
-  expect(app.enabled("label:Add host")).toBe(true);
+  await app.waitFor("id:toast");
+  expect(app.texts()).toContain("Filled from edge. Check it, then save.");
+  expect(app.enabled(inAdd("Add host"))).toBe(true);
 
   // Advanced holds the proxy command and the jump host, closed until asked.
   expect(app.shows("label:Proxy command")).toBe(false);
   await app.press("label:Advanced");
   await app.waitFor("label:Jump host");
   await app.type("label:Jump host", "bastion");
-
-  await app.press("label:Add host");
-  await app.waitUntil(() =>
-    calls(app).some((line) => line.startsWith("sshHosts.add")),
-  );
+  await app.press(inAdd("Add host"));
+  await app.waitUntil(() => count(app, "sshHosts.add") === 1);
   expect(args(app, "sshHosts.add")).toEqual({
     name: "edge",
     host: "edge",
@@ -305,56 +415,193 @@ test("an alias of ~/.ssh/config fills the form in, and the form adds a host", as
   expect(app.texts()).toContain("edge added");
 });
 
-test("a refused host is said in the dialog, and the form stays", async () => {
-  const app = await machines();
-  await app.press("label:Add SSH host");
-  await app.waitFor("label:Host or alias");
-  await app.type("label:Host or alias", "admin@nas.local:2222");
-  await app.type("label:Identity file", "/nope/id");
+test("Add all brings in every alias not added yet from the page", async () => {
+  const app = await pane();
   await app.press("label:Add host");
-  await app.waitFor("text:There is no file at that path on this machine.");
-  expect(app.shows("label:Host or alias")).toBe(true);
-  expect(app.texts()).not.toContain("edge added");
-});
-
-test("a user and a port typed with the host fill the fields left as they were", async () => {
-  const app = await machines();
-  await app.press("label:Add SSH host");
   await app.waitFor("label:Host or alias");
-  await app.type("label:Host or alias", "lab@127.0.0.1:2222");
-  await app.press("label:Add host");
-  await app.waitUntil(() =>
-    calls(app).some((line) => line.startsWith("sshHosts.add")),
-  );
-  expect(args(app, "sshHosts.add")).toEqual({
-    name: "",
-    host: "127.0.0.1",
-    port: 2222,
-    username: "lab",
-    identityFile: "",
-    proxyCommand: "",
-    jumpHost: "",
+  await app.press("label:Fill from ~/.ssh/config…");
+  await app.waitFor("label:Add all (2)");
+  await app.press("label:Add all (2)");
+  await app.waitUntil(() => count(app, "sshHosts.importConfig") === 1);
+  expect(args(app, "sshHosts.importConfig")).toEqual({
+    aliases: ["edge", "pi"],
   });
-  await app.waitUntil(() => app.texts().includes("lab@127.0.0.1:2222"));
+  // Done, the dialog closes with what was added.
+  await app.waitUntil(() => !app.shows("text:Choose from ~/.ssh/config"));
+  await app.waitFor("id:toast");
+  expect(app.texts()).toContain("2 hosts imported from ~/.ssh/config");
 });
 
-test("on a phone the rows have their actions in a sheet, and the form is a page", async () => {
-  const app = await machines({ width: 390, height: 844 });
-  await app.waitFor("text:SSH hosts");
+test("with nothing new in the config, Sync says so and adds nothing", async () => {
+  const app = await pane({ urlScheme: "eta://fixture/in-sync" });
+  await app.press("label:Sync ~/.ssh/config");
+  await app.waitUntil(() => count(app, "sshHosts.configHosts") === 1);
+  await app.waitFor("id:toast");
+  expect(app.texts()).toContain("~/.ssh/config is already in sync");
+  expect(count(app, "sshHosts.importConfig")).toBe(0);
+});
+
+test("the word ssh waits for is asked in a dialog over everything, named for the key and the host", async () => {
+  const app = await pane({ urlScheme: "eta://fixture/prompt" });
+  await app.press("label:Connect");
+  await app.waitUntil(() => count(app, "sshHosts.connect") === 1);
+  await app.waitFor("text:SSH key passphrase");
+  const shown = app.texts().join("\n");
+  expect(shown).toContain("Enter the passphrase for box");
+  expect(shown).toContain("Passphrase for /home/dev/.ssh/id_box");
+  // No way out but the two buttons: the dialog has no close of its own, and Escape and the
+  // backdrop decline, as Cancel does.
+  expect(app.shows("label:SSH key passphrase >> label:Close")).toBe(false);
+  expect(app.enabled("label:Unlock")).toBe(true);
+
+  await app.type("label:Passphrase for /home/dev/.ssh/id_box", "open sesame");
+  await app.press("label:Unlock");
+  await app.waitUntil(() => count(app, "sshHosts.submit") === 1);
+  expect(args(app, "sshHosts.submit")).toEqual({
+    promptId: "p-s-box",
+    value: "open sesame",
+  });
+  // Asked and answered: the dialog goes, and the connection comes up.
+  await app.waitUntil(() => !app.shows("text:SSH key passphrase"));
+  await app.waitUntil(
+    () => app.texts().filter((text) => text === "Connected").length === 2,
+  );
+});
+
+test("declining the word ends the attempt as a refused sign-in", async () => {
+  const app = await pane({ urlScheme: "eta://fixture/prompt" });
+  await app.press("label:Connect");
+  await app.waitFor("text:SSH key passphrase");
+  await app.press("label:Cancel");
+  await app.waitUntil(() => count(app, "sshHosts.submit") === 1);
+  expect(args(app, "sshHosts.submit")).toEqual({
+    promptId: "p-s-box",
+    value: null,
+  });
+  await app.waitUntil(() => !app.shows("text:SSH key passphrase"));
+  await app.waitUntil(
+    () => app.texts().filter((text) => text === "Auth failed").length === 2,
+  );
+});
+
+test("on a host that reaches its hosts for a command at a time, the rows say what the last connection came to", async () => {
+  const app = await pane({ urlScheme: "eta://fixture/phase2" });
+  await app.waitFor("text:Not tested");
+  const shown = app.texts().join("\n");
+  expect(shown).toContain("Connected");
+  expect(shown).toContain("Failed");
+  // No connection to bring up: no button for one.
+  expect(app.shows("label:Connect")).toBe(false);
+  expect(app.shows("label:Disconnect")).toBe(false);
+  expect(app.shows("label:Reconnect")).toBe(false);
+  expect(app.shows("label:Sync ~/.ssh/config")).toBe(true);
+  // A failure has the test right under it.
+  expect(app.shows("label:Test again")).toBe(true);
+  // The menu has no Details to show.
+  await menu(app, "nas");
+  expect(app.shows("label:Details…")).toBe(false);
+  expect(app.shows("label:Test connection")).toBe(true);
+});
+
+test("a host without the section's op shows none of it", async () => {
+  const app = await pane({
+    urlScheme: "eta://fixture/plain",
+    ready: "text:studio",
+  });
+  expect(app.shows("text:SSH hosts")).toBe(false);
+  expect(app.shows("label:Add host")).toBe(false);
+});
+
+test("with no host yet the page says so, and with many the count gives way to a filter", async () => {
+  const app = await pane({
+    urlScheme: "eta://fixture/empty",
+    ready: "text:No SSH hosts yet.",
+  });
+  expect(app.shows("text:0 hosts")).toBe(false);
+  expect(app.shows("label:Add host")).toBe(true);
+  await app.press("label:Add host");
+  await app.waitFor("label:Add SSH host");
+  await app.type("label:Host or alias", "edge");
+  await app.press(inAdd("Add host"));
+  await app.waitUntil(() => count(app, "sshHosts.add") === 1);
+  await app.waitUntil(() => !app.texts().includes("No SSH hosts yet."));
+
+  const many = await pane({
+    urlScheme: "eta://fixture/many",
+    ready: "label:Filter hosts",
+  });
+  expect(many.shows("text:12 hosts")).toBe(false);
+  expect(many.texts()).toContain("box-12");
+  await many.type("label:Filter hosts", "box-11");
+  await many.waitUntil(() => !many.texts().includes("box-12"));
+  expect(many.texts()).toContain("box-11");
+  await many.type("label:Filter hosts", "zzz");
+  await many.waitFor("text:No hosts match.");
+});
+
+test("in Chinese", async () => {
+  const app = await pane({ locale: "zh-CN" });
+  await app.waitFor("text:来自 ~/.ssh/config");
+  const shown = app.texts().join("\n");
+  for (const text of [
+    "SSH 主机",
+    "同步 ~/.ssh/config",
+    "添加主机",
+    "8 台主机",
+    "来自 ~/.ssh/config",
+    "手动添加",
+    "已连接",
+    "部署中…",
+    "正在把 Setsuna 的程序放到 build 上…",
+    "程序运行在 build 上，经你自己的 SSH 连接访问；代码和文件留在原地。",
+    "连接中…",
+    "重连中…",
+    "认证失败",
+    "重连失败",
+    "出错",
+  ])
+    expect(shown).toContain(text);
+  expect(app.shows("label:断开")).toBe(true);
+  expect(app.shows("label:重新连接")).toBe(true);
+  expect(app.shows("label:重试")).toBe(true);
+  expect(app.shows("label:连接")).toBe(true);
+  await app.press("label:box 的操作");
+  await app.waitFor("label:测试连接");
+  for (const text of ["编辑…", "详情…", "移除…"])
+    expect(app.texts()).toContain(text);
+  await app.press("label:box 的操作");
+  await app.waitUntil(() => !app.shows("label:移除…"));
+
+  // The word ssh waits for, in Chinese too.
+  const asked = await pane({
+    locale: "zh-CN",
+    urlScheme: "eta://fixture/prompt",
+  });
+  await asked.press("label:连接");
+  await asked.waitFor("text:SSH 密钥口令");
+  const words = asked.texts().join("\n");
+  expect(words).toContain("请输入连接 box 要用的密钥口令");
+  expect(words).toContain("/home/dev/.ssh/id_box 的口令");
+  expect(asked.shows("label:解锁")).toBe(true);
+});
+
+test("on a phone the rows stack, the menu is a sheet, and the form is a page", async () => {
+  const app = await pane({ width: 390, height: 844 });
+  await app.waitFor("text:Added by hand");
   expect(app.texts()).toContain("admin@nas.local:2222");
-  expect(app.texts()).toContain("Failed");
-  await app.press("label:Actions for nas");
+  expect(app.shows("label:Connect")).toBe(true);
+  await app.press("label:Actions for box");
   await app.waitFor("label:Test connection");
-  expect(app.shows("label:Edit")).toBe(true);
-  await app.press("label:Edit");
+  expect(app.shows("label:Edit…")).toBe(true);
+  expect(app.shows("label:Details…")).toBe(true);
+  await app.press("label:Edit…");
   await app.waitFor("label:Edit SSH host");
-  expect(app.value("label:Host or alias")).toBe("nas.local");
-  expect(app.value("label:Port")).toBe("2222");
+  expect(app.value("label:Host or alias")).toBe("box.internal");
   await app.press("label:Cancel");
   await app.waitUntil(() => !app.shows("label:Host or alias"));
 
-  await app.press("label:Add SSH host");
-  await app.waitFor("label:Add host");
+  await app.press("label:Add host");
+  await app.waitFor(inAdd("Add host"));
   expect(app.value("label:Port")).toBe("22");
-  expect(app.shows("label:Fill in from ~/.ssh/config…")).toBe(true);
+  expect(app.shows("label:Fill from ~/.ssh/config…")).toBe(true);
 });

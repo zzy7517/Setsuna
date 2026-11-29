@@ -1,0 +1,219 @@
+export const sshMessages = {
+  /* The pane: its actions, its count and its two groups */
+  sshSyncConfig: ["Sync ~/.ssh/config", "同步 ~/.ssh/config"],
+  sshSynced: ["Synced {{count}} hosts", "已同步 {{count}} 台主机"],
+  sshAlreadyInSync: [
+    "~/.ssh/config is already in sync",
+    "~/.ssh/config 已是同步的",
+  ],
+  sshHostsCount: ["{{count}} hosts", "{{count}} 台主机"],
+  sshFilterHosts: ["Filter hosts", "筛选主机"],
+  sshNoHostsMatch: ["No hosts match.", "没有匹配的主机。"],
+  sshFromConfigGroup: ["From ~/.ssh/config", "来自 ~/.ssh/config"],
+  sshManualGroup: ["Added by hand", "手动添加"],
+  sshNoHostsYet: ["No SSH hosts yet.", "还没有 SSH 主机。"],
+
+  /* How the standing connection is, as a row says it */
+  sshStatusConnected: ["Connected", "已连接"],
+  sshStatusConnecting: ["Connecting…", "连接中…"],
+  sshStatusDeploying: ["Deploying…", "部署中…"],
+  sshStatusReconnecting: ["Reconnecting…", "重连中…"],
+  sshStatusAuthFailed: ["Auth failed", "认证失败"],
+  sshStatusReconnectFailed: ["Reconnection failed", "重连失败"],
+  sshStatusError: ["Error", "出错"],
+  sshStatusDisconnected: ["Disconnected", "未连接"],
+  sshDisconnect: ["Disconnect", "断开"],
+  sshConnecting: ["Connecting", "连接中"],
+  sshReconnect: ["Reconnect", "重新连接"],
+  sshRetry: ["Retry", "重试"],
+  sshConnectingNote: [
+    "The connection dropped; getting it back…",
+    "连接断开了，正在恢复…",
+  ],
+
+  /* What brings the connection up, each in its turn */
+  sshStageProbing: [
+    "Checking {{name}} for what it has…",
+    "正在看 {{name}} 上有什么…",
+  ],
+  sshStageUploading: [
+    "Putting Setsuna's program on {{name}}…",
+    "正在把 Setsuna 的程序放到 {{name}} 上…",
+  ],
+  sshStageUpdating: [
+    "Updating Setsuna's program on {{name}}…",
+    "正在更新 {{name}} 上的 Setsuna 程序…",
+  ],
+  sshStageStarting: [
+    "Starting the program on {{name}}…",
+    "正在 {{name}} 上启动程序…",
+  ],
+  sshStageJoining: ["Joining {{name}}…", "正在连接 {{name}}…"],
+  sshStageNote: [
+    "The program runs on {{name}}, reached over your own SSH connection. Your code and files stay where they are.",
+    "程序运行在 {{name}} 上，经你自己的 SSH 连接访问；代码和文件留在原地。",
+  ],
+
+  /* Testing a connection */
+  sshTestOk: ["Connection successful", "连接成功"],
+  sshTestFailed: ["Connection test failed", "连接测试失败"],
+  sshTestAgain: ["Test again", "再测一次"],
+  sshEditDots: ["Edit…", "编辑…"],
+  sshDetails: ["Details…", "详情…"],
+  sshRemoveDots: ["Remove…", "移除…"],
+
+  /* Details */
+  sshDetailsTitle: ["{{name}}: details", "{{name}}：详情"],
+  sshDetailsVersion: ["Program", "程序版本"],
+  sshDetailsNode: ["Node", "Node"],
+  sshDetailsSystem: ["System", "系统"],
+  sshDetailsArch: ["Platform", "平台"],
+  sshDetailsHome: ["Home", "主目录"],
+  sshDetailsLog: ["Log", "日志"],
+  sshDetailsNoLog: [
+    "Nothing is logged for this host yet.",
+    "这台主机还没有日志。",
+  ],
+  sshCopyLog: ["Copy log", "复制日志"],
+  sshUnknown: ["Not known yet", "还不知道"],
+
+  /* The word ssh is waiting for, asked while a connection is made */
+  sshPromptPassphraseTitle: ["SSH key passphrase", "SSH 密钥口令"],
+  sshPromptPasswordTitle: ["SSH password", "SSH 密码"],
+  sshPromptVerificationTitle: ["SSH verification", "SSH 验证"],
+  sshPromptPassphrase: [
+    "Enter the passphrase for {{host}}",
+    "请输入连接 {{host}} 要用的密钥口令",
+  ],
+  sshPromptPassword: [
+    "Enter the password for {{host}}",
+    "请输入 {{host}} 的登录密码",
+  ],
+  sshPromptVerification: [
+    "Answer what {{host}} asked",
+    "请回答 {{host}} 提出的问题",
+  ],
+  sshPromptPassphraseFor: ["Passphrase for {{detail}}", "{{detail}} 的口令"],
+  sshPromptPasswordFor: ["Password for {{detail}}", "{{detail}} 的密码"],
+  sshPromptPassphrasePlaceholder: ["Enter passphrase", "输入口令"],
+  sshPromptPasswordPlaceholder: ["Enter password", "输入密码"],
+  sshPromptVerificationPlaceholder: ["Enter response", "输入回答"],
+  sshPromptUnlock: ["Unlock", "解锁"],
+  sshPromptContinue: ["Continue", "继续"],
+
+  /* Picking a host: this computer, its machines, the SSH hosts */
+  sshHostLabel: ["Host", "主机"],
+  sshHostThisComputer: ["This computer", "本机"],
+  sshHostLocal: ["Local", "本机"],
+  sshHostProjectHost: ["Project host", "项目所在主机"],
+  sshHostSsh: ["SSH", "SSH"],
+  sshHostAddRemote: ["Add remote host", "添加远程主机"],
+  sshHostAddSsh: ["Add SSH host", "添加 SSH 主机"],
+  sshHostAddSshDetail: [
+    "Use an existing machine over SSH.",
+    "通过 SSH 使用一台现成的机器。",
+  ],
+
+  /* Choosing an alias of ~/.ssh/config, a page of its own */
+  sshConfigPickerTitle: ["Choose from ~/.ssh/config", "从 ~/.ssh/config 选择"],
+  sshConfigPickerHint: [
+    "Pick a host to fill the form, or add every new host at once.",
+    "选一台填入表单，或者把还没添加的一次全部加进来。",
+  ],
+  sshConfigFilterPlaceholder: ["Filter hosts…", "筛选主机…"],
+  sshConfigReading: ["Reading ~/.ssh/config…", "正在读取 ~/.ssh/config…"],
+  sshConfigNoHostsHint: [
+    "Add a Host entry there, or go back and type the details by hand.",
+    "在那里加一条 Host，或者返回后手动填写。",
+  ],
+  sshConfigNoMatch: ["No matching hosts", "没有匹配的主机"],
+  sshConfigNoMatchHint: [
+    "Try another filter, or go back and type by hand.",
+    "换个筛选词，或者返回后手动填写。",
+  ],
+  sshConfigAddAll: ["Add all ({{count}})", "全部添加（{{count}}）"],
+  sshConfigNoNew: ["No new hosts to add", "没有可添加的新主机"],
+  sshConfigFilled: [
+    "Filled from {{alias}}. Check it, then save.",
+    "已从 {{alias}} 填入，检查一下再保存。",
+  ],
+  sshConfigFailed: ["~/.ssh/config could not be read", "读不了 ~/.ssh/config"],
+  sshSigninNote: [
+    "Sign in with a key in your ssh agent. A key's passphrase or the account's password is asked for when you connect, and never kept.",
+    "用 ssh agent 里的密钥登录。需要密钥口令或账号密码时会在连接时问你，不会保存。",
+  ],
+
+  /* The form, and the config's aliases that fill it */
+  sshHostsHint: [
+    "Computers you reach with ssh, to browse their folders and add them as projects.",
+    "通过 ssh 连接的机器，可以浏览它们的目录、添加为项目。",
+  ],
+  noSshHostsHint: [
+    "Add one, then browse its folders over ssh and add them as projects.",
+    "添加一台，就能通过 ssh 浏览它的目录，并添加为项目。",
+  ],
+  sshTest: ["Test connection", "测试连接"],
+  sshTesting: ["Testing…", "正在测试…"],
+  sshHostActions: ["Actions for {{name}}", "{{name}} 的操作"],
+  sshHostAddTitle: ["Add SSH host", "添加 SSH 主机"],
+  sshHostEditTitle: ["Edit SSH host", "编辑 SSH 主机"],
+  sshHostNameLabel: ["Name", "名称"],
+  sshHostNamePlaceholder: ["Optional", "选填"],
+  sshHostField: ["Host or alias", "主机或别名"],
+  sshHostPlaceholder: [
+    "user@host, host:port or an alias",
+    "user@host、host:port 或别名",
+  ],
+  sshUsername: ["Username", "用户名"],
+  sshPort: ["Port", "端口"],
+  sshIdentityFile: ["Identity file", "Identity file"],
+  sshIdentityHint: [
+    "A key file on this machine. Leave empty to use the ssh agent and your default keys.",
+    "这台机器上的密钥文件。留空则使用 ssh agent 和默认密钥。",
+  ],
+  sshAdvanced: ["Advanced", "高级"],
+  sshProxyCommand: ["Proxy command", "Proxy command"],
+  sshProxyCommandHint: [
+    "ssh runs this command in a shell on this computer when it connects. Paste only one you understand.",
+    "连接时 ssh 会在本机的 shell 里执行这条命令，只粘贴你看得懂的。",
+  ],
+  sshJumpHost: ["Jump host", "Jump host"],
+  sshJumpHostHint: [
+    "Connect through this host instead (ssh -J). Leave the proxy command empty when you use it.",
+    "经由这台主机连过去（ssh 的 -J）。用它时不要填 ProxyCommand。",
+  ],
+  sshFromConfigPicker: ["Fill from ~/.ssh/config…", "从 ~/.ssh/config 填入…"],
+  sshNoConfigHosts: ["No hosts in ~/.ssh/config", "~/.ssh/config 里没有主机"],
+  sshAlreadyAdded: ["Added", "已添加"],
+  sshConfigKeys: ["Keys in the config: {{keys}}", "配置里的密钥：{{keys}}"],
+  sshHostsImported: [
+    "{{count}} hosts imported from ~/.ssh/config",
+    "已从 ~/.ssh/config 导入 {{count}} 台主机",
+  ],
+  sshHostAdded: ["{{name}} added", "已添加 {{name}}"],
+  sshHostAddedAlready: ["{{name}} was added already", "{{name}} 之前就添加过"],
+  sshAddHost: ["Add host", "添加主机"],
+  sshChangesApply: [
+    "Changes apply the next time the host is reached.",
+    "改动在下次连接这台主机时生效。",
+  ],
+  sshKeysOnly: [
+    "Only keys and the ssh agent are used, never a password. The host's key has to be trusted in your known_hosts already: run ssh to it once in a terminal if it is not.",
+    "只使用密钥和 ssh agent，不会使用密码。主机的密钥必须已经在你的 known_hosts 里受信任；还没有的话，先在终端里 ssh 一次。",
+  ],
+  sshRemoveTitle: ["Forget this SSH host?", "移除这台 SSH 主机？"],
+  sshRemoveDescription: [
+    "{{name}} is forgotten. Nothing on the computer is touched, and its projects leave the list; they come back if you add the host again.",
+    "只是忘掉 {{name}}，远端的文件不会动。它的项目会从列表里消失；重新添加这台主机后它们会回来。",
+  ],
+  sshHostForgotten: ["Forgot {{name}}", "已忘掉 {{name}}"],
+  /* How many projects left the list with a forgotten host: one, or more than one. */
+  sshRemoveProject: [
+    "Its 1 project left the list; it comes back if you add the host again.",
+    "它的 1 个项目已从列表里消失；重新添加这台主机后会回来。",
+  ],
+  sshRemoveProjects: [
+    "Its {{count}} projects left the list; they come back if you add the host again.",
+    "它的 {{count}} 个项目已从列表里消失；重新添加这台主机后会回来。",
+  ],
+} as const;

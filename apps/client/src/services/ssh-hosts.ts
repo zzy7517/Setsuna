@@ -1,6 +1,11 @@
-import type { FlowMachine, SshHostView } from "@eta/client-contracts";
+import type {
+  FlowMachine,
+  SshConnectionStatus,
+  SshCredentialPrompt,
+  SshHostView,
+} from "@eta/client-contracts";
 import { WireError } from "@eta/client-contracts/wire";
-import { localizedText } from "../i18n";
+import { localizedText, uiText } from "../i18n";
 import { follow, useHost } from "./host";
 import { problemText } from "./problem-text";
 
@@ -14,6 +19,128 @@ export function useSshHosts(): () => SshHostView[] {
   follow(() => (host.can("sshHosts.add") ? "sshHosts" : undefined));
   return () => host.list<SshHostView>("sshHosts");
 }
+
+/**
+ * Whether the host keeps a connection to each SSH host (`sshHosts.connect`), as orca does, or
+ * reaches one for a command at a time (the second phase's). On the latter nothing here has a
+ * connection to show or to bring up, and a page falls back to "Test connection".
+ */
+export function useSshConnections(): () => boolean {
+  const host = useHost();
+  return () => host.can("sshHosts.connect");
+}
+
+/** The word ssh is waiting for (`sshHosts.prompt`), on a host that keeps connections; else nothing. */
+export function useSshPrompt(): () => SshCredentialPrompt | undefined {
+  const host = useHost();
+  return () =>
+    host.section<SshCredentialPrompt | null>("sshHosts", "prompt") ?? undefined;
+}
+
+/** A colour of a status dot, as the palette has it. */
+export type SshTone = "green" | "warning" | "red";
+
+/** What a row says of an SSH host's connection, and what its button does. */
+export interface SshStatus {
+  /** The status word; nothing while the host is simply not connected (orca draws none). */
+  word: string | undefined;
+  tone: SshTone | undefined;
+  /** What the row's button does; `none` where the host keeps no connection to bring up. */
+  verb:
+    | "connect"
+    | "reconnect"
+    | "retry"
+    | "connecting"
+    | "disconnect"
+    | "none";
+  /** A folder can be asked of the host now: it is up, or reached whenever it is asked. */
+  ready: boolean;
+}
+
+/** The status word of a standing connection, as a row says it; a host not connected has none. */
+function statusWord(status: SshConnectionStatus): string | undefined {
+  switch (status) {
+    case "connected":
+      return uiText("sshStatusConnected");
+    case "connecting":
+      return uiText("sshStatusConnecting");
+    case "deploying":
+      return uiText("sshStatusDeploying");
+    case "reconnecting":
+      return uiText("sshStatusReconnecting");
+    case "auth-failed":
+      return uiText("sshStatusAuthFailed");
+    case "reconnection-failed":
+      return uiText("sshStatusReconnectFailed");
+    case "error":
+      return uiText("sshStatusError");
+    default:
+      return undefined;
+  }
+}
+
+/** What each status comes to for a row: its dot's colour, what its button does, whether the host can be asked for a folder. */
+const standing: Record<
+  SshConnectionStatus,
+  [SshTone | undefined, SshStatus["verb"], boolean]
+> = {
+  disconnected: [undefined, "connect", false],
+  connecting: ["warning", "connecting", false],
+  deploying: ["warning", "connecting", false],
+  connected: ["green", "disconnect", true],
+  reconnecting: ["warning", "connecting", false],
+  "auth-failed": ["red", "reconnect", false],
+  "reconnection-failed": ["red", "retry", false],
+  error: ["red", "retry", false],
+};
+
+/**
+ * How an SSH host's connection stands (after orca's `SshTargetCard` and
+ * `ssh-connect-verb`): a refused sign-in is "connected" again, a failure that gave up is
+ * retried, a host being brought up shows no button to press, and one that is simply not
+ * connected shows no status at all. A connection missing from a host that keeps them is one
+ * that is not up.
+ */
+export function sshStatus(host: SshHostView, keeps: boolean): SshStatus {
+  if (!keeps) {
+    // Reached for a command at a time: what the last connection came to, as before.
+    const test = sshTestStatus(host);
+    return {
+      word: test.label,
+      tone:
+        test.tone === "ok"
+          ? "green"
+          : test.tone === "failed"
+            ? "red"
+            : undefined,
+      verb: "none",
+      ready: true,
+    };
+  }
+  const status = host.connection?.status ?? "disconnected";
+  const [tone, verb, ready] = standing[status];
+  return { word: statusWord(status), tone, verb, ready };
+}
+
+/** What the row's button is called for what it does. */
+export function sshVerbLabel(verb: SshStatus["verb"]): string {
+  switch (verb) {
+    case "connect":
+      return uiText("connect");
+    case "reconnect":
+      return uiText("sshReconnect");
+    case "retry":
+      return uiText("sshRetry");
+    case "connecting":
+      return uiText("sshConnecting");
+    default:
+      return uiText("sshDisconnect");
+  }
+}
+
+/** Whether an SSH host's standing connection is up. */
+export const sshUp = (host: SshHostView) =>
+  host.connection?.status === "connected";
 
 /**
  * An SSH host as the places flow lists it (`flow.ts`): a machine of the kind `ssh`, always

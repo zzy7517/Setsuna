@@ -13,6 +13,8 @@ export interface Features {
   captain: () => boolean;
   /** Projects as a page of their own: the host adds them (`projects.add`). */
   projects: () => boolean;
+  /** SSH hosts, as a page of Settings' own: the host adds them (`sshHosts.add`). */
+  sshHosts: () => boolean;
   tasks: () => boolean;
   /** Questions and approvals waiting for the user (the inbox, Captain's proposals, tasks'). */
   pending: () => boolean;
@@ -48,6 +50,7 @@ export function useFeatures(): Features {
     // The list itself every host has (a conversation is made in a project); the page is for a
     // host that adds projects, and only that one offers it.
     projects: () => !host.everConnected() || host.can("projects.add"),
+    sshHosts: () => !host.everConnected() || host.can("sshHosts.add"),
     tasks: served("tasks"),
     // A board of tasks does not bring the inbox or the artifacts with it: each follows its own
     // calls, and a host whose tasks neither ask nor publish has neither place.

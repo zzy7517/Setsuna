@@ -4,6 +4,7 @@ import type {
   MachineView,
   McpServerView,
   ProvidersView,
+  SshHostView,
 } from "@eta/client-contracts";
 import type { IconName } from "../../components/icons";
 import type { Message } from "../../i18n";
@@ -20,6 +21,7 @@ export const sections = [
   ["Agents", "robot", "agents"],
   ["Model services", "plugsConnected", "modelServices"],
   ["Machines", "monitor", "machines"],
+  ["SSH hosts", "hardDrives", "sshHosts"],
   ["MCP servers", "plug", "mcpServers"],
   ["Plugins", "plugins", "plugins"],
   ["External agents", "terminal", "externalAgents"],
@@ -41,7 +43,13 @@ export type SettingsSection = (typeof sections)[number][0];
 export const settingSectionsOf = (
   features: Pick<
     Features,
-    "models" | "mcp" | "plugins" | "externalAgents" | "tasks" | "upgrade"
+    | "models"
+    | "mcp"
+    | "plugins"
+    | "externalAgents"
+    | "tasks"
+    | "upgrade"
+    | "sshHosts"
   >,
 ): (typeof sections)[number][] =>
   sections.filter(([name]) => {
@@ -57,6 +65,8 @@ export const settingSectionsOf = (
         return features.externalAgents();
       case "Tasks":
         return features.tasks();
+      case "SSH hosts":
+        return features.sshHosts();
       case "Update":
         return features.upgrade() || clientUpdatable;
       default:
@@ -136,6 +146,18 @@ export function useSettingsOverview(theme: () => AppearanceProps["theme"]) {
           text: uiText("machinesOnlineCount", {
             count: machines().filter((item) => item.status === "online").length,
           }),
+        };
+      case "SSH hosts":
+        // How many are up, on a host that keeps connections; else how many there are.
+        return {
+          text: String(
+            host.can("sshHosts.connect")
+              ? host
+                  .list<SshHostView>("sshHosts")
+                  .filter((item) => item.connection?.status === "connected")
+                  .length
+              : host.list<SshHostView>("sshHosts").length,
+          ),
         };
       case "MCP servers": {
         const servers = host.list<McpServerView>("mcp");

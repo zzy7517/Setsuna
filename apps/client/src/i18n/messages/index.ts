@@ -10,6 +10,7 @@ import { pluginsMessages } from "./plugins";
 import { projectsMessages } from "./projects";
 import { routinesMessages } from "./routines";
 import { settingsMessages } from "./settings";
+import { sshMessages } from "./ssh";
 import { skillsMessages } from "./skills";
 import { tasksMessages } from "./tasks";
 import { updatesMessages } from "./updates";
@@ -28,6 +29,7 @@ export const clientMessages = {
   ...projectsMessages,
   ...routinesMessages,
   ...settingsMessages,
+  ...sshMessages,
   ...skillsMessages,
   ...tasksMessages,
   ...updatesMessages,

@@ -42,6 +42,7 @@ import { NetworkSettings } from "./network";
 import { sections, useSettingsOverview } from "./overview";
 import { PluginSettings } from "./plugins";
 import { RuntimeList } from "./runtimes/runtime-list";
+import { SshHostsPane } from "./ssh/ssh-hosts";
 import { emptyStyle, SectionHeader } from "./section";
 import { AgentSetting } from "./setting-row";
 import { TaskSettings } from "./tasks";
@@ -135,7 +136,10 @@ export function Settings(
         : undefined;
   /** Panes that draw their own header instead of the section header. */
   const ownHeader = (name: SettingsSection) =>
-    name === "Machines" || name === "MCP servers" || !!showingProvider();
+    name === "Machines" ||
+    name === "SSH hosts" ||
+    name === "MCP servers" ||
+    !!showingProvider();
   /** The phone and the tablet page draw the section header's row and buttons 28px tall. */
   const tall = () => phone() || props.layout === "tablet";
   const actionSize = () => (tall() ? 28 : undefined);
@@ -339,6 +343,12 @@ export function Settings(
                   machines={machines()}
                   layout={props.layout}
                   onTask={props.onTask}
+                  onBack={() => section.set(undefined)}
+                />
+              </If>
+              <If when={current() === "SSH hosts"}>
+                <SshHostsPane
+                  phone={phone()}
                   onBack={() => section.set(undefined)}
                 />
               </If>

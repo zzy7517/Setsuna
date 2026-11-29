@@ -43,6 +43,7 @@ import { createLanguagePreference, LanguageSettings, uiText } from "./src/i18n";
 import { resumeComposerOutbox } from "./src/pages/chat/composer-draft";
 import { Connection, WorkspaceSkeleton } from "./src/pages/connection";
 import { HostRestartScreen } from "./src/pages/connection/host-restart";
+import { SshPromptDialog } from "./src/pages/settings/ssh/ssh-prompt-dialog";
 import {
   canStartHost,
   isDesktopPlatform,
@@ -340,6 +341,9 @@ function App() {
                         </View>
                       </If>
                       <ClientUpdateNotice />
+                      {/* Over whatever is open: the word ssh is waiting for, while an SSH
+                          host is being connected from any page. */}
+                      <SshPromptDialog phone={layout() === "phone"} />
                     </SafeArea>
                     <NotificationHost />
                     <ElementPickerOverlay />

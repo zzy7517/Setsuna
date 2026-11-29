@@ -1,0 +1,576 @@
+import type {
+  MachineView,
+  ProjectView,
+  ProvidersView,
+  SshConfigHostResolved,
+  SshConfigHostView,
+  SshConnection,
+  SshCredentialPrompt,
+  SshFailure,
+  SshHostView,
+} from "@eta/client-contracts";
+import { WireError } from "@eta/client-contracts/wire";
+import { signal, type Signal } from "nsh";
+import { createHost } from "../../src/services/host";
+
+// A host with SSH hosts, for the fixtures of the SSH hosts page, its dialogs and the host
+// picker: one host in every state a connection has (connected, connecting, deploying,
+// reconnecting, a refused sign-in, a reconnecting that gave up, an error, and one simply not
+// connected), in the two groups they come by.
+const now = Date.now();
+
+const studio: MachineView = {
+  id: "m-studio",
+  kind: "primary",
+  name: "studio",
+  status: "online",
+  fingerprint: null,
+  home: "/home/dev",
+  os: "linux",
+  maxActiveRuns: 2,
+  createdAt: now,
+  lastSeenAt: now,
+  version: null,
+  platform: "linux-x64",
+  install: null,
+  protocol: null,
+  updateError: null,
+  tailnetNode: null,
+  build: null,
+};
+
+/** A standing connection, as the host of the third phase keeps one. */
+const connection = (
+  status: SshConnection["status"],
+  extra: Partial<SshConnection> = {},
+): SshConnection => ({
+  status,
+  stage: null,
+  failure: null,
+  remote: null,
+  attempts: 0,
+  at: now - 1000,
+  ...extra,
+});
+
+/** What the program on the computer said of itself, once connected. */
+const remote = {
+  version: "9f2c71e",
+  nodeVersion: "v24.11.1",
+  platform: "linux",
+  arch: "x64",
+  libc: "glibc",
+};
+
+/** The host's own sentences for a sign-in that was refused (`apps/host/src/ssh/failure.ts`). */
+const refused: SshFailure = {
+  kind: "auth",
+  text: "The host did not accept a key: the user name may be wrong, the key may not be allowed there, or it is not loaded in the ssh agent.",
+  next: "Check the user name and the key; load an encrypted key with ssh-add, then try again.",
+};
+const unreachable: SshFailure = {
+  kind: "unreachable",
+  text: "There is no network route to the host.",
+  next: "Check the network or the VPN, then try again.",
+};
+/** A failure to bring the program up, as the host of the third phase tells it: one sentence, with what to do. */
+const noRoom: SshFailure = {
+  kind: "other",
+  text: "The host has not enough free disk space to keep a backup of the program's data while starting it.",
+  next: "Free up space on the host, then connect again.",
+};
+
+const base: SshHostView = {
+  id: "s-x",
+  machineId: "m-x",
+  name: "x",
+  host: "x",
+  port: 22,
+  username: "",
+  identityFile: "",
+  proxyCommand: "",
+  jumpHost: "",
+  configHost: null,
+  source: "manual",
+  home: null,
+  os: null,
+  lastTest: null,
+  createdAt: now - 1e6,
+  updatedAt: now,
+};
+
+const lab: SshHostView = {
+  ...base,
+  id: "s-lab",
+  machineId: "m-lab",
+  name: "lab",
+  host: "lab",
+  username: "lab",
+  identityFile: "/home/dev/.ssh/id_lab",
+  configHost: "lab",
+  source: "ssh-config",
+  home: "/home/lab",
+  os: "linux",
+  lastTest: { at: now - 60_000, ok: true, failure: null },
+  connection: connection("connected", { remote, at: now - 50_000 }),
+};
+
+const build: SshHostView = {
+  ...base,
+  id: "s-build",
+  machineId: "m-build",
+  name: "build",
+  host: "build.internal",
+  port: 2222,
+  username: "deploy",
+  identityFile: "/home/dev/.ssh/id_build",
+  connection: connection("deploying", { stage: "uploading", at: now - 4000 }),
+};
+
+const edge: SshHostView = {
+  ...base,
+  id: "s-edge",
+  machineId: "m-edge",
+  name: "edge",
+  host: "edge.example",
+  username: "root",
+  connection: connection("connecting", { stage: "probing", at: now - 500 }),
+};
+
+const relay: SshHostView = {
+  ...base,
+  id: "s-relay",
+  machineId: "m-relay",
+  name: "relay",
+  host: "relay",
+  username: "op",
+  configHost: "relay",
+  source: "ssh-config",
+  home: "/home/op",
+  os: "linux",
+  lastTest: { at: now - 60_000, ok: true, failure: null },
+  connection: connection("reconnecting", { attempts: 3, at: now - 2000 }),
+};
+
+const nas: SshHostView = {
+  ...base,
+  id: "s-nas",
+  machineId: "m-nas",
+  name: "nas",
+  host: "nas.local",
+  port: 2222,
+  username: "admin",
+  home: "/volume1",
+  os: "linux",
+  lastTest: { at: now - 120_000, ok: false, failure: refused },
+  connection: connection("auth-failed", { failure: refused, at: now - 8000 }),
+};
+
+const old: SshHostView = {
+  ...base,
+  id: "s-old",
+  machineId: "m-old",
+  name: "old-box",
+  host: "old.internal",
+  username: "dev",
+  connection: connection("reconnection-failed", {
+    failure: unreachable,
+    attempts: 9,
+    at: now - 30_000,
+  }),
+};
+
+const broken: SshHostView = {
+  ...base,
+  id: "s-broken",
+  machineId: "m-broken",
+  name: "broken",
+  host: "broken.internal",
+  username: "dev",
+  connection: connection("error", { failure: noRoom, at: now - 15_000 }),
+};
+
+const box: SshHostView = {
+  ...base,
+  id: "s-box",
+  machineId: "m-box",
+  name: "box",
+  host: "box.internal",
+  username: "ada",
+  lastTest: null,
+};
+
+const edgeConfig: SshConfigHostView = {
+  alias: "edge",
+  hostname: "edge.example",
+  port: 22,
+  username: "root",
+  identityFile: "/home/dev/.ssh/id_edge",
+  proxyCommand: "",
+  jumpHost: "",
+  alreadyAdded: false,
+};
+
+const configHosts: SshConfigHostView[] = [
+  {
+    alias: "lab",
+    hostname: "127.0.0.1",
+    port: 22,
+    username: "lab",
+    identityFile: "/home/dev/.ssh/id_lab",
+    proxyCommand: "",
+    jumpHost: "",
+    alreadyAdded: true,
+  },
+  edgeConfig,
+  {
+    alias: "pi",
+    hostname: "pi.local",
+    port: 22,
+    username: "pi",
+    proxyCommand: "",
+    jumpHost: "",
+    alreadyAdded: false,
+  },
+];
+
+const emptyProviders: ProvidersView = {
+  providers: [],
+  revision: "1",
+  privateNetwork: { allow: [], loopback: false, invalid: [] },
+};
+
+/** The ops of each kind of host: the third phase's, the second's, or none. */
+const opsOf = (variant: string) =>
+  variant.includes("plain")
+    ? []
+    : variant.includes("phase2")
+      ? [
+          "sshHosts.add",
+          "sshHosts.update",
+          "sshHosts.remove",
+          "sshHosts.test",
+          "sshHosts.configHosts",
+          "sshHosts.resolveConfigHost",
+          "sshHosts.importConfig",
+        ]
+      : [
+          "sshHosts.add",
+          "sshHosts.update",
+          "sshHosts.remove",
+          "sshHosts.connect",
+          "sshHosts.disconnect",
+          "sshHosts.submit",
+          "sshHosts.details",
+          "sshHosts.test",
+          "sshHosts.configHosts",
+          "sshHosts.resolveConfigHost",
+          "sshHosts.importConfig",
+        ];
+
+/**
+ * The fake host, by what `variant` (the fixture's URL) says of it:
+ *
+ * - nothing special: the host of the third phase, which keeps a connection to each SSH host;
+ * - "prompt": connecting `box` asks for a word first (the dialog of `sshHosts.prompt`);
+ * - "phase2": the host of the second phase, which reaches its hosts for a command at a time
+ *   (no `connect`): the rows fall back to the last test;
+ * - "plain": a host without the section's op at all, as eta's host is;
+ * - "empty": no host; "many": more than a count can list; "slow": a test takes a moment to
+ *   read; "in-sync": every alias of the config is added already.
+ *
+ * Every call is logged to `calls`, one line each (`target.action {json}`), as the host was
+ * given it.
+ */
+export function sshFakeHost(variant: string): {
+  host: ReturnType<typeof createHost>;
+  calls: Signal<string[]>;
+} {
+  const host = createHost();
+  const phase2 = variant.includes("phase2");
+  const calls = signal<string[]>([]);
+  const log = (target: string, action: string, args: unknown) =>
+    calls.update((lines) => [
+      ...lines,
+      `${target}.${action} ${JSON.stringify(args ?? {})}`,
+    ]);
+  // The second phase's host has no connection to show: what it has is the last test's result.
+  const strip = (one: SshHostView): SshHostView => {
+    const { connection: _, ...rest } = one;
+    return {
+      ...rest,
+      lastTest:
+        one.lastTest ??
+        (one.connection?.status === "connected"
+          ? { at: now, ok: true, failure: null }
+          : null),
+    };
+  };
+  let hosts = (
+    variant.includes("empty")
+      ? []
+      : variant.includes("many")
+        ? Array.from({ length: 12 }, (_, at) => ({
+            ...box,
+            id: `s-${at}`,
+            machineId: `m-${at}`,
+            name: `box-${at + 1}`,
+          }))
+        : [lab, build, edge, relay, nas, old, broken, box]
+  ).map(phase2 ? strip : (one) => one);
+  let prompt: SshCredentialPrompt | null = null;
+  const projects: ProjectView[] = [];
+  const withSsh = !variant.includes("plain");
+  const list = <T>(items: T[]) => ({
+    version: 1,
+    revisions: {},
+    sections: { list: items },
+  });
+  const publish = () =>
+    host.state.update((prev) => ({
+      ...prev,
+      status: "open",
+      ops: opsOf(variant),
+      targets: {
+        ...prev.targets,
+        providers: {
+          version: 1,
+          revisions: {},
+          sections: { config: emptyProviders },
+        },
+        machines: list([studio]),
+        projects: list(projects),
+        ...(withSsh
+          ? {
+              sshHosts: {
+                version: 1,
+                revisions: {},
+                sections: { list: hosts, ...(prompt ? { prompt } : {}) },
+              },
+            }
+          : {}),
+      },
+    }));
+  publish();
+  // A host the client was shown to already: what Settings lists follows what the host has, not
+  // the hope that it has everything.
+  host.everConnected.set(true);
+  host.address.set({ origin: "http://example.invalid" });
+
+  /** The connection a connect comes to, a moment later, as a real one does. */
+  function comeUp(id: string) {
+    const one = hosts.find((entry) => entry.id === id)!;
+    let next: SshHostView;
+    if (one.id === "s-nas")
+      next = {
+        ...one,
+        connection: connection("auth-failed", { failure: refused, at: now }),
+      };
+    else
+      next = {
+        ...one,
+        home: "/home/ada",
+        os: "linux",
+        lastTest: { at: now, ok: true, failure: null },
+        connection: connection("connected", { remote, at: now }),
+      };
+    hosts = hosts.map((entry) => (entry.id === id ? next : entry));
+    publish();
+  }
+  /** The word ssh waits for while `box` is connected, with "prompt" in the URL. */
+  function ask(id: string) {
+    const one = hosts.find((entry) => entry.id === id)!;
+    prompt = {
+      id: `p-${id}`,
+      hostId: id,
+      kind: one.name === "nas" ? "password" : "passphrase",
+      detail: one.name === "nas" ? "admin@nas.local" : "/home/dev/.ssh/id_box",
+      expiresAt: now + 120_000,
+    };
+    hosts = hosts.map((entry) =>
+      entry.id === id
+        ? {
+            ...entry,
+            connection: connection("connecting", {
+              stage: "connecting",
+              at: now,
+            }),
+          }
+        : entry,
+    );
+    publish();
+  }
+
+  host.call = async <T>(target: string, action: string, args?: unknown) => {
+    log(target, action, args);
+    const input = (args ?? {}) as Record<string, string>;
+    if (target === "sshHosts" && action === "configHosts")
+      return {
+        hosts: variant.includes("in-sync")
+          ? configHosts.map((one) => ({ ...one, alreadyAdded: true }))
+          : configHosts,
+        configPath: "/home/dev/.ssh/config",
+      } as T;
+    if (target === "sshHosts" && action === "resolveConfigHost")
+      return {
+        alias: input.alias,
+        hostname: edgeConfig.hostname,
+        port: edgeConfig.port,
+        username: edgeConfig.username,
+        identityFiles: ["/home/dev/.ssh/id_edge", "/home/dev/.ssh/id_old"],
+        proxyCommand: "",
+        jumpHost: "",
+      } satisfies SshConfigHostResolved as T;
+    if (target === "sshHosts" && action === "connect") {
+      // A host up already, or being brought up, is left as it is.
+      const current = hosts.find((one) => one.id === input.hostId)?.connection
+        ?.status;
+      if (
+        current &&
+        current !== "disconnected" &&
+        !["auth-failed", "error", "reconnection-failed"].includes(current)
+      )
+        return { host: hosts.find((one) => one.id === input.hostId) } as T;
+      hosts = hosts.map((one) =>
+        one.id === input.hostId
+          ? {
+              ...one,
+              connection: connection("connecting", {
+                stage: "probing",
+                at: now,
+              }),
+            }
+          : one,
+      );
+      publish();
+      await new Promise((done) => setTimeout(done, 60));
+      if (variant.includes("prompt") && input.hostId === "s-box")
+        ask(input.hostId);
+      else comeUp(input.hostId);
+      return { host: hosts.find((one) => one.id === input.hostId) } as T;
+    }
+    if (target === "sshHosts" && action === "disconnect") {
+      hosts = hosts.map((one) =>
+        one.id === input.hostId
+          ? {
+              ...one,
+              connection: connection("disconnected", { at: now }),
+            }
+          : one,
+      );
+      publish();
+      return { host: hosts.find((one) => one.id === input.hostId) } as T;
+    }
+    if (target === "sshHosts" && action === "submit") {
+      // The word itself, or null to decline it (which ends the attempt as a refused sign-in).
+      const asked = prompt;
+      prompt = null;
+      const declined = input.value === null || input.value === undefined;
+      if (asked)
+        hosts = hosts.map((entry) =>
+          entry.id === asked.hostId
+            ? {
+                ...entry,
+                connection: declined
+                  ? connection("auth-failed", { failure: refused, at: now })
+                  : connection("connected", { remote, at: now }),
+              }
+            : entry,
+        );
+      publish();
+      return {} as T;
+    }
+    if (target === "sshHosts" && action === "details")
+      return {
+        host: hosts.find((one) => one.id === input.hostId),
+        log: [
+          "connecting to lab (ssh -N -L …)",
+          "probing: linux x64, node v24.11.1",
+          "program 9f2c71e started (pid 4821)",
+        ].join("\n"),
+      } as T;
+    if (target === "sshHosts" && action === "test") {
+      // A connection takes a moment, as a real one does: the row says it is being tested (with
+      // "slow" in the URL, long enough to read).
+      await new Promise((done) =>
+        setTimeout(done, variant.includes("slow") ? 1500 : 60),
+      );
+      const one = hosts.find((entry) => entry.id === input.hostId)!;
+      const ok = one.id !== "s-nas";
+      const failure = one.id === "s-nas" ? refused : null;
+      hosts = hosts.map((entry) =>
+        entry.id === input.hostId
+          ? {
+              ...entry,
+              home: ok ? "/volume1" : entry.home,
+              os: ok ? "linux" : entry.os,
+              lastTest: { at: now, ok, failure },
+              updatedAt: now,
+            }
+          : entry,
+      );
+      publish();
+      return { host: hosts.find((entry) => entry.id === input.hostId) } as T;
+    }
+    if (target === "sshHosts" && action === "remove") {
+      const gone = hosts.find((one) => one.id === input.hostId)!;
+      hosts = hosts.filter((one) => one.id !== input.hostId);
+      publish();
+      return {
+        hostId: gone.id,
+        machineId: gone.machineId,
+        projects: gone.id === "s-lab" ? 2 : gone.id === "s-nas" ? 1 : 0,
+      } as T;
+    }
+    if (target === "sshHosts" && action === "add") {
+      // A key file that is not there on this machine is refused.
+      if (input.identityFile === "/nope/id")
+        throw new WireError("server", "identity_missing", {
+          code: "identity_missing",
+          params: { path: input.identityFile },
+        });
+      const added: SshHostView = {
+        ...base,
+        id: "s-added",
+        machineId: "m-added",
+        // What a host is called, as the host calls it: the name given, else `user@host`, else the host.
+        name:
+          input.name ||
+          (input.username ? `${input.username}@${input.host}` : input.host),
+        host: input.host,
+        port: Number(input.port),
+        username: input.username ?? "",
+        identityFile: input.identityFile ?? "",
+        proxyCommand: input.proxyCommand ?? "",
+        jumpHost: input.jumpHost ?? "",
+        lastTest: null,
+        createdAt: now,
+        updatedAt: now,
+        ...(phase2 ? {} : { connection: connection("disconnected") }),
+      };
+      hosts = [...hosts, added];
+      publish();
+      return { host: added, existed: false } as T;
+    }
+    if (target === "sshHosts" && action === "importConfig") {
+      const added = (input.aliases as unknown as string[]).map((alias, at) => ({
+        ...base,
+        id: `s-${alias}`,
+        machineId: `m-${alias}`,
+        name: alias,
+        host: alias,
+        configHost: alias,
+        source: "ssh-config" as const,
+        lastTest: null,
+        createdAt: now,
+        updatedAt: now,
+        ...(phase2 ? {} : { connection: connection("disconnected") }),
+      }));
+      hosts = [...hosts, ...added];
+      publish();
+      return { hosts: added, added: added.length, existed: 0 } as T;
+    }
+    return {} as T;
+  };
+  return { host, calls };
+}
