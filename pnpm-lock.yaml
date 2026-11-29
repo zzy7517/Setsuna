@@ -279,6 +279,9 @@ importers:
       "@botiverse/oar":
         specifier: 0.136.0
         version: 0.136.0(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.0)(zod@4.6.7)
+      "@eta/client-contracts":
+        specifier: "*"
+        version: link:../../packages/client-contracts
       "@eta/places":
         specifier: "*"
         version: link:../../packages/places

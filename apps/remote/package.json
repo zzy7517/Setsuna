@@ -1,0 +1,26 @@
+{
+  "name": "@setsuna/remote",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Setsuna's remote program: the daemon that owns the agent sessions on a machine reached over ssh, the relay each connection runs, and the wire protocol between it and the host.",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts",
+    "./protocol": "./src/protocol.ts"
+  },
+  "scripts": {
+    "build": "node ../../scripts/remote.mjs build",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest --run"
+  },
+  "dependencies": {
+    "@botiverse/oar": "0.136.0",
+    "@eta/client-contracts": "*",
+    "@eta/places": "*",
+    "@setsuna/reposcan": "*"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}
