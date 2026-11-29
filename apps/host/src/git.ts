@@ -30,7 +30,9 @@
  * (`GIT_DIR`, `GIT_WORK_TREE`, ...), and its words in English whatever the machine's language, so
  * what it says can be read. What orca has for WSL paths and for a Windows host routing to another
  * git is left out; and a machine whose git cannot be asked at all says so (`asked`), so a caller
- * can tell "not a repository" from "nobody knows yet".
+ * can tell "not a repository" from "nobody knows yet". The markers are shown on their own too
+ * (`markerRoot`, `markedRepository`), for a walk that asks of many directories whether each is a
+ * repository and would have a git process for each (`nested.ts`).
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { readFileSync, realpathSync, statSync } from "node:fs";
@@ -371,7 +373,7 @@ type Marker = "absent" | "invalid" | { valid: string };
  * read both ways, as it is spelled and as it points; the spelling typed is kept when the two
  * agree, and the link's target decides when they do not.
  */
-async function markerRoot(path: string): Promise<string | null> {
+export async function markerRoot(path: string): Promise<string | null> {
   const target = await realPath(path);
   if (target === null || target === path) return found(await markerAbove(path));
   const typed = await markerAbove(path);
@@ -480,6 +482,18 @@ function isCommonGitDirectory(gitDir: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Whether a directory is the root of a repository, by the markers alone and without git being
+ * asked: its `.git` is a repository's (a checkout's, a linked worktree's, a submodule's), or the
+ * directory is itself a bare repository. For a walk that asks it of many directories
+ * (`nested.ts`), where a git process for each would be the whole cost.
+ */
+export async function markedRepository(path: string): Promise<boolean> {
+  return (
+    typeof (await worktreeMarker(path)) === "object" || isBareRepository(path)
+  );
 }
 
 /** A directory that is itself a repository with no work tree, as its markers and its config say (orca's `hasValidBareRepoMarkerSync`). */

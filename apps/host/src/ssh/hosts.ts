@@ -219,6 +219,20 @@ export class SshHosts {
     return record;
   }
 
+  /**
+   * The refusal for what only a connected host can do (`projects.scanNested` on its folders):
+   * the machine has to be an SSH host's (`unknown_machine`), and the host has to be connected
+   * (`not_connected`, as the contracts say of it). Until this host keeps connections, that is
+   * every SSH host.
+   */
+  notConnected(machineId: string): Refusal {
+    this.requireMachine(machineId);
+    return new Refusal(
+      "not_connected",
+      "that SSH host is not connected, so its folders cannot be looked through",
+    );
+  }
+
   view(record: SshHostRecord): SshHostView {
     const machine = this.#store.get<Row>(
       "SELECT home, os FROM machine WHERE id = ?",

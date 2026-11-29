@@ -310,8 +310,10 @@ header says which.
   name is one folder's own (`folderNameOk`, in `places.ts`: the places' own rule, and no control
   character, and not `.git`), and a target that is a project already, however its parent is
   spelled, is the project.
-- `places.list` names the files beside the directories too when asked (`files`), on this
-  machine and on an SSH host.
+- `src/nested.ts` (new): the repositories inside a folder, for adding several projects at once
+  (`projects.scanNested`), on the rules of orca's scan before an import (see orca below), read of
+  the markers alone. `places.list` names the files beside the directories too when asked
+  (`files`), on this machine and on an SSH host.
 - `src/migrations/0004-projects.sql`: `project.git` (NULL until git was asked), `project.description`,
   and an index of a task's project.
 - `src/tasks/{board.ts,index.ts}`: a task's `projectId` when it is made from a project's page, and
@@ -399,8 +401,9 @@ text is kept whole in `scripts/vendor/orca-LICENSE`:
 > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 Nothing of orca is vendored. Two kinds are taken from it, in `apps/host/src/git.ts`,
-`apps/host/src/projects.ts` and the projects ops of `apps/host/src/product.ts`, and its SSH hosts
-are ported into `apps/host/src/ssh/`; each header names the orca file it follows.
+`apps/host/src/projects.ts`, `apps/host/src/nested.ts` and the projects ops of
+`apps/host/src/product.ts`, and its SSH hosts are ported into `apps/host/src/ssh/`; each header
+names the orca file it follows.
 
 **Ported, function for function**, in TypeScript and async where orca is sync: the reading of a
 repository's markers when git cannot say, in `apps/host/src/git.ts`, from
@@ -444,6 +447,16 @@ The regular expressions and the list of git's false values are the same. Left ou
   not empty, has no slash in it and is not `.` or `..`; a target that is empty or not there;
   `git init`, then an empty first commit because a worktree needs a HEAD; the failure that says
   git has no author is told apart from any other; and on a failure only what was made is removed.
+- The scan of a folder for the repositories in it (`src/main/project-groups/nested-repo-discovery.ts`
+  and `nested-repo-scan-rules.ts`, `scanNestedRepos`) → `apps/host/src/nested.ts`, `scanNested`:
+  breadth-first; a link not followed; a repository, once found, not looked into; the folders a
+  project holds without being one (`node_modules`, `dist`, …) and a version control's own passed
+  over; a hidden folder looked into directly under the folder asked of and nowhere deeper; the
+  folders up to three below the one asked of read, and a repository in any of them found; at most
+  a hundred. Changed: git is never asked, the markers are read alone (`markedRepository`, of
+  `git.ts`), where orca asks git of the folder asked of; no `.gitignore` is read, where orca skips
+  what one names; and the walk says so when its depth left a folder unopened (`truncated`), where
+  orca's says so only of its count.
 - `nonInteractiveGitEnv` (`git-environment/git-process-env.ts`): git's words in English whatever
   the machine's language, and no prompt of any kind. `ownedPosixGroup`
   (`process-capture/exec-file-capture.ts`): a git that does not answer in time is stopped with

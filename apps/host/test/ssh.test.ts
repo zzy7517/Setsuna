@@ -2263,6 +2263,37 @@ describe("on the host", () => {
     }
   }, 30_000);
 
+  it("says a scan of its folders for repositories cannot be made until it is connected, and asks nothing of ssh", async () => {
+    const { lab, test, world, ssh, close } = await yard({}, usual);
+    try {
+      const { host } = await lab();
+      await test(host.id);
+      const asked = ssh.connections().length;
+      const call = world.call("projects", "scanNested", {
+        machineId: host.machineId,
+        path: "~",
+      });
+      await refused(call, "not_connected");
+      // Said as a person reads it, with no id in it.
+      const said = await call.then(
+        () => "",
+        (error: WireError) => error.message,
+      );
+      expect(reads(said)).toBe(true);
+      expect(said).not.toContain(host.machineId);
+      await refused(
+        world.call("projects", "scanNested", {
+          machineId: "no-such-machine",
+          path: "~",
+        }),
+        "unknown_machine",
+      );
+      expect(ssh.connections()).toHaveLength(asked);
+    } finally {
+      await close();
+    }
+  });
+
   it("resolves a typed path there, and does on it only what is reading", async () => {
     const { home, lab, test, world, close } = await yard({}, usual);
     try {

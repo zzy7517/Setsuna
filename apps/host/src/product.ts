@@ -14,7 +14,8 @@
  *
  * Projects are added from a page too (`projects.add`, `projects.createFresh`), as orca adds
  * repositories (`git.ts`, `projects.ts`), on this machine or on an SSH host (`ssh/hosts.ts`,
- * whose own target `sshHosts` is registered here).
+ * whose own target `sshHosts` is registered here); and the repositories inside a folder are
+ * looked for, to add several at once (`projects.scanNested`, `nested.ts`).
  */
 import type {
   AgentFields,
@@ -32,6 +33,7 @@ import { RESTART_TEXT } from "./conversations/store";
 import { Views } from "./conversations/views";
 import { createRepository } from "./git";
 import type { MachineRecord } from "./machines";
+import { scanNested } from "./nested";
 import { Places, folderNameOk } from "./places";
 import {
   keptOf,
@@ -524,6 +526,21 @@ export function registerProduct(deps: ProductDeps): Product {
         const record = projects.require(args.string("projectId"));
         if (record.machineId !== primary.id) throw remoteProjectFiles();
         return projects.files(record, args.optionalInteger("limit"));
+      },
+      { unordered: true },
+    ),
+    // The repositories inside a directory, for adding several projects at once (`nested.ts`,
+    // after orca's scan before an import). On this machine, read of its own filesystem. On an
+    // SSH host they are the host's to find, once it is connected: until then the call is refused
+    // as the contracts say, for there is nothing here that can look.
+    op(
+      wire,
+      "projects",
+      "scanNested",
+      async (args) => {
+        const machineId = args.nullableString("machineId") ?? primary.id;
+        if (machineId !== primary.id) throw ssh.notConnected(machineId);
+        return await scanNested(await places.directory(args.string("path")));
       },
       { unordered: true },
     ),
