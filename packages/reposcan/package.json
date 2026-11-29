@@ -1,0 +1,25 @@
+{
+  "name": "@setsuna/reposcan",
+  "type": "module",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The git repositories of a machine as its filesystem shows them: a directory's repository by its markers, and the repositories inside a folder.",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "test": "vitest --run --passWithNoTests",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@eta/client-contracts": "*"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.19",
+    "typescript": "5.9.3",
+    "vitest": "4.1.9"
+  }
+}

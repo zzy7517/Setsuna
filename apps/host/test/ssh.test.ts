@@ -2171,7 +2171,8 @@ describe("on the host", () => {
           path: "/nowhere/at/all",
         }),
       ).toMatchObject({ exists: false, directory: false });
-      // Searching, making a directory, listing repositories and cloning are this machine's.
+      // Searching, making a directory, listing repositories and cloning are done there by the
+      // remote program, over a kept connection: a host that has none is asked of nothing yet.
       for (const [action, args] of [
         ["search", { query: "srv" }],
         ["mkdir", { parent: "~", name: "made" }],
@@ -2180,7 +2181,7 @@ describe("on the host", () => {
       ] as const)
         await refused(
           world.call("places", action, { machineId, ...args }),
-          "unsupported",
+          "not_connected",
         );
       expect(
         await world.call("places", "remember", { machineId, path: "~/srv" }),

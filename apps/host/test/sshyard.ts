@@ -1,12 +1,18 @@
 /*
- * The yard of the SSH tests (`ssh.test.ts`, `ssh-connection.test.ts`): a fake `ssh` and a host
- * started with it, on a scratch directory.
+ * The yard of the SSH tests (`ssh.test.ts`, `ssh-connection.test.ts`, `ssh-remote.test.ts`): a
+ * fake `ssh` and a host started with it, on a scratch directory.
  *
  * The fake `ssh` writes down the arguments it is given, runs the remote command with this
  * machine's `sh` in a directory that stands for the host (so the scripts are run as they are
- * written, fence and quoting included), and fails, asks for a word, brings a master up and drops
- * it as a plan tells it to. The repositories on the "host" are real git, in a temporary directory;
- * the user's own `~/.ssh` is never read: the host is given a config directory of the test's own.
+ * written, fence and quoting included, with the command's stdio the fake's own: what the host
+ * sends a command arrives, and what streams streams), and fails, asks for a word, brings a master
+ * up and drops it as a plan tells it to. A command over the master ends when the master does, as
+ * the real one's does. The repositories on the "host" are real git, in a temporary directory; the
+ * user's own `~/.ssh` is never read: the host is given a config directory of the test's own.
+ *
+ * Setsuna's remote program, put on the "host" by a connection, runs there for real: a daemon of
+ * this machine's under the scratch home, started by the scripts as on any machine. `close` ends
+ * it after the host is stopped, so that nothing of a test's is left running.
  */
 import type {
   PlaceListing,
@@ -21,6 +27,7 @@ import type {
 import { execFileSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -28,7 +35,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { NodeOptions } from "../src/ssh/node-runtime";
 import type { Timings } from "../src/ssh/connection";
 import { section, until, type WorldOptions } from "./world";
 import { CLAUDE, registryOf, World } from "./world";
@@ -70,6 +79,11 @@ export interface Plan {
   ask?: { question?: string; wrong?: boolean };
   /** `-O check` never says a master is up. */
   checkFails?: boolean;
+  /**
+   * The PATH the commands run with, instead of this machine's: a directory of the test's with the
+   * tools it wants the "host" to have (and no node, for one that has none).
+   */
+  path?: string;
 }
 
 /** How long things wait in a test: the ladder and the rest of `Timings`, short. */
@@ -106,7 +120,7 @@ function fake(programDir: string, home: string) {
   writeFileSync(
     program,
     `#!${process.execPath}
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, writeFileSync, unlinkSync } from "node:fs";
 const LOG = ${JSON.stringify(log)}, PLAN = ${JSON.stringify(plan)}, TIMES = ${JSON.stringify(times)}, ASKED = ${JSON.stringify(asked)}, DROP = ${JSON.stringify(dropFile)}, HOME_DIR = ${JSON.stringify(home)};
 const args = process.argv.slice(2);
@@ -126,8 +140,12 @@ const ask = (told) => {
 };
 /** What a connection says when the word it was given did not do. */
 const refused = () => { process.stderr.write("lab@127.0.0.1: Permission denied (publickey,password).\\n"); process.exit(255); };
-/** What the plan says of a command: to fail, to say, or to run the command with this machine's sh. */
-const command = (p, over) => {
+/**
+ * What the plan says of a command: to fail, to say, or to run the command with this machine's sh
+ * in a group of its own, the command's stdio this process's own (what is given its input arrives;
+ * the remote program's relay streams). It is ended when the master is ("dies").
+ */
+const command = async (p, over, dies) => {
   if (over && p.sleep) wait(p.sleep);
   if (p.flood) process.stdout.write("x".repeat(2 * 1024 * 1024));
   if (p.fail && p.fail.times > 0) {
@@ -135,16 +153,20 @@ const command = (p, over) => {
     writeFileSync(PLAN, JSON.stringify(p));
     process.stderr.write(p.fail.stderr);
     process.exitCode = p.fail.code;
-  } else if (p.says !== undefined) {
-    process.stdout.write(p.says);
-  } else {
-    const run = spawnSync("sh", ["-c", args.at(-1)], { cwd: HOME_DIR, encoding: "utf8", env: { HOME: HOME_DIR, PATH: process.env.PATH, LANG: "C" } });
-    process.stdout.write(run.stdout ?? "");
-    process.stderr.write(run.stderr ?? "");
-    process.exitCode = run.status ?? 1;
+    return;
   }
+  if (p.says !== undefined) {
+    process.stdout.write(p.says);
+    return;
+  }
+  const run = spawn("sh", ["-c", args.at(-1)], { cwd: HOME_DIR, env: { HOME: HOME_DIR, PATH: p.path ?? process.env.PATH, LANG: "C" }, stdio: "inherit", detached: true });
+  let overAndOut = false;
+  const watch = dies ? setInterval(() => { if (!existsSync(control)) { overAndOut = true; try { process.kill(-run.pid, "SIGKILL"); } catch {} } }, 20) : undefined;
+  const code = await new Promise((resolve) => run.on("close", (code) => resolve(code)));
+  if (watch) clearInterval(watch);
+  process.exitCode = overAndOut ? 255 : (code ?? 1);
 };
-const main = () => {
+const main = async () => {
   // What the call was given, and told of asking, in one line written at once: a test reads each ssh's own, whatever the order they began in.
   const told = { askpass: process.env.SSH_ASKPASS ?? null, require: process.env.SSH_ASKPASS_REQUIRE ?? null, display: process.env.DISPLAY ?? null, socket: process.env.SETSUNA_SSH_ASKPASS ?? null };
   appendFileSync(LOG, JSON.stringify({ args, told }) + "\\n");
@@ -183,18 +205,18 @@ const main = () => {
       process.exit(how.code ?? 255);
     }, 20);
   } else if (args.includes("ControlMaster=no")) {
-    // A command over the master: only while the master is.
-    if (existsSync(control)) command(p, true);
+    // A command over the master: only while the master is, and ended when it goes.
+    if (existsSync(control)) await command(p, true, true);
     else { process.stderr.write(noSocket); process.exitCode = 255; }
   } else {
     // One command in one connection, as the second phase ran them; it may need a word first.
     if (p.banner) process.stdout.write(p.banner);
     if (p.sleep) wait(p.sleep);
     if (p.ask !== undefined) { const word = ask(p.ask); if (word === null || p.ask.wrong === true) refused(); }
-    command(p, false);
+    await command(p, false, false);
   }
 };
-main();
+await main();
 `,
   );
   chmodSync(program, 0o755);
@@ -343,6 +365,10 @@ export async function yard(
     now?: () => number;
     /** How long the connections wait, on top of `SHORT`. */
     timings?: Partial<Timings>;
+    /** How long the remote program's daemon waits for work before it ends. */
+    idleMs?: number;
+    /** How the Node brought to a machine is fetched and kept; a test scripts it. */
+    node?: NodeOptions;
   } = {},
   make: (home: string) => void = () => undefined,
 ) {
@@ -372,6 +398,35 @@ export async function yard(
         : { resolveMs: options.resolveMs }),
       ...(options.now === undefined ? {} : { now: options.now }),
       timings: { ...SHORT, ...options.timings },
+      // The remote program is put on the "host" for real, with a daemon that asks no login shell
+      // (this machine's would be read) and is asked often whether it is up.
+      remote: {
+        daemonArgs: [
+          "--no-login-shell",
+          "--idle-ms",
+          String(options.idleMs ?? 60_000),
+          // A session of a test's runs the scripted CLI, never a real one.
+          "--with-runtimes",
+          join(
+            dirname(fileURLToPath(import.meta.url)),
+            "..",
+            "..",
+            "remote",
+            "test",
+            "fixtures",
+            "scripted-runtime.cjs",
+          ),
+        ],
+        pollMs: 20,
+        startMs: 15_000,
+        remote: {
+          sentinelMs: 5_000,
+          keepaliveMs: 200,
+          timeoutMs: 3_000,
+          requestMs: 10_000,
+        },
+        ...(options.node === undefined ? {} : { node: options.node }),
+      },
     },
   };
   const world = await World.start(starting);
@@ -435,8 +490,36 @@ export async function yard(
     );
     return connection(hostId)!;
   };
+  /** The remote program put on the "host" by a connection, if a test left it running: ended, as a daemon ends. */
+  const stopDaemon = async (): Promise<void> => {
+    const pidFile = join(home, ".setsuna-remote", "run", "agent-1.pid");
+    if (!existsSync(pidFile)) return;
+    const pid = Number(readFileSync(pidFile, "utf8").split(" ")[0]);
+    try {
+      process.kill(pid, "SIGTERM");
+    } catch {
+      return;
+    }
+    const end = Date.now() + 5_000;
+    while (Date.now() < end) {
+      let living = true;
+      try {
+        process.kill(pid, 0);
+      } catch {
+        living = false;
+      }
+      if (!living) return;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // Gone.
+    }
+  };
   const close = async () => {
     await world.stop();
+    await stopDaemon();
     rmSync(dir, { recursive: true, force: true });
   };
   return {
@@ -457,6 +540,7 @@ export async function yard(
     connection,
     prompt,
     standing,
+    stopDaemon,
     close,
   };
 }

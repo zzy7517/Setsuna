@@ -783,6 +783,22 @@ export interface SshRemoteInfo {
   libc: string | null;
 }
 
+/**
+ * How Setsuna's remote program stands on an SSH host, once the connection is up (the third
+ * phase; a host that puts a program there sends it, and a host that does not sends nothing).
+ */
+export interface SshProgram {
+  /**
+   * `running`: the program answers there. `failed`: it could not be put there or started, while
+   * the ssh connection itself is up: the machine's folders can be walked, and nothing is run on
+   * it. `update-pending`: a program of an older build is kept for the sessions it still has, and
+   * is replaced by this host's when they end.
+   */
+  status: "running" | "failed" | "update-pending";
+  /** Why it failed, as a page shows a failure's; null otherwise. */
+  failure: SshFailure | null;
+}
+
 /** Where the host's connection to an SSH host stands. */
 export interface SshConnection {
   status: SshConnectionStatus;
@@ -791,6 +807,11 @@ export interface SshConnection {
   /** Why it is not up: the last attempt's failure, as a test's is told. Null when none failed. */
   failure: SshFailure | null;
   remote: SshRemoteInfo | null;
+  /**
+   * How the remote program stands there, once the status is `connected`; absent before, and on a
+   * host that puts no program anywhere. `remote` is what the program said of itself.
+   */
+  program?: SshProgram;
   /** The reconnects tried in a row since it dropped, given up at the host's limit. */
   attempts: number;
   /** When the status last changed. */

@@ -32,7 +32,7 @@ import { Runtimes } from "./runtimes";
 import { type Product, type TaskToolsHook, registerProduct } from "./product";
 import { Sessions } from "./sessions";
 import type { Timings } from "./ssh/connection";
-import { SshHosts } from "./ssh/hosts";
+import { SshHosts, type RemoteHostOptions } from "./ssh/hosts";
 import { Store } from "./store";
 
 export const VERSION = "0.1.0";
@@ -85,6 +85,8 @@ export interface HostOptions {
         now?: (() => number) | undefined;
         /** How long the connections wait, as a test shortens it (`ssh/connection.ts`'s `Timings`). */
         timings?: Partial<Timings> | undefined;
+        /** How the remote program is put on machines and joined (`ssh/deploy.ts`); a test scripts it. */
+        remote?: RemoteHostOptions | undefined;
       }
     | undefined;
 }
@@ -99,6 +101,8 @@ export interface Host {
   readonly tokenFile: string | undefined;
   readonly store: Store;
   readonly product: Product;
+  /** The SSH hosts (`ssh/hosts.ts`): their machines, and the remote program on them. */
+  readonly ssh: SshHosts;
   /** How many clients are connected. */
   clients(): number;
   /** Stop every reply and every run, let the runtimes go, close the port, and close the database. */
@@ -183,6 +187,31 @@ export async function startHost(options: HostOptions): Promise<Host> {
     warn,
     taskTools: (agentId, taskId) => taskTools.serve(agentId, taskId),
   });
+  // The SSH hosts, and with them the remote program on their machines (`ssh/hosts.ts`): the
+  // product asks of them for places and projects, and the remote runtimes for sessions.
+  const ssh = new SshHosts(store, {
+    wire,
+    dataDir,
+    warn,
+    ...(options.ssh?.program === undefined
+      ? {}
+      : { program: options.ssh.program }),
+    ...(options.ssh?.args === undefined ? {} : { args: options.ssh.args }),
+    ...(options.ssh?.configDir === undefined
+      ? {}
+      : { configDir: options.ssh.configDir }),
+    ...(options.ssh?.runMs === undefined ? {} : { runMs: options.ssh.runMs }),
+    ...(options.ssh?.resolveMs === undefined
+      ? {}
+      : { resolveMs: options.ssh.resolveMs }),
+    ...(options.ssh?.now === undefined ? {} : { now: options.ssh.now }),
+    ...(options.ssh?.timings === undefined
+      ? {}
+      : { timings: options.ssh.timings }),
+    ...(options.ssh?.remote === undefined
+      ? {}
+      : { remote: options.ssh.remote }),
+  });
   const product = registerProduct({
     store,
     wire,
@@ -204,26 +233,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
     dataDir,
     ...(options.taskRuns === undefined ? {} : { taskRuns: options.taskRuns }),
     taskTools,
-    ssh: new SshHosts(store, {
-      wire,
-      dataDir,
-      warn,
-      ...(options.ssh?.program === undefined
-        ? {}
-        : { program: options.ssh.program }),
-      ...(options.ssh?.args === undefined ? {} : { args: options.ssh.args }),
-      ...(options.ssh?.configDir === undefined
-        ? {}
-        : { configDir: options.ssh.configDir }),
-      ...(options.ssh?.runMs === undefined ? {} : { runMs: options.ssh.runMs }),
-      ...(options.ssh?.resolveMs === undefined
-        ? {}
-        : { resolveMs: options.ssh.resolveMs }),
-      ...(options.ssh?.now === undefined ? {} : { now: options.ssh.now }),
-      ...(options.ssh?.timings === undefined
-        ? {}
-        : { timings: options.ssh.timings }),
-    }),
+    ssh,
   });
   // Replies a process that went away left in flight are ended, as interrupted. (Runs of tasks
   // were too, by the board when it registered.)
@@ -263,6 +273,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
     tokenFile: access.tokenFile,
     store,
     product,
+    ssh,
     clients: () => pipe.clients,
     async stop(): Promise<void> {
       // Runs and replies first, so each keeps what it said and none is left going when the port

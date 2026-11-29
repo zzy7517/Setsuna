@@ -1,0 +1,184 @@
+/*
+ * The relay (`relay.ts`), run as the host runs it: `node setsuna-remote-relay.cjs connect`,
+ * its stdin and stdout a pipe standing for the SSH channel, the daemon a socket of the test's
+ * that says what it heard. It prints the sentinel once the daemon took the socket and copies
+ * both ways; with no daemon it says so in the sentinel's place and goes.
+ */
+import { spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer, type Server, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  encodeFrame,
+  FrameDecoder,
+  FrameType,
+  parseJson,
+  SENTINEL,
+  SENTINEL_REFUSED,
+  type Frame,
+  type JsonRpcMessage,
+} from "../src/protocol";
+import { built, until } from "./yard";
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0))
+    rmSync(dir, { recursive: true, force: true });
+});
+
+/** A socket standing for the daemon: what it is sent, and a way to send back. */
+async function fakeDaemon(): Promise<{
+  socketPath: string;
+  /** Everything the relay sent so far. */
+  received(): Buffer;
+  frames: Frame[];
+  peers: Socket[];
+  send(bytes: Buffer): void;
+  close(): Promise<void>;
+}> {
+  const dir = mkdtempSync(join(tmpdir(), "setsuna-relay-"));
+  dirs.push(dir);
+  const socketPath = join(dir, "run", "agent-1.sock");
+  mkdirSync(join(dir, "run"), { recursive: true, mode: 0o700 });
+  const chunks: Buffer[] = [];
+  const state = { frames: [] as Frame[], peers: [] as Socket[] };
+  const decoder = new FrameDecoder();
+  const server: Server = createServer((socket) => {
+    state.peers.push(socket);
+    socket.on("data", (chunk: Buffer) => {
+      chunks.push(chunk);
+      state.frames.push(...decoder.feed(chunk), ...decoder.flush());
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+  return {
+    socketPath,
+    received: () => Buffer.concat(chunks),
+    frames: state.frames,
+    peers: state.peers,
+    send: (bytes) => {
+      for (const peer of state.peers) peer.write(bytes);
+    },
+    close: () =>
+      new Promise<void>((resolve) => {
+        for (const peer of state.peers) peer.destroy();
+        server.close(() => resolve());
+      }),
+  };
+}
+
+/** The relay's process, its stdio the channel. */
+async function relay(root: string) {
+  const bundle = await built();
+  const child = spawn(
+    process.execPath,
+    [bundle.relay, "connect", "--root", root],
+    {
+      stdio: ["pipe", "pipe", "pipe"],
+    },
+  );
+  let out = Buffer.alloc(0);
+  let err = "";
+  child.stdout.on(
+    "data",
+    (chunk: Buffer) => (out = Buffer.concat([out, chunk])),
+  );
+  child.stderr.on("data", (chunk: Buffer) => (err += chunk.toString("utf8")));
+  const exit = new Promise<{ code: number | null; signal: string | null }>(
+    (resolve) => child.on("exit", (code, signal) => resolve({ code, signal })),
+  );
+  return { child, exit, out: () => out, err: () => err };
+}
+
+describe("the relay", { timeout: 60_000 }, () => {
+  it("prints the sentinel once joined, says who it is to the daemon, and copies both ways", async () => {
+    const daemon = await fakeDaemon();
+    const run = await relay(join(daemon.socketPath, "..", ".."));
+    await until(() => run.out().length >= SENTINEL.length, "the sentinel");
+    expect(run.out().subarray(0, SENTINEL.length).toString()).toBe(SENTINEL);
+    // First through: the relay's hello, as a handshake frame.
+    await until(() => daemon.frames.length >= 1, "the relay's hello");
+    const hello = parseJson(daemon.frames[0]!.payload) as JsonRpcMessage;
+    expect(daemon.frames[0]!.type).toBe(FrameType.Handshake);
+    expect(hello).toMatchObject({
+      method: "client.hello",
+      params: { kind: "relay", pid: run.child.pid },
+    });
+    // The host's words reach the daemon, and the daemon's the host, bytes for bytes.
+    const ask = encodeFrame(
+      FrameType.Regular,
+      1,
+      0,
+      '{"jsonrpc":"2.0","id":1,"method":"ping"}',
+    );
+    run.child.stdin!.write(ask.subarray(0, 5));
+    run.child.stdin!.write(ask.subarray(5));
+    const answer = encodeFrame(
+      FrameType.Regular,
+      1,
+      0,
+      '{"jsonrpc":"2.0","id":1,"result":{"pong":1}}',
+    );
+    daemon.send(answer);
+    await until(
+      () => run.out().length >= SENTINEL.length + answer.length,
+      "the answer through",
+    );
+    const got = daemon.received();
+    expect(got.subarray(got.length - ask.length)).toEqual(ask);
+    expect(
+      run.out().subarray(SENTINEL.length, SENTINEL.length + answer.length),
+    ).toEqual(answer);
+    expect(run.err()).toBe("");
+    // The channel's end is the relay's: it goes, and tells the daemon by ending its side.
+    run.child.stdin!.end();
+    const gone = await run.exit;
+    expect(gone.code).toBe(0);
+    await until(
+      () => daemon.peers.every((peer) => peer.destroyed || peer.readableEnded),
+      "the daemon's end to close",
+    );
+    await daemon.close();
+  });
+
+  it("closes the channel when the daemon does, and goes quietly", async () => {
+    const daemon = await fakeDaemon();
+    const run = await relay(join(daemon.socketPath, "..", ".."));
+    await until(() => daemon.peers.length === 1, "the relay to join");
+    daemon.peers[0]!.end();
+    const gone = await run.exit;
+    expect(gone.code).toBe(0);
+    expect(run.out().subarray(0, SENTINEL.length).toString()).toBe(SENTINEL);
+    await daemon.close();
+  });
+
+  it("says in the sentinel's place that there is no daemon, and goes with 2", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "setsuna-relay-"));
+    dirs.push(dir);
+    const run = await relay(dir);
+    const gone = await run.exit;
+    expect(gone.code).toBe(2);
+    expect(run.out().toString()).toBe(`${SENTINEL_REFUSED} no-daemon ENOENT\n`);
+    expect(run.err()).toBe("");
+  });
+
+  it("is small: a few kilobytes, and nothing of oar in it", async () => {
+    const bundle = await built();
+    const text = readFileSync(bundle.relay, "utf8");
+    expect(text.length).toBeLessThan(16 * 1024);
+    expect(text).toContain("SETSUNA-REMOTE v1 READY");
+    expect(text).not.toContain("botiverse");
+    expect(bundle.meta.relay.bytes).toBe(text.length);
+    const program = readFileSync(bundle.program, "utf8");
+    // The program names what it bundles, and prints the notices on request.
+    expect(program).toContain("@botiverse/oar");
+    expect(bundle.meta.notices.map((one) => one.name)).toContain(
+      "@botiverse/oar",
+    );
+    expect(bundle.meta.notices.every((one) => one.license !== "UNKNOWN")).toBe(
+      true,
+    );
+  });
+});

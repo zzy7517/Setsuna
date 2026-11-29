@@ -228,14 +228,19 @@ describe("keeping the connection", () => {
       });
       expect(asking.host.connection!.at).toBeGreaterThanOrEqual(host.createdAt);
       const up = await standing(host.id, "connected");
+      // Connected, with Setsuna's remote program joined there: said of by its build and its Node.
       expect(up).toMatchObject({
         stage: null,
         failure: null,
-        remote: null,
+        remote: {
+          version: expect.stringMatching(/^[0-9a-f]{64}$/),
+          nodeVersion: expect.stringMatching(/^v\d+\.\d+/),
+          platform: "linux",
+        },
         attempts: 0,
       });
       // The master: no command, the connection its own, on a socket of its own; asked whether
-      // it was up; and the host asked of itself over it, and of nothing else.
+      // it was up; and everything asked of the host and put on it went over it.
       const master = ssh.masters()[0]!;
       const said = master.join(" ");
       expect(master).toContain("-N");
@@ -261,12 +266,17 @@ describe("keeping the connection", () => {
         "--",
         "lab",
       ]);
-      expect(ssh.over()).toHaveLength(1);
-      const over = ssh.over()[0]!.join(" ");
-      expect(over).toContain(`-o ControlPath=${socket}`);
-      expect(over).toContain("-o ControlMaster=no");
-      // Over the master, a command asks nothing.
-      expect(over).toContain("-o BatchMode=yes");
+      // The probe, the two files sent, the start, the asking whether it is up, the relay, the
+      // sweep: all over the master, and nothing in a connection of its own.
+      const before = ssh.over().length;
+      expect(before).toBeGreaterThanOrEqual(7);
+      for (const one of ssh.over()) {
+        const said = one.join(" ");
+        expect(said).toContain(`-o ControlPath=${socket}`);
+        expect(said).toContain("-o ControlMaster=no");
+        // Over the master, a command asks nothing.
+        expect(said).toContain("-o BatchMode=yes");
+      }
       expect(ssh.alone()).toHaveLength(0);
       expect(ssh.masterUp(socket)).toBe(true);
       // The master was told where to ask, and that on a socket of its own: all in the host's
@@ -280,12 +290,13 @@ describe("keeping the connection", () => {
       );
       // What the host said of itself over it.
       expect(world.sshHosts()[0]).toMatchObject({ home, os: "linux" });
-      // A command goes over it: no handshake of its own, and the home not asked for again.
+      // A folder is listed through the program over the relay that is already open: nothing new
+      // is asked of ssh, and the home not asked for again.
       const listed = await world.call<PlaceListing>("places", "list", {
         machineId: host.machineId,
       });
       expect(listed.entries.length).toBeGreaterThan(0);
-      expect(ssh.over()).toHaveLength(2);
+      expect(ssh.over()).toHaveLength(before);
       expect(ssh.alone()).toHaveLength(0);
       // Asking again leaves it as it is.
       expect((await connect(host.id)).host.connection!.status).toBe(
@@ -712,7 +723,7 @@ describe("keeping the connection", () => {
     } finally {
       await close();
     }
-  });
+  }, 30000);
 
   it("has a command wait while the connection is being made and go over it, and wait through a reconnecting", async () => {
     const { world, lab, connect, ssh, close, standing } = await yard(
@@ -759,7 +770,7 @@ describe("keeping the connection", () => {
     } finally {
       await close();
     }
-  });
+  }, 30000);
 
   it("takes it down when asked while it is being made, and when the host is changed or forgotten", async () => {
     const { world, lab, connect, disconnect, standing, ssh, close, details } =

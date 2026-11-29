@@ -18,7 +18,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { MAX_REPOSITORIES, scanNested } from "../src/nested";
+import { MAX_REPOSITORIES, scanNested } from "@setsuna/reposcan";
 import { CLAUDE, refused, registryOf, World } from "./world";
 
 const WHO = ["-c", "user.name=Tests", "-c", "user.email=tests@example.invalid"];
