@@ -28,10 +28,21 @@ import process from "node:process";
 /** The nsh the client is built and tested with: eta's client at the commit in VENDORED.md was. */
 const VERSION = "0.7.1";
 /**
- * The release archives of that version, where the checksum of one is known: it is what a new
- * checkout is fetched, and what it is checked against before anything is run from it.
+ * The release archives of that version, where the checksum of one is known (it is the digest
+ * the release publishes for the archive): it is what a new checkout is fetched, and what it is
+ * checked against before anything is run from it. Each holds the same `nsh/` directory, with
+ * `bin/nsh` and the runtime of its platform beside it. The macOS ones are fetched, checked and
+ * unpacked as the Linux one is; a build with them has not been run from here.
  */
 const RELEASES = {
+  "darwin-arm64": {
+    archive: "nsh-macos-arm64.tar.gz",
+    sha256: "28e349b59c0b46e964010c8f858a78af5db4d26012d213c03d15ce28ddff0650",
+  },
+  "darwin-x64": {
+    archive: "nsh-macos-x86_64.tar.gz",
+    sha256: "b0f42f8f586461edac9a00b02e2e4c4587f3b7a4039168c303b07dd1265162f7",
+  },
   "linux-x64": {
     archive: "nsh-linux-x86_64.tar.gz",
     sha256: "04457ad3a53c91b66efcee537968c5af7c90df25cf61c18d51135ecc051e22b3",

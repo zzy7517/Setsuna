@@ -64,7 +64,7 @@ pnpm start         # 主机：http://127.0.0.1:8788 ，数据在 ~/.setsuna
 | `--web-dir <dir>`      | 要在 `/` 上提供的网页客户端，默认本仓库里 `apps/client/dist/<名字>`   |
 | `--allow-origin <url>` | 允许打开这条 WebSocket 的另一个来源（开发时客户端 dev server 的地址） |
 
-关于 nsh：客户端用 nsh `0.7.1` 构建。Linux x64 上如果机器没有 nsh，`scripts/nsh.mjs` 会从 nsh 的 release 下载固定版本到 `.tools/` 并校验 sha256；nsh 的 Linux 二进制需要 glibc 2.35，系统更旧时它在 Docker 容器里跑（`debian:trixie-slim`，只借用它的 C 库）。其他平台按 nsh 自己的方式安装，或用 `NSH=<nsh 路径>` 指定。
+关于 nsh：客户端用 nsh `0.7.1` 构建。Linux x64 和 macOS（Apple 芯片、Intel）上如果机器没有 nsh，`scripts/nsh.mjs` 会从 nsh 的 release 下载固定版本到 `.tools/` 并校验 sha256；nsh 的 Linux 二进制需要 glibc 2.35，系统更旧时它在 Docker 容器里跑（`debian:trixie-slim`，只借用它的 C 库）。macOS 上的下载和校验核对过，构建本身还没有在 Mac 上跑过。其他平台按 nsh 自己的方式安装，或用 `NSH=<nsh 路径>` 指定。
 
 ## 从其他设备访问
 
