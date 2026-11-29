@@ -469,9 +469,11 @@ export async function yard(
    * Another host, started where the first kept everything (the first is to be halted first, with
    * `World.halt`, which leaves the directory): a start after a stop.
    */
+  const worlds: World[] = [world];
   const again = async (): Promise<World> => {
     const next = await World.start({ ...starting, dataDir: world.dataDir });
     await next.follow("sshHosts");
+    worlds.push(next);
     return next;
   };
   const add = (args: Record<string, unknown>) =>
@@ -550,7 +552,9 @@ export async function yard(
     }
   };
   const close = async () => {
-    await world.stop();
+    // Every host started here, the one a test moved to with `again` too: its connection to the
+    // "host" would else outlive the test.
+    for (const one of worlds) await one.stop();
     await stopDaemon();
     rmSync(dir, { recursive: true, force: true });
   };

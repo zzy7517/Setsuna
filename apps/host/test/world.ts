@@ -396,8 +396,12 @@ export class World {
 
   /* ---------------------------------------------------------------- the end */
 
-  /** Close the client and the host. The directory stays: a test may start another host on it. */
+  #halted = false;
+
+  /** Close the client and the host, once: a yard's close asks again of a host a test halted to start another on its directory. The directory stays. */
   async halt(): Promise<void> {
+    if (this.#halted) return;
+    this.#halted = true;
     this.client.close();
     await this.host.stop();
   }

@@ -642,7 +642,10 @@ reached over `ssh` and Setsuna's program answers there):
 - a session the host finds on the machine again is taken up (`session.attach`, from the
   record the transcript stood at, `session.remote_seq`), the turn under way there read to its
   end, its bridges served again from the host's new self; as the host stops such a session is let
-  go of and not ended (`Live.detach`);
+  go of and not ended (`Live.detach`). The transcript stands at the record before the message
+  being written, while one is: what went into that message is in no row until it closes, so the
+  host that starts after hears it from there and folds the message whole — no piece of it lost
+  as folded before, and none folded twice;
 - a task runs where its project is (`tasks/runner.ts`): the worktree is made there by the
   program (`worktree.create`), the session is the machine's, and a queued run waits for its
   machine (`machine_offline`); a run on an SSH machine is left going as the host stops (its

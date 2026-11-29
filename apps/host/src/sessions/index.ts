@@ -352,8 +352,13 @@ export class Live {
    * is not again. Null for a session opened here and now.
    */
   readonly #skipBefore: number | null;
-  /** The machine's record said last, on a session of an SSH machine: what the transcript stands at. */
+  /** The machine's record said last, on a session of an SSH machine. */
   #remoteSeq: number | null;
+  /**
+   * The machine's record before the first that went into the message being written: while one is,
+   * the transcript stands there, since what went into the message is in no row until it closes.
+   */
+  #beforeOpen: number | null;
   /** Let go of without being ended: the host is stopping, and the session goes on where it is. */
   #detached = false;
   /** The turn taken up with the session (a host that started again): its end; null where none was under way. */
@@ -408,6 +413,7 @@ export class Live {
     this.instructed = options.instructed;
     this.#skipBefore = options.skipBefore ?? null;
     this.#remoteSeq = options.skipBefore ?? null;
+    this.#beforeOpen = options.skipBefore ?? null;
     this.remote = options.remote === true;
     this.#offClosed = options.closed?.((reason) => this.closed(reason));
     this.#warn = options.warn;
@@ -480,7 +486,7 @@ export class Live {
     return this.#detached;
   }
 
-  /** The machine's record the transcript stands at, on a session of an SSH machine; null on this machine's. */
+  /** The machine's record said last, on a session of an SSH machine; null on this machine's. Where the transcript stands is what the store was told (`remote_seq`). */
   get remoteSeq(): number | null {
     return this.#remoteSeq;
   }
@@ -696,6 +702,7 @@ export class Live {
   #see(event: Event): void {
     // What the transcript stands at already (a session taken up again): folded once, not twice.
     if (this.#skipBefore !== null && event.seq <= this.#skipBefore) return;
+    const before = this.#remoteSeq;
     this.#remoteSeq = event.seq;
     // Only the root agent is the transcript; a subagent's steps ride on the call they work in.
     if (event.agentPath.length > 0) {
@@ -720,6 +727,7 @@ export class Live {
     }
     const turn = this.#turn;
     if (turn === undefined) return;
+    const openBefore = turn.fold.open;
     // What the runtime says about the conversation itself (a report, a compaction) is not a row:
     // it is the context reading.
     if (event.kind === "usage")
@@ -739,6 +747,10 @@ export class Live {
       return;
     }
     turn.fold.see(event);
+    // A message opened with this record: the transcript stands at the one before it, as the
+    // next commit says.
+    if (turn.fold.open !== undefined && turn.fold.open !== openBefore)
+      this.#beforeOpen = before;
     this.#commit(turn);
     this.#pace(turn, event);
     this.#onChange(this);
@@ -760,7 +772,16 @@ export class Live {
     }
     if (rows.length === 0) return;
     turn.rows.push(...rows);
-    this.#onCommit(this, rows, turn.fold, this.#remoteSeq);
+    // Where the transcript stands for the store: through the record just folded when no message
+    // is being written, and before the one being written otherwise. What went into that one is in
+    // no row yet, so a host taking the session up again is to hear it from there: neither a piece
+    // of it lost (the record skipped as folded), nor one folded twice.
+    this.#onCommit(
+      this,
+      rows,
+      turn.fold,
+      turn.fold.open === undefined ? this.#remoteSeq : this.#beforeOpen,
+    );
   }
 
   #finish(turn: Turn, end: RunEnd): void {
