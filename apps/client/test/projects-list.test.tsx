@@ -104,14 +104,27 @@ test("a row opens the project's page, whose Back returns to the list", async () 
   expect(app.shows("text:Path")).toBe(true);
 });
 
-test("with no project at all the page says so and offers Add project", async () => {
+test("with no project at all the page says so, and its Add project opens the dialog on its start", async () => {
   const app = await desktop();
   await app.waitFor("text:Notes");
   await app.press("label:List none");
   await app.waitFor("text:No projects yet");
+  // The empty state's button comes first; the header's opens the menu.
   await app.press("label:Add project >> nth=0");
-  await app.waitFor("text:How do you want to add it?");
-  expect(app.shows("label:Browse for a folder")).toBe(true);
+  await app.waitFor("text:Add a project to get started.");
+  expect(app.shows("label:Browse folder…")).toBe(true);
+  expect(app.shows("label:Clone from URL…")).toBe(true);
+  expect(app.shows("label:Create new project…")).toBe(true);
+});
+
+test("the header's Add project opens a menu of the three ways", async () => {
+  const app = await desktop();
+  await app.waitFor("text:Notes");
+  await app.press("label:Add project");
+  await app.waitFor("label:Browse folder…");
+  expect(app.shows("label:Clone from URL…")).toBe(true);
+  expect(app.shows("text:This computer")).toBe(true);
+  expect(app.shows("text:Add a project to get started.")).toBe(false);
 });
 
 test("a tablet's table has the path under the name, with no column of its own", async () => {

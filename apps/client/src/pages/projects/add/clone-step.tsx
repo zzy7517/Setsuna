@@ -1,0 +1,419 @@
+import type {
+  CloneView,
+  PlaceFailure,
+  PlaceRef,
+  PlacesResults,
+  RecentPlace,
+} from "@eta/client-contracts";
+import type { JSX } from "nsh";
+import type { Layout } from "../../../components";
+import { cleanup, computed, effect, signal, untracked, View } from "nsh";
+import {
+  Button,
+  colors,
+  Field,
+  grow,
+  Label,
+  row,
+  SmoothScroll,
+  textFaces,
+  textStyle,
+} from "../../../components";
+import { DownloadProgressBar } from "../../../components/download-progress";
+import { control, opacity, space } from "../../../components/tokens";
+import { uiText } from "../../../i18n";
+import { follow, useHost } from "../../../services/host";
+import { failureText, placeFailure } from "../../new-conversation/place-errors";
+import { FolderBrowser, IconIconButton } from "./folder-browser";
+
+/** The repository's own name in a URL: the last of the path, without `.git`. */
+export const nameOfUrl = (url: string) =>
+  url
+    .trim()
+    .replace(/[?#].*$/, "")
+    .replace(/\/+$/, "")
+    .replace(/\.git$/i, "")
+    .split("/")
+    .at(-1) ?? "";
+
+/** Two paths joined as one, for the machine to normalize. */
+const joined = (parent: string, name: string) =>
+  `${parent.trim().replace(/\/+$/, "")}/${name.trim().replace(/^\/+/, "")}`;
+
+/** What a failure of a clone says, after orca: the places' words, and for the three a person can act on what to do. */
+export function cloneFailureText(failure: PlaceFailure): string {
+  const detail = failure.detail ?? "";
+  if (failure.code === "exists")
+    return uiText("apCloneExists", { path: detail });
+  if (failure.code === "auth") {
+    if (/host key verification failed/i.test(detail))
+      return uiText("apCloneHostKey");
+    if (/permission denied \(publickey/i.test(detail))
+      return `${uiText("apCloneKeyPassphrase")}${detail ? `\n${detail}` : ""}`;
+  }
+  const words = failureText(failure);
+  // What git said, under the words for it, as orca shows the last of stderr.
+  return detail && failure.code !== "other" ? `${words}\n${detail}` : words;
+}
+
+/**
+ * Clone from a URL (after orca's `AddRepoCloneStep`): the Git URL, the folder it goes into
+ * (typed or browsed to with the folder browser), and a folder name only when the one the
+ * repository would have is taken. The clone is the machine's; its progress is drawn under the
+ * button, so the button does not move. Back or closing while it runs stops it.
+ */
+export function CloneStep(props: {
+  layout: Layout;
+  machineId: string | undefined;
+  hostName: string | undefined;
+  hasBack: boolean;
+  onBack: () => void;
+  /** What has to happen before the dialog leaves this step or closes: stopping a running clone. */
+  registerLeave: (done: () => void) => void;
+  /** Hears whether a clone is running, so the dialog knows what may close it. */
+  onRunning?: (running: boolean) => void;
+  /** Hears whether the folder browser stands in for the form, which is taller. */
+  onPicking?: (picking: boolean) => void;
+  onCloned: (folder: PlaceRef) => void;
+}) {
+  const host = useHost();
+  const c = colors();
+  const type = textFaces();
+  const phone = () => props.layout === "phone";
+  follow(() => "places");
+  const url = signal("");
+  const parent = signal("");
+  /** Shown once the name the repository would have is taken in the folder. */
+  const name = signal("");
+  const nameNeeded = signal(false);
+  const nameWhy = signal<string | undefined>(undefined);
+  const busy = signal(false);
+  const clone = signal<CloneView | undefined>(undefined);
+  const failure = signal<string | undefined>(undefined);
+  /** The folder browser stands in for the form while a parent is chosen. */
+  const picking = signal(false);
+
+  // The clone is followed in the host's list of clones; it ends in a folder to add, or in a failure.
+  const current = computed<CloneView | undefined>(() => {
+    const mine = clone();
+    if (!mine) return undefined;
+    return (
+      host
+        .list<CloneView>("places", "clones")
+        .find((one) => one.id === mine.id) ?? mine
+    );
+  });
+  effect(() => {
+    const now = current();
+    if (!now || now.status === "running") return;
+    clone.set(undefined);
+    busy.set(false);
+    if (now.status === "done") {
+      props.onCloned(now.target);
+      return;
+    }
+    if (now.status === "cancelled") {
+      props.onBack();
+      return;
+    }
+    failure.set(cloneFailureText(now.failure ?? { code: "other" }));
+  });
+  /** Stops the clone running, if one is. */
+  async function stop() {
+    const mine = untracked(clone);
+    if (!mine || !host.can("places.cancelClone")) return;
+    clone.set(undefined);
+    busy.set(false);
+    await host
+      .call("places", "cancelClone", { cloneId: mine.id })
+      .catch(() => {});
+  }
+  effect(() => {
+    props.registerLeave(() => void stop());
+    cleanup(() => props.registerLeave(() => {}));
+  });
+
+  // Where a clone goes by default: where the machine keeps them; a host that does not say,
+  // beside the directory used last on it. Asked once, and only filling what is still empty.
+  effect(() => {
+    const machineId = props.machineId;
+    if (!host.can("places.capabilities")) {
+      const recent = host
+        .list<RecentPlace>("places", "recent")
+        .find((one) => one.machineId === machineId || machineId === undefined);
+      if (recent?.parent && untracked(parent) === "")
+        parent.set(recent.parent.path);
+      return;
+    }
+    let current = true;
+    cleanup(() => {
+      current = false;
+    });
+    void host
+      .call<PlacesResults["capabilities"]>("places", "capabilities", {
+        machineId,
+      })
+      .then(
+        (value) => {
+          if (current && untracked(parent) === "")
+            parent.set(value.cloneParent.path);
+        },
+        () => {},
+      );
+  });
+
+  const valid = () =>
+    url().trim() !== "" &&
+    parent().trim() !== "" &&
+    (!nameNeeded() || name().trim() !== "");
+
+  /** A name not taken in the folder, after the repository's own (which is): `name-2`, `name-3`… */
+  async function freeName(base: string) {
+    for (let at = 2; at < 50; at += 1) {
+      const candidate = `${base}-${at}`;
+      const resolved = await host
+        .call<PlacesResults["resolve"]>("places", "resolve", {
+          machineId: props.machineId,
+          path: joined(parent(), candidate),
+        })
+        .catch(() => undefined);
+      if (resolved && !resolved.exists) return candidate;
+    }
+    return `${base}-new`;
+  }
+  async function start() {
+    if (busy() || !valid()) return;
+    failure.set(undefined);
+    const own = nameOfUrl(url());
+    const folder = nameNeeded() ? name().trim() : own;
+    if (folder !== "" && host.can("places.resolve")) {
+      // Asked of the machine first, so a folder already there is a field to fill, not a failure.
+      const taken = await host
+        .call<PlacesResults["resolve"]>("places", "resolve", {
+          machineId: props.machineId,
+          path: joined(parent(), folder),
+        })
+        .then(
+          (value) => value.exists,
+          () => false,
+        );
+      if (taken) {
+        nameNeeded.set(true);
+        name.set(await freeName(own));
+        nameWhy.set(uiText("apFolderNameTaken", { name: own }));
+        return;
+      }
+    }
+    busy.set(true);
+    try {
+      const result = await host.call<PlacesResults["clone"]>(
+        "places",
+        "clone",
+        {
+          machineId: props.machineId,
+          url: url().trim(),
+          parent: parent().trim(),
+          ...(nameNeeded() ? { name: name().trim() } : {}),
+        },
+      );
+      clone.set(result.clone);
+    } catch (problem) {
+      busy.set(false);
+      const place = placeFailure(problem);
+      if (place.code === "exists") {
+        nameNeeded.set(true);
+        name.set(await freeName(own));
+        nameWhy.set(uiText("apFolderNameTaken", { name: own }));
+      }
+      failure.set(cloneFailureText(place));
+    }
+  }
+  /** Back: a running clone is stopped first, then the way back is taken. */
+  async function back() {
+    if (untracked(busy)) await stop();
+    props.onBack();
+  }
+
+  const field = {
+    height: phone() ? control.touch : control.lg,
+    paddingHorizontal: space[12],
+    ...textStyle(type("small")),
+    borderColor: c().strong,
+  };
+  const box = (label: string, control: JSX.Element, hint?: string) => (
+    <View style={{ gap: space[4] }}>
+      <Label variant="caption">{label}</Label>
+      {control}
+      <If when={hint}>
+        {(text) => (
+          <Label variant="small" tone="muted">
+            {text()}
+          </Label>
+        )}
+      </If>
+    </View>
+  );
+  effect(() => {
+    props.onRunning?.(busy());
+  });
+  effect(() => {
+    props.onPicking?.(picking());
+  });
+  const progress = () => current()?.progress;
+  const browser = () => (
+    <FolderBrowser
+      machineId={props.machineId}
+      phone={phone()}
+      start={parent() || undefined}
+      confirmLabel={uiText("apChooseFolder")}
+      onPick={(folder) => {
+        parent.set(folder.path);
+        picking.set(false);
+      }}
+      onCancel={() => picking.set(false)}
+    />
+  );
+  const form = () => (
+    <>
+      <SmoothScroll style={grow} scrollbar={false}>
+        <View
+          style={{
+            paddingHorizontal: space[16],
+            paddingTop: space[12],
+            paddingBottom: space[12],
+            gap: space[16],
+          }}
+        >
+          <Label variant="small" tone="muted">
+            {props.hostName
+              ? uiText("apCloneHintHost", { name: props.hostName })
+              : uiText("apCloneHint")}
+          </Label>
+          {box(
+            uiText("apGitUrl"),
+            <Field
+              label={uiText("apGitUrl")}
+              placeholder="https://github.com/user/repo.git"
+              value={url()}
+              autoFocus
+              invalid={url().trim() === "" && failure() !== undefined}
+              onChange={(text) => {
+                url.set(text);
+                if (!nameNeeded()) failure.set(undefined);
+              }}
+              onSubmit={() => void start()}
+              style={field}
+            />,
+          )}
+          {box(
+            uiText("apParentFolder"),
+            <View style={{ ...row, gap: space[8], alignItems: "center" }}>
+              <Field
+                label={uiText("apParentFolder")}
+                placeholder={
+                  props.hostName
+                    ? uiText("apParentPlaceholderHost")
+                    : uiText("apParentPlaceholder")
+                }
+                value={parent()}
+                onChange={parent.set}
+                onSubmit={() => void start()}
+                style={{ ...field, flex: 1, minWidth: 0 }}
+              />
+              <View
+                style={{
+                  height: phone() ? control.touch : control.lg,
+                  width: phone() ? control.touch : control.lg,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <IconIconButton
+                  icon="folder"
+                  label={uiText("apChooseFolder")}
+                  onPress={() => picking.set(true)}
+                />
+              </View>
+            </View>,
+          )}
+          <If when={nameNeeded()}>
+            {box(
+              uiText("apFolderName"),
+              <Field
+                label={uiText("apFolderName")}
+                value={name()}
+                onChange={name.set}
+                onSubmit={() => void start()}
+                style={field}
+              />,
+              nameWhy(),
+            )}
+          </If>
+          <If when={failure()}>
+            {(why) => (
+              <View role="alert" accessibilityLiveRegion="assertive">
+                <Label variant="small" tone="red">
+                  {why()}
+                </Label>
+              </View>
+            )}
+          </If>
+        </View>
+      </SmoothScroll>
+      <View
+        style={{
+          paddingHorizontal: space[16],
+          paddingBottom: space[16],
+          gap: space[8],
+        }}
+      >
+        <View style={{ ...row, gap: space[8], alignItems: "center" }}>
+          <If when={props.hasBack}>
+            <Button
+              label={uiText("back")}
+              tone="ghost"
+              size={phone() ? control.touch : control.sm}
+              onPress={() => void back()}
+            />
+          </If>
+          <Button
+            label={uiText(busy() ? "apCloning" : "apCloneButton")}
+            tone="primary"
+            size={phone() ? control.touch : control.md}
+            expanded
+            busy={busy()}
+            disabled={!valid()}
+            onPress={() => void start()}
+          />
+        </View>
+        <If when={busy() ? (progress() ?? undefined) : undefined}>
+          {(now) => (
+            <View style={{ opacity: opacity.muted }}>
+              <View style={{ ...row, justifyContent: "space-between" }}>
+                <Label variant="caption" tone="muted" lines={1} style={grow}>
+                  {now().phase}
+                </Label>
+                <If when={now().percent ?? undefined}>
+                  {(percent) => (
+                    <Label variant="caption" tone="muted">
+                      {`${percent()}%`}
+                    </Label>
+                  )}
+                </If>
+              </View>
+              <DownloadProgressBar
+                value={now().percent ?? undefined}
+                monochrome
+              />
+            </View>
+          )}
+        </If>
+      </View>
+    </>
+  );
+  return (
+    <If when={picking()} else={form()}>
+      {browser()}
+    </If>
+  );
+}

@@ -31,7 +31,8 @@ import { follow, relativeTime, useHost } from "../../services/host";
 import { useLoadState } from "../../services/load-status";
 import { sshHostOf, useSshHosts } from "../../services/ssh-hosts";
 import { Segmented } from "../tasks/segmented";
-import { AddProject } from "./add-project";
+import { AddProjectDialog } from "./add/add-project-dialog";
+import { AddProjectMenu } from "./add/add-project-menu";
 import { ProjectDetail } from "./project-detail";
 
 type Scope = "all" | "active" | "archived";
@@ -105,6 +106,7 @@ export function Projects(props: {
   const host = useHost();
   /** The project whose page is open, by id. */
   const open = signal("");
+  /** The dialog from the empty state, which opens on its start. */
   const adding = signal(false);
   /** The list's search and scope, kept while a project's page is open over the list. */
   const list = { query: signal(""), scope: signal<Scope>("all") };
@@ -128,6 +130,7 @@ export function Projects(props: {
             list={list}
             onOpen={open.set}
             onAdd={() => adding.set(true)}
+            onAdded={open.set}
           />
         }
       >
@@ -146,8 +149,9 @@ export function Projects(props: {
         )}
       </If>
       <If when={adding()}>
-        <AddProject
+        <AddProjectDialog
           layout={props.layout}
+          empty
           onClose={() => adding.set(false)}
           onAdded={(id) => {
             adding.set(false);
@@ -175,7 +179,10 @@ export function ProjectList(props: {
   /** Its search and scope, which outlive it. */
   list: { query: Signal<string>; scope: Signal<Scope> };
   onOpen: (id: string) => void;
+  /** The dialog from the empty state: a project is added, and its page opened. */
   onAdd: () => void;
+  /** A project added from the header's menu; its page is opened. */
+  onAdded: (id: string) => void;
 }) {
   const host = useHost();
   const text = useText();
@@ -245,14 +252,14 @@ export function ProjectList(props: {
               if (!searching()) query.set("");
             }}
           />
-          <Button
-            label={uiText("addProject")}
-            icon="plus"
+          <AddProjectMenu
+            layout={props.layout}
             iconOnly
             tone="ghost"
             size={control.touch}
             iconSize={icon.md}
-            onPress={props.onAdd}
+            trigger={{}}
+            onAdded={props.onAdded}
           />
         </If>
         <If when={!phone()}>
@@ -303,13 +310,12 @@ export function ProjectList(props: {
             </If>
           </View>
           <Segmented options={scopes()} value={scope()} onChange={scope.set} />
-          <Button
-            label={uiText("addProject")}
-            icon="plus"
+          <AddProjectMenu
+            layout={props.layout}
             iconOnly={tablet()}
             tone="primary"
-            style={{ marginLeft: space[8] }}
-            onPress={props.onAdd}
+            trigger={{ marginLeft: space[8] }}
+            onAdded={props.onAdded}
           />
         </If>
       </Header>

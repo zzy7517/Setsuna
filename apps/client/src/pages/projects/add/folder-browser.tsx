@@ -1,0 +1,608 @@
+import type {
+  PlaceEntry,
+  PlaceListing,
+  PlaceRef,
+  PlaceResolved,
+  PlacesResults,
+} from "@eta/client-contracts";
+import type { IconName } from "../../../components/icons";
+import { keymap } from "nsh";
+import { cleanup, effect, signal, untracked, View } from "nsh";
+import {
+  Button,
+  colors,
+  Field,
+  focusRing,
+  grow,
+  Icon,
+  Label,
+  row,
+  SmoothScroll,
+  textFaces,
+  textStyle,
+} from "../../../components";
+import { ListSkeleton } from "../../../components/loading-skeleton";
+import { control, icon, opacity, space } from "../../../components/tokens";
+import { uiText } from "../../../i18n";
+import { follow, useHost } from "../../../services/host";
+import { sshUp, useSshHosts } from "../../../services/ssh-hosts";
+import { failureText, placeFailure } from "../../new-conversation/place-errors";
+
+/** The list's height: it scrolls within, so the dialog around it does not move from folder to folder (orca's). */
+export const browserListHeight = 240;
+/** How long a typed path waits for the rest of it (orca's 300ms). */
+const pathDebounce = 300;
+/** How long a click on a folder waits for a second one, which chooses it instead of entering it. */
+const doubleClickWait = 220;
+/** How long the bottom line says a file is no project. */
+const fileNoteTime = 2000;
+
+/** Whether what was typed names a path rather than filters the folder shown. */
+const isPath = (query: string) => /^(\/|~|\.)/.test(query);
+
+/**
+ * A path's directory, as the machine writes it (`/home/dev` of `/home/dev/x`; `/` of `/x`).
+ */
+const dirname = (path: string) => {
+  const at = path.lastIndexOf("/");
+  return at <= 0 ? "/" : path.slice(0, at);
+};
+/** The last of a path, as a name to filter by. */
+const shortName = (path: string) =>
+  path.replace(/\/+$/, "").split("/").at(-1) ?? path;
+
+/** Two paths joined as one, for the machine to normalize (`..`, a doubled separator). */
+const joined = (base: string, more: string) =>
+  `${base.replace(/\/+$/, "")}/${more.replace(/^\/+/, "")}`;
+
+/**
+ * What the box asks for: a folder to list and the names to keep.
+ *
+ * - nothing typed: the folder shown;
+ * - a filter (anything not starting `/`, `~`, `.`): the folder shown, keeping the names that match;
+ * - a path (`/home/dev/al`, `~/work`): the machine resolves it; a folder is listed whole, a name
+ *   half typed lists its directory and keeps the names that start like it (the listing's own
+ *   `kept`). A path ending in a separator is listed whole. `.` and `..` are taken from the
+ *   folder shown.
+ */
+function askOf(
+  typed: string,
+  current: string,
+): { target: string; filter: string; byPath: boolean } {
+  const text = typed.trim();
+  if (text === "") return { target: current, filter: "", byPath: false };
+  if (!isPath(text))
+    return { target: current, filter: text.toLowerCase(), byPath: false };
+  if (
+    text === "." ||
+    text === ".." ||
+    text.startsWith("./") ||
+    text.startsWith("../")
+  )
+    return { target: joined(current, text), filter: "", byPath: true };
+  if (text.endsWith("/")) return { target: text, filter: "", byPath: true };
+  return { target: text, filter: "", byPath: true };
+}
+
+/**
+ * The browser that walks to a folder on a machine, this computer or an SSH host (after orca's
+ * `RemoteFileBrowser`, used for both here): one level at a time, with breadcrumbs, a box that
+ * filters the folder shown or takes a path (`/`, `~`, `.`, `..`), the files beside the folders
+ * (to be seen, not chosen), and a button that chooses the folder shown. A folder is entered by
+ * a click or chosen by a double click; the keyboard walks it too.
+ */
+export function FolderBrowser(props: {
+  /** The machine whose folders these are; absent is this computer. */
+  machineId: string | undefined;
+  /** Where to start; the machine's home when absent. */
+  start?: string | undefined;
+  onPick: (folder: PlaceRef) => void;
+  onCancel: () => void;
+  /** What the button that chooses the folder shown is called. */
+  confirmLabel?: string;
+  /** A phone's rows and buttons are taller, for a finger. */
+  phone?: boolean;
+}) {
+  const touch = () => (props.phone ? control.touch : control.lg);
+  /** The footer's buttons' size: a finger's on a phone. */
+  const finger = () => (props.phone ? control.touch : control.md);
+  const host = useHost();
+  const sshHosts = useSshHosts();
+  const c = colors();
+  const type = textFaces();
+  follow(() => "places");
+  const listing = signal<PlaceListing | undefined>(undefined);
+  const loading = signal(false);
+  /** Why the folder asked for could not be listed, said under the box. */
+  const failure = signal<string | undefined>(undefined);
+  const query = signal("");
+  /** The entry highlighted from the keyboard; none while the pointer is what moves. */
+  const active = signal<number | undefined>(undefined);
+  /** What the bottom line says for a moment instead of what will be chosen: that a file is no project. */
+  const note = signal<string | undefined>(undefined);
+  /** The machine's home, known once it listed it. */
+  const home = signal<string | undefined>(undefined);
+  /** The names the listing shown was asked to keep, when a typed path named some: set as each listing comes. */
+  const keptNames = signal("");
+  const ask = signal(askOf("", props.start ?? ""));
+  let sequence = 0;
+  let alive = true;
+  cleanup(() => {
+    alive = false;
+  });
+
+  /** Asks for a folder, listed as the box asks (`askOf`). */
+  function show(typed: string) {
+    const current = untracked(listing)?.path ?? props.start ?? "";
+    ask.set(askOf(typed, current));
+  }
+  function enter(folder: { path: string }) {
+    query.set("");
+    failure.set(undefined);
+    note.set(undefined);
+    active.set(undefined);
+    ask.set({ target: folder.path, filter: "", byPath: false });
+  }
+  function up() {
+    const parent = untracked(listing)?.parent;
+    if (parent) enter(parent);
+  }
+  function goHome() {
+    query.set("");
+    failure.set(undefined);
+    ask.set({ target: "", filter: "", byPath: false });
+  }
+  function choose(folder: PlaceRef) {
+    props.onPick(folder);
+  }
+  function typed(text: string) {
+    query.set(text);
+    note.set(undefined);
+    show(text);
+  }
+  /** A folder pressed: entered after a moment, unless a second press turns that into choosing it. */
+  let pending: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(pending));
+  function pressFolder(entry: PlaceRef, clicks: number) {
+    if (clicks > 1) {
+      clearTimeout(pending);
+      pending = undefined;
+      choose(entry);
+      return;
+    }
+    clearTimeout(pending);
+    pending = setTimeout(() => enter(entry), doubleClickWait);
+  }
+  let noteTimer: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(noteTimer));
+  function pressFile() {
+    note.set(uiText("apBrowserFile"));
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => note.set(undefined), fileNoteTime);
+  }
+
+  // Where home is, asked of the machine once, so Home is a button from the first moment.
+  effect(() => {
+    const machineId = props.machineId;
+    if (!host.can("places.capabilities")) return;
+    let current = true;
+    cleanup(() => {
+      current = false;
+    });
+    void host
+      .call<PlacesResults["capabilities"]>("places", "capabilities", {
+        machineId,
+      })
+      .then(
+        (value) => {
+          if (current && value.home) home.set(value.home);
+        },
+        () => {},
+      );
+  });
+
+  // The folder asked for is listed; a typed path waits for the typing to rest, and the machine
+  // resolves it first (so `~`, `..` and a name half typed are its to read, not this one's).
+  effect(() => {
+    const { target, filter, byPath } = ask();
+    if (!host.can("places.list")) return;
+    let current = true;
+    cleanup(() => {
+      current = false;
+    });
+    const mine = ++sequence;
+    const machineId = props.machineId;
+    const list = (path: string | undefined) =>
+      host.call<PlacesResults["list"]>("places", "list", {
+        machineId,
+        ...(path ? { path } : {}),
+        files: true,
+      });
+    /** A typed path that is no folder yet: said under the box, while its directory is listed. */
+    const whyNot = (resolved: PlaceResolved) =>
+      !resolved.exists
+        ? uiText("apNotFound", { path: resolved.path })
+        : !resolved.directory
+          ? uiText("apNotDirectory", { path: resolved.path })
+          : undefined;
+    const run = () => {
+      loading.set(true);
+      const request = byPath
+        ? host
+            .call<PlacesResults["resolve"]>("places", "resolve", {
+              machineId,
+              path: target,
+            })
+            .then((resolved: PlaceResolved) =>
+              resolved.exists && resolved.directory
+                ? list(resolved.path).then((value) => ({
+                    value,
+                    kept: "",
+                    why: undefined,
+                  }))
+                : list(dirname(resolved.path)).then((value) => ({
+                    value,
+                    kept: shortName(resolved.path),
+                    why: whyNot(resolved),
+                  })),
+            )
+        : list(target || undefined).then((value) => ({
+            value,
+            kept: filter,
+            why: undefined,
+          }));
+      request
+        .then(
+          ({ value, kept: names, why }) => {
+            if (!current || !alive || mine !== sequence) return;
+            failure.set(why);
+            // Home is where the first crumb `~` leads, or the folder listed when none was asked for.
+            const tilde = value.crumbs.find((crumb) => crumb.name === "~");
+            if (tilde) home.set(tilde.path);
+            else if (!target) home.set(value.path);
+            keptNames.set(names);
+            listing.set(value);
+            active.set(undefined);
+          },
+          (problem: unknown) => {
+            if (!current || !alive || mine !== sequence) return;
+            const place = placeFailure(problem);
+            failure.set(
+              place.code === "not_found"
+                ? uiText("apNotFound", { path: target })
+                : place.code === "not_directory"
+                  ? uiText("apNotDirectory", { path: target })
+                  : failureText(place),
+            );
+          },
+        )
+        .finally(() => {
+          if (current) loading.set(false);
+        });
+    };
+    if (!byPath) {
+      run();
+      return;
+    }
+    const timer = setTimeout(run, pathDebounce);
+    cleanup(() => clearTimeout(timer));
+  });
+  // The host's connection coming back lists the folder again, if its going had left the
+  // listing failed: a kept connection finds its way back on its own, and so does the browser.
+  let wasUp = true;
+  effect(() => {
+    const one = sshHosts().find((entry) => entry.machineId === props.machineId);
+    const up = one === undefined || sshUp(one);
+    const before = wasUp;
+    wasUp = up;
+    if (up && !before && untracked(failure) !== undefined)
+      show(untracked(query));
+  });
+  const filter = () => (ask().byPath ? keptNames() : ask().filter);
+
+  const entries = (): PlaceEntry[] => {
+    const words = filter();
+    const all = listing()?.entries ?? [];
+    return words
+      ? all.filter((entry) => entry.name.toLowerCase().includes(words))
+      : all;
+  };
+
+  // The keyboard walks the list while the browser is shown, wherever the focus is in the dialog.
+  keymap.bind(
+    {
+      down: () => {
+        const count = entries().length;
+        if (count) active.set(Math.min((active() ?? -1) + 1, count - 1));
+      },
+      up: () => {
+        const now = active();
+        if (now !== undefined) active.set(Math.max(now - 1, 0));
+      },
+      enter: () => {
+        // The one walked to by the keys; else a filter that leaves one folder means it; else the first.
+        const all = entries();
+        const folders = all.filter((entry) => entry.kind !== "file");
+        const index = active();
+        const entry =
+          index !== undefined && index < all.length
+            ? all[index]
+            : (folders[0] ?? all[0]);
+        if (!entry) return;
+        if (entry.kind === "file") pressFile();
+        else enter(entry);
+      },
+      backspace: () => {
+        if (query() === "") up();
+      },
+      escape: () => {
+        // The box first, the browser after it.
+        if (query() !== "") typed("");
+        else props.onCancel();
+      },
+    },
+    { when: "always" },
+  );
+
+  const shown = () => listing();
+  const current = () => shown()?.path ?? "";
+  const canChoose = () => shown() !== undefined;
+  const fieldStyle = {
+    height: touch(),
+    paddingHorizontal: space[12],
+    ...textStyle(type("small")),
+    borderColor: c().strong,
+    backgroundColor: c().canvas,
+  };
+  return (
+    <>
+      <View
+        style={{
+          paddingHorizontal: space[16],
+          paddingTop: space[12],
+          gap: space[8],
+        }}
+      >
+        {/* Where this is: up, home, and the way down, each step pressable. */}
+        <View style={{ ...row, gap: space[4], alignItems: "center" }}>
+          <IconIconButton
+            icon="back"
+            label={uiText("apBrowserUp")}
+            size={touch()}
+            disabled={!shown()?.parent}
+            onPress={up}
+          />
+          <IconIconButton
+            icon="house"
+            label={uiText("apBrowserHome")}
+            size={touch()}
+            disabled={!home() || current() === home()}
+            onPress={goHome}
+          />
+          <SmoothScroll
+            horizontal
+            style={grow}
+            scrollbar={false}
+            accessibilityLabel={uiText("apBrowserTitle")}
+          >
+            <View style={{ ...row, gap: space[2], alignItems: "center" }}>
+              <Each of={shown()?.crumbs ?? []} key={(crumb) => crumb.path}>
+                {(crumb, index) => (
+                  <>
+                    <If when={index() > 0}>
+                      <Label variant="small" tone="faint">
+                        ›
+                      </Label>
+                    </If>
+                    <View
+                      role="button"
+                      accessibilityLabel={crumb().name}
+                      onPress={() => enter(crumb())}
+                      hoverStyle={{ backgroundColor: c().selected }}
+                      focusVisibleStyle={focusRing(c())}
+                      style={{
+                        paddingHorizontal: space[4],
+                        paddingVertical: space[2],
+                        cursor: "pointer",
+                      }}
+                    >
+                      <Label
+                        variant="small"
+                        tone={crumb().path === current() ? "ink" : "muted"}
+                        lines={1}
+                      >
+                        {crumb().name}
+                      </Label>
+                    </View>
+                  </>
+                )}
+              </Each>
+            </View>
+          </SmoothScroll>
+        </View>
+        <View
+          style={{
+            ...row,
+            alignItems: "center",
+            gap: space[8],
+            borderWidth: 1,
+            borderColor: c().strong,
+            backgroundColor: c().canvas,
+            paddingHorizontal: space[12],
+          }}
+        >
+          <Icon name="search" size={icon.sm} tone="muted" />
+          <Field
+            label={uiText("apBrowserTitle")}
+            placeholder={uiText("apBrowserFilter")}
+            value={query()}
+            autoFocus
+            onChange={typed}
+            onSubmit={() => shown() && choose(shown()!)}
+            style={{
+              ...fieldStyle,
+              flex: 1,
+              minWidth: 0,
+              borderWidth: 0,
+              paddingHorizontal: 0,
+            }}
+          />
+          <If when={query() !== ""}>
+            <IconIconButton
+              icon="close"
+              label={uiText("apBrowserClear")}
+              size={touch()}
+              onPress={() => typed("")}
+            />
+          </If>
+        </View>
+        <If when={failure()}>
+          {(why) => (
+            <Label variant="small" tone="red">
+              {why()}
+            </Label>
+          )}
+        </If>
+      </View>
+      <View
+        style={{
+          marginHorizontal: space[16],
+          borderWidth: 1,
+          borderColor: c().border,
+          backgroundColor: c().canvas,
+        }}
+      >
+        <SmoothScroll style={{ height: browserListHeight }} scrollbar={false}>
+          <If when={loading() && !shown()}>
+            <ListSkeleton label={uiText("apBrowserTitle")} />
+          </If>
+          <If when={shown() && entries().length === 0 && !loading()}>
+            <Label variant="small" tone="muted" style={{ padding: space[12] }}>
+              {filter()
+                ? uiText("apBrowserNoMatch", { query: filter() })
+                : uiText("apBrowserEmpty")}
+            </Label>
+          </If>
+          <Each of={entries()} key={(entry) => entry.path}>
+            {(entry, index) => {
+              const file = () => entry().kind === "file";
+              const highlighted = () => active() === index();
+              return (
+                <View
+                  role={file() ? undefined : "button"}
+                  accessibilityLabel={entry().name}
+                  onPress={
+                    file()
+                      ? pressFile
+                      : (event) => pressFolder(entry(), event.clickCount)
+                  }
+                  hoverStyle={
+                    file() ? undefined : { backgroundColor: c().selected }
+                  }
+                  style={{
+                    ...row,
+                    alignItems: "center",
+                    height: touch(),
+                    paddingHorizontal: space[12],
+                    gap: space[8],
+                    backgroundColor: highlighted() ? c().selected : undefined,
+                    cursor: file() ? "default" : "pointer",
+                    opacity: file() ? opacity.disabled : 1,
+                  }}
+                >
+                  <Icon
+                    name={file() ? "file" : "folder"}
+                    size={icon.md}
+                    tone="muted"
+                  />
+                  <Label variant="small" lines={1} style={grow}>
+                    {entry().name}
+                  </Label>
+                  <If when={entry().git}>
+                    <Label variant="caption" tone="muted">
+                      {uiText("projectKindGit")}
+                    </Label>
+                  </If>
+                  <If when={!file()}>
+                    <Icon name="right" size={icon.sm} tone="faint" />
+                  </If>
+                </View>
+              );
+            }}
+          </Each>
+        </SmoothScroll>
+      </View>
+      {/* What the button chooses, and for a moment that a file is no folder. */}
+      <Label
+        variant="small"
+        tone={note() ? "red" : "muted"}
+        lines={1}
+        style={{ paddingHorizontal: space[16], paddingTop: space[8] }}
+      >
+        {note() ??
+          (shown()
+            ? uiText(props.machineId ? "apOpensHost" : "apOpensHere", {
+                path: shown()!.display,
+              })
+            : "")}
+      </Label>
+      <View
+        style={{
+          ...row,
+          justifyContent: "flex-end",
+          alignItems: "center",
+          gap: space[8],
+          paddingHorizontal: space[16],
+          paddingTop: space[12],
+        }}
+      >
+        <Button
+          label={uiText("cancel")}
+          size={finger()}
+          onPress={props.onCancel}
+        />
+        <Button
+          label={props.confirmLabel ?? uiText("apSelectFolder")}
+          tone="primary"
+          size={finger()}
+          disabled={!canChoose()}
+          onPress={() => shown() && choose(shown()!)}
+        />
+      </View>
+    </>
+  );
+}
+
+/** A small square button with an icon alone, named for what it does. */
+export function IconIconButton(props: {
+  icon: IconName;
+  label: string;
+  /** The square's side; a control's height. */
+  size?: number;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  const c = colors();
+  return (
+    <View
+      role="button"
+      accessibilityLabel={props.label}
+      accessibilityState={{ disabled: props.disabled }}
+      onPress={props.disabled ? undefined : props.onPress}
+      hoverStyle={
+        props.disabled ? undefined : { backgroundColor: c().selected }
+      }
+      focusVisibleStyle={focusRing(c())}
+      style={{
+        width: props.size ?? control.lg,
+        height: props.size ?? control.lg,
+        alignItems: "center",
+        justifyContent: "center",
+        cursor: props.disabled ? "default" : "pointer",
+        opacity: props.disabled ? opacity.disabled : 1,
+      }}
+    >
+      <Icon name={props.icon} size={icon.md} />
+    </View>
+  );
+}

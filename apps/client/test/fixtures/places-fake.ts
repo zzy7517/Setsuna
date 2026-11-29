@@ -1,0 +1,507 @@
+import type {
+  CloneView,
+  MachineView,
+  NestedScan,
+  PlaceCapabilities,
+  PlaceEntry,
+  PlaceListing,
+  PlaceRef,
+  ProjectView,
+  SshHostView,
+} from "@eta/client-contracts";
+import { WireError } from "@eta/client-contracts/wire";
+import { signal, type Signal } from "nsh";
+import type { createHost } from "../../src/services/host";
+import { sshFakeHost } from "./ssh-fake";
+
+// A host with places and projects, for the fixtures of adding a project: the folders of this
+// computer (`/home/dev` is its home) and of one SSH host (`lab`, connected; `/home/lab`), each
+// one level at a time with the files beside the folders; the repositories inside a folder, by
+// what the scan is asked of; a clone that runs for a moment and says how far it is, then ends
+// as the variant says; a project made new. On top of `ssh-fake.ts`, whose hosts and variants
+// this keeps (`v=` names them all).
+//
+//   /home/dev                 projects/ work/ plain/ empty/ .config/ notes.md
+//   /home/dev/projects        alpha/ (a repository, a project already)  beta/ (a repository)  notes.md
+//   /home/dev/work            monorepo/ (no repository; a/, b/ and services/c/ in it are)  solo/ (a repository)
+//   /home/dev/plain           readme.txt                    (no repository anywhere)
+//   /home/dev/empty           nothing
+//   /home/lab/proj            x/ (a repository)
+
+const now = Date.now();
+const LOCAL = "/home/dev";
+const REMOTE = "/home/lab";
+
+/** A folder, a file, or both kinds in one: what a name is under its parent. */
+interface Node {
+  dirs: string[];
+  files: string[];
+  git?: string[];
+}
+
+const tree: Record<string, Node> = {
+  "/": { dirs: ["home", "tmp", "etc"], files: [] },
+  [LOCAL]: {
+    dirs: ["projects", "work", "plain", "empty", ".config"],
+    files: ["notes.md"],
+  },
+  [`${LOCAL}/.config`]: { dirs: ["git"], files: [] },
+  [`${LOCAL}/projects`]: {
+    dirs: ["alpha", "beta"],
+    files: ["notes.md"],
+    git: ["alpha", "beta"],
+  },
+  [`${LOCAL}/projects/alpha`]: { dirs: ["src"], files: ["README.md"] },
+  [`${LOCAL}/projects/beta`]: { dirs: [], files: [] },
+  [`${LOCAL}/work`]: { dirs: ["monorepo", "solo"], files: [], git: ["solo"] },
+  [`${LOCAL}/work/solo`]: { dirs: [], files: ["main.ts"] },
+  [`${LOCAL}/work/monorepo`]: {
+    dirs: ["services", "b", "a"],
+    files: ["README.md"],
+  },
+  [`${LOCAL}/work/monorepo/services`]: { dirs: ["c"], files: [] },
+  [`${LOCAL}/work/monorepo/services/c`]: { dirs: [], files: [] },
+  [`${LOCAL}/work/monorepo/a`]: { dirs: [], files: [] },
+  [`${LOCAL}/work/monorepo/b`]: { dirs: [], files: [] },
+  [`${LOCAL}/plain`]: { dirs: [], files: ["readme.txt"] },
+  [`${LOCAL}/clones`]: { dirs: [], files: [] },
+  [`${LOCAL}/empty`]: { dirs: [], files: [] },
+  [REMOTE]: { dirs: ["proj"], files: [] },
+  [`${REMOTE}/proj`]: { dirs: ["x"], files: [], git: ["x"] },
+  [`${REMOTE}/proj/x`]: { dirs: [], files: ["README.md"] },
+};
+
+const homeOf = (machineId: string | undefined) =>
+  machineId === "m-lab" ? REMOTE : LOCAL;
+const displayOf = (path: string, machineId: string | undefined) => {
+  const home = homeOf(machineId);
+  return path === home
+    ? "~"
+    : path.startsWith(`${home}/`)
+      ? `~${path.slice(home.length)}`
+      : path;
+};
+const refOf = (path: string, machineId: string | undefined): PlaceRef => ({
+  path,
+  display: displayOf(path, machineId),
+});
+
+/** A path as the machine reads it: `~` is the home, `..` and `.` are walked, separators doubled are one. */
+function resolvePath(typed: string, machineId: string | undefined): string {
+  const home = homeOf(machineId);
+  let path = typed.trim();
+  if (path === "~" || path.startsWith("~/")) path = home + path.slice(1);
+  if (path === "") path = home;
+  const absolute = path.startsWith("/");
+  const parts = (absolute ? path : `${home}/${path}`)
+    .split("/")
+    .filter((part) => part !== "" && part !== ".");
+  const out: string[] = [];
+  for (const part of parts) {
+    if (part === "..") out.pop();
+    else out.push(part);
+  }
+  return `/${out.join("/")}`;
+}
+
+function listingOf(path: string, machineId: string | undefined): PlaceListing {
+  const node = tree[path];
+  const dirs = (node?.dirs ?? [])
+    .map((name) => (name.startsWith(".") ? name : name))
+    .sort();
+  const files = (node?.files ?? []).sort();
+  const entry = (name: string, kind: "dir" | "file"): PlaceEntry => ({
+    name,
+    path: path === "/" ? `/${name}` : `${path}/${name}`,
+    display: displayOf(
+      path === "/" ? `/${name}` : `${path}/${name}`,
+      machineId,
+    ),
+    ...(kind === "file" ? { kind: "file" as const } : {}),
+    hidden: name.startsWith("."),
+    git: kind === "dir" && (node?.git ?? []).includes(name),
+    projectId:
+      kind === "dir" &&
+      machineId === undefined &&
+      path === `${LOCAL}/projects` &&
+      name === "alpha"
+        ? "p-alpha"
+        : null,
+  });
+  const home = homeOf(machineId);
+  const crumbs =
+    path === "/"
+      ? [{ name: "/", path }]
+      : path === home
+        ? [{ name: "~", path }]
+        : path.startsWith(`${home}/`)
+          ? [
+              { name: "~", path: homeOf(machineId) },
+              ...path
+                .slice(homeOf(machineId).length + 1)
+                .split("/")
+                .map((_, at, all) => ({
+                  name: all[at]!,
+                  path: `${homeOf(machineId)}/${all.slice(0, at + 1).join("/")}`,
+                })),
+            ]
+          : path
+              .split("/")
+              .filter(Boolean)
+              .map((_, at, all) => ({
+                name: all[at]!,
+                path: `/${all.slice(0, at + 1).join("/")}`,
+              }));
+  return {
+    ...refOf(path, machineId),
+    parent:
+      path === "/"
+        ? null
+        : refOf(path.slice(0, path.lastIndexOf("/")) || "/", machineId),
+    crumbs,
+    entries: [
+      ...dirs.map((name) => entry(name, "dir")),
+      ...files.map((name) => entry(name, "file")),
+    ],
+    truncated: false,
+    drives: [],
+  };
+}
+
+/** What the scan finds under a folder (`apps/host/src/nested.ts`'s rules, as its results). */
+const scans: Record<string, NestedScan> = {
+  [`${LOCAL}/projects/alpha`]: {
+    itself: true,
+    repositories: [],
+    truncated: false,
+  },
+  [`${LOCAL}/projects/beta`]: {
+    itself: true,
+    repositories: [],
+    truncated: false,
+  },
+  [`${LOCAL}/work/monorepo`]: {
+    itself: false,
+    truncated: false,
+    repositories: [
+      { path: `${LOCAL}/work/monorepo/a`, name: "a" },
+      { path: `${LOCAL}/work/monorepo/b`, name: "b" },
+      { path: `${LOCAL}/work/monorepo/services/c`, name: "c" },
+    ],
+  },
+  [`${LOCAL}/work`]: {
+    itself: false,
+    truncated: false,
+    repositories: [
+      { path: `${LOCAL}/work/solo`, name: "solo" },
+      { path: `${LOCAL}/work/monorepo/a`, name: "a" },
+      { path: `${LOCAL}/work/monorepo/b`, name: "b" },
+      { path: `${LOCAL}/work/monorepo/services/c`, name: "c" },
+    ],
+  },
+  // A folder that is no repository, with the walk stopped at its depth: so there may be more.
+  [`${LOCAL}/plain`]: { itself: false, repositories: [], truncated: true },
+  [`${LOCAL}/empty`]: { itself: false, repositories: [], truncated: false },
+  [`${REMOTE}/proj/x`]: { itself: true, repositories: [], truncated: false },
+};
+
+/** The project a path is, as the host lists it. */
+const projectAt = (path: string, machineId?: string): ProjectView =>
+  ({
+    id: `p-${machineId ?? "local"}-${path.split("/").at(-1)}`,
+    machineId: machineId ?? "m-studio",
+    path,
+    display: displayOf(path, machineId),
+    name:
+      (path.split("/").at(-1) ?? path)[0]!.toUpperCase() +
+      (path.split("/").at(-1) ?? path).slice(1),
+    kind: "project",
+    ownerAgentId: null,
+    archived: false,
+    git: !path.startsWith(`${LOCAL}/plain`),
+    description: "",
+    tasks: { total: 0, done: 0 },
+    lastActivityAt: now,
+    createdAt: now,
+    updatedAt: now,
+  }) as ProjectView;
+
+/**
+ * The fake host of `ssh-fake.ts` with places and projects over it. What the variant says, on
+ * top of that host's own: "no-scan" (no `projects.scanNested`: a folder is added as it is),
+ * "no-git" (the machine has no git), "no-capabilities" (an older host that cannot be asked),
+ * "clone-exists" / "clone-auth" / "clone-key" / "clone-slow" (how a clone ends), "add-fail"
+ * (`projects.add` refused), "create-fail" (`projects.createFresh` refused), "scan-unsupported"
+ * (the host cannot look through an SSH host's folders yet), "drops" (`lab`
+ * is away while its connection is down; the fixture's buttons take that connection down and
+ * bring it back).
+ */
+export function placesFakeHost(variant: string) {
+  const { host, calls, extra } = sshFakeHost(variant);
+  const local: MachineView = {
+    id: "m-studio",
+    kind: "primary",
+    name: "studio",
+    status: "online",
+    fingerprint: null,
+    home: LOCAL,
+    os: "linux",
+    maxActiveRuns: 2,
+    createdAt: now,
+    lastSeenAt: now,
+    version: null,
+    platform: "linux-x64",
+    install: null,
+    protocol: null,
+    updateError: null,
+    tailnetNode: null,
+    build: null,
+  };
+  let projects: ProjectView[] = [projectAt(`${LOCAL}/projects/alpha`)];
+  const clones = signal<CloneView[]>([]);
+  const inner = host.call;
+  const section = <T>(items: T) => ({
+    version: 1,
+    revisions: {},
+    sections: Array.isArray(items) ? { list: items } : { ...items },
+  });
+  // Laid over the SSH fake through its `extra`, so its own publishes keep all of this.
+  extra.ops = [
+    "projects.add",
+    "projects.createFresh",
+    ...(variant.includes("no-scan") ? [] : ["projects.scanNested"]),
+    ...(variant.includes("no-capabilities") ? [] : ["places.capabilities"]),
+    "places.resolve",
+    "places.list",
+    "places.clone",
+    "places.cancelClone",
+    "places.remember",
+  ];
+  extra.targets.machines = section([local]);
+  const publish = () => {
+    extra.targets.projects = section(projects);
+    extra.targets.places = section({ recent: [], clones: clones() });
+    host.state.update((prev) => ({
+      ...prev,
+      ops: [...prev.ops.filter((op) => !extra.ops.includes(op)), ...extra.ops],
+      targets: {
+        ...prev.targets,
+        ...(extra.targets as typeof prev.targets),
+      },
+    }));
+  };
+  publish();
+  const log = (target: string, action: string, args: unknown) =>
+    calls.update((lines) => [
+      ...lines,
+      `${target}.${action} ${JSON.stringify(args ?? {})}`,
+    ]);
+  host.call = async <T>(target: string, action: string, args?: unknown) => {
+    const input = (args ?? {}) as Record<string, string>;
+    if (target === "places" && action === "capabilities") {
+      log(target, action, args);
+      return {
+        flavor: "posix",
+        home: homeOf(input.machineId),
+        git: !variant.includes("no-git"),
+        gh: "missing",
+        mkdir: true,
+        cloneParent: refOf(
+          `${homeOf(input.machineId)}/clones`,
+          input.machineId,
+        ),
+      } satisfies PlaceCapabilities as T;
+    }
+    if (target === "places" && action === "resolve") {
+      log(target, action, args);
+      const path = resolvePath(input.path!, input.machineId);
+      const node = tree[path];
+      return {
+        ...refOf(path, input.machineId),
+        exists: node !== undefined,
+        directory: node !== undefined,
+      } as T;
+    }
+    if (target === "places" && action === "list") {
+      log(target, action, args);
+      const path = input.path
+        ? resolvePath(input.path, input.machineId)
+        : homeOf(input.machineId);
+      if (tree[path] === undefined)
+        throw new WireError("server", "not_found", {
+          code: "not_found",
+          params: { path },
+        });
+      if (input.machineId === "m-nas")
+        throw new WireError("server", "offline", {
+          code: "offline",
+          params: {},
+        });
+      // With "drops" in the URL, `lab` is away while its connection is down (the fixture takes
+      // it down): nothing of it can be listed until the connection is back.
+      if (variant.includes("drops") && input.machineId === "m-lab") {
+        const hosts = (
+          host.state().targets as unknown as {
+            sshHosts: { sections: { list: SshHostView[] } };
+          }
+        ).sshHosts.sections.list;
+        const lab = hosts.find((one) => one.machineId === "m-lab");
+        if (lab?.connection?.status !== "connected")
+          throw new WireError("server", "offline", {
+            code: "offline",
+            params: {},
+          });
+      }
+      return listingOf(path, input.machineId) as T;
+    }
+    if (target === "places" && action === "remember") {
+      log(target, action, args);
+      return {} as T;
+    }
+    if (target === "places" && action === "clone") {
+      log(target, action, args);
+      if (variant.includes("clone-exists"))
+        throw new WireError("server", "exists", { code: "exists", params: {} });
+      if (variant.includes("clone-auth"))
+        throw new WireError("server", "auth", {
+          code: "auth",
+          params: {
+            detail:
+              "fatal: could not read from 'https://example.com/user/repo.git': authentication failed",
+          },
+        });
+      const name =
+        input.name ||
+        input
+          .url!.split("/")
+          .at(-1)!
+          .replace(/\.git$/, "");
+      const destination = `${input.parent!.replace(/\/+$/, "")}/${name}`;
+      const clone: CloneView = {
+        id: "c1",
+        machineId: input.machineId ?? "m-studio",
+        repo: input.url!,
+        target: refOf(destination, input.machineId),
+        status: "running",
+        progress: null,
+        failure: null,
+        startedAt: now,
+        endedAt: null,
+      };
+      clones.set([clone]);
+      publish();
+      const step = (change: Partial<CloneView>, after: number) =>
+        setTimeout(() => {
+          clones.update((all) =>
+            all.map((one) => (one.id === "c1" ? { ...one, ...change } : one)),
+          );
+          publish();
+        }, after);
+      if (variant.includes("clone-key")) {
+        step(
+          {
+            status: "failed",
+            endedAt: now,
+            failure: {
+              code: "auth",
+              detail: "git@github.com: Permission denied (publickey).",
+            },
+          },
+          400,
+        );
+      } else if (variant.includes("clone-slow")) {
+        step({ progress: { phase: "Receiving objects", percent: 45 } }, 400);
+      } else {
+        step({ progress: { phase: "Counting objects", percent: 45 } }, 400);
+        step({ progress: { phase: "Receiving objects", percent: 100 } }, 800);
+        step({ status: "done", progress: null, endedAt: now }, 1200);
+      }
+      return { clone } as T;
+    }
+    if (target === "places" && action === "cancelClone") {
+      log(target, action, args);
+      clones.update((all) =>
+        all.map((one) =>
+          one.id === input.cloneId
+            ? { ...one, status: "cancelled", endedAt: now }
+            : one,
+        ),
+      );
+      publish();
+      return { cancelled: true } as T;
+    }
+    if (target === "projects" && action === "scanNested") {
+      log(target, action, args);
+      // With "scan-unsupported" in the URL, the host says it cannot look through a host's
+      // folders yet, as the third phase's did before its scan was there.
+      if (variant.includes("scan-unsupported") && input.machineId !== undefined)
+        throw new WireError("server", "unsupported", {
+          code: "unsupported",
+          params: {},
+        });
+      if (input.machineId === "m-nas")
+        throw new WireError("server", "not_connected", {
+          code: "not_connected",
+          params: {},
+        });
+      const path = resolvePath(input.path!, input.machineId);
+      await new Promise((done) =>
+        setTimeout(done, variant.includes("scan-slow") ? 1500 : 60),
+      );
+      return (scans[path] ?? {
+        itself: false,
+        repositories: [],
+        truncated: false,
+      }) as T;
+    }
+    if (target === "projects" && action === "add") {
+      log(target, action, args);
+      if (variant.includes("add-fail"))
+        throw new WireError("server", "not_directory", {
+          code: "not_directory",
+          params: { path: input.path },
+        });
+      const path = resolvePath(input.path!, input.machineId);
+      // A clone's folder is there once the clone is done, though the tree never heard of it.
+      if (tree[path] === undefined && !path.startsWith(`${LOCAL}/clones/`))
+        throw new WireError("server", "not_found", {
+          code: "not_found",
+          params: { path },
+        });
+      const existed = projects.some(
+        (one) =>
+          one.path === path &&
+          one.machineId === (input.machineId ?? "m-studio"),
+      );
+      const project =
+        projects.find(
+          (one) =>
+            one.path === path &&
+            one.machineId === (input.machineId ?? "m-studio"),
+        ) ?? projectAt(path, input.machineId);
+      if (!existed) projects = [...projects, project];
+      publish();
+      return { project, existed } as T;
+    }
+    if (target === "projects" && action === "createFresh") {
+      log(target, action, args);
+      if (input.name!.includes("/"))
+        throw new WireError("server", "name_invalid", {
+          code: "name_invalid",
+          params: { name: input.name },
+        });
+      if (variant.includes("create-fail"))
+        throw new WireError("server", "target_not_empty", {
+          code: "target_not_empty",
+          params: { name: input.name },
+        });
+      const path = `${resolvePath(input.parent!, input.machineId)}/${input.name}`;
+      const project = projectAt(path, input.machineId);
+      projects = [...projects, project];
+      publish();
+      return { project, existed: false } as T;
+    }
+    return inner<T>(target, action, args);
+  };
+  return { host, calls, clones };
+}
