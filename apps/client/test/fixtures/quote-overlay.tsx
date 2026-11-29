@@ -40,6 +40,8 @@ const scrollItems = Array.from({ length: 24 }, (_, index) => ({
 function QuoteOverlayFixture() {
   const quoted = signal("");
   const quoteCount = signal(0);
+  // How many times the clear under a pointer has fired, for a test to wait on rather than a clock.
+  const clearedCount = signal(0);
   let replyAnchor: ViewRef | undefined;
   let clearTimer: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => {
@@ -80,6 +82,7 @@ function QuoteOverlayFixture() {
     clearTimer = setTimeout(() => {
       clearTimer = undefined;
       clearScheduled = false;
+      clearedCount.update((count) => count + 1);
       controller.select(reply, emptySelection, replyAnchor);
     }, 10);
   }
@@ -138,6 +141,7 @@ function QuoteOverlayFixture() {
       </List>
       <Text>{`quoted:${quoted()}`}</Text>
       <Text>{`count:${quoteCount()}`}</Text>
+      <Text>{`cleared:${clearedCount()}`}</Text>
       <QuoteSelectionOverlay controller={fixtureController} />
     </View>
   );
