@@ -994,12 +994,16 @@ describe("the daemon", { timeout: 90_000 }, () => {
     const decoder = new FrameDecoder();
     const replies: JsonRpcMessage[] = [];
     let records = 0;
-    let unacked = 0;
+    // What the daemon was last told was received: every frame of the test's carries the count,
+    // requests as much as keepalives, so the count is read at the writing of any of them. The
+    // daemon's rule is over that number (sent - acked < window before each record), not over what
+    // came back since the last keepalive: a request written between two records tells of the first.
+    let acked = 0;
     let mostUnacked = 0;
     let autoAck = false;
     const ack = (): void => {
+      acked = records;
       client.socket.write(encodeFrame(FrameType.KeepAlive, 1, records, ""));
-      unacked = 0;
     };
     client.socket.on("data", (chunk: Buffer) => {
       for (const frame of [...decoder.feed(chunk), ...decoder.flush()]) {
@@ -1012,11 +1016,10 @@ describe("the daemon", { timeout: 90_000 }, () => {
         if (!("method" in message)) replies.push(message);
         else if (message.method === "session.record") {
           records += 1;
-          unacked += 1;
-          mostUnacked = Math.max(mostUnacked, unacked);
+          mostUnacked = Math.max(mostUnacked, records - acked);
         }
       }
-      if (autoAck && unacked >= 2) ack();
+      if (autoAck && records - acked >= 2) ack();
     });
     client.socket.write(
       encodeJson(
@@ -1054,6 +1057,7 @@ describe("the daemon", { timeout: 90_000 }, () => {
         records,
       ),
     );
+    acked = records;
     await until(() => replies.length === 2, "the prompt's reply", 10_000);
     await until(
       () =>
