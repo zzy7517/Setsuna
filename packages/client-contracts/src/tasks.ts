@@ -782,7 +782,9 @@ export type TaskAction = (typeof TASK_ACTIONS)[number];
 /**
  * One task of `tasks.create`: the user making tasks from the page's form, the press of "Create"
  * being the confirmation. `after` (earlier tasks of the same call it waits for) and `under` (the
- * earlier task it is a subtask of) are indexes into the call's `tasks`.
+ * earlier task it is a subtask of) are indexes into the call's `tasks`. The executor is to run on
+ * the project's machine (`agent_other_machine`), and a project on an SSH host needs that host up
+ * (`machine_offline`), as `product.ts` tells of the third phase.
  */
 export interface NewTaskArgs {
   title: string;

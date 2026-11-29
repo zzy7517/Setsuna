@@ -43,9 +43,11 @@ export interface AgentView {
   model: string | null;
   thinkingLevel: ThinkingLevel | null;
   /**
-   * The machine it runs on, when it is pinned to one. Built-in `"eta"` agents may use `null` to
-   * follow the project or run across machines when pinned; external runtimes (`runtime !== "eta"`)
-   * are always pinned to one machine and cannot be used across machines.
+   * The machine it runs on, when it is pinned to one: this computer (the primary), or an SSH
+   * host Setsuna keeps a connection to, where the runtime's CLI is installed (the third phase).
+   * Built-in `"eta"` agents may use `null` to follow the project or run across machines when
+   * pinned; external runtimes (`runtime !== "eta"`) are always pinned to one machine and cannot
+   * be used across machines.
    */
   machineId: string | null;
   /** The plugins it has enabled, by name. */
@@ -58,8 +60,9 @@ export interface AgentView {
   avatarSeed: string | null;
   /** The last few seeds it wore, newest first: the current one, then the ones it can go back to. */
   avatarSeeds: string[];
-  /** The agent's workspace directory (on the primary machine). */
+  /** The agent's workspace directory, on the machine it runs on. */
   home: string;
+  /** Its home project, on the same machine. */
   homeProjectId: string;
   status: AgentStatus;
   createdAt: number;
@@ -523,9 +526,30 @@ export interface AgentFields {
   plugins?: string[];
 }
 
+/**
+ * Refusals of the third phase, for what is asked of a machine other than this computer
+ * (`problem.code`; `params` names what):
+ *
+ * - `agent_other_machine` (`{ agentId, machineId }`): the agent runs on another machine than the
+ *   project does. A task works in a worktree of its project, on the project's machine, so whoever
+ *   is to work in a project is to run there. The built-in `"eta"` runtime has no directory on an
+ *   SSH host, and is never on one.
+ * - `machine_offline` (`{ machineId }`): an SSH host was asked something of (making an agent
+ *   there, what it has installed, a message, a task) and it is not connected, or the remote
+ *   program is not running on it.
+ * - `runtime_not_on_machine` (`{ runtime, machineId }`): the built-in `"eta"` runtime on an SSH
+ *   host: the host's own loop has no directory to read there. Only an external runtime is.
+ *
+ * A page keeps these from being sent as far as it can: it offers the agents of the project's
+ * machine alone, and offers no SSH host that is not up. The host refuses them all the same.
+ */
+
 /** Valid requests from a client. The server still validates untrusted JSON at runtime. */
 export interface AgentArgs {
-  /** Makes the agent, its workspace directory and its home project. */
+  /**
+   * Makes the agent, its workspace directory and its home project, on `machineId`'s machine.
+   * Refused with `machine_offline` for an SSH host that is not up, and `runtime_not_on_machine`.
+   */
   create: AgentFields;
   /** `avatarSeed` draws its avatar from that seed and puts it at the front of `avatarSeeds`. */
   update: { agentId: string; avatarSeed?: string } & Partial<AgentFields>;
@@ -533,7 +557,9 @@ export interface AgentArgs {
   delete: { agentId: string };
   /**
    * The external runtimes a machine has, with their models: the primary's, or `machineId`'s (which
-   * has to be online to be asked). `fresh` asks the runtimes again.
+   * has to be online to be asked). `fresh` asks the runtimes again. An SSH host is asked through
+   * the remote program there (each CLI's own `--version` runs on that computer, not on this one):
+   * `machine_offline` when it is not up.
    */
   runtimes: { fresh?: boolean; machineId?: string };
   /** A built-in runtime's sign-in and plan usage on the primary or `machineId` (online). */
@@ -709,6 +735,8 @@ export const SSH_HOST_ACTIONS = [
   "disconnect",
   "submit",
   "details",
+  "sessions",
+  "stopSession",
   "test",
   "configHosts",
   "resolveConfigHost",
@@ -797,6 +825,20 @@ export interface SshProgram {
   status: "running" | "failed" | "update-pending";
   /** Why it failed, as a page shows a failure's; null otherwise. */
   failure: SshFailure | null;
+}
+
+/** A session the remote program has on an SSH host: an agent's CLI running there. */
+export interface SshRemoteSession {
+  sessionId: string;
+  /** The host's record of it when it is one the host opened; null for one it does not know. */
+  hostId: string | null;
+  /** The runtime that runs it, as `agents.runtimes` names it. */
+  runtimeId: string;
+  /** The directory it works in, as that machine writes it. */
+  cwd: string;
+  /** Still running there. */
+  live: boolean;
+  startedAt: number;
 }
 
 /** Where the host's connection to an SSH host stands. */
@@ -942,9 +984,10 @@ export interface SshHostArgs {
    */
   connect: { hostId: string };
   /**
-   * Take the connection down and stop keeping it up. What the agents on that computer were doing
-   * for this host is stopped first (their runs end as interrupted); the program the host put
-   * there stays for the next time.
+   * Take the connection down and stop keeping it up. Nothing is interrupted: what the agents on
+   * that computer were doing for this host goes on in the program the host put there, as it does
+   * when the connection drops by itself, and the program leaves once it is idle. A run is stopped
+   * by its own stop, or by `stopSession` once connected again.
    */
   disconnect: { hostId: string };
   /**
@@ -954,6 +997,14 @@ export interface SshHostArgs {
   submit: { promptId: string; value: string | null };
   /** What the host kept of its dealings with the host, for a page's Details. */
   details: { hostId: string };
+  /**
+   * The sessions the remote program has on the computer: those the host opened, and any it finds
+   * there and does not know, as one left by a host that ran on another data directory. Refused as
+   * a place on the computer is (`not_connected`, `unsupported`).
+   */
+  sessions: { hostId: string };
+  /** Ends one of them there. */
+  stopSession: { hostId: string; sessionId: string };
   /** Connect once, with the shortest of commands, and keep what came of it. */
   test: { hostId: string };
   configHosts: Record<string, never>;
@@ -976,6 +1027,8 @@ export interface SshHostResults {
   submit: Record<string, never>;
   /** `log` is the last of what the host kept, the oldest line first; empty when it kept none. */
   details: { host: SshHostView; log: string };
+  sessions: { sessions: SshRemoteSession[] };
+  stopSession: Record<string, never>;
   test: { host: SshHostView };
   configHosts: {
     hosts: SshConfigHostView[];
@@ -1288,7 +1341,8 @@ export type ConversationAction = (typeof CONVERSATION_ACTIONS)[number];
 export interface ConversationArgs {
   /**
    * A group needs at least one member. `stewardId` has to be one of them, or null for none; left
-   * out, it is the first member.
+   * out, it is the first member. Every member is to run on the project's machine
+   * (`agent_other_machine`), and a project on an SSH host needs that host up (`machine_offline`).
    */
   create: {
     projectId: string;
@@ -1308,7 +1362,7 @@ export interface ConversationArgs {
     decided?: string;
     archived?: boolean;
   };
-  /** One agent, or several at once (all join or none do); never both fields. */
+  /** One agent, or several at once (all join or none do); never both fields. Joining is as a member is: on the project's machine (`agent_other_machine`). */
   invite:
     | { conversationId: string; agentId: string; agentIds?: never }
     | { conversationId: string; agentIds: string[]; agentId?: never };
