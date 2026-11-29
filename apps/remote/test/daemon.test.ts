@@ -1,0 +1,1267 @@
+/*
+ * The daemon (`daemon/daemon.ts`), run from the built bundle on a scratch directory with the
+ * scripted runtime: what it says of itself; one daemon to a socket; the places, repositories
+ * and git of its machine answered as the host's own machine answers them; a task's worktree;
+ * a session that outlives the connection it was opened on, attached to again where the host
+ * left off; the same control asked twice; what a host is sent before it acknowledges; the
+ * CLI's MCP server bridged to the host over two connections; and the ways the daemon ends.
+ */
+import {
+  execFileSync,
+  spawn,
+  spawnSync,
+  type ChildProcess,
+} from "node:child_process";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  encodeFrame,
+  encodeJson,
+  ErrorCode,
+  FrameDecoder,
+  FrameType,
+  type JsonRpcMessage,
+  parseJson,
+} from "../src/protocol";
+import {
+  app,
+  built,
+  Client,
+  eventsOf,
+  installed,
+  remove,
+  startDaemon,
+  until,
+  type Daemon,
+  type Note,
+} from "./yard";
+
+const daemons: Daemon[] = [];
+const dirs: string[] = [];
+afterEach(async () => {
+  for (const daemon of daemons.splice(0)) {
+    await daemon.stop("SIGKILL");
+    remove(daemon);
+  }
+  for (const dir of dirs.splice(0))
+    rmSync(dir, { recursive: true, force: true });
+});
+
+async function daemon(
+  options: Parameters<typeof startDaemon>[0] = {},
+): Promise<Daemon> {
+  const one = await startDaemon(options);
+  daemons.push(one);
+  return one;
+}
+
+/** The daemon on a root of its own, waited for to end: for the starts that are refused. */
+async function daemonAlone(
+  root: string,
+): Promise<{ code: number | null; said: string }> {
+  const bundle = await built();
+  const child: ChildProcess = spawn(
+    process.execPath,
+    [
+      bundle.program,
+      "daemon",
+      "--root",
+      root,
+      "--no-login-shell",
+      "--with-runtimes",
+      join(app, "test", "fixtures", "scripted-runtime.cjs"),
+    ],
+    { stdio: ["ignore", "pipe", "pipe"] },
+  );
+  let said = "";
+  child.stdout?.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
+  child.stderr?.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
+  const gone = await new Promise<{
+    code: number | null;
+    signal: string | null;
+  }>((resolve) =>
+    child.on("exit", (code, signal) => resolve({ code, signal })),
+  );
+  const logged = join(root, "logs", "daemon.log");
+  return {
+    code: gone.code,
+    said: `${said}${existsSync(logged) ? readFileSync(logged, "utf8") : ""}`,
+  };
+}
+
+/** A repository with one commit, for a worktree and a clone. */
+function repository(dir: string): void {
+  mkdirSync(dir, { recursive: true });
+  const git = (...args: string[]): string =>
+    execFileSync(
+      "git",
+      [
+        "-C",
+        dir,
+        "-c",
+        "user.name=Tests",
+        "-c",
+        "user.email=tests@example.invalid",
+        ...args,
+      ],
+      {
+        encoding: "utf8",
+      },
+    ).trim();
+  git("init", "--quiet", "-b", "main");
+  writeFileSync(join(dir, "README.md"), "# Repo\n");
+  git("add", ".");
+  git("commit", "--quiet", "-m", "First");
+}
+
+const living = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const mode = (path: string): number => lstatSync(path).mode & 0o777;
+
+/** The session the tests open: the scripted CLI in the daemon's scratch directory. */
+const sessionStart = (
+  one: Daemon,
+  hostId: string,
+  env: Record<string, string> = {},
+) => ({
+  hostId,
+  runtimeId: "scripted",
+  installation: installed,
+  options: { cwd: one.dir, env },
+});
+
+/**
+ * Answer the CLI's MCP client as the host will (`mcp.write` both ways): one server, one tool.
+ * A method in `hold` is left unanswered, as a host that is slow to answer.
+ */
+function answerMcp(
+  client: Client,
+  bridgeId: string,
+  hold: ReadonlySet<string> = new Set(),
+): { calls: unknown[]; stop(): void } {
+  const answered = new Set<Note>();
+  const calls: unknown[] = [];
+  const timer = setInterval(() => {
+    for (const note of client.notes) {
+      if (
+        note.method !== "mcp.write" ||
+        note.params.bridgeId !== bridgeId ||
+        answered.has(note)
+      )
+        continue;
+      answered.add(note);
+      const line = JSON.parse(String(note.params.data)) as {
+        id?: number | string;
+        method?: string;
+        params?: unknown;
+      };
+      const reply = (result: unknown): void => {
+        client.socket.write(
+          encodeJson(
+            {
+              jsonrpc: "2.0",
+              method: "mcp.write",
+              params: {
+                bridgeId,
+                data: JSON.stringify({ jsonrpc: "2.0", id: line.id, result }),
+              },
+            },
+            1,
+            client.records.length,
+          ),
+        );
+      };
+      if (line.method === undefined || hold.has(line.method)) continue;
+      switch (line.method) {
+        case "initialize":
+          reply({
+            protocolVersion: "2025-06-18",
+            capabilities: { tools: {} },
+            serverInfo: { name: "setsuna-test", version: "0" },
+          });
+          break;
+        case "tools/list":
+          reply({
+            tools: [
+              {
+                name: "finish_task",
+                description: "Ends the task.",
+                inputSchema: {
+                  type: "object",
+                  properties: { summary: { type: "string" } },
+                },
+              },
+            ],
+          });
+          break;
+        case "tools/call":
+          calls.push(line.params);
+          reply({
+            content: [{ type: "text", text: "finished" }],
+            isError: false,
+          });
+          break;
+        default:
+          reply({});
+      }
+    }
+  }, 10);
+  return { calls, stop: () => clearInterval(timer) };
+}
+
+/** What the CLI said it was started with (its ready frame, `fixtures/scripted-cli.mjs`). */
+interface Ready {
+  pid: number;
+  probe: string | null;
+  marker: string | null;
+  sshClient: string | null;
+  path0: string;
+}
+const readyOf = (client: Client): Ready | undefined =>
+  client.records
+    .map(
+      (record) =>
+        (record.record.body as { native?: { path0?: string } }).native,
+    )
+    .find((native) => native?.path0 !== undefined) as Ready | undefined;
+const cliOf = (client: Client): number | undefined => readyOf(client)?.pid;
+
+describe("the daemon", { timeout: 90_000 }, () => {
+  it("says what it is, with the hash of its own file, and keeps its socket and pid file to itself", async () => {
+    const bundle = await built();
+    const one = await daemon();
+    const client = await Client.open(one.paths.socket);
+    const hello = await client.ask<{
+      sha256: string;
+      protocol: number;
+      oar: string;
+      capabilities: string[];
+      runtimes: string[];
+      idleMs: number;
+      own: { pid: number };
+    }>("hello");
+    expect(hello.protocol).toBe(1);
+    expect(hello.sha256).toBe(bundle.sha256);
+    expect(hello.oar).toBe(bundle.meta.oar);
+    expect(hello.capabilities).toEqual(
+      expect.arrayContaining([
+        "session.start",
+        "session.attach",
+        "places.serve",
+        "repos.scan",
+        "git.run",
+        "daemon.stop",
+      ]),
+    );
+    expect(hello.runtimes).toContain("scripted");
+    expect(hello.runtimes).not.toContain("pi");
+    expect(hello.own.pid).toBe(one.child.pid);
+    expect(hello.idleMs).toBe(60_000);
+    // Its files: a directory only the user may enter, a socket and a pid file only the user may read.
+    expect(readFileSync(one.paths.pidFile, "utf8")).toMatch(
+      new RegExp(`^${one.child.pid} \\d+ ${bundle.sha256}\\n$`),
+    );
+    expect(mode(one.paths.socket)).toBe(0o600);
+    expect(mode(join(one.paths.root, "run"))).toBe(0o700);
+    expect((await client.ask<{ pid: number }>("ping")).pid).toBe(one.child.pid);
+    const status = await client.ask<{
+      sessions: unknown[];
+      clients: { id: number; kind: string }[];
+      runtimes: string[];
+      loginShell: { status: string; problem: string };
+    }>("daemon.status");
+    expect(status.sessions).toEqual([]);
+    expect(status.clients.map((each) => each.kind)).toEqual(["host"]);
+    expect(status.runtimes).toContain("scripted");
+    expect(status.loginShell).toMatchObject({
+      status: "fallback",
+      problem: "not asked",
+    });
+    // pi is not in the build: said so, with what is.
+    const pi = await client.refuse("runtime.inventory", { runtimeId: "pi" });
+    expect(pi.code).toBe(ErrorCode.unknown_runtime);
+    expect(pi.message).toBe("pi is not in this build of the remote program");
+    expect((pi.data as { runtimes: string[] } | undefined)?.runtimes).toContain(
+      "scripted",
+    );
+    await client.refuse("no-such-method", {}, ErrorCode.bad_request);
+    await client.refuse(
+      "session.attach",
+      { sessionId: "s", afterSeq: "one" },
+      ErrorCode.bad_request,
+    );
+    client.end();
+  });
+
+  it("is one to a socket: a second leaves the first to it, and a pid file naming the living one is refused", async () => {
+    const one = await daemon();
+    const second = await startDaemon({ root: one.paths.root });
+    daemons.push(second);
+    // The second found the first's socket answered and went, touching nothing of the first's.
+    const gone = await Promise.race([
+      second.exited,
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 8_000)),
+    ]);
+    expect(gone?.code).toBe(0);
+    expect(one.child.exitCode).toBeNull();
+    expect(one.log()).toContain(
+      "another daemon is listening on this socket: leaving it to it",
+    );
+    expect(readFileSync(one.paths.pidFile, "utf8")).toMatch(
+      new RegExp(`^${one.child.pid} `),
+    );
+    // The socket not there (as after a crash) but the pid file naming a living process: refused,
+    // so that two daemons never fight over one socket and one file; the file is left as it was.
+    const other = mkdtempSync(join(tmpdir(), "setsuna-remote-pid-"));
+    dirs.push(other);
+    mkdirSync(join(other, "run"), { recursive: true });
+    const kept = readFileSync(one.paths.pidFile, "utf8");
+    writeFileSync(join(other, "run", "agent-1.pid"), kept);
+    const refused = await daemonAlone(other);
+    expect(refused.code).toBe(3);
+    expect(refused.said).toContain(
+      "refusing to start: the pid file names a living process",
+    );
+    expect(readFileSync(join(other, "run", "agent-1.pid"), "utf8")).toBe(kept);
+    // A pid file left by a daemon that died names nobody: it is replaced, and the daemon starts.
+    const dead = spawnSync(process.execPath, ["-e", "process.exit(0)"]);
+    writeFileSync(
+      join(other, "run", "agent-1.pid"),
+      `${dead.pid} 1 ${"0".repeat(64)}\n`,
+    );
+    const third = await startDaemon({ root: other });
+    daemons.push(third);
+    expect(readFileSync(join(other, "run", "agent-1.pid"), "utf8")).toMatch(
+      new RegExp(`^${third.child.pid} `),
+    );
+  });
+
+  it("answers the places of its machine as the host's own are answered", async () => {
+    const one = await daemon();
+    const client = await Client.open(one.paths.socket);
+    const home = join(one.dir, "home");
+    mkdirSync(join(home, "project", ".git"), { recursive: true });
+    writeFileSync(join(home, "notes.txt"), "not a directory\n");
+    const listed = await client.ask<{
+      ok: true;
+      value: {
+        entries: {
+          name: string;
+          git: boolean;
+          kind?: string;
+          hidden: boolean;
+        }[];
+      };
+    }>("places.serve", {
+      callId: "list-1",
+      op: { op: "list", path: home, files: true },
+    });
+    expect(listed.ok).toBe(true);
+    expect(
+      listed.value.entries.map((entry) => [
+        entry.name,
+        entry.git,
+        entry.kind ?? "directory",
+        entry.hidden,
+      ]),
+    ).toEqual([
+      ["project", true, "directory", false],
+      ["notes.txt", false, "file", false],
+    ]);
+    const resolved = await client.ask("places.serve", {
+      callId: "resolve",
+      op: { op: "resolve", path: join(home, "nowhere") },
+    });
+    expect(resolved).toMatchObject({
+      ok: true,
+      value: { exists: false, directory: false },
+    });
+    const caps = await client.ask<{
+      ok: true;
+      value: { mkdir: boolean; flavor: string; home: string };
+    }>("places.serve", {
+      callId: "caps",
+      op: { op: "capabilities" },
+    });
+    expect(caps.value).toMatchObject({
+      mkdir: true,
+      flavor: "posix",
+      home: process.env.HOME,
+    });
+    const made = await client.ask("places.serve", {
+      callId: "mkdir",
+      op: { op: "mkdir", parent: home, name: "made" },
+    });
+    expect(made).toMatchObject({
+      ok: true,
+      value: { path: join(home, "made") },
+    });
+    // A failure is the machine's answer, not a thrown error: the same code the host's own gives.
+    expect(
+      await client.ask("places.serve", {
+        callId: "mkdir-again",
+        op: { op: "mkdir", parent: home, name: "made" },
+      }),
+    ).toEqual({
+      ok: false,
+      failure: { code: "exists" },
+    });
+    expect(
+      await client.ask("places.serve", {
+        callId: "mkdir-bad",
+        op: { op: "mkdir", parent: home, name: "a/b" },
+      }),
+    ).toMatchObject({
+      ok: false,
+      failure: { code: "invalid" },
+    });
+    // A clone from a repository of the test's: what git says of it comes as events before the answer.
+    const source = join(one.dir, "source.git");
+    execFileSync("git", ["init", "--quiet", "--bare", "-b", "main", source]);
+    repository(join(one.dir, "seed"));
+    execFileSync("git", [
+      "-C",
+      join(one.dir, "seed"),
+      "push",
+      "--quiet",
+      source,
+      "main",
+    ]);
+    const cloned = await client.request(
+      "places.serve",
+      {
+        callId: "clone",
+        op: {
+          op: "clone",
+          url: `file://${source}`,
+          target: join(home, "cloned"),
+        },
+      },
+      30_000,
+    );
+    expect(cloned.result).toMatchObject({
+      ok: true,
+      value: { path: join(home, "cloned") },
+    });
+    expect(readFileSync(join(home, "cloned", "README.md"), "utf8")).toContain(
+      "Repo",
+    );
+    for (const note of client.notes.filter(
+      (each) =>
+        each.method === "places.event" && each.params.callId === "clone",
+    ))
+      expect(typeof (note.params.event as { phase: unknown }).phase).toBe(
+        "string",
+      );
+    // What cannot be cloned is the machine's answer too.
+    expect(
+      await client.ask("places.serve", {
+        callId: "clone-again",
+        op: {
+          op: "clone",
+          url: `file://${source}`,
+          target: join(home, "cloned"),
+        },
+      }),
+    ).toMatchObject({
+      ok: false,
+      failure: { code: expect.stringMatching(/^(exists|other)$/) },
+    });
+    client.end();
+  });
+
+  it("reads the repositories of a folder and of a directory by the markers, and runs git for the host", async () => {
+    const one = await daemon();
+    const client = await Client.open(one.paths.socket);
+    const home = join(one.dir, "repos");
+    repository(join(home, "a"));
+    repository(join(home, "nested", "b"));
+    mkdirSync(join(home, "node_modules", "c"), { recursive: true });
+    const scan = await client.ask<{
+      itself: boolean;
+      repositories: { path: string }[];
+      truncated: boolean;
+    }>("repos.scan", { path: home });
+    expect(scan.itself).toBe(false);
+    expect(scan.repositories.map((found) => found.path).sort()).toEqual([
+      join(home, "a"),
+      join(home, "nested", "b"),
+    ]);
+    expect(scan.truncated).toBe(false);
+    expect(
+      await client.ask("repos.root", { path: join(home, "nested", "b") }),
+    ).toEqual({ root: join(home, "nested", "b"), repository: true });
+    expect(await client.ask("repos.root", { path: home })).toEqual({
+      root: null,
+      repository: false,
+    });
+    await client.refuse(
+      "repos.scan",
+      { path: "relative/path" },
+      ErrorCode.bad_request,
+    );
+    await client.refuse("repos.root", { path: 7 }, ErrorCode.bad_request);
+    const git = await client.ask<{
+      code: number;
+      stdout: string;
+      stderr: string;
+      missing: boolean;
+      timedOut: boolean;
+    }>("git.run", {
+      args: ["status", "--porcelain"],
+      cwd: join(home, "a"),
+    });
+    expect(git).toMatchObject({
+      code: 0,
+      stdout: "",
+      missing: false,
+      timedOut: false,
+    });
+    expect(
+      await client.ask("git.run", {
+        args: ["rev-parse", "--verify", "nope"],
+        cwd: join(home, "a"),
+      }),
+    ).toMatchObject({ code: 128 });
+    expect(
+      await client.ask("git.run", { args: ["--version"], cwd: home }),
+    ).toMatchObject({
+      code: 0,
+      stdout: expect.stringMatching(/^git version /),
+    });
+    expect(
+      await client.ask("git.run", {
+        args: ["log", "--oneline"],
+        cwd: join(home, "a"),
+      }),
+    ).toMatchObject({ code: 0, stdout: expect.stringContaining("First") });
+    await client.refuse(
+      "git.run",
+      { args: [], cwd: home },
+      ErrorCode.bad_request,
+    );
+    await client.refuse(
+      "git.run",
+      { args: ["status"], cwd: "relative" },
+      ErrorCode.bad_request,
+    );
+    await client.refuse(
+      "git.run",
+      { args: ["status", 7], cwd: home },
+      ErrorCode.bad_request,
+    );
+    client.end();
+  });
+
+  it("makes a task's worktree under its root, the same one when asked again, and removes it when clean", async () => {
+    const one = await daemon();
+    const client = await Client.open(one.paths.socket);
+    const project = join(one.dir, "project");
+    repository(project);
+    const first = await client.ask<{
+      path: string;
+      branch: string;
+      created: boolean;
+      cwd: string;
+    }>("worktree.create", {
+      projectPath: project,
+      projectId: "p1",
+      number: 7,
+    });
+    const made = join(one.paths.root, "worktrees", "p1", "task-7");
+    expect(first).toEqual({
+      path: made,
+      cwd: made,
+      branch: "setsuna/task-7",
+      created: true,
+    });
+    expect(readFileSync(join(first.path, "README.md"), "utf8")).toContain(
+      "Repo",
+    );
+    expect(
+      await client.ask("worktree.create", {
+        projectPath: project,
+        projectId: "p1",
+        number: 7,
+      }),
+    ).toEqual({ ...first, created: false });
+    expect(await client.ask("worktree.list", { projectPath: project })).toEqual(
+      { worktrees: expect.arrayContaining([project, made]) },
+    );
+    // Not clean: kept as it is.
+    writeFileSync(join(first.path, "scratch.txt"), "x");
+    expect(
+      await client.ask("worktree.remove", {
+        projectPath: project,
+        path: first.path,
+      }),
+    ).toEqual({ result: "unclean" });
+    expect(lstatSync(first.path).isDirectory()).toBe(true);
+    execFileSync("git", ["-C", first.path, "clean", "-fdq"]);
+    expect(
+      await client.ask("worktree.remove", {
+        projectPath: project,
+        path: first.path,
+      }),
+    ).toEqual({ result: "removed" });
+    expect(
+      await client.ask("worktree.remove", {
+        projectPath: project,
+        path: first.path,
+      }),
+    ).toEqual({ result: "absent" });
+    const nowhere = await client.refuse("worktree.create", {
+      projectPath: join(one.dir, "nowhere"),
+      projectId: "p",
+      number: 1,
+    });
+    expect(nowhere.code).toBe(ErrorCode.runtime_error);
+    expect(nowhere.message).toBe("The project's directory is not there.");
+    await client.refuse(
+      "worktree.create",
+      { projectPath: "relative", projectId: "p", number: 1 },
+      ErrorCode.bad_request,
+    );
+    client.end();
+  });
+
+  it("owns a session through the connection's death: the turn goes on, and the host attaches to what it missed", async () => {
+    const one = await daemon({ idleMs: 60_000 });
+    const first = await Client.open(one.paths.socket);
+    const started = await first.ask<{
+      sessionId: string;
+      lastSeq: number;
+      members: Record<string, boolean>;
+    }>(
+      "session.start",
+      sessionStart(one, "task-1", {
+        SETSUNA_SCRIPT_TICK_MS: "40",
+        SETSUNA_SCRIPT_COUNT: "40",
+      }),
+    );
+    expect(started.lastSeq).toBeGreaterThanOrEqual(2);
+    expect(first.lastSeq(started.sessionId)).toBe(started.lastSeq);
+    expect(started.members.steer).toBe(true);
+    expect(
+      await first.ask("session.control", {
+        sessionId: started.sessionId,
+        op: "prompt",
+        args: { input: "say it slowly" },
+      }),
+    ).toMatchObject({
+      kind: "accepted",
+    });
+    await until(
+      () =>
+        eventsOf(first, started.sessionId).filter(
+          (event) => event.kind === "text_delta",
+        ).length >= 5,
+      "the first pieces",
+    );
+    // The connection is lost as an SSH connection is: nothing is said on the way out.
+    const missed = first.lastSeq(started.sessionId);
+    first.drop();
+    await first.closed;
+    // The session is alive and running with nobody connected, and one host id has the one session.
+    const watcher = await Client.open(one.paths.socket);
+    const status = await watcher.ask<{
+      sessions: { sessionId: string; hostId: string; live: boolean }[];
+      clients: unknown[];
+    }>("daemon.status");
+    expect(status.sessions).toEqual([
+      expect.objectContaining({
+        sessionId: started.sessionId,
+        hostId: "task-1",
+        live: true,
+      }),
+    ]);
+    expect(status.clients).toHaveLength(1);
+    const twice = await watcher.refuse(
+      "session.start",
+      sessionStart(one, "task-1"),
+    );
+    expect(twice.code).toBe(ErrorCode.already_exists);
+    expect(twice.data).toEqual({ sessionId: started.sessionId });
+    // Attaching from the last record the host applied: what came since is replayed, then the rest.
+    const attached = await watcher.ask<{
+      fromSeq: number;
+      toSeq: number;
+      replayed: number;
+      dead: boolean;
+    }>("session.attach", {
+      sessionId: started.sessionId,
+      afterSeq: missed,
+    });
+    expect(attached.fromSeq).toBe(missed);
+    expect(attached.toSeq).toBeGreaterThanOrEqual(attached.fromSeq);
+    expect(attached.dead).toBe(false);
+    await until(
+      () =>
+        eventsOf(watcher, started.sessionId).some(
+          (event) => event.kind === "turn_ended",
+        ),
+      "the turn to end on the new connection",
+    );
+    const seqs = watcher.records.map((record) => record.seq);
+    expect(seqs[0]).toBe(missed + 1);
+    expect(seqs).toEqual(seqs.map((_seq, at) => missed + 1 + at));
+    // What the host cannot attach to.
+    const unknown = await watcher.refuse("session.attach", {
+      sessionId: "no-such-session",
+      afterSeq: -1,
+    });
+    expect(unknown.code).toBe(ErrorCode.unknown_session);
+    expect(unknown.data).toEqual({
+      sessionId: "no-such-session",
+      afterSeq: -1,
+      earliestSeq: null,
+    });
+    await watcher.refuse(
+      "session.attach",
+      { sessionId: started.sessionId, afterSeq: 1e9 },
+      ErrorCode.bad_request,
+    );
+    await watcher.refuse(
+      "session.attach",
+      { sessionId: started.sessionId, afterSeq: -2 },
+      ErrorCode.bad_request,
+    );
+    // The same control asked twice is one, answered as before; the same id with other arguments is refused.
+    const prompt = {
+      sessionId: started.sessionId,
+      op: "prompt",
+      args: { input: "again" },
+      clientOperationId: "op-1",
+    };
+    const accepted = await watcher.ask<{
+      kind: string;
+      requestId: string;
+      seq: number;
+    }>("session.control", prompt);
+    expect(accepted.kind).toBe("accepted");
+    expect(await watcher.ask("session.control", prompt)).toEqual(accepted);
+    await watcher.refuse(
+      "session.control",
+      { ...prompt, args: { input: "other" } },
+      ErrorCode.bad_request,
+    );
+    // A prompt while the turn runs is the runtime's refusal, read off the records as on the host.
+    expect(
+      await watcher.ask("session.control", {
+        sessionId: started.sessionId,
+        op: "prompt",
+        args: { input: "too fast" },
+      }),
+    ).toMatchObject({
+      kind: "rejected",
+      code: "busy",
+    });
+    expect(
+      await watcher.ask("session.control", {
+        sessionId: started.sessionId,
+        op: "steer",
+        args: { input: "and this" },
+      }),
+    ).toMatchObject({ kind: "accepted" });
+    await until(
+      () =>
+        eventsOf(watcher, started.sessionId).some(
+          (event) =>
+            event.kind === "text_delta" &&
+            String(event.text).includes("steered"),
+        ),
+      "the steer to be said",
+    );
+    expect(
+      await watcher.ask("session.control", {
+        sessionId: started.sessionId,
+        op: "abort",
+      }),
+    ).toMatchObject({ kind: "accepted" });
+    await until(
+      () =>
+        eventsOf(watcher, started.sessionId).filter(
+          (event) => event.kind === "turn_ended",
+        ).length >= 2,
+      "the aborted turn to end",
+    );
+    expect(
+      eventsOf(watcher, started.sessionId)
+        .filter((event) => event.kind === "turn_ended")
+        .at(-1),
+    ).toMatchObject({ outcome: { kind: "aborted" } });
+    const members = await watcher.ask<{
+      dead: boolean;
+      model: { value: string };
+      firstSeq: number;
+      lastSeq: number;
+    }>("session.members", {
+      sessionId: started.sessionId,
+    });
+    expect(members).toMatchObject({
+      dead: false,
+      model: { value: "scripted-1" },
+    });
+    expect(members.firstSeq).toBeLessThanOrEqual(0);
+    expect(members.lastSeq).toBe(watcher.lastSeq(started.sessionId));
+    // Not stopped while a session is live; the session is the host's to end.
+    const busy = await watcher.refuse("daemon.stop");
+    expect(busy.code).toBe(ErrorCode.busy);
+    expect(busy.data).toEqual({ sessions: [started.sessionId] });
+    const disposed = await watcher.ask<{
+      kind: string;
+      requestId: string;
+      response: { kind: string };
+    }>("session.control", {
+      sessionId: started.sessionId,
+      op: "dispose",
+    });
+    expect(disposed.kind).toBe("accepted");
+    expect(disposed.response.kind).toBe("exited");
+    const lastSeq = watcher.lastSeq(started.sessionId);
+    await until(
+      () =>
+        watcher.notes.some(
+          (note) =>
+            note.method === "session.closed" &&
+            note.params.sessionId === started.sessionId,
+        ),
+      "the closed notice",
+    );
+    expect(
+      watcher.notes.find((note) => note.method === "session.closed"),
+    ).toMatchObject({ params: { lastSeq } });
+    const late = await watcher.refuse("session.control", {
+      sessionId: started.sessionId,
+      op: "prompt",
+      args: { input: "late" },
+    });
+    expect(late.code).toBe(ErrorCode.runtime_error);
+    expect(late.message).toContain("is closed");
+    expect(
+      (await watcher.ask<{ sessions: unknown[] }>("daemon.status")).sessions,
+    ).toMatchObject([{ live: false }]);
+    // Stopped by request now that nothing is live.
+    expect(await watcher.ask("daemon.stop")).toEqual({
+      stopping: true,
+      sessions: 0,
+    });
+    expect((await one.exited).code).toBe(0);
+    expect(one.log()).toContain('"why":"request"');
+  });
+
+  it("says a gap when the ring let go of what the host asks for, and the session is not touched", async () => {
+    const one = await daemon({ retainBytes: 3_000 });
+    const client = await Client.open(one.paths.socket);
+    const started = await client.ask<{ sessionId: string }>("session.start", {
+      ...sessionStart(one, "task-2", {
+        SETSUNA_SCRIPT_TICK_MS: "10",
+        SETSUNA_SCRIPT_COUNT: "60",
+      }),
+    });
+    await client.ask("session.control", {
+      sessionId: started.sessionId,
+      op: "prompt",
+      args: { input: "a long one" },
+    });
+    await until(
+      () =>
+        eventsOf(client, started.sessionId).some(
+          (event) => event.kind === "turn_ended",
+        ),
+      "the turn",
+    );
+    const gap = await client.refuse("session.attach", {
+      sessionId: started.sessionId,
+      afterSeq: 0,
+    });
+    expect(gap.code).toBe(ErrorCode.gap);
+    expect(gap.data).toMatchObject({
+      sessionId: started.sessionId,
+      afterSeq: 0,
+    });
+    const { earliestSeq, lastSeq } = gap.data as {
+      earliestSeq: number;
+      lastSeq: number;
+    };
+    expect(earliestSeq).toBeGreaterThan(1);
+    expect(lastSeq).toBeGreaterThan(earliestSeq);
+    // From what is kept: answered, and the records after it come again.
+    const within = await client.ask<{
+      replayed: number;
+      fromSeq: number;
+      toSeq: number;
+    }>("session.attach", {
+      sessionId: started.sessionId,
+      afterSeq: lastSeq - 2,
+    });
+    expect(within).toMatchObject({
+      fromSeq: lastSeq - 2,
+      toSeq: lastSeq,
+      replayed: 2,
+    });
+    const members = await client.ask<{
+      dead: boolean;
+      firstSeq: number;
+      lastSeq: number;
+    }>("session.members", { sessionId: started.sessionId });
+    expect(members).toMatchObject({
+      dead: false,
+      firstSeq: earliestSeq,
+      lastSeq,
+    });
+    client.end();
+  });
+
+  it("sends a host no more records than it has acknowledged, and goes on as the acks come", async () => {
+    const one = await daemon({ ackWindow: 2 });
+    const client = await Client.open(one.paths.socket);
+    const decoder = new FrameDecoder();
+    const replies: JsonRpcMessage[] = [];
+    let records = 0;
+    let unacked = 0;
+    let mostUnacked = 0;
+    let autoAck = false;
+    const ack = (): void => {
+      client.socket.write(encodeFrame(FrameType.KeepAlive, 1, records, ""));
+      unacked = 0;
+    };
+    client.socket.on("data", (chunk: Buffer) => {
+      for (const frame of [...decoder.feed(chunk), ...decoder.flush()]) {
+        if (
+          frame.type !== FrameType.Regular &&
+          frame.type !== FrameType.Handshake
+        )
+          continue;
+        const message = parseJson(frame.payload);
+        if (!("method" in message)) replies.push(message);
+        else if (message.method === "session.record") {
+          records += 1;
+          unacked += 1;
+          mostUnacked = Math.max(mostUnacked, unacked);
+        }
+      }
+      if (autoAck && unacked >= 2) ack();
+    });
+    client.socket.write(
+      encodeJson(
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "session.start",
+          params: sessionStart(one, "window-1", {
+            SETSUNA_SCRIPT_TICK_MS: "10",
+            SETSUNA_SCRIPT_COUNT: "40",
+          }),
+        },
+        1,
+        0,
+      ),
+    );
+    // Nothing acknowledged: the window's worth, and the reply (which waits for the records) not yet.
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(records).toBe(2);
+    expect(replies).toEqual([]);
+    autoAck = true;
+    ack();
+    await until(() => replies.length === 1, "the start's reply", 10_000);
+    const sessionId = (replies[0] as { result: { sessionId: string } }).result
+      .sessionId;
+    client.socket.write(
+      encodeJson(
+        {
+          jsonrpc: "2.0",
+          id: 2,
+          method: "session.control",
+          params: { sessionId, op: "prompt", args: { input: "many pieces" } },
+        },
+        2,
+        records,
+      ),
+    );
+    await until(() => replies.length === 2, "the prompt's reply", 10_000);
+    await until(
+      () =>
+        eventsOf(client, sessionId).some(
+          (event) => event.kind === "turn_ended",
+        ),
+      "the turn",
+      10_000,
+    );
+    expect(mostUnacked).toBeLessThanOrEqual(2);
+    expect(records).toBeGreaterThan(20);
+    expect(replies[1]).toMatchObject({ result: { kind: "accepted" } });
+    client.end();
+  });
+
+  it("carries the CLI's MCP server to the host over the bridge, answers a call left hanging when the host goes, and speaks again when it is back", async () => {
+    const one = await daemon();
+    const host = await Client.open(one.paths.socket);
+    const started = await host.ask<{ sessionId: string }>(
+      "session.start",
+      {
+        ...sessionStart(one, "task-mcp", {
+          SETSUNA_SCRIPT_TOOL: "call",
+          SETSUNA_SCRIPT_TICK_MS: "100",
+          SETSUNA_SCRIPT_COUNT: "10",
+        }),
+        mcp: [{ name: "setsuna", bridgeId: "bridge-1" }],
+      },
+      30_000,
+    );
+    const sessionId = started.sessionId;
+    // The host answers everything but a tool call, which it leaves hanging.
+    const slow = answerMcp(host, "bridge-1", new Set(["tools/call"]));
+    await host.ask("session.control", {
+      sessionId,
+      op: "prompt",
+      args: { input: "use the tool" },
+    });
+    await until(
+      () =>
+        host.notes.some(
+          (note) =>
+            note.method === "mcp.write" &&
+            String(note.params.data).includes('"tools/call"'),
+        ),
+      "the tool call to reach the host",
+      20_000,
+    );
+    const bridged = await host.ask<{
+      bridges: {
+        bridgeId: string;
+        name: string;
+        connected: boolean;
+        shim: boolean;
+        pending: number;
+      }[];
+    }>("daemon.status");
+    expect(bridged.bridges).toEqual([
+      expect.objectContaining({
+        bridgeId: "bridge-1",
+        name: "setsuna",
+        connected: true,
+        shim: true,
+        pending: 1,
+      }),
+    ]);
+    // The host is lost with the call unanswered: the shim stays (the CLI's turn may outlive the connection), and the call gets its error.
+    host.drop();
+    await host.closed;
+    const back = await Client.open(one.paths.socket);
+    await until(
+      async () => {
+        const status = await back.ask<{
+          bridges: { connected: boolean; shim: boolean; pending: number }[];
+        }>("daemon.status");
+        return (
+          status.bridges[0]?.connected === false &&
+          status.bridges[0]?.shim === true &&
+          status.bridges[0]?.pending === 0
+        );
+      },
+      "the bridge to be the shim's alone",
+      10_000,
+    );
+    const quick = answerMcp(back, "bridge-1");
+    await back.ask("session.attach", { sessionId, afterSeq: -1 });
+    await until(
+      () =>
+        eventsOf(back, sessionId).some(
+          (event) => event.kind === "tool_call_ended",
+        ),
+      "the call to be answered with its error",
+      20_000,
+    );
+    const ended = eventsOf(back, sessionId).filter(
+      (event) => event.kind === "tool_call_ended",
+    );
+    expect(ended).toHaveLength(1);
+    expect(ended[0]).toMatchObject({ result: "failed" });
+    expect(JSON.stringify(ended[0])).toContain(
+      "the Setsuna host disconnected before answering",
+    );
+    expect(
+      eventsOf(back, sessionId).find(
+        (event) => event.kind === "tool_call_started",
+      ),
+    ).toMatchObject({ tool: "mcp__setsuna__finish_task" });
+    // With the host back, the bridge speaks over the new connection.
+    const taken = await back.ask<{
+      bridges: { connected: boolean; shim: boolean }[];
+    }>("daemon.status");
+    expect(taken.bridges[0]).toMatchObject({ connected: true, shim: true });
+    await until(
+      () =>
+        eventsOf(back, sessionId).some((event) => event.kind === "turn_ended"),
+      "the first turn to end",
+      10_000,
+    );
+    await back.ask("session.control", {
+      sessionId,
+      op: "prompt",
+      args: { input: "use it again" },
+    });
+    await until(
+      () =>
+        eventsOf(back, sessionId).filter(
+          (event) => event.kind === "tool_call_ended",
+        ).length >= 2,
+      "the second call to go through",
+      20_000,
+    );
+    expect(
+      eventsOf(back, sessionId)
+        .filter((event) => event.kind === "tool_call_ended")
+        .at(-1),
+    ).toMatchObject({ result: "ok" });
+    expect(quick.calls).toEqual([
+      {
+        name: "finish_task",
+        arguments: expect.objectContaining({ summary: "use it again" }),
+      },
+    ]);
+    // The session's end takes the server with it: the host is told the bridge closed.
+    await back.ask("session.control", { sessionId, op: "dispose" });
+    await until(
+      () =>
+        back.notes.some(
+          (note) =>
+            note.method === "mcp.close" && note.params.bridgeId === "bridge-1",
+        ),
+      "the bridge's close",
+      20_000,
+    );
+    expect(
+      (await back.ask<{ bridges: unknown[] }>("daemon.status")).bridges,
+    ).toEqual([]);
+    slow.stop();
+    quick.stop();
+    back.end();
+  });
+
+  it("exits when nothing is left for it, but not while a session is live with nobody connected", async () => {
+    const one = await daemon({ idleMs: 700 });
+    const client = await Client.open(one.paths.socket);
+    const started = await client.ask<{ sessionId: string }>("session.start", {
+      ...sessionStart(one, "task-3", {
+        SETSUNA_SCRIPT_TICK_MS: "60",
+        SETSUNA_SCRIPT_COUNT: "60",
+      }),
+    });
+    await client.ask("session.control", {
+      sessionId: started.sessionId,
+      op: "prompt",
+      args: { input: "a long turn" },
+    });
+    client.drop();
+    await client.closed;
+    // Past the idle time, with the session live and no host: still here.
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(one.child.exitCode).toBeNull();
+    const back = await Client.open(one.paths.socket);
+    await back.ask("session.attach", {
+      sessionId: started.sessionId,
+      afterSeq: -1,
+    });
+    await until(
+      () =>
+        eventsOf(back, started.sessionId).some(
+          (event) => event.kind === "turn_ended",
+        ),
+      "the turn to end",
+    );
+    // The turn over and the host gone, the session is still a session: not idle.
+    back.drop();
+    await back.closed;
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(one.child.exitCode).toBeNull();
+    // Ended, and nobody connected: idle from then, and out.
+    const last = await Client.open(one.paths.socket);
+    await last.ask("session.control", {
+      sessionId: started.sessionId,
+      op: "dispose",
+    });
+    last.drop();
+    await last.closed;
+    const gone = await Promise.race([
+      one.exited,
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 8_000)),
+    ]);
+    expect(gone?.code).toBe(0);
+    expect(one.log()).toContain('"why":"idle"');
+    expect(existsSync(one.paths.socket)).toBe(false);
+    expect(existsSync(one.paths.pidFile)).toBe(false);
+    expect(lstatSync(join(one.paths.root, "run")).isDirectory()).toBe(true);
+  });
+
+  it("stops every session and takes only its own files away on SIGTERM", async () => {
+    const one = await daemon();
+    const client = await Client.open(one.paths.socket);
+    const started = await client.ask<{ sessionId: string }>(
+      "session.start",
+      sessionStart(one, "task-4"),
+    );
+    await until(() => cliOf(client) !== undefined, "the CLI's ready");
+    const cli = cliOf(client)!;
+    expect(living(cli)).toBe(true);
+    await client.ask("session.control", {
+      sessionId: started.sessionId,
+      op: "prompt",
+      args: { input: "long" },
+    });
+    // Somebody else's file beside the daemon's: left alone.
+    const other = join(one.paths.root, "run", "agent-2.pid");
+    writeFileSync(other, "123 456 not-ours\n");
+    await one.stop("SIGTERM");
+    expect((await one.exited).code).toBe(0);
+    expect(one.log()).toContain('"why":"signal SIGTERM"');
+    expect(existsSync(one.paths.socket)).toBe(false);
+    expect(existsSync(one.paths.pidFile)).toBe(false);
+    expect(readFileSync(other, "utf8")).toBe("123 456 not-ours\n");
+    // The CLI, in a session of its own and not of the daemon's process group: gone with its session.
+    await until(() => !living(cli), "the CLI to be gone");
+  });
+
+  it("captures the login shell's environment once, and gives it to what it starts without the probe's own", async () => {
+    const one = await daemon({ loginShell: true });
+    const client = await Client.open(one.paths.socket);
+    const hello = await client.ask<{
+      loginShell: {
+        status: string;
+        shell: string;
+        ms: number;
+        pathSegments: number;
+      };
+    }>("hello");
+    expect(["captured", "fallback"]).toContain(hello.loginShell.status);
+    expect(hello.loginShell.shell).not.toBe("");
+    await client.ask("session.start", sessionStart(one, "task-5"));
+    await until(() => cliOf(client) !== undefined, "the CLI's ready");
+    const native = readyOf(client)!;
+    // The probe's marker is not the CLI's (the capture's own variable, not the login shell's);
+    // what the daemon was started with is; and its PATH is the login shell's.
+    expect(native.probe).toBeNull();
+    expect(native.marker).toBe("the daemon's environment");
+    expect(native.sshClient).toBeNull();
+    expect(native.path0).not.toBe("");
+    client.end();
+  });
+});

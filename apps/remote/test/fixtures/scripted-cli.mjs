@@ -1,0 +1,312 @@
+/*
+ * The scripted CLI of the tests: what stands in for a coding CLI on a remote machine, so that
+ * no real one is ever run. A real process with a real pid in its own process group, driven over
+ * stdin and stdout: it says one JSON line a frame on a schedule its environment sets, hears the
+ * runtime's words, and can be an MCP stdio client to the servers the runtime hands it.
+ *
+ * What it says (`n` names the frame):
+ *   ready {model, pid, path0, probe, marker, sshClient}
+ *                                        it is up; what it was started with, for the tests to read
+ *   text {text, messageId}                a piece of the answer
+ *   tool started|ended {callId, tool, ...}  a call to the first tool of its first MCP server
+ *   usage {input, output, tokens, contextWindow}
+ *   end {outcome: completed|aborted|failed, reason?}
+ *   log {line}                            something for the tests to read, and nothing for oar
+ * What it hears (stdin, one JSON line each):
+ *   mcp {servers}   the stdio MCP servers it is to run, as MCP's client
+ *   prompt|steer {text, inputId}   abort {}   dispose {}
+ *
+ * Knobs (environment, as a session's `options.env` gives them):
+ *   SETSUNA_SCRIPT_TICK_MS   ms between pieces in a turn (default 300)
+ *   SETSUNA_SCRIPT_COUNT     pieces a turn (default 8)
+ *   SETSUNA_SCRIPT_TOOL      "call": every turn calls the first MCP server's first tool
+ *   SETSUNA_SCRIPT_SIGNAL_LOG  a file: the signals it receives are written there
+ *   SETSUNA_SCRIPT_LOG       a file: its own trace of what it heard
+ */
+import { spawn } from "node:child_process";
+import { appendFileSync, readFileSync } from "node:fs";
+
+const env = process.env;
+const tick = Number(env.SETSUNA_SCRIPT_TICK_MS ?? 300);
+const count = Number(env.SETSUNA_SCRIPT_COUNT ?? 8);
+const toolMode = env.SETSUNA_SCRIPT_TOOL ?? "none";
+const signalLog = env.SETSUNA_SCRIPT_SIGNAL_LOG;
+const traceFile = env.SETSUNA_SCRIPT_LOG;
+const log = (line) => {
+  if (traceFile)
+    appendFileSync(
+      traceFile,
+      `${new Date().toISOString()} [scripted-cli] ${line}\n`,
+    );
+};
+const own = (() => {
+  try {
+    const stat = /^(\d+) \(.+\) \S (\d+) (\d+) (\d+)/.exec(
+      readFileSync("/proc/self/stat", "utf8"),
+    );
+    return stat === null
+      ? {}
+      : {
+          pid: Number(stat[1]),
+          ppid: Number(stat[2]),
+          pgrp: Number(stat[3]),
+          session: Number(stat[4]),
+        };
+  } catch {
+    return {};
+  }
+})();
+const say = (message) => {
+  process.stdout.write(`${JSON.stringify(message)}\n`);
+};
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+if (signalLog) {
+  for (const [name, number] of [
+    ["SIGHUP", 1],
+    ["SIGINT", 2],
+    ["SIGQUIT", 3],
+    ["SIGTERM", 15],
+  ]) {
+    process.on(name, () => {
+      appendFileSync(
+        signalLog,
+        `${new Date().toISOString()} [scripted-cli ${process.pid}] received ${name}; exiting as the default disposition would\n`,
+      );
+      process.exit(128 + number);
+    });
+  }
+}
+log(
+  `start ${JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), ...own, toolMode, tick, count })}`,
+);
+
+const servers = [];
+let turn = null;
+let aborted = false;
+const steers = [];
+
+say({
+  n: "ready",
+  model: env.SETSUNA_SCRIPT_MODEL ?? "scripted-1",
+  pid: process.pid,
+  // What it was started with, for the tests: the PATH's first entry, and any of the probe's markers.
+  path0: (env.PATH ?? "").split(":")[0],
+  probe: env.SETSUNA_SHELL_PROBE ?? null,
+  marker: env.SETSUNA_DAEMON_MARKER ?? null,
+  sshClient: env.SSH_CLIENT ?? null,
+  ...own,
+});
+
+async function runTurn(input, inputId) {
+  const messageId = `msg-${Date.now()}`;
+  const mine = {};
+  turn = mine;
+  aborted = false;
+  let index = 0;
+  say({
+    n: "log",
+    line: `turn starts for input ${inputId ?? "(no id)"}: ${input}`,
+  });
+  while (index < count && !aborted && turn === mine) {
+    await sleep(tick);
+    index += 1;
+    say({
+      n: "text",
+      text: `${input.split(" ").slice(0, 3).join(" ")} piece ${index}/${count} `,
+      messageId,
+    });
+    while (steers.length > 0 && !aborted) {
+      const steered = steers.shift();
+      say({ n: "log", line: `steered with: ${steered}` });
+      say({ n: "text", text: ` (steered: ${steered}) `, messageId });
+    }
+  }
+  if (!aborted && turn === mine && toolMode === "call" && servers.length > 0) {
+    const server = servers[0];
+    const callId = `call-${Date.now()}`;
+    try {
+      const listed = await server.request("tools/list", {});
+      const tool = listed.result?.tools?.[0];
+      say({
+        n: "tool",
+        phase: "started",
+        callId,
+        tool: `mcp__${server.name}__${tool?.name ?? "unknown"}`,
+        input: JSON.stringify({ summary: input }),
+      });
+      const called = await server.request("tools/call", {
+        name: tool?.name ?? "finish_task",
+        arguments: { summary: input, from: `pid ${process.pid}` },
+      });
+      const text = (called.result?.content ?? [])
+        .map((part) => part.text ?? "")
+        .join("");
+      say({
+        n: "tool",
+        phase: "ended",
+        callId,
+        text: text || JSON.stringify(called.error ?? called.result),
+        ok: called.error === undefined && called.result?.isError !== true,
+      });
+    } catch (error) {
+      say({
+        n: "tool",
+        phase: "ended",
+        callId,
+        text: `the tool call failed: ${error.message}`,
+        ok: false,
+      });
+    }
+  }
+  if (turn !== mine) return;
+  turn = null;
+  say({
+    n: "usage",
+    input: 1200 + index * 7,
+    output: index * 3,
+    tokens: 5000 + index * 11,
+    contextWindow: 200000,
+  });
+  say({
+    n: "end",
+    outcome: aborted ? "aborted" : "completed",
+    ...(aborted ? { reason: "aborted by the host" } : {}),
+  });
+}
+
+let buffer = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk) => {
+  buffer += chunk;
+  for (;;) {
+    const cut = buffer.indexOf("\n");
+    if (cut === -1) return;
+    const line = buffer.slice(0, cut);
+    buffer = buffer.slice(cut + 1);
+    if (line.trim() === "") continue;
+    let message;
+    try {
+      message = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    log(`heard ${line.slice(0, 300)}`);
+    switch (message.type) {
+      case "mcp":
+        for (const server of message.servers ?? []) {
+          connectMcp(server, (entry) => log(entry)).then(
+            (client) => {
+              client.name = server.name;
+              servers.push(client);
+              log(
+                `mcp server ${server.name} ready (pid ${client.pid}); initialize answered ${JSON.stringify(client.init.result?.serverInfo)}`,
+              );
+            },
+            (error) =>
+              log(`mcp server ${server.name} failed: ${error.message}`),
+          );
+        }
+        break;
+      case "prompt":
+        if (turn !== null) {
+          say({
+            n: "log",
+            line: "a prompt arrived while a turn ran; the runtime refuses it",
+          });
+          break;
+        }
+        void runTurn(message.text, message.inputId);
+        break;
+      case "steer":
+        if (turn === null) {
+          say({ n: "log", line: "a steer arrived with no turn" });
+          break;
+        }
+        steers.push(message.text);
+        break;
+      case "abort":
+        aborted = true;
+        say({ n: "log", line: "abort requested" });
+        break;
+      default:
+        say({ n: "log", line: `unknown input ${message.type}` });
+    }
+  }
+});
+process.stdin.on("end", () => {
+  log("stdin ended: exiting");
+  process.exit(0);
+});
+process.stdout.on("error", (error) => {
+  log(`stdout error: ${error.message}`);
+  process.exit(1);
+});
+
+/** A minimal MCP stdio client: starts one server, does the initialize handshake over lines of JSON-RPC. */
+async function connectMcp(server, log = () => undefined) {
+  const child = spawn(server.command, server.args ?? [], {
+    env: { ...process.env, ...(server.env ?? {}) },
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  child.stderr.on("data", (chunk) =>
+    log(`[mcp-server stderr] ${chunk.toString("utf8").trim()}`),
+  );
+  const pending = new Map();
+  let nextId = 1;
+  let heard = "";
+  child.stdout.on("data", (chunk) => {
+    heard += chunk.toString("utf8");
+    for (;;) {
+      const cut = heard.indexOf("\n");
+      if (cut === -1) return;
+      const line = heard.slice(0, cut);
+      heard = heard.slice(cut + 1);
+      if (line.trim() === "") continue;
+      let message;
+      try {
+        message = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (message.id !== undefined && pending.has(message.id)) {
+        const { resolve } = pending.get(message.id);
+        pending.delete(message.id);
+        resolve(message);
+      }
+    }
+  });
+  child.on("exit", (code, signal) => {
+    for (const { reject } of pending.values())
+      reject(new Error(`MCP server exited (code ${code}, signal ${signal})`));
+    pending.clear();
+  });
+  const request = (method, params) =>
+    new Promise((resolve, reject) => {
+      const id = nextId++;
+      pending.set(id, { resolve, reject });
+      child.stdin.write(
+        `${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`,
+      );
+    });
+  const notify = (method, params) => {
+    child.stdin.write(
+      `${JSON.stringify({ jsonrpc: "2.0", method, params })}\n`,
+    );
+  };
+  // What a current MCP client sends first.
+  const init = await request("initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "setsuna-scripted-cli", version: "0.0.0" },
+  });
+  notify("notifications/initialized", {});
+  return {
+    child,
+    pid: child.pid,
+    init,
+    request,
+    notify,
+    close: () => child.stdin.end(),
+  };
+}
