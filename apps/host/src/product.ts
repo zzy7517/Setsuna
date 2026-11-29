@@ -33,7 +33,7 @@ import { RESTART_TEXT } from "./conversations/store";
 import { Views } from "./conversations/views";
 import { createRepository } from "./git";
 import type { MachineRecord } from "./machines";
-import { scanNested } from "./nested";
+import { scanNested } from "@setsuna/reposcan";
 import { Places, folderNameOk } from "./places";
 import {
   keptOf,

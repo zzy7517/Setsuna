@@ -22,7 +22,7 @@
  *   and stops at `MAX_REPOSITORIES`.
  *
  * Changed: git is not asked at all, here or of the directory asked of. Whether a directory is a
- * repository is read of the markers (`git.ts`, `markedRepository`: a `.git` that is a
+ * repository is read of the markers (`markers.ts` in this package, `markedRepository`: a `.git` that is a
  * repository's, or a bare repository), which is what orca reads below the chosen folder, as "a
  * git process for each would be the whole cost"; the directory asked of is in a repository by
  * `markerRoot`, which walks up as git would. No `.gitignore` is read: orca skips what one in a
@@ -32,11 +32,15 @@
  * left unopened), which orca's says only of its count; the count is orca's rule, that it stopped
  * with something left unopened. The order within a folder is this host's (`byName`: whatever the
  * case, the raw name settling a tie), not `localeCompare`'s, which is the machine's.
+ *
+ * A package of its own (`packages/reposcan`) because two programs scan by these rules: the host
+ * on its own machine (`projects.scanNested`), and the remote program on a machine reached over
+ * ssh (`apps/remote`, `repos.scan`).
  */
 import type { NestedRepository, NestedScan } from "@eta/client-contracts";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { markerRoot, markedRepository } from "./git";
+import { markerRoot, markedRepository } from "./markers";
 
 /**
  * How far down the walk reads: the directories up to this many below the one asked of. A
