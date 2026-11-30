@@ -154,6 +154,11 @@ export interface BoardTaskView {
   /** The status of its newest run; null before the first. */
   runStatus: TaskRunStatus | null;
   /**
+   * Why its newest run waits while it is `queued`, as its page says of the run (`TaskRunView`);
+   * null when nothing waits. Absent from an older host.
+   */
+  queueReason?: TaskQueueReason | null;
+  /**
    * When its executor's newest run started (or was queued, before it starts); null before the
    * first. A mentioned agent's run is not counted: it is not the task running. Absent from an older
    * host.
