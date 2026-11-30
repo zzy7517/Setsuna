@@ -23,10 +23,6 @@ export const addProjectMessages = {
     "想一次导入多个仓库？浏览到它们的上一级目录。",
   ],
   apScanning: ["Scanning for repositories…", "正在扫描仓库…"],
-  apScanningStop: [
-    "Scanning repositories. Click to stop.",
-    "正在扫描仓库，点击停止。",
-  ],
   apOpening: ["Opening project…", "正在打开项目…"],
   apImporting: ["Adding repositories…", "正在添加仓库…"],
   apStop: ["Stop", "停止"],
@@ -41,10 +37,6 @@ export const addProjectMessages = {
 
   /* The browser that walks to a folder on this computer or on an SSH host */
   apBrowserTitle: ["Browse folder", "浏览目录"],
-  apBrowserHint: [
-    "Navigate to a directory and click Select to choose it.",
-    "进入一个目录，点「选择目录」选中它。",
-  ],
   apBrowserUp: ["Up", "上一级"],
   apBrowserHome: ["Home", "主目录"],
   apBrowserFilter: [

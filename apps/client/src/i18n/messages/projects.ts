@@ -56,37 +56,6 @@ export const projectsMessages = {
   projectsGroupInProgress: ["In progress", "进行中"],
   projectsGroupDone: ["All done", "全部完成"],
 
-  /* The three ways of adding one */
-  addProjectBrowse: ["Browse for a folder", "浏览目录"],
-  addProjectBrowseDetail: [
-    "Find a directory on this machine, or walk to it",
-    "在这台机器上找到目录，或逐级浏览",
-  ],
-  addProjectClone: ["Clone from URL", "从 URL 克隆"],
-  addProjectCloneDetail: [
-    "Paste a Git URL; it is cloned, then added",
-    "粘贴 Git URL，克隆后添加",
-  ],
-  addProjectCreate: ["New project", "新建项目"],
-  addProjectCreateDetail: [
-    "An empty folder, made a Git repository, then added",
-    "一个空目录，初始化为 Git 仓库后添加",
-  ],
-  addProjectHow: ["How do you want to add it?", "你想怎样添加项目？"],
-  placesUnavailable: [
-    "This host cannot look for folders",
-    "这台主机不能查找目录",
-  ],
-  addProjectParent: ["Parent folder", "父目录"],
-  addProjectChooseParent: ["Choose…", "选择…"],
-  addProjectParentTitle: ["Choose a parent folder", "选择父目录"],
-  addProjectNameLabel: ["Project name", "项目名称"],
-  addProjectNamePlaceholder: ["e.g. my-project", "例如：my-project"],
-  addProjectCreateButton: ["Create project", "创建项目"],
-  projectAddedAlready: ["{{name}} was added already", "已经添加过 {{name}}"],
-  projectAdded: ["Added {{name}}", "已添加 {{name}}"],
-
-
   /* What a refusal says, by its code (the host's own words are English) */
   projectNameRequired: ["The project needs a name.", "项目需要一个名称。"],
   projectNameInvalid: [

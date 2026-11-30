@@ -27,7 +27,6 @@ export const newGroupMessages = {
     "没有匹配「{{query}}」的项目。",
   ],
   ngAddProject: ["Add project…", "添加项目…"],
-  ngOnMachine: ["on {{name}}", "在 {{name}} 上"],
   ngNoAgents: [
     "No agents on {{name}} yet. Make one on that machine first.",
     "{{name}} 上还没有智能体。先在那台机器上建一个。",

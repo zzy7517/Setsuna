@@ -224,18 +224,14 @@ export const sshMessages = {
   ],
   sshConfigFailed: ["~/.ssh/config could not be read", "读不了 ~/.ssh/config"],
   sshSigninNote: [
-    "Sign in with a key in your ssh agent. A key's passphrase or the account's password is asked for when you connect, and never kept.",
-    "用 ssh agent 里的密钥登录。需要密钥口令或账号密码时会在连接时问你，不会保存。",
+    "Sign in with a key: one loaded in your ssh agent, or the key file named here. A key's passphrase or the account's password is asked for when you connect, and never kept.",
+    "用密钥登录：ssh agent 里的，或者在这里指定的密钥文件。需要密钥口令或账号密码时会在连接时问你，不会保存。",
   ],
 
   /* The form, and the config's aliases that fill it */
   sshHostsHint: [
-    "Computers you reach with ssh, to browse their folders and add them as projects.",
-    "通过 ssh 连接的机器，可以浏览它们的目录、添加为项目。",
-  ],
-  noSshHostsHint: [
-    "Add one, then browse its folders over ssh and add them as projects.",
-    "添加一台，就能通过 ssh 浏览它的目录，并添加为项目。",
+    "Machines you reach over ssh: their folders open as projects, and agents, groups and tasks run on them.",
+    "通过 ssh 连接的机器：它的目录可以添加为项目，智能体、群组和任务可以在上面运行。",
   ],
   sshTest: ["Test connection", "测试连接"],
   sshTesting: ["Testing…", "正在测试…"],

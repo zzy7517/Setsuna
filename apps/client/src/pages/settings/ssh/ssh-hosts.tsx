@@ -653,10 +653,7 @@ export function SshHostsPane(props: { phone: boolean; onBack: () => void }) {
               status="empty"
               loading={null}
               error={null}
-              empty={{
-                title: uiText("sshNoHostsYet"),
-                description: uiText("noSshHostsHint"),
-              }}
+              empty={{ title: uiText("sshNoHostsYet") }}
               style={emptyStyle}
             />
           }
