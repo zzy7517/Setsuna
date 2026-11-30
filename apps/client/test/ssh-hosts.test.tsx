@@ -289,7 +289,7 @@ test("Details show what the program on the computer said of itself, and the log 
     "Program",
     "9f2c71e",
     "v24.11.1",
-    "linux · x64 · glibc",
+    "Linux · x64 · glibc",
     "Linux",
     "/home/lab",
     "program 9f2c71e started (pid 4821)",
