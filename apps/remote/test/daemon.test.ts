@@ -1270,6 +1270,82 @@ describe("the daemon", { timeout: 90_000 }, () => {
     back.end();
   });
 
+  it("knows a session's bridges before its CLI is up: the CLI's MCP server asks for its bridge while the session is still being opened, and is not turned away", async () => {
+    const one = await daemon();
+    const host = await Client.open(one.paths.socket);
+    const shim = await Client.open(one.paths.socket);
+    // The open takes a moment (the scripted CLI is waited for to say it is ready): the server
+    // asks right after it began, as one does whose CLI starts its servers first.
+    const starting = host.request(
+      "session.start",
+      {
+        ...sessionStart(one, "task-early-bridge"),
+        mcp: [{ name: "setsuna", bridgeId: "bridge-early" }],
+      },
+      30_000,
+    );
+    shim.socket.write(
+      encodeJson(
+        {
+          jsonrpc: "2.0",
+          method: "mcp.open",
+          params: { bridgeId: "bridge-early" },
+        },
+        1,
+        0,
+      ),
+    );
+    const started = await starting;
+    expect(started.error).toBeUndefined();
+    // Joined to its bridge: what the server writes reaches the host, and nothing turns it away.
+    const line = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/list",
+    });
+    shim.socket.write(
+      encodeJson(
+        {
+          jsonrpc: "2.0",
+          method: "mcp.write",
+          params: { bridgeId: "bridge-early", data: line },
+        },
+        2,
+        0,
+      ),
+    );
+    await until(
+      () =>
+        host.notes.some(
+          (note) =>
+            note.method === "mcp.write" &&
+            note.params.bridgeId === "bridge-early" &&
+            note.params.data === line,
+        ),
+      "the server's line to reach the host",
+      10_000,
+    );
+    expect(shim.notes.filter((note) => note.method === "mcp.write")).toEqual(
+      [],
+    );
+    expect(one.log()).toMatch(
+      /\[mcp\] shim connected \{"bridgeId":"bridge-early"/,
+    );
+    expect(one.log()).not.toContain("shim asked for an unknown bridge");
+    const status = await host.ask<{
+      bridges: { bridgeId: string; connected: boolean; shim: boolean }[];
+    }>("daemon.status");
+    expect(status.bridges).toEqual([
+      expect.objectContaining({
+        bridgeId: "bridge-early",
+        connected: true,
+        shim: true,
+      }),
+    ]);
+    shim.end();
+    host.end();
+  });
+
   it("runs the lab's fake `claude` as the adapter runs the real one: found by its identity, asked for its models, and a turn's call to finish_task carried over the bridge by name", async () => {
     // A launcher of the fixture (`fixtures/fake-claude.mjs`), as a machine of the lab's
     // `~/.local/bin/claude` is: the machine's Node, the file, and what it was asked. The daemon

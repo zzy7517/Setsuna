@@ -15,7 +15,13 @@
  * on a machine that has none (`ssh.remote.lab.test.ts`).
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import type {
   AgentResults,
@@ -766,6 +772,125 @@ describe("agents and tasks on an SSH machine", { timeout: 180_000 }, () => {
       expect(details.log).not.toMatch(
         /past the end|records did not come|\(error\)|connection failed/,
       );
+    } finally {
+      await close();
+    }
+  });
+
+  it("reads a task's stream begun again the same way: its session ended on the machine, the run a comment wakes goes on in it, with the host's tools over its bridge again, and reports", async () => {
+    const lab = await yard({ runs: true }, usual);
+    const { world, addProject, close } = lab;
+    try {
+      // The fake `claude` through oar's own Claude adapter, in a task's session opened with the
+      // host's tools over MCP.
+      fakeClaude(lab);
+      longTurns(join(lab.home, "repo"), 40);
+      const { host } = await lab.lab();
+      await lab.connect(host.id);
+      await lab.standing(host.id, "connected");
+      const { project } = await addProject(host.machineId, "~/repo");
+      const far = (
+        await world.call<AgentResults["create"]>("agents", "create", {
+          name: "Again",
+          runtime: "claude",
+          machineId: host.machineId,
+        })
+      ).agent;
+      const made = await world.call<TaskResults["create"]>("tasks", "create", {
+        projectId: project.id,
+        tasks: [
+          {
+            title: "Again",
+            description: "Say hi, then call finish_task with a summary.",
+            assignee: far.id,
+          },
+        ],
+      });
+      const task = made.tasks[0]!;
+      const run = await runIs(world, task.id, "completed");
+      expect(run).toMatchObject({ error: null, reported: 1 });
+      await until(
+        () =>
+          world.host.store.value<string>(
+            "SELECT status FROM task WHERE id = ?",
+            task.id,
+          ) === "in_review",
+        "the task to be in review",
+      );
+      const runSession = run.session_id!;
+      await world.follow(`sessions.${runSession}`);
+      await until(
+        () => textOf(world, runSession).includes("The tool said:"),
+        "the first run's whole turn on the page",
+        10_000,
+      );
+      const rows = world.transcript(runSession).length;
+      const runNative = nativeOf(world, runSession);
+
+      // The session ends on the machine, as the idle timer ends an idle one after ten minutes.
+      // The comment wakes a run in the same session: opened where it left off, under the same
+      // id there, with the host's tools again.
+      await world.call("sshHosts", "stopSession", {
+        hostId: host.id,
+        sessionId: runNative,
+      });
+      await goneFrom(world, host.id, runNative);
+      await world.call("tasks", "comment", {
+        taskId: task.id,
+        body: "Say hi once more, then call finish_task again with a summary.",
+      });
+      await until(
+        () =>
+          world.host.store.value<number>(
+            "SELECT COUNT(*) FROM task_run WHERE task_id = ? AND status = 'completed'",
+            task.id,
+          ) === 2,
+        "the continuation run to complete",
+        90_000,
+      );
+      await until(
+        () =>
+          world.host.store.value<string>(
+            "SELECT status FROM task WHERE id = ?",
+            task.id,
+          ) === "in_review",
+        "the task to be in review again",
+      );
+      await until(
+        () => textOf(world, runSession).split("The tool said:").length === 3,
+        "the continuation's words in the task's transcript",
+        10_000,
+      );
+      expect(world.transcript(runSession).length).toBeGreaterThan(rows + 1);
+      expect(textOf(world, runSession)).not.toMatch(ENDED_THERE);
+      // The stream the host keeps of the session is the new one, from its first record.
+      const records = world.host.ssh
+        .runtimes(host.machineId)
+        .mirrorOf(runNative)!
+        .kernel.records();
+      expect(records.map((one) => one.seq)).toEqual(
+        Array.from({ length: records.length }, (_value, at) => at),
+      );
+      expect(JSON.stringify(records)).toContain("once more");
+      // Nothing of it was a failure: not in the host's log, not in the host's Details, and no
+      // MCP server of the CLI's was turned away from its bridge on the machine.
+      expect(world.logs.join("\n")).not.toMatch(
+        /records did not come|past the end/,
+      );
+      const details = await lab.details(host.id);
+      expect(details.host.connection).toMatchObject({
+        status: "connected",
+        program: { status: "running" },
+      });
+      expect(details.log).not.toMatch(
+        /past the end|records did not come|\(error\)|connection failed/,
+      );
+      expect(
+        readFileSync(
+          join(lab.home, ".setsuna-remote", "logs", "daemon.log"),
+          "utf8",
+        ),
+      ).not.toContain("shim asked for an unknown bridge");
     } finally {
       await close();
     }
