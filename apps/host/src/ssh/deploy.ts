@@ -34,6 +34,7 @@ import { join } from "node:path";
 import type { SshConnectionStage, SshFailure } from "@eta/client-contracts";
 import { Refusal } from "../wire";
 import {
+  RemoteNoDaemon,
   RemoteProgram,
   type RemoteOptions,
   type RemoteSession,
@@ -337,12 +338,34 @@ export class Deployer {
         node.kind === "brought"
           ? await this.#unpack(link, node, machine, note)
           : node;
-      let running = machine.daemon;
+      const found = machine.daemon;
+      let running = found;
       // A daemon there already is asked of itself before anything is put in its place.
       let kept: RemoteProgram | null = null;
-      if (running !== null && machine.socket) {
-        const existing = await this.#join(hostId, link, runner, running.sha256);
-        if (running.sha256 === bundle.sha256) {
+      const existing =
+        found !== null && machine.socket
+          ? await this.#join(hostId, link, runner, found.sha256).catch(
+              (error: unknown) => {
+                // A pid file names a daemon and its socket is there, but nothing listens on it:
+                // both were left behind, by a daemon that died or by a restart of the machine
+                // (which may have given the number to another process). Taken away, and this build
+                // is started as on a machine that has no daemon.
+                if (!(error instanceof RemoteNoDaemon)) throw error;
+                return null;
+              },
+            )
+          : null;
+      if (found !== null && machine.socket && existing === null) {
+        note(
+          `a daemon is named there (${found.pid}) but nothing answers on its socket: it was left behind, and is taken away`,
+        );
+        await link.command(
+          `rm -f ${at("run", "agent-1.pid")} ${at("run", "agent-1.sock")}`,
+        );
+        running = null;
+      }
+      if (existing !== null && found !== null) {
+        if (found.sha256 === bundle.sha256) {
           note(
             `the remote program is running there already (${bundle.sha256.slice(0, 12)})`,
           );
@@ -379,13 +402,13 @@ export class Deployer {
         }
         link.deploying("updating");
         note(
-          `stopping the remote program there (${running.sha256.slice(0, 12)}) to put this build in its place`,
+          `stopping the remote program there (${found.sha256.slice(0, 12)}) to put this build in its place`,
         );
         await existing
           .request("daemon.stop", {}, 10_000)
           .catch(() => undefined);
         existing.close();
-        await this.#gone(link, running.pid, note);
+        await this.#gone(link, found.pid, note);
         running = null;
       }
       if (running !== null)

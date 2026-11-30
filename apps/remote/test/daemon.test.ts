@@ -10,9 +10,9 @@
  */
 import {
   execFileSync,
+  type ChildProcess,
   spawn,
   spawnSync,
-  type ChildProcess,
 } from "node:child_process";
 import {
   existsSync,
@@ -51,11 +51,14 @@ import {
 
 const daemons: Daemon[] = [];
 const dirs: string[] = [];
+/** Processes of the test's own that are to outlive a step: ended when the test is over. */
+const strangers: ChildProcess[] = [];
 afterEach(async () => {
   for (const daemon of daemons.splice(0)) {
     await daemon.stop("SIGKILL");
     remove(daemon);
   }
+  for (const one of strangers.splice(0)) one.kill("SIGKILL");
   for (const dir of dirs.splice(0))
     rmSync(dir, { recursive: true, force: true });
 });
@@ -343,16 +346,38 @@ describe("the daemon", { timeout: 90_000 }, () => {
       "refusing to start: the pid file names a living process",
     );
     expect(readFileSync(join(other, "run", "agent-1.pid"), "utf8")).toBe(kept);
-    // A pid file left by a daemon that died names nobody: it is replaced, and the daemon starts.
-    const dead = spawnSync(process.execPath, ["-e", "process.exit(0)"]);
+    // A pid file left by a daemon that died, whose number a restart of the machine gave to a
+    // process that is no daemon's: it is nobody's word to leave the socket to. It is replaced,
+    // and the daemon starts, where before it refused until that other process ended.
+    const stranger = spawn(process.execPath, [
+      "-e",
+      "setTimeout(() => {}, 60_000)",
+    ]);
+    strangers.push(stranger);
     writeFileSync(
       join(other, "run", "agent-1.pid"),
-      `${dead.pid} 1 ${"0".repeat(64)}\n`,
+      `${stranger.pid} 1 ${"0".repeat(64)}\n`,
     );
     const third = await startDaemon({ root: other });
     daemons.push(third);
     expect(readFileSync(join(other, "run", "agent-1.pid"), "utf8")).toMatch(
       new RegExp(`^${third.child.pid} `),
+    );
+    expect(third.log()).toContain(
+      "the pid file names a process that is no daemon of this program",
+    );
+    await third.stop("SIGTERM");
+    remove(third);
+    // A pid file left by a daemon that died names nobody: it is replaced too, and the daemon starts.
+    const dead = spawnSync(process.execPath, ["-e", "process.exit(0)"]);
+    writeFileSync(
+      join(other, "run", "agent-1.pid"),
+      `${dead.pid} 1 ${"0".repeat(64)}\n`,
+    );
+    const fourth = await startDaemon({ root: other });
+    daemons.push(fourth);
+    expect(readFileSync(join(other, "run", "agent-1.pid"), "utf8")).toMatch(
+      new RegExp(`^${fourth.child.pid} `),
     );
   });
 

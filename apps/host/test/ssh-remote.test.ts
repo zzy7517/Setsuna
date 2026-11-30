@@ -10,7 +10,7 @@
  * under the scratch home, so the daemon is a daemon, its files are files, and its sessions run
  * the scripted CLI (`apps/remote/test/fixtures/`), never a real one.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import {
   existsSync,
   lstatSync,
@@ -416,6 +416,47 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
         .request<RemoteHello>("hello");
       expect(hello.sha256).toBe(built().sha256);
     } finally {
+      await lab.close();
+    }
+  });
+
+  it("takes a daemon that nothing answers on for one left behind, and starts the program anew", async () => {
+    const lab = await yard({}, usual);
+    let stranger: ReturnType<typeof spawn> | undefined;
+    try {
+      const { host } = await lab.lab();
+      await lab.connect(host.id);
+      await lab.standing(host.id, "connected");
+      // The daemon dies without taking its files away, and the number it had is another
+      // process's now: as a machine that was restarted leaves them. The file says so before
+      // the connection, which comes back by its ladder, asks anything of the machine.
+      const run = join(lab.home, ".setsuna-remote", "run");
+      const pidFile = join(run, "agent-1.pid");
+      stranger = spawn("sleep", ["300"], { stdio: "ignore" });
+      const daemon = Number(readFileSync(pidFile, "utf8").split(" ")[0]!);
+      process.kill(daemon, "SIGKILL");
+      writeFileSync(pidFile, `${stranger.pid} 1 ${built().sha256}\n`);
+      const named = (): number =>
+        Number(readFileSync(pidFile, "utf8").split(" ")[0]!);
+      // Where before, the connection ended as a fault of the host's own, to stay so.
+      await until(
+        () => existsSync(pidFile) && named() !== stranger.pid,
+        "the file to name the daemon started anew",
+      );
+      const up = await lab.standing(host.id, "connected");
+      expect(up, (await lab.details(host.id)).log).toMatchObject({
+        stage: null,
+        failure: null,
+        program: { status: "running", failure: null },
+      });
+      const log = (await lab.details(host.id)).log;
+      expect(log).toContain(
+        "nothing answers on its socket: it was left behind, and is taken away",
+      );
+      expect(named()).not.toBe(daemon);
+      await lab.disconnect(host.id);
+    } finally {
+      stranger?.kill("SIGKILL");
       await lab.close();
     }
   });

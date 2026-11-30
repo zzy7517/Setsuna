@@ -27,6 +27,7 @@
  * work goes on until the session ends, as the user asked (a dropped connection is not a stop),
  * and the idle count starts after it.
  */
+import { execFile } from "node:child_process";
 import {
   appendFile,
   chmod,
@@ -36,6 +37,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { createConnection, createServer, type Socket } from "node:net";
+import { basename } from "node:path";
 import * as oar from "@botiverse/oar";
 import * as kernel from "@botiverse/oar/kernel";
 import type { ControlOutcome, Session, SessionOptions } from "@botiverse/oar";
@@ -177,6 +179,32 @@ function living(pid: number): boolean {
   }
 }
 
+/**
+ * What the process of a pid was run as, where the system says (Linux, in `/proc`; elsewhere, as
+ * macOS, with `ps`): its command line. Null where it does not say.
+ */
+async function commandLineOf(pid: number): Promise<string | null> {
+  const fromProc = await readFile(`/proc/${pid}/cmdline`, "utf8").then(
+    (text) => text.split("\0").join(" "),
+    () => null,
+  );
+  if (fromProc !== null) return fromProc;
+  return await new Promise<string | null>((resolve) => {
+    execFile("ps", ["-p", String(pid), "-o", "command="], (error, stdout) => {
+      resolve(error === null ? stdout.toString() : null);
+    });
+  });
+}
+
+/** A build of this program where the host puts them on the machine (`versions/<hash>.cjs`). */
+const A_BUILD = /\/versions\/[0-9a-f]{64}\.cjs(?:\s|$)/;
+/** This process's own program file, as a daemon of this program is named in a command line. */
+const OWN_FILE = basename(process.argv[1] ?? "");
+
+/** Whether a command line is that of a daemon of this program: this build's file, or another build's. */
+const ofThisProgram = (line: string): boolean =>
+  A_BUILD.test(line) || (OWN_FILE !== "" && line.includes(OWN_FILE));
+
 /** What another daemon on this socket says of itself, or null when there is none. */
 async function whoIsThere(
   socketPath: string,
@@ -269,12 +297,23 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
   const [pidWord] = pidKept.split(" ");
   const pid = Number(pidWord);
   if (Number.isInteger(pid) && pid > 0 && pid !== process.pid && living(pid)) {
+    // After a restart of the machine the number may be another process's: the file is then one a
+    // daemon that died left, and is no daemon's word to leave the socket to. It is refused only
+    // where the process is a daemon of this program, or where the system does not say what it is.
+    const run = await commandLineOf(pid);
+    if (run === null || ofThisProgram(run)) {
+      await log(
+        "daemon",
+        "refusing to start: the pid file names a living process",
+        { pidFile: at.pidFile, pid },
+      );
+      return { code: 3, why: `the pid file names a living process (${pid})` };
+    }
     await log(
       "daemon",
-      "refusing to start: the pid file names a living process",
-      { pidFile: at.pidFile, pid },
+      "the pid file names a process that is no daemon of this program: one left behind, and replaced",
+      { pidFile: at.pidFile, pid, run: run.slice(0, 200) },
     );
-    return { code: 3, why: `the pid file names a living process (${pid})` };
   }
   // A socket file left by a daemon that died: nothing answers on it.
   await rm(at.socket, { force: true }).catch(() => undefined);

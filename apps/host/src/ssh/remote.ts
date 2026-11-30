@@ -67,6 +67,19 @@ export class RemoteRefusal extends Refusal {
   }
 }
 
+/**
+ * The relay found no daemon on the machine's socket: it said `no-daemon` — the file is there, but
+ * nothing listens on it. One a daemon that died left, or a restart of the machine: not a daemon to
+ * leave the socket to, and not a fault of the host's.
+ */
+export class RemoteNoDaemon extends Error {
+  /** What the relay said of it: `no-daemon`, and why nothing answered (`ECONNREFUSED`, `ENOENT`). */
+  constructor(readonly said: string) {
+    super(`the remote program found no daemon on its socket (${said})`);
+    this.name = "RemoteNoDaemon";
+  }
+}
+
 /** How a client ended, in a sentence for the Details, with what ssh said if it did. */
 export interface RemoteEnd {
   why: string;
@@ -562,14 +575,15 @@ export class RemoteProgram {
       if (read.kind === "refused") {
         const said =
           read.line === "" ? read.preamble.trim().slice(0, 200) : read.line;
-        this.#ready.reject(
-          new RemoteRefusal(
-            -1,
-            `the remote program refused the connection (${said})`,
-          ),
-        );
+        const refusal = read.line.startsWith("no-daemon")
+          ? new RemoteNoDaemon(said)
+          : new RemoteRefusal(
+              -1,
+              `the remote program refused the connection (${said})`,
+            );
+        this.#ready.reject(refusal);
         this.#end({
-          why: `the remote program refused the connection (${said})`,
+          why: refusal.message,
           code: null,
           stderr: "",
         });
