@@ -56,6 +56,17 @@ function main() {
   const release = process.env.CURSOR_FAKE_RELEASE;
   if (started) writeFileSync(started, "1");
   const go = () => {
+    if (process.env.CURSOR_FAKE_ECHO) {
+      for (const line of [
+        { type: "thinking", subtype: "delta", text: "thinking it over" },
+        { type: "thinking", subtype: "completed" },
+        { type: "assistant", message: { content: [{ type: "text", text: "Hel" }] }, timestamp_ms: 1 },
+        { type: "assistant", message: { content: [{ type: "text", text: "lo" }] }, timestamp_ms: 2 },
+        { type: "assistant", message: { content: [{ type: "text", text: "Hello" }] } },
+        { type: "result", subtype: "success" },
+      ]) process.stdout.write(JSON.stringify(line) + "\\n");
+      return;
+    }
     for (const line of [
       { type: "system", subtype: "init", session_id: "chat-123", model: "composer-2.5" },
       { type: "assistant", message: { content: [{ type: "text", text: "Hello" }] } },
@@ -277,6 +288,39 @@ describe("cursorRuntime", () => {
     } finally {
       if (previousRelease === undefined) delete process.env.CURSOR_FAKE_RELEASE;
       else process.env.CURSOR_FAKE_RELEASE = previousRelease;
+    }
+  });
+
+  it("says a reply once, though the CLI sends the whole of it again at the end", async () => {
+    const { bin } = fake(agent);
+    const cwd = mkdtempSync(join(tmpdir(), "cursor-cwd-"));
+    homes.push(cwd);
+    const previous = process.env.CURSOR_FAKE_ECHO;
+    process.env.CURSOR_FAKE_ECHO = "1";
+    try {
+      await withPath(bin, async () => {
+        const found = await cursorRuntime.installation?.();
+        if (found?.kind !== "available") throw new Error("expected the CLI");
+        const session = await cursorRuntime.session(found, { cwd });
+        let said = "";
+        const reasoning: string[] = [];
+        let ended = 0;
+        session.events((event) => {
+          if (event.kind === "text_delta") said += event.text;
+          else if (event.kind === "reasoning") {
+            if (event.content.kind === "text")
+              reasoning.push(event.content.text);
+          } else if (event.kind === "turn_ended") ended += 1;
+        });
+        expect((await session.prompt("ping")).kind).toBe("accepted");
+        await until(() => ended === 1);
+        expect(said).toBe("Hello");
+        expect(reasoning.join("")).toBe("thinking it over");
+        await session.dispose();
+      });
+    } finally {
+      if (previous === undefined) delete process.env.CURSOR_FAKE_ECHO;
+      else process.env.CURSOR_FAKE_ECHO = previous;
     }
   });
 

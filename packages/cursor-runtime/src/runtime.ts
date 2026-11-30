@@ -141,7 +141,7 @@ async function openSession(
     const resume = options.resume;
     const id =
       resume === undefined
-        ? await createChat(command, env, cwd)
+        ? await createChat(command, cwd)
         : checkedResume(resume);
     return startSession({
       id,
@@ -183,6 +183,7 @@ class Live {
   #aborted = false;
   #pending: TurnOutcome | undefined;
   #disposed = false;
+  #said = false;
   #held: Held[] = [];
   #linger: NodeJS.Timeout | undefined;
   #spent = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
@@ -303,6 +304,7 @@ class Live {
     this.#ended = false;
     this.#aborted = false;
     this.#pending = undefined;
+    this.#said = false;
     let child: ChildProcess;
     try {
       child = spawn(this.ready.command, this.#args(), {
@@ -433,6 +435,7 @@ class Live {
     if (event === null || typeof event !== "object") return;
     const record = event as Record<string, unknown>;
     if (record.type === "system") this.#system(record);
+    else if (record.type === "thinking") this.#thinking(record);
     else if (record.type === "assistant") this.#assistant(record);
     else if (record.type === "tool_call") this.#tool(record);
     else if (record.type === "result") this.#result(record);
@@ -448,10 +451,24 @@ class Live {
     }
   }
 
+  /** The model's reasoning, as the CLI streams it: one `thinking` record per piece. */
+  #thinking(record: Record<string, unknown>): void {
+    if (record.subtype !== "delta") return;
+    const text = record.text;
+    if (typeof text !== "string" || text === "") return;
+    this.#emit(record, [
+      { kind: "reasoning", content: { kind: "text", text } },
+    ]);
+  }
+
   #assistant(record: Record<string, unknown>): void {
     const message = asObject(record.message);
     const content = message?.content;
     if (!Array.isArray(content)) return;
+    // The reply comes piece by piece, each piece stamped with when it was said, and the turn is
+    // closed by one more record carrying the whole of it, unstamped. Saying both would say every
+    // reply twice.
+    const echo = number(record.timestamp_ms) === undefined;
     const events: RuntimeEventBody[] = [];
     for (const block of content) {
       const item = asObject(block);
@@ -460,6 +477,8 @@ class Live {
         typeof item.text === "string" &&
         item.text !== ""
       ) {
+        if (echo && this.#said) continue;
+        this.#said = true;
         events.push({ kind: "text_delta", text: item.text });
       } else if (
         item?.type === "thinking" &&
@@ -629,13 +648,14 @@ function checkedResume(resume: string): string {
   return resume;
 }
 
-async function createChat(
-  command: string,
-  env: NodeJS.ProcessEnv,
-  cwd: string,
-): Promise<string> {
+/**
+ * A chat id from the CLI. It runs with this host's own environment, not the session's: under a
+ * temporary HOME `create-chat` prints the id and then keeps running, and the capture would wait
+ * for an exit that never comes. The id is the account's, and a turn under the session's HOME
+ * resumes it (measured: 2.5 s against the 2026.11 build, temp HOME: never).
+ */
+async function createChat(command: string, cwd: string): Promise<string> {
   const result = await capture(command, ["create-chat"], {
-    env,
     cwd,
     timeoutMs: CREATE_CHAT_MS,
   });
