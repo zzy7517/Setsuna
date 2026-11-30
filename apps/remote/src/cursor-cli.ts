@@ -1,5 +1,6 @@
 /*
- * Cursor CLI (`cursor-agent`) as one oar runtime. Callers use `cursorRuntime` and nothing else:
+ * Cursor CLI (`cursor-agent`) as one oar runtime, the one this repository writes. The others are
+ * oar's, asked for beside this file in `runtimes.ts`. Callers use `cursorRuntime` and nothing else:
  * install probe, model list, and a session whose id exists before the first prompt.
  *
  * Each prompt is its own process. The session object stays open, and the chat id from

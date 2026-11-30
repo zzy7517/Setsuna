@@ -1,13 +1,13 @@
 /*
  * The runtimes a machine's daemon offers: oar's, except pi (its SDK is not in this build), plus
- * Cursor CLI.
+ * Cursor CLI (`cursor-cli.ts`, the one runtime this repository writes).
  */
 import {
   createRuntimeRegistry,
   defaultRuntimes,
   type Runtime,
 } from "@botiverse/oar";
-import { cursorRuntime } from "@setsuna/cursor-runtime";
+import { cursorRuntime } from "./cursor-cli";
 
 /**
  * Runtimes oar would list that this build cannot actually run: oar's `installation()` says pi is

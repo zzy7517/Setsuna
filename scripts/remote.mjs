@@ -6,7 +6,7 @@
  * but a Node to run them:
  *
  * - `setsuna-remote.cjs`, the program, with everything the daemon needs in it —
- *   `@botiverse/oar`, `@eta/places`, `@setsuna/reposcan`, `@setsuna/cursor-runtime` and the
+ *   `@botiverse/oar`, `@eta/places`, `@setsuna/reposcan` and the
  *   packages they pull in. The host sends it as it is and names the build by its sha256
  *   (`apps/host/src/ssh/deploy.ts`), and the daemon says the same hash of itself in `hello`.
  * - `setsuna-remote-relay.cjs`, the relay alone (`relay-main.ts`): a few kilobytes, run by the
@@ -93,7 +93,7 @@ const shims = [
 ];
 const banner = [
   `/*! setsuna-remote ${appPackage.version}: Setsuna's remote program (Apache-2.0; the repository's LICENSE).`,
-  ` * Bundles @botiverse/oar ${oarPackage.version} (Apache-2.0) and the packages it depends on, @eta/places (MIT), @setsuna/cursor-runtime, @setsuna/reposcan (Apache-2.0) and their packages;`,
+  ` * Bundles @botiverse/oar ${oarPackage.version} (Apache-2.0) and the packages it depends on, @eta/places (MIT), @setsuna/reposcan (Apache-2.0) and their packages;`,
   ` * the notice of each is printed by: node setsuna-remote.cjs licenses`,
   ` * A single CommonJS file so that a machine needs nothing but Node to run it; do not edit: built by scripts/remote.mjs. */`,
   ...shims,

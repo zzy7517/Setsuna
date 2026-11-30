@@ -5,14 +5,15 @@
  *
  * Which runtimes are offered is the list eta's clients know how to draw (`AGENT_RUNTIMES` without
  * `eta`), kept to the ones this registry has. oar has more; a client that knows their names can
- * have them by widening the list. Cursor CLI is Setsuna's own runtime beside oar's.
+ * have them by widening the list. Cursor CLI is the one runtime this repository writes
+ * (`apps/remote/src/cursor-cli.ts`); the host runs that same adapter.
  */
 import {
   createRuntimeRegistry,
   defaultRuntimes,
   type Runtime,
 } from "@botiverse/oar";
-import { cursorRuntime } from "@setsuna/cursor-runtime";
+import { cursorRuntime } from "@setsuna/remote/cursor-cli";
 import type { AgentRuntimeInfo } from "@eta/client-contracts";
 import { AGENT_RUNTIMES } from "@eta/client-contracts";
 import { messageOf } from "./store";

@@ -9,7 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { cursorRuntime } from "../src/index";
+import { cursorRuntime } from "../src/cursor-cli";
 
 const bins: string[] = [];
 const homes: string[] = [];

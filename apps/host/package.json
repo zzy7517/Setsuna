@@ -16,7 +16,6 @@
     "@eta/client-contracts": "*",
     "@eta/client-wire-proto": "*",
     "@eta/places": "*",
-    "@setsuna/cursor-runtime": "*",
     "@setsuna/remote": "*",
     "@setsuna/reposcan": "*",
     "tsx": "^4.20.0",

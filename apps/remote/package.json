@@ -8,7 +8,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./protocol": "./src/protocol.ts",
-    "./project-files": "./src/project-files.ts"
+    "./project-files": "./src/project-files.ts",
+    "./cursor-cli": "./src/cursor-cli.ts"
   },
   "scripts": {
     "build": "node ../../scripts/remote.mjs build",
@@ -19,7 +20,6 @@
     "@botiverse/oar": "0.136.0",
     "@eta/client-contracts": "*",
     "@eta/places": "*",
-    "@setsuna/cursor-runtime": "*",
     "@setsuna/reposcan": "*"
   },
   "devDependencies": {
