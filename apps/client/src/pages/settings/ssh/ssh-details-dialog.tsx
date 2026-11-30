@@ -165,6 +165,14 @@ export function SshDetailsDialog(props: {
   const stopFailure = signal<string | undefined>(undefined);
   /** Bumped to ask for the sessions again (a session the machine no longer has). */
   const askedAgain = signal(0);
+  /** Whether the ended ones are listed under the running ones: they pile up on a machine used a while. */
+  const showEnded = signal(false);
+  const running = () => (sessions() ?? []).filter((one) => one.live);
+  // Newest first, so that one just ended is the first of them.
+  const ended = () =>
+    (sessions() ?? [])
+      .filter((one) => !one.live)
+      .sort((a, b) => b.startedAt - a.startedAt);
   // Only a connected host can be asked, as a place on that computer is.
   const listsSessions = () =>
     host.can("sshHosts.sessions") && sshUp(props.item);
@@ -238,6 +246,8 @@ export function SshDetailsDialog(props: {
             item.sessionId === one.sessionId ? { ...item, live: false } : item,
           ) ?? all,
       );
+      // Seen as ended, where it went: the ended ones are listed from then on.
+      showEnded.set(true);
     } catch (problem) {
       stopFailure.set(problemText(problem, host.names));
       // One the machine no longer has is gone from the list too: asked for again, as it stands.
@@ -315,7 +325,7 @@ export function SshDetailsDialog(props: {
                 {uiText("sshSessionsNone")}
               </Label>
             </If>
-            <Each of={sessions() ?? []} key={(one) => one.sessionId}>
+            <Each of={running()} key={(one) => one.sessionId}>
               {(one) => (
                 <SessionRow
                   item={one()}
@@ -325,6 +335,29 @@ export function SshDetailsDialog(props: {
                 />
               )}
             </Each>
+            <If when={ended().length > 0 ? true : undefined}>
+              <Button
+                label={uiText(
+                  showEnded() ? "sshSessionsHideEnded" : "sshSessionsShowEnded",
+                  { count: ended().length },
+                )}
+                tone="ghost"
+                size={control.sm}
+                onPress={() => showEnded.set(!showEnded())}
+              />
+            </If>
+            <If when={showEnded() ? true : undefined}>
+              <Each of={ended()} key={(one) => one.sessionId}>
+                {(one) => (
+                  <SessionRow
+                    item={one()}
+                    canStop={false}
+                    stopping={false}
+                    onStop={() => {}}
+                  />
+                )}
+              </Each>
+            </If>
             <If when={stopFailure()}>
               {(text) => (
                 <Callout

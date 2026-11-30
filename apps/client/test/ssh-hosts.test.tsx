@@ -331,18 +331,28 @@ test("Details list the sessions on the computer: what runs, where, since when, a
     "Claude Code",
     "Running",
     "Codex",
-    "Ended",
     "/home/lab/monorepo/a",
     "/home/lab/proj/x",
-    // A task's worktree is named by its last part, the task.
-    "…/task-14",
   ])
     expect(shown).toContain(text);
-  expect(shown.includes("c9811988")).toBe(false);
   // The time it started is said, never as a timestamp.
   expect(/started \d/.test(shown)).toBe(true);
   expect(/[0-9]{10,}/.test(shown)).toBe(false);
-  // Two run: each has its End; the ended one has none.
+  // Only the running ones are listed; the ended ones are counted behind a line, and shown on asking.
+  expect(app.texts().includes("Ended")).toBe(false);
+  expect(app.texts().includes("/home/lab/old")).toBe(false);
+  expect(app.shows("label:Show ended (2)")).toBe(true);
+  await app.press("label:Show ended (2)");
+  await app.waitFor("label:Hide ended (2)");
+  const opened = app.texts().join("\n");
+  for (const text of ["Ended", "/home/lab/old", "…/task-14"])
+    expect(opened).toContain(text);
+  // A task's worktree is named by its last part, the task.
+  expect(opened.includes("c9811988")).toBe(false);
+  await app.press("label:Hide ended (2)");
+  await app.waitFor("label:Show ended (2)");
+  expect(app.texts().includes("Ended")).toBe(false);
+  // Two run: each has its End; the ended ones have none.
   expect(app.texts().filter((text) => text === "End").length).toBe(2);
   await app.press("label:End >> nth=0");
   await app.waitUntil(() => count(app, "sshHosts.stopSession") === 1);
@@ -354,6 +364,12 @@ test("Details list the sessions on the computer: what runs, where, since when, a
     () => app.texts().filter((text) => text === "End").length === 1,
   );
   expect(app.texts().filter((text) => text === "Running").length).toBe(1);
+  // Seen where it went: the ended ones are listed from then on, the newest of them first.
+  await app.waitFor("label:Hide ended (3)");
+  expect(app.texts().includes("Ended")).toBe(true);
+  expect(app.texts().indexOf("/home/lab/monorepo/a")).toBeLessThan(
+    app.texts().indexOf("/home/lab/old"),
+  );
   expect(count(app, "sshHosts.sessions")).toBe(1);
 });
 
@@ -435,13 +451,15 @@ test("in Chinese, and on a phone", async () => {
   const shown = app.texts().join("\n");
   for (const text of [
     "运行中",
-    "已结束",
     "开始",
     "结束",
+    "显示已结束（2）",
     "/home/lab/monorepo/a",
   ])
     expect(shown).toContain(text);
+  expect(shown).toContain("已结束");
   await app.press("label:结束 >> nth=0");
+  await app.waitUntil(() => app.shows("label:收起已结束（3）"));
   await app.waitUntil(() => count(app, "sshHosts.stopSession") === 1);
   const phone = await details("sessions", "en-US", 390);
   await phone.waitFor("text:Claude Code");
