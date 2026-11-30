@@ -265,6 +265,55 @@ test("a ticked row is one the batch bar puts away, and the count says how many",
   expect(app.shows("text:Archived")).toBe(true);
 });
 
+test("the Sort menu sorts by the field in the order that goes with it, and says which order that is", async () => {
+  const app = await desktop();
+  await app.waitFor("text:Notes");
+  // To begin with, by the latest activity: Notes, then Site, then the one put away.
+  expect(at(app, "Site")).toBeLessThan(at(app, "Old thing"));
+  /**
+   * A field chosen from the Sort menu. Its item shares its name with the column's head, wherever
+   * on the table that stands, so the menu's is told by its company: the menu is one column, and
+   * its item of the order stands in it and nowhere else. The menu takes a moment to go, and while
+   * it goes it still shows what it showed.
+   */
+  const choose = async (field: "Name" | "Last activity") => {
+    await app.press("label:Sort");
+    await app.waitFor(`label:${field} >> nth=1`);
+    const column = ["Newest first", "Oldest first", "A to Z", "Z to A"]
+      .map((order) => app.layout(`label:${order}`)?.x)
+      .find((x) => x !== undefined)!;
+    const item = [0, 1].find(
+      (nth) => app.layout(`label:${field} >> nth=${nth}`)?.x === column,
+    )!;
+    await app.press(`label:${field} >> nth=${item}`);
+    await app.waitUntil(() => !app.shows(`label:${field} >> nth=${item}`));
+    await app.wait(300);
+  };
+
+  // By name, from A: the order that goes with the field, as the head's own press gives it.
+  await choose("Name");
+  expect(at(app, "Notes")).toBeLessThan(at(app, "Old thing"));
+  expect(at(app, "Old thing")).toBeLessThan(at(app, "Site"));
+  // The menu says which order it is in, in words for names, and choosing it turns it around.
+  await app.press("label:Sort");
+  await app.waitFor("label:A to Z");
+  expect(app.shows("label:Newest first")).toBe(false);
+  await app.press("label:A to Z");
+  await app.waitUntil(() => at(app, "Site") < at(app, "Notes"));
+  await app.wait(300);
+  expect(at(app, "Site")).toBeLessThan(at(app, "Old thing"));
+  expect(at(app, "Old thing")).toBeLessThan(at(app, "Notes"));
+
+  // By activity again, the latest first, said in the words of time; turned around, the earliest.
+  await choose("Last activity");
+  expect(at(app, "Site")).toBeLessThan(at(app, "Old thing"));
+  await app.press("label:Sort");
+  await app.waitFor("label:Newest first");
+  expect(app.shows("label:A to Z")).toBe(false);
+  await app.press("label:Newest first");
+  await app.waitUntil(() => at(app, "Old thing") < at(app, "Site"));
+});
+
 test("a head stands over its own column, on a computer and on a tablet", async () => {
   for (const [width, height] of [
     [1280, 800],

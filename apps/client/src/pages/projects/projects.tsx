@@ -410,6 +410,29 @@ export function ProjectList(props: {
         selected.set(selected().filter((one) => one !== id));
     }
   }
+  /**
+   * A field chosen to sort by: from the side it reads best on, the latest activity first and names
+   * from A. The order stays what it was only when the field is not changed (a column head pressed
+   * again turns it around, where it is).
+   */
+  const chooseSort = (field: SortField) => {
+    sort.set(field);
+    newestFirst.set(field === "activity");
+  };
+  /**
+   * How the Sort menu words the order the list is in; choosing the item turns the order around. By
+   * time it is newest or oldest first, by name it is A to Z or Z to A.
+   */
+  const orderLabel = () =>
+    uiText(
+      sort() === "name"
+        ? newestFirst()
+          ? "projectsSortZA"
+          : "projectsSortAZ"
+        : newestFirst()
+          ? "projectsSortDescending"
+          : "projectsSortAscending",
+    );
   return (
     <View style={{ ...grow, backgroundColor: c().canvas }}>
       <Header
@@ -614,19 +637,15 @@ export function ProjectList(props: {
           <ActionItem
             label={uiText("projectsSortName")}
             checked={sort() === "name"}
-            onSelect={() => sort.set("name")}
+            onSelect={() => chooseSort("name")}
           />
           <ActionItem
             label={uiText("projectsSortActivity")}
             checked={sort() === "activity"}
-            onSelect={() => sort.set("activity")}
+            onSelect={() => chooseSort("activity")}
           />
           <ActionItem
-            label={uiText(
-              newestFirst()
-                ? "projectsSortDescending"
-                : "projectsSortAscending",
-            )}
+            label={orderLabel()}
             onSelect={() => newestFirst.set(!newestFirst())}
           />
         </ActionMenu>
@@ -722,10 +741,7 @@ export function ProjectList(props: {
                   newestFirst={newestFirst()}
                   onSort={(field) => {
                     if (sort() === field) newestFirst.set(!newestFirst());
-                    else {
-                      sort.set(field);
-                      newestFirst.set(field === "activity");
-                    }
+                    else chooseSort(field);
                   }}
                   onToggle={toggleSelected}
                   onOpen={props.onOpen}

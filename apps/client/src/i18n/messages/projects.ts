@@ -37,6 +37,9 @@ export const projectsMessages = {
   projectsSortActivity: ["Last activity", "最近活动"],
   projectsSortAscending: ["Oldest first", "从早到晚"],
   projectsSortDescending: ["Newest first", "从新到旧"],
+  /* The same for a list sorted by name, where time says nothing. */
+  projectsSortAZ: ["A to Z", "从 A 到 Z"],
+  projectsSortZA: ["Z to A", "从 Z 到 A"],
   projectsGroupNone: ["No grouping", "不分组"],
   projectsGroupKind: ["By type", "按类型"],
   projectsGroupMachine: ["By machine", "按机器"],
