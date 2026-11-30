@@ -284,6 +284,24 @@ const readyOf = (client: Client): Ready | undefined =>
     )
     .find((native) => native?.path0 !== undefined) as Ready | undefined;
 const cliOf = (client: Client): number | undefined => readyOf(client)?.pid;
+/** What the CLI of one session said it was started with. */
+const readyIn = (client: Client, sessionId: string): Ready | undefined =>
+  client.records
+    .filter((one) => one.sessionId === sessionId)
+    .map(
+      (record) =>
+        (record.record.body as { native?: { path0?: string } }).native,
+    )
+    .find((native) => native?.path0 !== undefined) as Ready | undefined;
+/** The daemon's log lines of one session that say a thing. */
+const saidOf = (one: Daemon, sessionId: string, words: string): string[] =>
+  one
+    .log()
+    .split("\n")
+    .filter(
+      (line) =>
+        line.includes(words) && line.includes(`"sessionId":"${sessionId}"`),
+    );
 
 describe("the daemon", { timeout: 90_000 }, () => {
   it("says what it is, with the hash of its own file, and keeps its socket and pid file to itself", async () => {
@@ -1754,6 +1772,153 @@ describe("the daemon", { timeout: 90_000 }, () => {
     expect(existsSync(one.paths.socket)).toBe(false);
     expect(existsSync(one.paths.pidFile)).toBe(false);
     expect(lstatSync(join(one.paths.root, "run")).isDirectory()).toBe(true);
+  });
+
+  it("lets a session go that is only open with no host connected for long, and keeps one with a turn under way until the turn ends", async () => {
+    const one = await daemon({ idleMs: 700, unattendedMs: 1_500 });
+    const client = await Client.open(one.paths.socket);
+    // A turn that outlasts the time, in one; the other only opened.
+    const running = await client.ask<{ sessionId: string }>(
+      "session.start",
+      sessionStart(one, "task-7", {
+        SETSUNA_SCRIPT_TICK_MS: "40",
+        SETSUNA_SCRIPT_COUNT: "250",
+      }),
+    );
+    await client.ask("session.control", {
+      sessionId: running.sessionId,
+      op: "prompt",
+      args: { input: "a turn that outlasts the time" },
+    });
+    const idle = await client.ask<{ sessionId: string }>(
+      "session.start",
+      sessionStart(one, "task-8"),
+    );
+    await until(
+      () =>
+        readyIn(client, idle.sessionId) !== undefined &&
+        readyIn(client, running.sessionId) !== undefined,
+      "both CLIs",
+    );
+    const idleCli = readyIn(client, idle.sessionId)!.pid;
+    const runningCli = readyIn(client, running.sessionId)!.pid;
+    // Said of itself, as a host that comes to put another build in its place asks.
+    const status = await client.ask<{
+      unattendedMs: number;
+      sessions: { sessionId: string; live: boolean; running: boolean }[];
+    }>("daemon.status");
+    expect(status.unattendedMs).toBe(1_500);
+    expect(
+      Object.fromEntries(
+        status.sessions.map((each) => [
+          each.sessionId,
+          [each.live, each.running],
+        ]),
+      ),
+    ).toEqual({
+      [idle.sessionId]: [true, false],
+      [running.sessionId]: [true, true],
+    });
+    // The host goes and does not come back: as after a disconnect, or with the host stopped.
+    client.drop();
+    await client.closed;
+    await until(
+      () => saidOf(one, idle.sessionId, "let go").length > 0,
+      "the session only open to be let go",
+      10_000,
+    );
+    await until(() => !living(idleCli), "its CLI to be gone", 10_000);
+    expect(saidOf(one, idle.sessionId, "closed")).toEqual([
+      expect.stringContaining(
+        "let go: nothing under way with no host connected",
+      ),
+    ]);
+    // The one with a turn under way is not touched: its CLI is there, and the turn goes on.
+    expect(saidOf(one, running.sessionId, "let go")).toEqual([]);
+    expect(living(runningCli)).toBe(true);
+    expect(one.child.exitCode).toBeNull();
+    // The turn ends, and still nobody comes: let go then, the time counted from the turn's end.
+    await until(
+      () => saidOf(one, running.sessionId, "let go").length > 0,
+      "the session whose turn ended to be let go",
+      40_000,
+    );
+    await until(() => !living(runningCli), "its CLI to be gone", 10_000);
+    // No session is alive and no host connected, and the daemon does not leave: the turn it
+    // finished was read by nobody, and is kept for the host that comes back.
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(one.child.exitCode).toBeNull();
+    // The host comes back and reads it from where it stood: the whole turn is there, and the
+    // session is over, as the daemon let it go.
+    const readTo = client.lastSeq(running.sessionId);
+    const back = await Client.open(one.paths.socket);
+    const attached = await back.ask<{
+      dead: boolean;
+      reason: string | null;
+      toSeq: number;
+    }>("session.attach", {
+      sessionId: running.sessionId,
+      afterSeq: readTo,
+    });
+    expect(attached).toMatchObject({
+      dead: true,
+      reason: "let go: nothing under way with no host connected",
+    });
+    await until(
+      () =>
+        eventsOf(back, running.sessionId).some(
+          (event) => event.kind === "turn_ended",
+        ),
+      "the turn's end, read at last",
+    );
+    // All of it read, and nobody connected: idle from the host's going, and out.
+    back.drop();
+    await back.closed;
+    const gone = await Promise.race([
+      one.exited,
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 8_000)),
+    ]);
+    expect(gone?.code).toBe(0);
+    expect(one.log()).toContain('"why":"idle"');
+    expect(existsSync(one.paths.pidFile)).toBe(false);
+  });
+
+  it("counts the time of a session left open again from when a host that came back goes", async () => {
+    const one = await daemon({ idleMs: 60_000, unattendedMs: 1_500 });
+    const first = await Client.open(one.paths.socket);
+    const { sessionId } = await first.ask<{ sessionId: string }>(
+      "session.start",
+      sessionStart(one, "task-9"),
+    );
+    await until(
+      () => readyIn(first, sessionId) !== undefined,
+      "the CLI's ready",
+    );
+    const cli = readyIn(first, sessionId)!.pid;
+    first.drop();
+    await first.closed;
+    // Nearly all of the time with nobody connected; then a host comes, as one does whose
+    // connection was made again, and goes at once.
+    await new Promise((resolve) => setTimeout(resolve, 1_300));
+    const back = await Client.open(one.paths.socket);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    back.drop();
+    await back.closed;
+    // Had the count gone on from the first host's going, the session would be let go by now.
+    await new Promise((resolve) => setTimeout(resolve, 1_400));
+    expect(saidOf(one, sessionId, "let go")).toEqual([]);
+    expect(living(cli)).toBe(true);
+    // It is let go a whole time after the last host went.
+    await until(
+      () => saidOf(one, sessionId, "let go").length > 0,
+      "the session to be let go",
+      10_000,
+    );
+    const quiet = Number(
+      saidOf(one, sessionId, "let go")[0]?.match(/"quietForMs":(\d+)/)?.[1],
+    );
+    expect(quiet).toBeGreaterThanOrEqual(1_500);
+    expect(one.child.exitCode).toBeNull();
   });
 
   it("stops every session and takes only its own files away on SIGTERM", async () => {

@@ -79,6 +79,8 @@ export function built(): Promise<Built> {
 
 export interface DaemonOptions {
   readonly idleMs?: number;
+  /** After this long with no host connected, a session with nothing under way is let go (default ten minutes). */
+  readonly unattendedMs?: number;
   readonly retainBytes?: number;
   readonly ackWindow?: number;
   /** Capture the login shell's environment (off: the daemon starts without asking a shell). */
@@ -130,6 +132,9 @@ export async function startDaemon(
     paths.root,
     "--idle-ms",
     String(options.idleMs ?? 60_000),
+    ...(options.unattendedMs === undefined
+      ? []
+      : ["--unattended-ms", String(options.unattendedMs)]),
     ...(options.loginShell === true ? [] : ["--no-login-shell"]),
     ...(options.retainBytes === undefined
       ? []

@@ -22,10 +22,19 @@
  * runs, `hosts.ts` `deploy.ts`): a daemon already listening is left to it, a pid file that
  * names a living process is refused, and on the way out only what is its own is taken away.
  *
- * It exits when nothing is left to do: no session alive and no host connected for `idleMs`
- * (orca's quarter of an hour). A session still running with no host connected is not idle: the
- * work goes on until the session ends, as the user asked (a dropped connection is not a stop),
- * and the idle count starts after it.
+ * It exits when nothing is left to do: no session alive, nothing left unread, and no host
+ * connected for `idleMs` (orca's quarter of an hour). A session still running with no host
+ * connected is not idle: the work goes on until the session ends, as the user asked (a dropped
+ * connection is not a stop), and the idle count starts after it.
+ *
+ * A session that is only open, waiting for an input, with no host connected for `unattendedMs`
+ * (ten minutes) is let go: the host's own rule for an idle session (`apps/host/src/sessions/
+ * index.ts`, `IDLE_MS`), kept here for a host that is not there to apply it (stopped, or with
+ * its connection gone), where before the CLI waited for good and the daemon with it.
+ *
+ * What a session said that no host has read is kept for the host that comes back, and the daemon
+ * with it: before, that was the idle CLI's doing, for as long as it stayed. A session is
+ * forgotten, and the daemon may leave, only once all of it has been read.
  */
 import { execFile } from "node:child_process";
 import {
@@ -78,6 +87,11 @@ export interface DaemonOptions {
   readonly paths: Paths;
   /** Exit when no session is alive and no host is connected for this long. Default a quarter of an hour. */
   readonly idleMs?: number;
+  /**
+   * With no host connected for this long, a session with nothing under way is let go, as the host
+   * lets an idle one go. Default ten minutes.
+   */
+  readonly unattendedMs?: number;
   /** The bytes of records kept per session for a host that comes back. Default 32 MiB. */
   readonly retainBytes?: number;
   /** Records in flight (`sent - ack`) a host may have before the pump waits for its ack. 0: no window. */
@@ -118,6 +132,9 @@ export const CAPABILITIES = [
   "daemon.stop",
 ] as const;
 
+/** Why a session the daemon let go is over, as the host that comes back reads it. */
+const LET_GO = "let go: nothing under way with no host connected";
+
 interface Entry {
   readonly sessionId: string;
   readonly hostId: string;
@@ -132,6 +149,12 @@ interface Entry {
   diedAt: number | null;
   reason: string | null;
   unsubscribe: () => void;
+  /** Since when it has been open with nothing under way and no host connected; null when it is not so now. */
+  quietSince: number | null;
+  /** Being let go by the daemon: not to be let go twice. */
+  lettingGo: boolean;
+  /** The last record a host was sent, or said it had read; what comes after it no host has read. */
+  readTo: number;
 }
 
 interface Deferred {
@@ -261,6 +284,7 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
   const startedAt = Date.now();
   const at = options.paths;
   const idleMs = options.idleMs ?? 15 * 60_000;
+  const unattendedMs = options.unattendedMs ?? 10 * 60_000;
   const retainBytes = options.retainBytes ?? 32 * 1024 * 1024;
   const ackWindow = options.ackWindow ?? 0;
   const logFile = options.logFile ?? `${at.logs}/daemon.log`;
@@ -281,6 +305,7 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
     ...own,
     argv: process.argv.slice(2),
     idleMs,
+    unattendedMs,
     ackWindow,
     retainBytes,
   });
@@ -381,6 +406,8 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
     [...clients].filter((client) => client.kind === "host" && !client.closed);
   const liveSessions = (): Entry[] =>
     [...entries.values()].filter((entry) => !entry.dead);
+  /** Whether a session said what no host has read yet: it is kept for the host that comes back. */
+  const unread = (entry: Entry): boolean => entry.readTo < entry.ring.lastSeq;
 
   /* ---------------------------------------------------------------- per-client pump and replies */
 
@@ -446,6 +473,7 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
         if (record === undefined) continue;
         client.writer.write(frameOf(sessionId, record));
         client.attached.set(sessionId, record.seq);
+        if (record.seq > entry.readTo) entry.readTo = record.seq;
         client.sentRecords += 1;
         progress = true;
       }
@@ -573,11 +601,13 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
     if (entry.dead) return;
     entry.dead = true;
     entry.diedAt = Date.now();
-    entry.reason = reason;
+    // One the daemon is letting go says so to the host that comes back, and not the signal its
+    // going came by.
+    entry.reason = entry.lettingGo ? LET_GO : reason;
     log("session", "closed", {
       sessionId: entry.sessionId,
       hostId: entry.hostId,
-      reason,
+      reason: entry.reason,
       lastSeq: entry.ring.lastSeq,
       records: entry.ring.length,
     });
@@ -590,7 +620,7 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
         run: () => {
           notify(client, "session.closed", {
             sessionId: entry.sessionId,
-            reason,
+            reason: entry.reason,
             lastSeq,
           });
           client.attached.delete(entry.sessionId);
@@ -599,6 +629,56 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
       pump(client);
     }
     idleSince = null;
+  };
+
+  /**
+   * Whether work is under way in a session: a turn the runtime has not ended, or content it sent
+   * outside one a moment ago (tasks it runs beside the turn). What cannot be read is taken to be
+   * under way: a session is let go only on the runtime's own word that nothing is going on.
+   */
+  const underWay = (entry: Entry): boolean => {
+    try {
+      const { value } = entry.session.status();
+      if (value.kind === "running") return true;
+      return (
+        value.activity !== undefined &&
+        Date.now() - value.activity.lastEventAt < 60_000
+      );
+    } catch {
+      return true;
+    }
+  };
+
+  /**
+   * The daemon's own letting go of a session, for a host that is not connected to do it: the
+   * host's rule for an idle one, with nothing under way in it (the sweep sees to that).
+   */
+  const letGo = async (entry: Entry): Promise<void> => {
+    const sessionId = entry.sessionId;
+    const said = entry.ring.lastSeq;
+    entry.lettingGo = true;
+    log(
+      "session",
+      "let go: open with nothing under way, and no host connected",
+      {
+        sessionId,
+        hostId: entry.hostId,
+        quietForMs: Date.now() - (entry.quietSince ?? Date.now()),
+        unattendedMs,
+      },
+    );
+    try {
+      await entry.session.dispose();
+    } catch (error) {
+      log("session", "letting go threw", {
+        sessionId,
+        error: errorMessage(error),
+      });
+    }
+    if (!entry.dead) markDead(entry, LET_GO);
+    // Nothing of it was unread: the lines its going wrote are not held for a host, or the daemon
+    // would stay for them. What it said before is held, as any session's is.
+    if (entry.readTo >= said) entry.readTo = entry.ring.lastSeq;
   };
 
   const text = (params: Record<string, unknown>, name: string): string => {
@@ -731,6 +811,9 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
       diedAt: null,
       reason: null,
       unsubscribe: () => undefined,
+      quietSince: null,
+      lettingGo: false,
+      readTo: -1,
     };
     entries.set(entry.sessionId, entry);
     observe(entry);
@@ -873,6 +956,7 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
       }
       case "dispose": {
         const before = session.records().length;
+        const said = entry.ring.lastSeq;
         await session.dispose();
         const produced = session.records().slice(before);
         const last = produced.findLast(
@@ -897,6 +981,8 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
         };
         targetSeq = produced.at(-1)?.seq ?? entry.ring.lastSeq;
         if (!entry.dead) markDead(entry, "disposed");
+        // The host asked for it: the lines its going wrote are not held for one to come and read.
+        if (entry.readTo >= said) entry.readTo = entry.ring.lastSeq;
         break;
       }
       default:
@@ -975,6 +1061,7 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
     uptimeMs: Date.now() - startedAt,
     idleMs,
     idleForMs: idleSince === null ? null : Date.now() - idleSince,
+    unattendedMs,
     loginShell: {
       status: login.status,
       shell: login.shell,
@@ -990,6 +1077,10 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
       runtimeId: entry.runtimeId,
       cwd: entry.cwd,
       live: !entry.dead,
+      // A turn under way in it, as the runtime says (what a build is kept for, and what is never let go)…
+      running: !entry.dead && underWay(entry),
+      // …and whether it said what no host has read (kept for the host that comes back).
+      unread: unread(entry),
       reason: entry.reason,
       startedAt: entry.startedAt,
       records: entry.ring.length,
@@ -1201,6 +1292,7 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
             pathSegments: login.pathSegments.length,
           },
           idleMs,
+          unattendedMs,
           retainBytes,
           home: process.env.HOME ?? "",
         });
@@ -1305,6 +1397,7 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
           tookOver += 1;
         }
         client.attached.set(sessionId, afterSeq);
+        if (afterSeq > entry.readTo) entry.readTo = afterSeq;
         const toSeq = entry.ring.lastSeq;
         const replayed = toSeq - afterSeq;
         log("session", "attached", {
@@ -1508,6 +1601,12 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
     });
   };
 
+  /** Both counts start over, of the daemon's idling and of a session left open: a host came, or went. */
+  const countAnew = (): void => {
+    idleSince = null;
+    for (const entry of entries.values()) entry.quietSince = null;
+  };
+
   const server = createServer((socket) => {
     const client: Client = {
       id: nextClientId++,
@@ -1582,11 +1681,11 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
     socket.on("end", () => socket.end());
     socket.on("close", () => {
       closeClient(client);
-      idleSince = null;
+      countAnew();
     });
     // The socket taking frames again is what a held-back pump waits for.
     client.writer.onWritable.add(() => pump(client));
-    idleSince = null;
+    countAnew();
     log("client", "connected", { client: client.id });
   });
 
@@ -1664,8 +1763,10 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
   sweep = setInterval(() => {
     const now = Date.now();
     for (const [sessionId, entry] of entries) {
+      // Forgotten in time once all of it has been read; what no host has read is kept.
       if (
         entry.dead &&
+        !unread(entry) &&
         entry.diedAt !== null &&
         now - entry.diedAt > Math.max(idleMs, 60_000)
       ) {
@@ -1674,7 +1775,24 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
         log("session", "forgotten", { sessionId, records: entry.ring.length });
       }
     }
-    const busy = liveSessions().length > 0 || hostClients().length > 0;
+    // Open with nothing under way and no host connected: let go after `unattendedMs`, as the host
+    // lets an idle one go. With a host connected, or with work under way, the count is not kept.
+    if (stopping === null) {
+      const attended = hostClients().length > 0;
+      for (const entry of entries.values()) {
+        if (entry.dead || entry.lettingGo) continue;
+        if (attended || underWay(entry)) {
+          entry.quietSince = null;
+          continue;
+        }
+        if (entry.quietSince === null) entry.quietSince = now;
+        else if (now - entry.quietSince >= unattendedMs) void letGo(entry);
+      }
+    }
+    const busy =
+      liveSessions().length > 0 ||
+      hostClients().length > 0 ||
+      [...entries.values()].some(unread);
     if (busy) idleSince = null;
     else if (idleSince === null) idleSince = now;
     else if (now - idleSince >= idleMs && stopping === null)

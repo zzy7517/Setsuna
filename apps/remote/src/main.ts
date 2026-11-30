@@ -124,6 +124,7 @@ async function daemon(): Promise<void> {
   const end = await runDaemon({
     paths: at,
     idleMs: number("--idle-ms", 15 * 60_000),
+    unattendedMs: number("--unattended-ms", 10 * 60_000),
     ...(has("--retain-bytes")
       ? { retainBytes: number("--retain-bytes", 0) }
       : {}),
