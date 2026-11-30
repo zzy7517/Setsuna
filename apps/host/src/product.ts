@@ -42,7 +42,7 @@ import {
   type ProjectRecord,
   type Projects,
 } from "./projects";
-import type { Runtimes } from "./runtimes";
+import { RUNTIME_UNNAMED, type Offering } from "@setsuna/runtimes";
 import { type SessionRecord, Sessions, type TaskToolServer } from "./sessions";
 import { machineInSentence } from "./sessions/failure";
 import { Settings } from "./settings";
@@ -67,7 +67,7 @@ export interface ProductDeps {
   agents: Agents;
   projects: Projects;
   sessions: Sessions;
-  runtimes: Runtimes;
+  runtimes: Offering;
   primary: MachineRecord;
   primaryView: MachineView;
   warn: (message: string) => void;
@@ -165,7 +165,7 @@ export function registerProduct(deps: ProductDeps): Product {
   const labelOf = (id: string, machineId?: string | null): string =>
     machineId != null && ssh.byMachine(machineId) !== undefined
       ? ssh.runtimes(machineId).label(id)
-      : runtimes.label(id);
+      : (runtimes.seats.get(id)?.label ?? RUNTIME_UNNAMED);
   /**
    * The machine an agent runs on, as a sentence names it when it is not this one: the SSH host's
    * own name, or "that machine" when the name would not read in a sentence (a page shows a
@@ -215,7 +215,7 @@ export function registerProduct(deps: ProductDeps): Product {
     settings: new Settings(store),
     sessions,
     runtimes: {
-      get: (id) => runtimes.get(id),
+      get: (id) => runtimes.seats.get(id)?.runtime,
       label: labelOf,
       elsewhere: machineNamed,
     },
@@ -428,7 +428,7 @@ export function registerProduct(deps: ProductDeps): Product {
         return {
           runtimes:
             machineId === primary.id
-              ? await runtimes.infos(fresh)
+              ? await runtimes.rows(fresh)
               : await ssh.requireRuntimes(machineId).infos(fresh),
         };
       },

@@ -28,7 +28,7 @@ import { Machines } from "./machines";
 import { createWire } from "./pipe/wire-service";
 import { type PipeServer, servePipe } from "./pipe/serve";
 import { Projects } from "./projects";
-import { Runtimes } from "./runtimes";
+import { offered } from "@setsuna/runtimes";
 import { type Product, type TaskToolsHook, registerProduct } from "./product";
 import { Sessions } from "./sessions";
 import type { Timings } from "./ssh/connection";
@@ -164,7 +164,10 @@ export async function startHost(options: HostOptions): Promise<Host> {
   const wire = createWire({ warn: pipeWarn });
 
   // The product.
-  const runtimes = new Runtimes(options.runtimes, { warn });
+  const runtimes = offered({
+    ...(options.runtimes === undefined ? {} : { registry: options.runtimes }),
+    warn,
+  });
   const projects = new Projects(store, {
     // The git program directories are asked of; by default the machine's.
     ...(options.git === undefined ? {} : { git: options.git }),
@@ -199,7 +202,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
   const agents = new Agents(store, projects, {
     primary,
     home: agentsHome,
-    installed: (runtime) => runtimes.has(runtime),
+    installed: (runtime) => runtimes.seats.has(runtime),
     ssh: {
       // What is asked of an SSH machine before an agent is made on it (`agents.ts`).
       isMachine: (machineId) => ssh.byMachine(machineId) !== undefined,

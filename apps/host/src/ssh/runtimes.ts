@@ -77,7 +77,7 @@ import {
 } from "@botiverse/oar";
 import type { AgentRuntimeInfo } from "@eta/client-contracts";
 import { ErrorCode } from "@setsuna/remote/protocol";
-import { infoOf, RUNTIME_UNNAMED } from "../runtimes";
+import { rowOf, RUNTIME_UNNAMED } from "@setsuna/runtimes";
 import { Refusal } from "../wire";
 import { RemoteProgram, RemoteRefusal } from "./remote";
 
@@ -856,7 +856,7 @@ export class RemoteRuntimes {
     for (const id of this.ids) {
       // Each CLI's own `--version` and model list are asked for on the machine, through the thin runtime.
       try {
-        infos.push(await infoOf(this.get(id)!, this.#warn));
+        infos.push(await rowOf(this.get(id)!, this.#warn));
       } catch (error) {
         if (error instanceof RemoteRefusal && error.remoteCode === -1)
           throw offline(this.machineId);

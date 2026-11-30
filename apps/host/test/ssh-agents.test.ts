@@ -30,7 +30,7 @@ import type {
   SshHostResults,
   TaskResults,
 } from "@eta/client-contracts";
-import { Runtimes } from "../src/runtimes";
+import { offered } from "@setsuna/runtimes";
 import {
   CLAUDE,
   LOOKS,
@@ -1103,10 +1103,13 @@ describe("agents and tasks on an SSH machine", { timeout: 180_000 }, () => {
       expect(there.label("scripted")).toBe("its runtime");
       expect(there.label("claude")).toBe("its runtime");
       // This machine's registry: by a runtime's brand, and the same otherwise.
-      const here = new Runtimes(registryOf(CLAUDE, runtimeOf("codex", LOOKS)));
-      expect(here.label("claude")).toBe("Claude Code");
-      expect(here.label("codex")).toBe("its runtime");
-      expect(here.label("no-such")).toBe("its runtime");
+      const here = offered({
+        registry: registryOf(CLAUDE, runtimeOf("codex", LOOKS)),
+      });
+      const label = (id: string) => here.seats.get(id)?.label ?? "its runtime";
+      expect(label("claude")).toBe("Claude Code");
+      expect(label("codex")).toBe("its runtime");
+      expect(label("no-such")).toBe("its runtime");
     } finally {
       await close();
     }
