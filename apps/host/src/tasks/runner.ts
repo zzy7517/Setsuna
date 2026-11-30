@@ -286,9 +286,7 @@ export interface TaskRunnerDeps {
   ssh?:
     | {
         /** A machine as the queue reads it; undefined for one that is not this host's. */
-        machineOf(
-          machineId: string,
-        ): { id: string; maxActiveRuns: number } | undefined;
+        machineOf(machineId: string): { id: string } | undefined;
         /** Linked now (the remote program running on it), being made, or down. */
         standing(machineId: string): "online" | "trying" | "down";
         /** Told whenever how a host stands moved; what it returns stops that. */
@@ -334,10 +332,9 @@ export interface TaskRunnerDeps {
  * Running tasks: the executor's runs, from the queue to the end. The rules are eta's; what the
  * file's head lists is what is not.
  *
- * - **A run is a row, and the table is the queue.** A run starts when the machine has a free slot
- *   (`machine.maxActiveRuns` runs at once) and the task's previous run of its lane has ended; until
- *   then it says which it waits for. `pump` looks at the queue and is called by everything that
- *   can change the answer.
+ * - **A run is a row, and the table is the queue.** A run starts when the task's previous run of
+ *   its lane has ended; until then it says which it waits for. `pump` looks at the queue and is
+ *   called by everything that can change the answer.
  * - **A run that starts the work waits for the task's dependencies** (its first run, a rerun:
  *   `waitsForDeps`). A comment's wake and a mentioned agent's answer do not.
  * - **A run ends with `finish_task`.** The executor calls it to say what it did: the task moves to
@@ -1042,11 +1039,9 @@ export class TaskRunner implements TaskRuns {
 
   /**
    * One look at the queue, oldest first. The order of the reasons is the order of the questions:
-   * is the task's lane free, is what the task waits for resolved, is its machine linked, is there
-   * a slot. This machine is there, and online, for as long as the host is; an SSH machine is
-   * there while its host is linked (`machine_offline`), with as many slots as it was given. A run
-   * that waits for its dependencies takes no slot, so a later run whose are resolved starts in its
-   * place.
+   * is the task's lane free, is what the task waits for resolved, is its machine linked. This
+   * machine is there, and online, for as long as the host is; an SSH machine is there while its
+   * host is linked (`machine_offline`).
    */
   #pass(): void {
     // A comment is such a moment: it is a request for the executor to look at the task again.
@@ -1076,8 +1071,6 @@ export class TaskRunner implements TaskRuns {
           this.#deps.ssh?.standing(machine.id) !== "online")
       )
         reason = "machine_offline";
-      else if (runs.activeOn(machine.id) >= machine.maxActiveRuns)
-        reason = "machine_full";
       if (reason !== null) {
         if (runs.setQueueReason(run.id, reason)) board.runEvent(run.taskId);
         continue;
@@ -1097,11 +1090,9 @@ export class TaskRunner implements TaskRuns {
 
   /**
    * The machine a run works on, as the queue reads it: this one as it is, an SSH one as its host
-   * says (how many runs it takes at once); undefined for one that is not this host's any more.
+   * says; undefined for one that is not this host's any more.
    */
-  #machineOf(
-    machineId: string | null,
-  ): { id: string; maxActiveRuns: number } | undefined {
+  #machineOf(machineId: string | null): { id: string } | undefined {
     const primary = this.#deps.machine();
     if (machineId === null || machineId === primary.id) return primary;
     return this.#deps.ssh?.machineOf(machineId);

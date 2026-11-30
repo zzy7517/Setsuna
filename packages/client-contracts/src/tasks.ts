@@ -64,12 +64,11 @@ export type TaskRunStatus = (typeof TASK_RUN_STATUSES)[number];
 
 /**
  * Why a queued run waits: the task's previous run, the tasks it depends on (`dependsOn` says which
- * are not resolved yet), its machine's limit, or the machine being away.
+ * are not resolved yet), or the machine being away.
  */
 export const TASK_QUEUE_REASONS = [
   "task_busy",
   "waiting_deps",
-  "machine_full",
   "machine_offline",
 ] as const;
 export type TaskQueueReason = (typeof TASK_QUEUE_REASONS)[number];
