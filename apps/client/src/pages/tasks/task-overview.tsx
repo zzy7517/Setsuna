@@ -43,7 +43,7 @@ import {
   TaskLink,
 } from "./dependencies";
 import { createDescription, DescriptionBox } from "./description-box";
-import { runningFor, taskMoment, taskWhen } from "./facts";
+import { runLine, taskMoment, taskWhen } from "./facts";
 import {
   activeTaskRun,
   liveRuns,
@@ -633,7 +633,7 @@ export function TaskOverview(props: {
     if (edge.state === "resolved") return uiText("taskEdgeDelivered");
     if (edge.status === "in_progress") {
       const task = host.tasks().find((other) => other.id === edge.taskId);
-      return task ? `■ ${runningFor(task)}` : uiText("running");
+      return task ? runLine(task) : uiText("running");
     }
     return statusName(edge.status);
   };

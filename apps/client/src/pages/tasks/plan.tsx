@@ -32,7 +32,7 @@ import {
   dependentsOf,
   isWaiting,
   planLevels,
-  runningFor,
+  runLine,
   standaloneDependencyChains,
   taskDay,
   taskHint,
@@ -426,7 +426,7 @@ function PlanCard(props: {
     const task = props.task;
     if (task.status === "done")
       return `${uiText("taskDone")} · ${taskDay(task.updatedAt)}`;
-    if (task.status === "in_progress") return `■ ${runningFor(task)}`;
+    if (task.status === "in_progress") return runLine(task);
     return taskHint(task, host.tasks()) ?? statusName(task.status);
   };
   const tone = () =>

@@ -43,6 +43,38 @@ export function runningFor(task: BoardTaskView) {
 }
 
 /**
+ * Whether a task's run is under way by what the host says of it. A host that says nothing of it
+ * (one from before `runStatus`), or a task that never ran, is not known to have ended.
+ */
+export function runUnderWay(task: BoardTaskView): boolean {
+  const status = task.runStatus;
+  return (
+    status == null ||
+    status === "queued" ||
+    status === "starting" ||
+    status === "running"
+  );
+}
+
+/**
+ * What a card says of a task in progress: "Running 1 min" while its run is under way, and the
+ * name of how its run ended once it did. A task stays in progress when its run is stopped or
+ * fails; its card went on saying it ran, for an hour and more.
+ */
+export function runLine(task: BoardTaskView): string {
+  switch (task.runStatus) {
+    case "failed":
+      return uiText("failed");
+    case "interrupted":
+      return uiText("taskRunStopped");
+    case "completed":
+      return uiText("taskRunDone");
+    default:
+      return `■ ${runningFor(task)}`;
+  }
+}
+
+/**
  * An index built once per task list and kept while that list is the one in use: the host sends a
  * new array whenever the board changes, so the same array always means the same tasks.
  */
