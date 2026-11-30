@@ -9,9 +9,9 @@
  * this file reads the arguments and publishes. Every action here is the user's.
  *
  * Changed from eta: no cordis, so it is a class that registers (`register()`), on this host's
- * `wire.ts`; the actions of what this host does not have are not registered: usage (`usage`),
- * drafts (`confirmDraft`, `discardDraft`) and files with a comment (`attach`, `unattach`,
- * `attachment`: a comment sent with files is refused); whether a project is a git repository is
+ * `wire.ts`; the actions of what this host does not have are not registered: usage (`usage`) and
+ * files with a comment (`attach`, `unattach`, `attachment`: a comment sent with files is
+ * refused); whether a project is a git repository is
  * asked of the host's git in a child process, not over eta's transport; and of
  * `workspaceChooser` only the half a user's task meets is here, the choice it makes when nothing
  * was asked for. Its refusal of a worktree where there is no repository meets only an agent's
@@ -56,6 +56,7 @@ import {
 } from "./board";
 import { boardSettings, saveBoardSettings, TaskArchiver } from "./archiver";
 import { resolveAssignee } from "./assignee";
+import { landingStatus, TaskDrafts } from "./drafts";
 import { TaskStore } from "./store";
 import { TaskRunStore, viewOf as runViewOf } from "./runs";
 import { TaskRunner } from "./runner";
@@ -120,6 +121,22 @@ function fieldsOf(args: Args): FieldsInput {
   };
 }
 
+/** What a call edits on its way to the board: the fields a draft's user may change. */
+function draftEditsOf(args: Args): FieldsInput {
+  const raw = args.raw("edits");
+  if (raw === undefined || raw === null) return {};
+  if (!isObject(raw))
+    throw new TypeError("tasks.confirmDraft: edits must be an object");
+  return fieldsOf(
+    new Args({
+      op: "call",
+      target: "tasks",
+      action: "confirmDraft",
+      args: raw,
+    }),
+  );
+}
+
 /** A string of `tasks.create`: `tasks.create: <what> must be a string`. */
 function stringOf(value: unknown, what: string): string {
   if (typeof value !== "string")
@@ -182,6 +199,8 @@ export interface TasksDeps {
   agents: Agents;
   projects: Pick<Projects, "get">;
   conversations: Pick<Conversations, "get" | "participants">;
+  /** The drafts an agent proposes, and what becomes of them (`drafts.ts`). */
+  drafts: TaskDrafts;
   settings: Settings;
   warn: (message: string) => void;
   /** The git program the board asks whether a directory is in a work tree. */
@@ -409,6 +428,22 @@ export class Tasks {
   }
 
   /**
+   * An agent as a model named it: an id first, then a name (exact, else case-insensitive), the way
+   * `resolveAssignee` reads one. A draft must name an agent that exists before the user is asked
+   * to confirm it, so the tool resolves it here rather than at the board.
+   */
+  #agentNamed(name: string): { id: string; name: string } | undefined {
+    const wanted = name.trim();
+    if (wanted === "") return undefined;
+    const all = this.#deps.agents.list();
+    const found =
+      all.find((agent) => agent.id === wanted) ??
+      all.find((agent) => agent.name === wanted) ??
+      all.find((agent) => agent.name.toLowerCase() === wanted.toLowerCase());
+    return found === undefined ? undefined : { id: found.id, name: found.name };
+  }
+
+  /**
    * The host's tools for one task session, served over MCP (`tools.ts`): what its runtime session
    * is opened with. `agentId` is the agent the session is, `taskId` the task it works on; a call
    * says neither, so each session has a server of its own.
@@ -419,6 +454,8 @@ export class Tasks {
         board: this.board,
         runner: this.#runner,
         agentOf: (id) => this.#deps.agents.get(id),
+        drafts: this.#deps.drafts,
+        agentNamed: (name) => this.#agentNamed(name),
       },
       { agentId, taskId },
     );
@@ -566,6 +603,92 @@ export class Tasks {
           };
         },
       ),
+
+      // An agent's proposal becomes a task: the call is the user pressing "Confirm", and the
+      // board still makes it as the user's (`board.make`), in the proposing agent's name. A
+      // second confirm of the same row returns the same task, since a second click must not make
+      // a second one; a row already discarded is refused (`drafts.ts`).
+      op(wire, "tasks", "confirmDraft", (args): TaskResults["confirmDraft"] => {
+        const conversationId = args.string("conversationId");
+        const messageId = args.string("messageId");
+        const edits = draftEditsOf(args);
+        // A click that arrived twice confirms the same row again: it returns the task the first
+        // one made, rather than a second task from one proposal.
+        const already = this.#deps.drafts.madeBy(conversationId, messageId);
+        if (already !== undefined) {
+          const made = this.board.detail(already.taskId);
+          if (made === undefined)
+            throw new Refusal(
+              "unknown_task",
+              `the task this draft made is gone: ${already.taskId}`,
+              { id: already.taskId },
+            );
+          return { task: made, message: already.row };
+        }
+        const { row, data } = this.#deps.drafts.require(
+          conversationId,
+          messageId,
+        );
+        // Absent an assignee, the agent that proposed it does the work itself.
+        const assignee = data.assignee ?? row.agentId ?? "";
+        if (assignee === "")
+          throw new Refusal(
+            "draft_no_executor",
+            "this draft names no executor",
+            {
+              id: messageId,
+            },
+          );
+        const [task] = this.board.make(
+          {
+            tasks: [
+              {
+                title: edits.title ?? data.title,
+                description: edits.description ?? data.description,
+                assignee,
+                ...(data.base === undefined ? {} : { base: data.base }),
+                ...(data.dependsOn === undefined
+                  ? {}
+                  : {
+                      dependsOn: data.dependsOn.map(
+                        (edge): DependencyInput => ({
+                          task: edge.taskId,
+                          requireDone: edge.requireDone,
+                        }),
+                      ),
+                    }),
+              },
+            ],
+            conversationId,
+            ...(data.parentId === undefined ? {} : { parent: data.parentId }),
+            // A task starts in todo or backlog; the draft says which, and the user may say.
+            status: landingStatus(
+              data,
+              edits.status === "backlog" ? "backlog" : "todo",
+            ),
+            workspace: data.workspace,
+            ...(row.agentId === null ? {} : { madeBy: row.agentId }),
+          },
+          USER,
+        );
+        if (task === undefined)
+          throw new Refusal("draft_no_task", "the draft made no task", {
+            id: messageId,
+          });
+        const message = this.#deps.drafts.confirmed(row, task);
+        wire.pushNow(`conversations.${conversationId}`);
+        return { task, message };
+      }),
+
+      // The user said no: the row stays on the timeline, saying it makes no task.
+      op(wire, "tasks", "discardDraft", (args): TaskResults["discardDraft"] => {
+        const conversationId = args.string("conversationId");
+        const messageId = args.string("messageId");
+        const { row } = this.#deps.drafts.require(conversationId, messageId);
+        const message = this.#deps.drafts.discarded(row);
+        wire.pushNow(`conversations.${conversationId}`);
+        return { message };
+      }),
 
       op(wire, "tasks", "update", (args): TaskResults["update"] => ({
         task: board.update(args.string("taskId"), fieldsOf(args), USER),

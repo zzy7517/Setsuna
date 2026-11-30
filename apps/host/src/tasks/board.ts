@@ -4,7 +4,8 @@
  *
  * Changed:
  * - What belongs to a conversation's task cards is left out with the cards (`cards.ts`): the draft
- *   an agent proposes and the user confirms, and the refreshing of the cards in the same write as
+ *   an agent proposes is written and decided in `drafts.ts`, which this board's `make` is called
+ *   from once the user confirms it (`madeBy`), and the refreshing of the cards in the same write as
  *   the change. What that write does for runs is kept (`#adopted`, `#derived`): a task that was
  *   given a subtask does not run itself, and a parent that is done lets its runs go. So is
  *   `create`, with the `create_subtask` tool that is its only caller on a running task: a user's
@@ -392,6 +393,13 @@ export class TaskBoard {
       status?: string | undefined;
       /** Where they work; absent is the parent's, else what `workspaceFor` chose for the conversation or the project. */
       workspace?: TaskWorkspaceMode | undefined;
+      /**
+       * The agent whose draft this is, when the batch is an agent's proposal the user confirmed
+       * (`drafts.ts`, `tasks.confirmDraft`): the tasks are made as that agent's, so the board says
+       * who asked for the work and its executor defaults to that agent, as in eta. The actor is
+       * still the user: an agent cannot make tasks behind their back.
+       */
+      madeBy?: string | undefined;
     },
     actor: TaskActor,
   ): BoardTaskDetail[] {
@@ -466,6 +474,9 @@ export class TaskBoard {
           description: entry.description,
           status,
           assigneeAgent: entry.assigneeAgent,
+          ...(input.madeBy === undefined
+            ? {}
+            : { createdByAgent: input.madeBy }),
           conversationId,
           projectId,
           workspaceMode: workspace,

@@ -69,17 +69,18 @@ describe("what the host offers", () => {
         "tasks.workspaceFor",
         "tasks.interrupt",
         "tasks.rerun",
+        // An agent's proposal, and the user's two answers to it.
+        "tasks.confirmDraft",
+        "tasks.discardDraft",
       ])
         expect(ops, op).toContain(op);
       // What this host does not have is not offered, so a client leaves the place for it empty:
-      // tasks take no drafts and no files here, and their usage is not counted.
+      // tasks take no files here, and their usage is not counted.
       for (const op of [
         "tasks.usage",
         "tasks.attach",
         "tasks.unattach",
         "tasks.attachment",
-        "tasks.confirmDraft",
-        "tasks.discardDraft",
         "plugins.update",
         "routines.run",
         "captain.direct",
