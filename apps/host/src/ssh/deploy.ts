@@ -11,8 +11,11 @@
  *   versions`, sent through the connection's stdin and checked by the machine's own `sha256sum`;
  *   and Node, when it is brought, unpacked under `~/.setsuna-remote/runtimes`.
  * - `updating`: a daemon of another build is there. With no session alive it is stopped and
- *   replaced; with one alive it is left to finish its work and the host joins it as it is, and
- *   the new build is put beside it for the next time (said in the Details of the host).
+ *   replaced; with work under way in one (a turn it has not ended), or with what a session said
+ *   that no host has read yet, it is left to finish or to be read and the host joins it as it
+ *   is, and the new build is put beside it for the next time (said in the Details of the host).
+ *   A session that is only open waits for an input, and is let go as the host lets an idle one
+ *   go: the next turn opens the conversation where it stood.
  * - `starting`: the daemon started detached from the connection, with a clean environment (no
  *   variable of the SSH session), waiting to be asked of itself.
  * - `connecting`: the relay over the connection (`ssh/remote.ts`), its hello checked against the
@@ -373,10 +376,19 @@ export class Deployer {
           return { program: existing, failure: null, update: false };
         }
         const status = await existing.request<{
-          sessions: { live: boolean }[];
+          sessions: { live: boolean; running?: boolean; unread?: boolean }[];
         }>("daemon.status");
-        if (status.sessions.some((one) => one.live)) {
-          // Left to finish its work: the new build is put beside it, and takes its place when that is done.
+        // What a build is kept for: work under way (a turn a session has not ended), or what a
+        // session said that no host has read yet. A daemon of a build that says neither is asked
+        // of `live` alone: its sessions are kept, whatever is going on in them.
+        const open = status.sessions.filter((one) => one.live);
+        const working = open.some((one) => one.running !== false);
+        const unread = status.sessions.some(
+          (one) => !one.live && one.unread === true,
+        );
+        if (working || unread) {
+          // Left to finish its work, or to be read: the new build is put beside it, and takes its
+          // place when that is done.
           link.deploying("updating");
           await this.#version(
             link,
@@ -395,17 +407,19 @@ export class Deployer {
             note,
           );
           note(
-            "the remote program there is another build with work under way: it is kept until that ends, and this build takes its place at the next connection",
+            working
+              ? "the remote program there is another build with work under way: it is kept until that ends, and this build takes its place at the next connection"
+              : "the remote program there is another build with what a session said that no host has read yet: it is kept until it is read, and this build takes its place at the next connection",
           );
           await this.#joinedAndAttach(hostId, existing);
           return { program: existing, failure: null, update: true };
         }
         link.deploying("updating");
         note(
-          `stopping the remote program there (${found.sha256.slice(0, 12)}) to put this build in its place`,
+          `stopping the remote program there (${found.sha256.slice(0, 12)}) to put this build in its place${open.length === 0 ? "" : `, and letting go ${open.length} ${open.length === 1 ? "session" : "sessions"} ${open.length === 1 ? "that is" : "that are"} only open in it`}`,
         );
         await existing
-          .request("daemon.stop", {}, 10_000)
+          .request("daemon.stop", { force: open.length > 0 }, 10_000)
           .catch(() => undefined);
         existing.close();
         await this.#gone(link, found.pid, note);

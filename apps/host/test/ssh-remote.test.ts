@@ -39,8 +39,7 @@ import type {
 } from "@eta/client-contracts";
 import { section, until } from "./world";
 import { reads } from "./sentence";
-import { FENCE, repository, usual, yard } from "./sshyard";
-import { bundleOf, type RemoteBundle } from "../src/ssh/deploy";
+import { anotherBuild, FENCE, repository, usual, yard } from "./sshyard";
 import { sha256Of } from "../src/ssh/node-runtime";
 import type { RemoteHello } from "../src/ssh/remote";
 import { describe, expect, it } from "vitest";
@@ -61,36 +60,6 @@ function built(): { sha256: string } {
     ),
   ) as { sha256: string };
   return meta;
-}
-
-/**
- * Another build of the program, as a later one of the host's is sent: the build of this checkout
- * first, then the same program with one line more (another hash, the same ways), for a daemon of
- * the one build to be met by a connection with the other.
- */
-async function anotherBuild() {
-  // Three up from this file's directory: the checkout's root.
-  const first = await bundleOf(join(import.meta.dirname, "..", "..", ".."))();
-  const dir = mkdtempSync(join(tmpdir(), "setsuna-build-"));
-  const program = join(dir, "setsuna-remote.cjs");
-  writeFileSync(
-    program,
-    `${readFileSync(first.program, "utf8")}\n// another build of the same program\n`,
-  );
-  const another: RemoteBundle = {
-    program,
-    relay: first.relay,
-    sha256: sha256Of(program),
-    relaySha256: first.relaySha256,
-  };
-  let sent = 0;
-  return {
-    first,
-    another,
-    /** What a connection is given to put there: the first build once, the other ever after. */
-    bundle: async (): Promise<RemoteBundle> => (sent++ === 0 ? first : another),
-    close: () => rmSync(dir, { recursive: true, force: true }),
-  };
 }
 
 /** A refusal as a client reads it: the host's sentence, and the code and params it explains it by. */
@@ -1309,6 +1278,174 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
       expect((await lab.details(host.id)).log).toContain(
         `took ${builds.first.sha256}.cjs away, a build no longer run`,
       );
+      await lab.disconnect(host.id);
+    } finally {
+      await lab.close();
+      builds.close();
+    }
+  });
+
+  it("ends by itself after the host is stopped with a session only open in it: the session is let go in time, and then the program, with nothing left to keep", async () => {
+    const lab = await yard({ idleMs: 1_000, unattendedMs: 1_500 }, usual);
+    try {
+      const { world } = lab;
+      const { host } = await lab.lab();
+      const ssh = world.host.ssh;
+      const records: Seen[] = [];
+      ssh.watch(host.machineId, (method, params) => {
+        if (method === "session.record")
+          records.push(params as unknown as Seen);
+      });
+      await lab.connect(host.id);
+      await lab.standing(host.id, "connected");
+      const first = ssh.requireProgram(host.machineId);
+      await first.startSession(
+        {
+          hostId: "task-5",
+          runtimeId: "scripted",
+          installation: {
+            kind: "available",
+            via: "executable",
+            command: process.execPath,
+            version: "0.0.0-test",
+          },
+          options: { cwd: lab.home },
+        },
+        30_000,
+      );
+      // What the CLI said of itself when it came up, as the host read it.
+      await until(
+        () =>
+          records.some((one) => one.record.body?.native?.path0 !== undefined),
+        "the CLI's ready, read by the host",
+      );
+      const cli = records.find(
+        (one) => one.record.body?.native?.path0 !== undefined,
+      )!.record.body!.native!.pid as number;
+      const run = join(lab.home, ".setsuna-remote", "run");
+      const pidFile = join(run, "agent-1.pid");
+      expect(existsSync(pidFile)).toBe(true);
+      expect(() => process.kill(cli, 0)).not.toThrow();
+      // The host stops, as Ctrl-C or a closed terminal stops it: the session is not ended there
+      // (the work in a session goes on), and nothing of the host is connected to the program.
+      await world.halt();
+      // In time the session is let go, its CLI with it, where before it waited for good; and
+      // with no session alive, all of it read, and no host, the program is idle from then, and out.
+      await until(
+        () => {
+          try {
+            process.kill(cli, 0);
+            return false;
+          } catch {
+            return true;
+          }
+        },
+        "the CLI of the session only open to be let go",
+        15_000,
+      );
+      await until(
+        () => !existsSync(pidFile),
+        "the remote program to end by itself",
+        15_000,
+      );
+      const log = readFileSync(
+        join(lab.home, ".setsuna-remote", "logs", "daemon.log"),
+        "utf8",
+      );
+      expect(log).toContain("let go: open with nothing under way");
+      expect(log).toContain('"why":"idle"');
+      expect(existsSync(join(run, "agent-1.sock"))).toBe(false);
+    } finally {
+      await lab.close();
+    }
+  });
+
+  it("replaces a program of another build though sessions are open in it, when no turn is under way: they are let go, as idle ones are", async () => {
+    const builds = await anotherBuild();
+    const lab = await yard({ bundle: builds.bundle }, usual);
+    try {
+      const { world } = lab;
+      const { host } = await lab.lab();
+      const ssh = world.host.ssh;
+      const records: Seen[] = [];
+      ssh.watch(host.machineId, (method, params) => {
+        if (method === "session.record")
+          records.push(params as unknown as Seen);
+      });
+      await lab.connect(host.id);
+      await lab.standing(host.id, "connected");
+      // Two sessions with nothing under way in either: one asked for a turn that is over, and
+      // one never asked.
+      const first = ssh.requireProgram(host.machineId);
+      const installation = () => ({
+        kind: "available" as const,
+        via: "executable" as const,
+        command: process.execPath,
+        version: "0.0.0-test",
+      });
+      const asked = await first.startSession(
+        {
+          hostId: "task-5",
+          runtimeId: "scripted",
+          installation: installation(),
+          options: {
+            cwd: lab.home,
+            env: { SETSUNA_SCRIPT_TICK_MS: "20", SETSUNA_SCRIPT_COUNT: "2" },
+          },
+        },
+        30_000,
+      );
+      await first.request("session.control", {
+        sessionId: asked.sessionId,
+        op: "prompt",
+        args: { input: "a short turn" },
+      });
+      await first.startSession(
+        {
+          hostId: "task-6",
+          runtimeId: "scripted",
+          installation: installation(),
+          options: { cwd: lab.home },
+        },
+        30_000,
+      );
+      await until(
+        () =>
+          eventsOf(records, asked.sessionId).some(
+            (one) => one.kind === "turn_ended",
+          ),
+        "the turn to end",
+      );
+      // The connection goes and is made again with another build to put there. Nothing is under
+      // way, so the one running is not kept for its sessions: they are let go, as the host lets
+      // idle ones go, and the new build takes its place now, where before the page said an
+      // update waited for as long as they stayed open.
+      lab.ssh.drop();
+      await lab.standing(host.id, "reconnecting");
+      const replaced = await lab.standing(host.id, "connected");
+      expect(replaced).toMatchObject({
+        remote: { version: builds.another.sha256 },
+        program: { status: "running", failure: null },
+      });
+      const log = (await lab.details(host.id)).log;
+      expect(log).toContain(
+        `stopping the remote program there (${builds.first.sha256.slice(0, 12)}) to put this build in its place, and letting go 2 sessions that are only open in it`,
+      );
+      expect(log).not.toContain("with work under way");
+      // The daemon there is the new build, with no session: the old one's went with it.
+      const now = ssh.requireProgram(host.machineId);
+      expect(await now.request<RemoteHello>("hello")).toMatchObject({
+        sha256: builds.another.sha256,
+      });
+      expect(
+        await now.request<{ sessions: unknown[] }>("daemon.status"),
+      ).toMatchObject({ sessions: [] });
+      expect(
+        readdirSync(join(lab.home, ".setsuna-remote", "versions")).sort(),
+      ).toEqual([
+        `${builds.another.sha256}.cjs`,
+        `${builds.another.sha256}.relay.cjs`,
+      ]);
       await lab.disconnect(host.id);
     } finally {
       await lab.close();

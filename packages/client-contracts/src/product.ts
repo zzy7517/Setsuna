@@ -838,8 +838,9 @@ export interface SshProgram {
   /**
    * `running`: the program answers there. `failed`: it could not be put there or started, while
    * the ssh connection itself is up: the machine's folders can be walked, and nothing is run on
-   * it. `update-pending`: a program of an older build is kept for the sessions it still has, and
-   * is replaced by this host's when they end.
+   * it. `update-pending`: a program of an older build is kept for the work under way there, or
+   * for what a session said that no host has read yet, and is replaced by this host's at the next
+   * connection once there is none.
    */
   status: "running" | "failed" | "update-pending";
   /** Why it failed, as a page shows a failure's; null otherwise. */

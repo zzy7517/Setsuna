@@ -180,7 +180,7 @@ test("a host whose remote program did not start there says so under its status, 
 test("a host whose remote program waits there to be swapped for a newer one says so in a muted line", async () => {
   const app = await pane({ urlScheme: "eta://fixture/program-update" });
   await app.waitFor(
-    "text:The remote program has an update; it is put on when the tasks running there finish",
+    "text:The remote program has an update; it is put on at the next connection, once what runs there has finished and been read",
   );
   expect(app.shows("text:The remote program is not running")).toBe(false);
   expect(app.shows("label:Disconnect")).toBe(true);
@@ -188,7 +188,9 @@ test("a host whose remote program waits there to be swapped for a newer one says
     urlScheme: "eta://fixture/program-update",
     locale: "zh-CN",
   });
-  await zh.waitFor("text:远端程序有更新，等任务结束再换上");
+  await zh.waitFor(
+    "text:远端程序有更新，等那边跑着的结束、说过的话读完，下次连接时换上",
+  );
 });
 
 test("Connect brings a connection up; the row follows it and ends with Disconnect", async () => {

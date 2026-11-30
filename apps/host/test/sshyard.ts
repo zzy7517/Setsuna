@@ -37,11 +37,41 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { RemoteBundle } from "../src/ssh/deploy";
-import type { NodeOptions } from "../src/ssh/node-runtime";
+import { bundleOf, type RemoteBundle } from "../src/ssh/deploy";
+import { type NodeOptions, sha256Of } from "../src/ssh/node-runtime";
 import type { Timings } from "../src/ssh/connection";
 import { section, until, type WorldOptions } from "./world";
 import { CLAUDE, registryOf, World } from "./world";
+
+/**
+ * Another build of the program, as a later one of the host's is sent: the build of this checkout
+ * first, then the same program with one line more (another hash, the same ways), for a daemon of
+ * the one build to be met by a connection with the other.
+ */
+export async function anotherBuild() {
+  // Three up from this file's directory: the checkout's root.
+  const first = await bundleOf(join(import.meta.dirname, "..", "..", ".."))();
+  const dir = mkdtempSync(join(tmpdir(), "setsuna-build-"));
+  const program = join(dir, "setsuna-remote.cjs");
+  writeFileSync(
+    program,
+    `${readFileSync(first.program, "utf8")}\n// another build of the same program\n`,
+  );
+  const another: RemoteBundle = {
+    program,
+    relay: first.relay,
+    sha256: sha256Of(program),
+    relaySha256: first.relaySha256,
+  };
+  let sent = 0;
+  return {
+    first,
+    another,
+    /** What a connection is given to put there: the first build once, the other ever after. */
+    bundle: async (): Promise<RemoteBundle> => (sent++ === 0 ? first : another),
+    close: () => rmSync(dir, { recursive: true, force: true }),
+  };
+}
 
 /** A path as a regular expression matches it literally. */
 export const escapeRegExp = (text: string): string =>
@@ -406,6 +436,8 @@ export async function yard(
     timings?: Partial<Timings>;
     /** How long the remote program's daemon waits for work before it ends. */
     idleMs?: number;
+    /** How long a session with nothing under way stays open there with no host connected (ten minutes, as the host starts it). */
+    unattendedMs?: number;
     /** How the Node brought to a machine is fetched and kept; a test scripts it. */
     node?: NodeOptions;
     /** What is sent as the program: left out, the build of this checkout; a test gives another build. */
@@ -446,6 +478,9 @@ export async function yard(
           "--no-login-shell",
           "--idle-ms",
           String(options.idleMs ?? 60_000),
+          ...(options.unattendedMs === undefined
+            ? []
+            : ["--unattended-ms", String(options.unattendedMs)]),
           // A session of a test's runs the scripted CLI, never a real one.
           "--with-runtimes",
           join(

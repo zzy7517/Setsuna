@@ -76,8 +76,8 @@ export const sshMessages = {
   /** How the remote program stands on a connected host, as its row says it (Setsuna's own: orca puts no program anywhere). */
   sshProgramFailed: ["The remote program is not running", "远端程序没有启动"],
   sshProgramUpdate: [
-    "The remote program has an update; it is put on when the tasks running there finish",
-    "远端程序有更新，等任务结束再换上",
+    "The remote program has an update; it is put on at the next connection, once what runs there has finished and been read",
+    "远端程序有更新，等那边跑着的结束、说过的话读完，下次连接时换上",
   ],
   sshProgramFailedShort: [
     "Connected · Remote program not running",

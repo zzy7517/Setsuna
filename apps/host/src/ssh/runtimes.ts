@@ -167,6 +167,8 @@ export interface RemoteSessionStatus {
   readonly runtimeId: string;
   readonly cwd: string | null;
   readonly live: boolean;
+  /** A turn under way in it, as the runtime there says (not said by a daemon of an earlier build). */
+  readonly running?: boolean;
   readonly reason: string | null;
   readonly startedAt?: number;
   readonly ageMs: number;

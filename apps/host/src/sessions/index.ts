@@ -260,6 +260,25 @@ function exitText(event: Extract<Event, { kind: "exited" }>): string {
 }
 
 /**
+ * Whether a turn of the session's own ended in what its stream says after `seq`: one that went
+ * on while nobody read it, and is over now. A subagent's steps say nothing of the turn itself.
+ * Synchronous, and nothing is left subscribed.
+ */
+function turnEndedIn(session: Session, seq: number | null): boolean {
+  let ended = false;
+  const off = session.events(
+    (event) => {
+      if (event.agentPath.length > 0) return;
+      if (event.kind === "turn_ended") ended = true;
+    },
+    // What the machine keeps after that record: replayed at the subscribing, and synchronous.
+    { cursor: { sessionId: session.id, afterSeq: seq ?? -1 } },
+  );
+  off();
+  return ended;
+}
+
+/**
  * Where a picture is too big to ride along: its bytes are said, not sent (`sessions.image` has it).
  */
 function withoutPictures<T extends { type: string }>(parts: readonly T[]): T[] {
@@ -1211,6 +1230,13 @@ export class Sessions {
    * under way there, if any, is a turn of this host's until it ends (`outcome`; null where none
    * was). `tools` serves the host's tools to it again, as the ones it was opened with.
    * `gone` when the machine no longer has it, with why, in the machine's or the host's words.
+   *
+   * A turn that went on there while nobody read it is this host's, and its end is read now:
+   * whether it is still going, or ended after the transcript stood (it used to be passed over,
+   * and the run went on from the turn before it). A session that is over there is taken up all
+   * the same where its turn so ended: what it said is kept on the machine until a host reads it
+   * (a session with nothing under way is let go there when no host is connected). Nothing runs in
+   * that session again: the next turn opens the conversation where it stood.
    */
   async rejoin(
     record: SessionRecord,
@@ -1240,11 +1266,9 @@ export class Sessions {
     } catch (error) {
       return { gone: true, why: messageOf(error) };
     }
-    if (taken.dead)
-      return {
-        gone: true,
-        why: taken.reason ?? "the session is over on the machine",
-      };
+    const over = taken.reason ?? "the session is over on the machine";
+    const ended = turnEndedIn(taken.session, record.remoteSeq);
+    if (taken.dead && !ended) return { gone: true, why: over };
     const live = new Live({
       record,
       session: taken.session,
@@ -1257,13 +1281,18 @@ export class Sessions {
       onIdle: (open) => void this.#letGo(open),
       onContext: (open, saved) => this.#saveContext(open.record, saved),
       skipBefore: record.remoteSeq ?? -1,
-      underWay: taken.underWay,
+      // The turn is begun before the replay, as one still going there is, so that what it said
+      // from where the transcript stood is folded into it and not passed over.
+      underWay: taken.underWay || ended,
       remote: true,
       closed: (handler) => remote.onClosed(handler),
       tools,
     });
     this.#live.set(record.id, live);
     this.#changed(record.id);
+    // The replay was at the taking up: what the turn said is in the transcript. The session is
+    // over there, and says so here as one ended under a host does.
+    if (taken.dead) live.closed(over);
     return { live, outcome: live.rejoined };
   }
 
