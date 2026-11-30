@@ -5,6 +5,7 @@ import type {
 } from "@eta/client-contracts";
 import type { Layout } from "../../components";
 import { MAX_PROJECT_DESCRIPTION, TASK_STATUSES } from "@eta/client-contracts";
+import type { JSX } from "nsh";
 import { effect, signal, View } from "nsh";
 import {
   ActionItem,
@@ -22,7 +23,15 @@ import {
 } from "../../components";
 import { Callout, ConfirmDialog, FieldDialog, Tabs } from "../../ui";
 import { showToast } from "../../components/toast";
-import { control, icon, opacity, space, weight } from "../../components/tokens";
+import {
+  border,
+  control,
+  icon,
+  opacity,
+  radius,
+  space,
+  weight,
+} from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useFeatures } from "../../services/features";
 import { follow, relativeTime, useHost } from "../../services/host";
@@ -43,8 +52,14 @@ const counted: readonly BoardTaskStatus[] = [
 ];
 /** The overview's column: it does not run the whole width of a wide window. */
 const overviewWidth = 760;
-/** The description's box. */
-const descriptionHeight = 160;
+/** The rail beside the tasks, and the box the description is written in, at each width. */
+const railWidth = 320;
+const descriptionHeight = { page: 160, rail: 120 } as const;
+/** A section of the rail: its head, and the rows under it. */
+const railHeadHeight = 24;
+/** A property's row: its name at the left, at one width, and its value beside it. */
+const propertyWidth = 64;
+const propertyHeight = 32;
 
 const activityOf = (project: ProjectView) =>
   project.lastActivityAt ?? project.updatedAt;
@@ -91,8 +106,22 @@ export function ProjectDetail(props: {
   const remoteIdle = () => Boolean(remote()) && !runsThere();
   /** Whether groups can be made at all: the host has the op, and the machine can run them. */
   const withGroups = () => host.can("conversations.create") && runsThere();
-  const tab = signal<"overview" | "tasks" | "groups">("overview");
+  const tab = signal<"overview" | "tasks" | "groups">(
+    props.layout === "phone" ? "overview" : "tasks",
+  );
+  /** The rail stands beside the tasks instead of a tab of its own, so a wide page has no
+   * Overview tab; a phone, which has no room for the rail, keeps it as one. */
+  const railBeside = () => props.layout !== "phone";
   const dialog = signal<"" | "rename" | "remove">("");
+  /** The rail's sections that are folded away; one not named here is open. */
+  const folded = signal<string[]>([]);
+  const fold = (key: string) =>
+    folded.set(
+      folded().includes(key)
+        ? folded().filter((one) => one !== key)
+        : [...folded(), key],
+    );
+  const isFolded = (key: string) => folded().includes(key);
   follow(() => "projects");
   // The overview counts the board, and the other tab is it; the groups tab counts the groups.
   follow(() => (features.tasks() ? "tasks" : undefined));
@@ -216,8 +245,19 @@ export function ProjectDetail(props: {
   /** A failure no dialog asks about (a restoration): said under the header, until it is put away. */
   const notice = () => (dialog() === "" ? failure() : undefined);
 
+  /** Which of the page's parts is shown: the tab, when that tab is one this page has. */
+  const shown = () =>
+    tab() === "tasks" && !features.tasks()
+      ? withGroups()
+        ? "groups"
+        : "overview"
+      : tab() === "groups" && !withGroups()
+        ? "overview"
+        : tab();
   const tabs = () => [
-    { value: "overview" as const, label: uiText("projectOverview") },
+    ...(railBeside()
+      ? []
+      : [{ value: "overview" as const, label: uiText("projectOverview") }]),
     ...(features.tasks()
       ? [
           {
@@ -237,62 +277,267 @@ export function ProjectDetail(props: {
         ]
       : []),
   ];
+  /** Its tasks' progress, as the rail draws it: a thin bar and the count. */
+  const progressBar = (height: number) => {
+    const total = onBoard();
+    const done = project().tasks?.done ?? 0;
+    const percent = total === 0 ? 0 : Math.round((100 * done) / total);
+    return (
+      <View
+        accessibilityElementsHidden
+        style={{
+          height,
+          borderRadius: radius.pill,
+          backgroundColor: c().border,
+          overflow: "hidden",
+        }}
+      >
+        <View
+          style={{
+            width: `${percent}%`,
+            height: "100%",
+            borderRadius: radius.pill,
+            backgroundColor: c().green,
+          }}
+        />
+      </View>
+    );
+  };
+
+  /**
+   * What the project is: what the agents are told of it, how its tasks stand, where it is and
+   * what it is — the sections of the rail beside the tasks, and a phone's Overview tab.
+   */
+  const overview = (rail: boolean) => (
+    <SmoothScroll style={grow} scrollbar={false}>
+      <View
+        style={{
+          width: "100%",
+          maxWidth: rail ? undefined : overviewWidth,
+          gap: rail ? space[4] : space[24],
+          paddingHorizontal: rail ? space[16] : phone() ? space[16] : space[24],
+          paddingTop: space[16],
+          paddingBottom: space[32],
+        }}
+      >
+        {/* How its tasks stand: on a host that has a board */}
+        <If when={features.tasks()}>
+          <RailSection
+            label={uiText("projectProgressSection")}
+            folded={isFolded("progress")}
+            onToggle={() => fold("progress")}
+          >
+            <View style={{ gap: space[8], paddingTop: space[4] }}>
+              {progressBar(space[8])}
+              <View
+                style={{
+                  ...row,
+                  alignItems: "baseline",
+                  gap: space[8],
+                }}
+              >
+                <Label variant="caption" tone="muted">
+                  {uiText("projectProgress", {
+                    done: project().tasks?.done ?? 0,
+                    total: onBoard(),
+                  })}
+                </Label>
+                <View style={{ flex: 1 }} />
+                <Button
+                  label={uiText("projectSeeTasks")}
+                  tone="ghost"
+                  size={control.sm}
+                  labelTone="muted"
+                  hoverTone="ink"
+                  onPress={() => changeTab("tasks")}
+                />
+              </View>
+              <View style={{ ...row, flexWrap: "wrap", gap: space[8] }}>
+                <Each of={counts()} key={(entry) => entry.status}>
+                  {(entry) => (
+                    <StatusTile
+                      status={entry().status}
+                      count={entry().count}
+                      onPress={() => changeTab("tasks")}
+                    />
+                  )}
+                </Each>
+              </View>
+              <If when={onBoard() === 0}>
+                <Label variant="caption" tone="muted">
+                  {uiText(
+                    remoteIdle() ? "projectRemoteNoTasks" : "projectNoTasksYet",
+                  )}
+                </Label>
+              </If>
+            </View>
+          </RailSection>
+        </If>
+
+        {/* What the agents are told; on an SSH host none is told yet, and the box says so */}
+        <RailSection
+          label={uiText("projectDescriptionLabel")}
+          folded={isFolded("description")}
+          onToggle={() => fold("description")}
+        >
+          <View style={{ gap: space[8], paddingTop: space[4] }}>
+            <Label variant="caption" tone="muted">
+              {uiText(
+                remoteIdle()
+                  ? "projectDescriptionHintRemote"
+                  : "projectDescriptionHint",
+              )}
+            </Label>
+            <If when={!saved() && !dirty()}>
+              <Label variant="caption" tone="muted">
+                {uiText(
+                  remoteIdle()
+                    ? "projectDescriptionEmptyRemote"
+                    : "projectDescriptionEmpty",
+                )}
+              </Label>
+            </If>
+            <Field
+              label={uiText("projectDescriptionLabel")}
+              placeholder={uiText(
+                remoteIdle()
+                  ? "projectDescriptionPlaceholderRemote"
+                  : "projectDescriptionPlaceholder",
+              )}
+              multiline
+              maxLength={MAX_PROJECT_DESCRIPTION}
+              value={draft()}
+              onChange={draft.set}
+              style={{
+                height: rail ? descriptionHeight.rail : descriptionHeight.page,
+                paddingVertical: space[12],
+              }}
+            />
+            <If when={draftFailure()}>
+              {(why) => <CalloutLine failure={why()} />}
+            </If>
+            <If when={dirty()}>
+              <View
+                style={{
+                  ...row,
+                  gap: space[8],
+                  justifyContent: "flex-end",
+                  alignItems: "center",
+                }}
+              >
+                <Button
+                  label={uiText("cancel")}
+                  size={control.md}
+                  disabled={saving()}
+                  onPress={() => {
+                    draft.set(saved());
+                    draftFailure.set(undefined);
+                  }}
+                />
+                <Button
+                  label={uiText("save")}
+                  tone="primary"
+                  size={control.md}
+                  busy={saving()}
+                  onPress={() => void saveDescription()}
+                />
+              </View>
+            </If>
+          </View>
+        </RailSection>
+
+        {/* What it is, and where */}
+        <RailSection
+          label={uiText("projectProperties")}
+          folded={isFolded("properties")}
+          onToggle={() => fold("properties")}
+        >
+          <PropertyRow
+            label={uiText("projectType")}
+            value={
+              project().git === true
+                ? uiText("projectKindGit")
+                : uiText("projectKindFolder")
+            }
+          />
+          <PropertyRow
+            label={uiText("projectHostFact")}
+            value={remote()?.name ?? uiText("projectThisMachine")}
+          />
+          <PropertyRow
+            label={uiText("projectActivity")}
+            value={relativeTime(activityOf(project()))}
+          />
+        </RailSection>
+
+        <RailSection
+          label={uiText("projectResources")}
+          folded={isFolded("resources")}
+          onToggle={() => fold("resources")}
+        >
+          <View style={{ paddingVertical: space[8], gap: space[4] }}>
+            <View style={{ ...row, alignItems: "center", gap: space[8] }}>
+              <Icon
+                name={project().git === true ? "gitBranch" : "folder"}
+                size={icon.md}
+                tone="muted"
+              />
+              <Label variant="small" lines={1} style={{ flexShrink: 1 }}>
+                {project().display}
+              </Label>
+            </View>
+            <Label variant="caption" tone="muted" mono lines={1}>
+              {project().path}
+            </Label>
+          </View>
+        </RailSection>
+      </View>
+    </SmoothScroll>
+  );
+
   return (
     <View style={{ ...grow, backgroundColor: c().canvas }}>
       <Header
         title={project().name}
-        subtitle={project().display}
+        titleSlot={
+          <ActionMenu
+            label={uiText("projectActions")}
+            value={project().name}
+            valueTone="ink"
+            truncateValue
+            triggerStyle={{
+              borderWidth: 0,
+              height: space[32],
+              paddingHorizontal: space[8],
+              marginLeft: -space[8],
+              gap: space[4],
+            }}
+            triggerHoverStyle={{ backgroundColor: c().selected }}
+          >
+            <ActionItem label={uiText("projectRename")} onSelect={askRename} />
+            <If
+              when={project().archived}
+              else={
+                <ActionItem
+                  label={uiText("projectRemove")}
+                  tone="red"
+                  onSelect={() => dialog.set("remove")}
+                />
+              }
+            >
+              <ActionItem
+                label={uiText("projectRestore")}
+                onSelect={() => void archive(false)}
+              />
+            </If>
+          </ActionMenu>
+        }
         layout={props.layout}
         inset={phone() ? undefined : space[16]}
         end={phone() ? space[8] : space[12]}
+        background="canvas"
         onBack={leave}
-      >
-        <View style={{ flex: 1 }} />
-        <If when={project().archived}>
-          <Label variant="small" tone="muted" style={{ marginRight: space[8] }}>
-            {uiText("archivedLabel")}
-          </Label>
-        </If>
-        <If when={remote()}>
-          {(where) => (
-            <Label
-              variant="small"
-              tone="muted"
-              style={{ marginRight: space[8] }}
-            >
-              {uiText("projectOnHost", { name: where().name })}
-            </Label>
-          )}
-        </If>
-        <ActionMenu
-          label={uiText("projectActions")}
-          triggerStyle={{
-            minWidth: space[24],
-            width: space[24],
-            height: space[24],
-            paddingHorizontal: 0,
-          }}
-          // The row is already a header's: a step darker, so the menu reads as its own target.
-          triggerHoverStyle={{ backgroundColor: c().border }}
-        >
-          <ActionItem label={uiText("projectRename")} onSelect={askRename} />
-          <If
-            when={project().archived}
-            else={
-              <ActionItem
-                label={uiText("projectRemove")}
-                tone="red"
-                onSelect={() => dialog.set("remove")}
-              />
-            }
-          >
-            <ActionItem
-              label={uiText("projectRestore")}
-              onSelect={() => void archive(false)}
-            />
-          </If>
-        </ActionMenu>
-      </Header>
+      />
       <If when={notice()}>
         {(why) => (
           <View
@@ -362,207 +607,61 @@ export function ProjectDetail(props: {
       <If when={link()}>
         {(one) => <MachineLinkNote link={one()} what="work" />}
       </If>
-      <If when={tabs().length > 1}>
-        <Tabs
-          options={tabs()}
-          value={tab()}
-          stretch={phone()}
-          onChange={changeTab}
-        />
-      </If>
-      <If
-        when={tab() === "tasks" && features.tasks()}
-        else={
-          <If
-            when={tab() === "groups" && withGroups()}
-            else={
-              <SmoothScroll style={grow} scrollbar={false}>
-                <View
-                  style={{
-                    width: "100%",
-                    maxWidth: overviewWidth,
-                    gap: space[32],
-                    paddingHorizontal: phone() ? space[16] : space[24],
-                    paddingTop: space[24],
-                    paddingBottom: space[32],
-                  }}
-                >
-                  {/* What the agents are told; on an SSH host none is told yet, and the box says so */}
-                  <View style={{ gap: space[8] }}>
-                    <View
-                      style={{
-                        ...row,
-                        alignItems: "baseline",
-                        gap: space[8],
-                        flexWrap: "wrap",
-                      }}
-                    >
-                      <Label weight={weight.strong}>
-                        {uiText("projectDescriptionLabel")}
-                      </Label>
-                      <Label variant="small" tone="muted">
-                        {uiText(
-                          remoteIdle()
-                            ? "projectDescriptionHintRemote"
-                            : "projectDescriptionHint",
-                        )}
-                      </Label>
-                    </View>
-                    <If when={!saved() && !dirty()}>
-                      <Label variant="small" tone="muted">
-                        {uiText(
-                          remoteIdle()
-                            ? "projectDescriptionEmptyRemote"
-                            : "projectDescriptionEmpty",
-                        )}
-                      </Label>
-                    </If>
-                    <Field
-                      label={uiText("projectDescriptionLabel")}
-                      placeholder={uiText(
-                        remoteIdle()
-                          ? "projectDescriptionPlaceholderRemote"
-                          : "projectDescriptionPlaceholder",
-                      )}
-                      multiline
-                      maxLength={MAX_PROJECT_DESCRIPTION}
-                      value={draft()}
-                      onChange={draft.set}
-                      style={{
-                        height: descriptionHeight,
-                        paddingVertical: space[12],
-                        backgroundColor: c().surface,
-                      }}
-                    />
-                    <If when={draftFailure()}>
-                      {(why) => <CalloutLine failure={why()} />}
-                    </If>
-                    <If when={dirty()}>
-                      <View
-                        style={{
-                          ...row,
-                          gap: space[8],
-                          justifyContent: "flex-end",
-                          alignItems: "center",
-                        }}
-                      >
-                        <Button
-                          label={uiText("cancel")}
-                          size={control.md}
-                          disabled={saving()}
-                          onPress={() => {
-                            draft.set(saved());
-                            draftFailure.set(undefined);
-                          }}
-                        />
-                        <Button
-                          label={uiText("save")}
-                          tone="primary"
-                          size={control.md}
-                          busy={saving()}
-                          onPress={() => void saveDescription()}
-                        />
-                      </View>
-                    </If>
-                  </View>
-
-                  {/* What it is */}
-                  <View
-                    style={{
-                      ...row,
-                      gap: space[32],
-                      flexWrap: "wrap",
-                      rowGap: space[16],
-                    }}
-                  >
-                    <Fact
-                      label={uiText("projectType")}
-                      value={
-                        project().git === true
-                          ? uiText("projectKindGit")
-                          : uiText("projectKindFolder")
-                      }
-                    />
-                    <Fact
-                      label={uiText("projectActivity")}
-                      value={relativeTime(activityOf(project()))}
-                    />
-                    <Fact
-                      label={uiText("projectHostFact")}
-                      value={remote()?.name ?? uiText("projectThisMachine")}
-                    />
-                  </View>
-
-                  {/* How its tasks stand: on a host that has a board */}
-                  <If when={features.tasks()}>
-                    <View style={{ gap: space[12] }}>
-                      <View
-                        style={{
-                          ...row,
-                          alignItems: "baseline",
-                          gap: space[8],
-                        }}
-                      >
-                        <Label weight={weight.strong}>
-                          {uiText("projectTasksByStatus")}
-                        </Label>
-                        <Label variant="small" tone="muted">
-                          {onBoard()}
-                        </Label>
-                        <View style={{ flex: 1 }} />
-                        <Button
-                          label={uiText("projectSeeTasks")}
-                          tone="ghost"
-                          size={control.md}
-                          onPress={() => changeTab("tasks")}
-                        />
-                      </View>
-                      <View style={{ ...row, flexWrap: "wrap", gap: space[8] }}>
-                        <Each of={counts()} key={(entry) => entry.status}>
-                          {(entry) => (
-                            <StatusTile
-                              status={entry().status}
-                              count={entry().count}
-                              onPress={() => changeTab("tasks")}
-                            />
-                          )}
-                        </Each>
-                      </View>
-                      <If when={onBoard() === 0}>
-                        <Label variant="small" tone="muted">
-                          {uiText(
-                            remoteIdle()
-                              ? "projectRemoteNoTasks"
-                              : "projectNoTasksYet",
-                          )}
-                        </Label>
-                      </If>
-                    </View>
-                  </If>
-                </View>
-              </SmoothScroll>
-            }
-          >
-            <ProjectGroups
-              phone={phone()}
-              groups={groups()}
-              onOpen={props.onOpenConversation}
-              onNewGroup={props.onNewGroup}
+      <View style={{ ...row, ...grow, minHeight: 0 }}>
+        <View style={{ flex: 1, minWidth: 0, ...grow }}>
+          <If when={tabs().length > 1}>
+            <Tabs
+              options={tabs()}
+              value={shown()}
+              stretch={phone()}
+              onChange={changeTab}
             />
           </If>
-        }
-      >
-        <TaskWorkspace
-          layout={props.layout}
-          projectId={project().id}
-          taskId={props.taskId}
-          onOpen={props.onOpenTask}
-          onRelatedTask={props.onRelatedTask}
-          onClose={props.onCloseTask}
-          canCreate={runsThere()}
-          onCreate={props.onCreateTask}
-        />
-      </If>
+          <If
+            when={shown() === "tasks" && features.tasks()}
+            else={
+              <If
+                when={shown() === "groups" && withGroups()}
+                else={
+                  /* The rail is the overview's place beside the tasks; a page that has no
+                     column of its own draws it as its one tab. */
+                  <If when={!railBeside()}>{overview(false)}</If>
+                }
+              >
+                <ProjectGroups
+                  phone={phone()}
+                  groups={groups()}
+                  onOpen={props.onOpenConversation}
+                  onNewGroup={props.onNewGroup}
+                />
+              </If>
+            }
+          >
+            <TaskWorkspace
+              layout={props.layout}
+              projectId={project().id}
+              taskId={props.taskId}
+              onOpen={props.onOpenTask}
+              onRelatedTask={props.onRelatedTask}
+              onClose={props.onCloseTask}
+              canCreate={runsThere()}
+              onCreate={props.onCreateTask}
+            />
+          </If>
+        </View>
+        <If when={railBeside()}>
+          <View
+            style={{
+              width: railWidth,
+              flexShrink: 0,
+              borderLeftWidth: border.hair,
+              borderColor: c().border,
+            }}
+          >
+            {overview(true)}
+          </View>
+        </If>
+      </View>
       <If when={dialog() === "rename"}>
         <FieldDialog
           title={uiText("renameProjectTitle")}
@@ -613,14 +712,79 @@ function CalloutLine(props: { failure: ProjectFailure }) {
   );
 }
 
-/** A fact in a line: what it is, muted, then what it says. */
-function Fact(props: { label: string; value: string }) {
+/**
+ * A section of the rail: its name, a chevron, and what it holds when it is open. Folded, only
+ * the name stands — the way a page's properties, progress, description and resources sit
+ * together in one column without a tab each.
+ */
+function RailSection(props: {
+  label: string;
+  folded: boolean;
+  onToggle: () => void;
+  children?: JSX.Element;
+}) {
+  const c = colors();
   return (
-    <View style={{ gap: space[2] }}>
-      <Label variant="caption" tone="muted">
-        {props.label}
-      </Label>
-      <Label variant="small" tone="mutedInk" lines={1}>
+    <View style={{ paddingTop: space[4] }}>
+      <View
+        role="button"
+        accessibilityLabel={props.label}
+        accessibilityState={{ expanded: !props.folded }}
+        onPress={props.onToggle}
+        hoverStyle={{ backgroundColor: c().selected }}
+        focusVisibleStyle={focusRing(c(), "inset")}
+        style={{
+          ...row,
+          alignItems: "center",
+          gap: space[4],
+          height: railHeadHeight,
+          paddingHorizontal: space[4],
+          marginLeft: -space[4],
+          borderRadius: radius.sm,
+          cursor: "pointer",
+        }}
+      >
+        <Label
+          variant="small"
+          weight={weight.strong}
+          tone={props.folded ? "muted" : "ink"}
+          lines={1}
+        >
+          {props.label}
+        </Label>
+        <Icon
+          name={props.folded ? "right" : "down"}
+          size={icon.sm}
+          tone="faint"
+        />
+      </View>
+      <If when={!props.folded}>{props.children}</If>
+    </View>
+  );
+}
+
+/** What a section says it is: its name at one width, muted, then its value. */
+function PropertyRow(props: { label: string; value: string }) {
+  return (
+    <View
+      style={{
+        ...row,
+        alignItems: "center",
+        gap: space[8],
+        height: propertyHeight,
+      }}
+    >
+      <View style={{ width: propertyWidth, flexShrink: 0 }}>
+        <Label variant="caption" tone="muted" lines={1}>
+          {props.label}
+        </Label>
+      </View>
+      <Label
+        variant="small"
+        tone="mutedInk"
+        lines={1}
+        style={{ flexShrink: 1 }}
+      >
         {props.value}
       </Label>
     </View>
@@ -725,6 +889,7 @@ function StatusTile(props: {
       accessibilityLabel={`${statusName(props.status)} ${props.count}`}
       onPress={props.onPress}
       hoverStyle={{ backgroundColor: c().selected }}
+      focusVisibleStyle={focusRing(c(), "inset")}
       style={{
         // Six in a row where there is room, three where there is not.
         flex: "1 1 104px",

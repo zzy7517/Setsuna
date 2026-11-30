@@ -99,12 +99,14 @@ test("scrolling to the end of the list draws the next batch, one batch and no mo
   expect(app.shows(`Toolkit ${pad(batch)}`)).toBe(true);
 });
 
-test("a list scrolled a little draws one batch ahead, and a second little scroll draws no more", async () => {
+test("a list scrolled near its end draws one batch ahead, and a scroll that adds nothing draws no more", async () => {
   const app = await open("./fixtures/market-batches.tsx", OPEN);
   await app.waitFor("text:Toolkit 0000");
   const batch = batchOf(app);
-  await app.scroll("text:Toolkit 0000", 100);
+  // One batch, once: the guard is the content's height, so the glide's many events draw one.
+  await app.scroll("text:Toolkit 0000", 100000);
   expect(cards(app)).toBe(batch * 2);
+  // The end it reached is no longer the end of the longer list: nothing more is drawn.
   await app.scroll("text:Toolkit 0000", 100);
   expect(cards(app)).toBe(batch * 2);
 });
