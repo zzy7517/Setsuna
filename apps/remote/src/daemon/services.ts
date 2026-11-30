@@ -34,7 +34,7 @@ import {
   walkProjectFiles,
 } from "../project-files";
 import { runProgram } from "../run";
-import { machineRuntimes, NOT_BUILT } from "../runtimes";
+import { offered, type Registry } from "@setsuna/runtimes";
 import type { Paths } from "../self";
 import {
   listWorktrees,
@@ -74,7 +74,7 @@ export interface GitAnswer {
 
 export interface Services {
   readonly paths: Paths;
-  readonly registry: ReturnType<typeof machineRuntimes>;
+  readonly registry: Registry;
   readonly login: LoginShellCapture;
   /** The environment everything here starts with. */
   env(): NodeJS.ProcessEnv;
@@ -133,7 +133,10 @@ export async function makeServices(options: ServiceOptions): Promise<Services> {
     }) => Runtime[] | Promise<Runtime[]>;
     extra = await loaded({ oar: options.oar, kernel: options.kernel });
   }
-  const registry = machineRuntimes(extra);
+  // What this machine offers: oar's, less the SDKs this build leaves out, plus Cursor CLI and
+  // whatever the host handed in (`--with-runtimes`).
+  const offer = offered({ build: "remote", extra });
+  const registry = offer.registry;
   const machine = new Places({ home: homedir(), os: process.platform });
   const running = new Map<string, AbortController>();
 
@@ -158,9 +161,8 @@ export async function makeServices(options: ServiceOptions): Promise<Services> {
     if (runtime === undefined)
       throw new Refused(
         ErrorCode.unknown_runtime,
-        NOT_BUILT.has(String(runtimeId))
-          ? `${String(runtimeId)} is not in this build of the remote program`
-          : `no runtime ${String(runtimeId)} on this machine`,
+        offer.withheld.get(String(runtimeId))?.say ??
+          `no runtime ${String(runtimeId)} on this machine`,
         { runtimes: registry.list().map((each) => each.id) },
       );
     return runtime;

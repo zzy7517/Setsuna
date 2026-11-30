@@ -266,6 +266,9 @@ importers:
       "@setsuna/reposcan":
         specifier: "*"
         version: link:../../packages/reposcan
+      "@setsuna/runtimes":
+        specifier: "*"
+        version: link:../../packages/runtimes
       tsx:
         specifier: ^4.20.0
         version: 4.23.15
@@ -291,6 +294,9 @@ importers:
       "@setsuna/reposcan":
         specifier: "*"
         version: link:../../packages/reposcan
+      "@setsuna/runtimes":
+        specifier: "*"
+        version: link:../../packages/runtimes
     devDependencies:
       esbuild:
         specifier: 0.28.2
@@ -375,6 +381,25 @@ importers:
 
   packages/reposcan:
     dependencies:
+      "@eta/client-contracts":
+        specifier: "*"
+        version: link:../client-contracts
+    devDependencies:
+      "@types/node":
+        specifier: 22.19.19
+        version: 22.19.19
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 4.1.9
+        version: 4.1.9(@types/node@22.19.19)(vite@8.4.0(@types/node@22.19.19)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.0))
+
+  packages/runtimes:
+    dependencies:
+      "@botiverse/oar":
+        specifier: 0.136.0
+        version: 0.136.0(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.0)(zod@4.6.7)
       "@eta/client-contracts":
         specifier: "*"
         version: link:../client-contracts

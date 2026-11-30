@@ -22,6 +22,7 @@
  * `projectId` on `create`: a task made from a project's page works in that project with no
  * conversation above it, and `create` says where it works as it does for a conversation's.
  */
+import type { Runtime } from "@botiverse/oar";
 import type {
   TaskActor,
   TaskArchivedFilter,
@@ -42,7 +43,6 @@ import {
   type ProjectRecord,
   type Projects,
 } from "../projects";
-import type { Runtimes } from "../runtimes";
 import type { Sessions, TaskToolServer } from "../sessions";
 import type { Settings } from "../settings";
 import type { SshHosts } from "../ssh/hosts";
@@ -208,7 +208,9 @@ export interface TasksDeps {
     | "forgetTask"
   >;
   /** What a runtime is, by id: what a run's session is opened on, and what it is called in a sentence. */
-  runtimes: Pick<Runtimes, "get"> & {
+  runtimes: {
+    get(id: string): Runtime | undefined;
+  } & {
     label(id: string, machineId?: string | null): string;
     elsewhere?(machineId?: string | null): string | null;
   };

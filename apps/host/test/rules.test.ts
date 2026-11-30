@@ -25,7 +25,7 @@ import { Conversations, Timeline } from "../src/conversations/store";
 import { applyMigrations, loadMigrations } from "../src/db";
 import { Machines } from "../src/machines";
 import { Projects } from "../src/projects";
-import { effortFor } from "../src/runtimes";
+import { effortFor } from "@setsuna/runtimes";
 import {
   argumentsOf,
   emptyUsage,

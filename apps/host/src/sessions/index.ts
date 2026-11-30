@@ -60,7 +60,7 @@ import type {
 } from "@eta/client-contracts";
 import type { AgentSnapshot } from "../agents";
 import type { Wire } from "../pipe/wire-service";
-import { effortFor, type Runtimes } from "../runtimes";
+import { effortFor, effortsFor, type Offering } from "@setsuna/runtimes";
 import { type RemoteRuntimes, type Taken, ThinRuntime } from "../ssh/runtimes";
 import { messageOf, newId, type Row, type Store } from "../store";
 import { publish } from "../wire";
@@ -900,7 +900,7 @@ export interface SessionHistory {
 export class Sessions {
   readonly #store: Store;
   readonly #wire: Wire;
-  readonly #runtimes: Runtimes;
+  readonly #runtimes: Offering;
   readonly #agentOf: (agentId: string) => AgentSnapshot | undefined;
   readonly #primary: { id: string };
   /** The runtimes of an SSH machine, as thin clients of its remote program (`ssh/runtimes.ts`). */
@@ -928,7 +928,7 @@ export class Sessions {
     store: Store,
     options: {
       wire: Wire;
-      runtimes: Runtimes;
+      runtimes: Offering;
       agentOf: (agentId: string) => AgentSnapshot | undefined;
       /** This machine: an agent pinned to any other has its sessions there, over SSH. */
       primary: { id: string };
@@ -1062,7 +1062,7 @@ export class Sessions {
    * is not there while the machine is not linked, and is said so as a page shows a refusal).
    */
   #runtimeOf(runtimeId: string, machineId: string | null): Runtime | undefined {
-    if (machineId === null) return this.#runtimes.get(runtimeId);
+    if (machineId === null) return this.#runtimes.seats.get(runtimeId)?.runtime;
     const remote = this.#remote(machineId);
     remote.require();
     return remote.get(runtimeId);
@@ -1692,7 +1692,7 @@ export class Sessions {
         : effortFor(
             agent.thinkingLevel,
             remote === null
-              ? await this.#runtimes.effortsFor(first.runtime, first.model)
+              ? await effortsFor(this.#runtimes, first.runtime, first.model)
               : await remote.effortsFor(first.runtime, first.model),
           );
     // A task's session is opened with the host's tools; a conversation's is asked nothing of the kind.

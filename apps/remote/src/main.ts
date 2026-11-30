@@ -58,12 +58,12 @@ async function selftest(): Promise<void> {
 }
 
 async function inventory(): Promise<void> {
-  // Everything this build could run, and the ones oar lists but it cannot (`machineRuntimes` leaves
-  // them out): a report of what a machine has should not hide pi from whoever reads it.
-  const { defaultRuntimes } = await import("@botiverse/oar");
-  const { cursorRuntime } = await import("./cursor-cli");
+  // Everything this build could run, and the ones oar lists but it cannot (the offer withholds
+  // them): a report of what a machine has should not hide pi from whoever reads it.
+  const { offered } = await import("@setsuna/runtimes");
+  const offer = offered({ build: "remote" });
   const lines: Record<string, unknown>[] = [];
-  for (const runtime of [...defaultRuntimes.list(), cursorRuntime]) {
+  for (const runtime of offer.registry.list()) {
     const at = Date.now();
     let found: unknown;
     try {
@@ -79,8 +79,13 @@ async function inventory(): Promise<void> {
       ms: Date.now() - at,
     });
   }
+  const withheld = [...offer.withheld].map(([id, one]) => ({
+    id,
+    why: one.why,
+    say: one.say,
+  }));
   process.stdout.write(
-    `${JSON.stringify({ node: process.version, execPath: process.execPath, libc: libc(), oar: oarVersion(), runtimes: lines }, null, 1)}\n`,
+    `${JSON.stringify({ node: process.version, execPath: process.execPath, libc: libc(), oar: oarVersion(), runtimes: lines, withheld }, null, 1)}\n`,
   );
 }
 
