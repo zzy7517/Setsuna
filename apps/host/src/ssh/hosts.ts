@@ -154,6 +154,16 @@ export type SshHostsOptions = SshOptions & {
   remote?: RemoteHostOptions | undefined;
 };
 
+/**
+ * The hosts of this process whose ssh is still the process's to take down: should the process end
+ * without a stop (an exit taken elsewhere, a failure), each is halted at `exit`, for their masters
+ * are in sessions of their own and would outlive it.
+ */
+const LIVING = new Set<SshHosts>();
+process.once("exit", () => {
+  for (const one of LIVING) one.halt();
+});
+
 /** The most a name may be long. */
 const MAX_LABEL = 200;
 /** The most a directory may list, as `@eta/places` lists of this machine. */
@@ -259,6 +269,7 @@ export class SshHosts {
     this.#store = store;
     this.#wire = options.wire;
     this.#options = options;
+    LIVING.add(this);
     this.#warn = options.warn;
     this.#now = options.now ?? Date.now;
     this.#socketDir = join(options.dataDir, "ssh");
@@ -2132,9 +2143,24 @@ export class SshHosts {
     this.#kept.set(record.id, kept);
   }
 
+  /**
+   * The host is going, by a stop or by its end (`exit`): every connection is taken down now,
+   * its master with it, and nothing more runs for one. Nothing is saved: the store may be closed.
+   */
+  halt(): void {
+    this.#links.halt();
+    this.#endAsked();
+  }
+
   /** Every connection is taken down, and what was asked of the user is ended: the host is stopping. */
   dispose(): void {
     this.#links.dispose();
+    this.#endAsked();
+    LIVING.delete(this);
+  }
+
+  /** What was asked of the user for a word is ended without one. */
+  #endAsked(): void {
     const shown = this.#shown;
     if (shown !== null) {
       this.#shown = null;

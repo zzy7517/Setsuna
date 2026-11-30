@@ -20,6 +20,13 @@ interface Flags {
   version: boolean;
 }
 
+/**
+ * How long any signal after the first is nothing, the first one's stop being given the time its
+ * longest waits could take together (the tasks' and the sessions' graces): one after that ends
+ * the host, for a stop that will not end.
+ */
+const FORCE_MS = 30_000;
+
 const HELP = `Setsuna host ${VERSION}: agents on runtimes (Claude Code, Codex, ...), in conversations.
 
   --port <n>            the port to listen on (default ${DEFAULT_PORT}; 0 takes any free one)
@@ -134,9 +141,20 @@ async function main(): Promise<number> {
     console.log(line);
 
   let stopping: Promise<void> | undefined;
+  let askedAt = 0;
   const stop = (): void => {
-    // A second signal while stopping changes nothing: the first one is finishing.
-    stopping ??= host.stop().then(
+    // A signal while stopping changes nothing: the first one is finishing. One comes all the
+    // same, from a Ctrl-C pressed twice and from `tsx`, which `start` runs the host under: its
+    // wrapper sends the signal again when the host was busy and did not say so in 30 ms. Heard
+    // with no listener left (as `once` leaves it), it would end the host in the middle of its
+    // stop; so the listeners stay. One after FORCE_MS ends the host at once: its ssh was taken
+    // first (`host.ts`), so nothing is left to outlive it.
+    if (stopping !== undefined) {
+      if (Date.now() - askedAt >= FORCE_MS) process.exit(1);
+      return;
+    }
+    askedAt = Date.now();
+    stopping = host.stop().then(
       () => process.exit(0),
       (error: unknown) => {
         console.error(error);
@@ -144,8 +162,11 @@ async function main(): Promise<number> {
       },
     );
   };
-  process.once("SIGINT", stop);
-  process.once("SIGTERM", stop);
+  // A hang-up is the terminal the host ran in going: a stop the same, since the ssh the host
+  // started would else outlive it (their sessions are their own, `ssh/run.ts`).
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+  process.on("SIGHUP", stop);
   return 0;
 }
 

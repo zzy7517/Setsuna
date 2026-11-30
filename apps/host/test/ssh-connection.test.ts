@@ -13,7 +13,7 @@ import type {
   SshCredentialPrompt,
   SshHostResults,
 } from "@eta/client-contracts";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sortQuestion } from "../src/ssh/askpass";
@@ -41,6 +41,16 @@ const socketOf = (args: readonly string[]): string =>
   args
     .find((one) => one.startsWith("ControlPath="))!
     .slice("ControlPath=".length);
+
+/** Whether a process is there still. */
+const living = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 /** The whole of the short ladder, after which nothing more is tried. */
 const LADDER_MS = SHORT.ladder.reduce((sum, one) => sum + one, 0);
@@ -919,6 +929,29 @@ describe("keeping the connection", () => {
     } finally {
       await next?.stop();
       rmSync(yarded.dir, { recursive: true, force: true });
+    }
+  });
+
+  it("takes its masters down at once when it stops, before anything else it does", async () => {
+    const yarded = await yard({}, usual);
+    const { world, lab, connect, standing, ssh, close } = yarded;
+    try {
+      const { host } = await lab();
+      await connect(host.id);
+      await standing(host.id, "connected");
+      const socket = socketOf(ssh.masters()[0]!);
+      const pid = Number(readFileSync(socket, "utf8"));
+      expect(ssh.masterUp(socket)).toBe(true);
+      // The host stops: the master is gone before the stop's first wait, not after its runs and
+      // replies: nothing that follows needs a connection, and a master outlives the host.
+      const stopping = world.halt();
+      expect(ssh.masterUp(socket)).toBe(false);
+      expect(existsSync(socket)).toBe(false);
+      await stopping;
+      // (It is this process's child: gone, and reaped a moment after.)
+      await until(() => !living(pid), "the master to be gone");
+    } finally {
+      await close();
     }
   });
 });

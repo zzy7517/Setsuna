@@ -291,8 +291,12 @@ export async function startHost(options: HostOptions): Promise<Host> {
     ssh,
     clients: () => pipe.clients,
     async stop(): Promise<void> {
-      // Runs and replies first, so each keeps what it said and none is left going when the port
-      // closes; then the port, so nobody is left waiting on it.
+      // The ssh first, and now: its masters are in sessions of their own (`ssh/run.ts`) and
+      // nothing after this asks a machine anything (a run on one goes on there, `tasks/runner.ts`),
+      // so however this process ends before the rest is done, they are down (`ssh/hosts.ts` takes
+      // them at `exit` too). Then the runs and the replies, so each keeps what it said and none
+      // is left going when the port closes; then the port, so nobody is left waiting on it.
+      ssh.halt();
       await product.tasks
         .detach()
         .catch((error: unknown) => warn(`[host] ${String(error)}`));
