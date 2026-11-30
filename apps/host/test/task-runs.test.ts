@@ -3678,6 +3678,49 @@ describe("a task in several projects", { timeout: 30_000 }, () => {
     }
   });
 
+  it("asks again for the one it kept once the task is finished anew", async () => {
+    const ada = model(finishes("Done."));
+    const { world, web, api, task } = await pair({
+      runtimes: [claude(ada.turn)],
+    });
+    try {
+      const made = await task({ title: "Again" });
+      await page(world, made.id);
+      await runIs(world, made.id, "completed");
+      const apiAt = join(world.dataDir, "worktrees", api.id, "task-1");
+      // Work left in the second project's worktree, not committed: the first finish keeps it.
+      writeFileSync(join(apiAt, "wip.txt"), "wip\n");
+      const finish = () =>
+        world.call("tasks", "update", { taskId: made.id, status: "done" });
+      await finish();
+      await until(
+        () => pathOf(world, made.id, web.id) === null,
+        "the clean worktree's path to be cleared",
+      );
+      expect(existsSync(apiAt)).toBe(true);
+
+      // Committed since, and the task back to work and finished anew: the one that was kept is
+      // asked for again, and taken away now that there is nothing left in it.
+      git(apiAt, "add", "wip.txt");
+      git(apiAt, "commit", "--quiet", "-m", "The work is committed");
+      await world.call("tasks", "update", {
+        taskId: made.id,
+        status: "in_progress",
+      });
+      await finish();
+      await until(
+        () => !existsSync(apiAt),
+        "the kept worktree to be taken away once its work is committed",
+      );
+      await until(
+        () => pathOf(world, made.id, api.id) === null,
+        "its path to be cleared",
+      );
+    } finally {
+      await world.stop();
+    }
+  });
+
   it("starts each project's worktree where that project's own work starts", async () => {
     const ada = model(finishes("Done."));
     const { world, web, api, agent, conversation } = await pair({

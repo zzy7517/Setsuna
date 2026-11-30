@@ -622,6 +622,10 @@ export class TaskRunner implements TaskRuns {
    * failure is only logged, since the files are only tidied, never needed, and leaves the path
    * with the task, to be asked for again as its machine is linked (`#releaseLeft`). The host going
    * away gives up on the wait: nothing is asked of the board after it.
+   *
+   * Every worktree the task still has is asked for, a kept one too: a task finished anew, archived
+   * or deleted asks here, and what was kept for work in it may be committed by then. It is the
+   * sweep (`#releaseLeft`) that leaves a kept one alone.
    */
   release(
     task: {
@@ -631,13 +635,8 @@ export class TaskRunner implements TaskRuns {
     attempt = 0,
   ): void {
     if (this.#closing) return;
-    // Which worktrees there are still to take away: the ones kept for work in them are not asked
-    // for again, and one taken away has no path any more.
-    const left = task.workspaces.filter(
-      (one) =>
-        one.path !== null &&
-        !this.#kept.has(releaseKey(task.id, one.projectId)),
-    );
+    // Which worktrees there are still to take away: one taken away has no path any more.
+    const left = task.workspaces.filter((one) => one.path !== null);
     if (left.length === 0) return;
     if (this.active(task.id) && attempt < 12) {
       // Asked again in a moment, unless the host went away in it.
@@ -678,21 +677,29 @@ export class TaskRunner implements TaskRuns {
   }
 
   /**
-   * Worktrees kept for work in them, by task and project: not asked for again while the task stays
-   * as it is. The other projects' worktrees are still asked for.
+   * Worktrees kept for work in them, by task and project. Only the sweep (`#releaseLeft`) reads
+   * them, so one is not asked for again at every start and link while the task stays as it is; the
+   * task's other worktrees are asked for all the same. A task finished anew asks `release` itself.
    */
   readonly #kept = new Set<string>();
 
   /**
    * The worktrees of tasks that are done, cancelled or archived and still have one's path, asked
    * for now: when the host starts, and whenever a machine is linked, for a removal asked while
-   * the machine was away did not happen. A worktree of another host's, or of a project no host
-   * lists any more, is nobody's here to take away: it stays, and a task finding its name taken
-   * takes another of its names.
+   * the machine was away did not happen. A worktree kept for work in it is passed over; a
+   * worktree of another host's, or of a project no host lists any more, is nobody's here to take
+   * away: it stays, and a task finding its name taken takes another of its names.
    */
   #releaseLeft(): void {
     if (this.#closing) return;
-    for (const task of this.#deps.tasks.withWorktrees()) this.release(task);
+    for (const task of this.#deps.tasks.withWorktrees()) {
+      const left = task.workspaces.filter(
+        (one) =>
+          one.path !== null &&
+          !this.#kept.has(releaseKey(task.id, one.projectId)),
+      );
+      if (left.length > 0) this.release({ id: task.id, workspaces: left });
+    }
   }
 
   withdraw(taskId: string, which: "start" | "executor" = "start"): void {
