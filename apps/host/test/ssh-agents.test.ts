@@ -389,9 +389,17 @@ describe("agents and tasks on an SSH machine", { timeout: 180_000 }, () => {
       ]);
       // Finished: the remote program is asked for both, and both go.
       await world.call("tasks", "update", { taskId: task.id, status: "done" });
+      // Each is taken away by a call of its own, and the task's row is set right as each
+      // answers: the machine can be done with both a moment before the second is written here.
       await until(
-        () => !existsSync(at(web.id)) && !existsSync(at(api.id)),
-        "both worktrees to be taken away on the machine",
+        () =>
+          !existsSync(at(web.id)) &&
+          !existsSync(at(api.id)) &&
+          world.host.store.value<number>(
+            "SELECT COUNT(*) FROM task_workspace WHERE task_id = ? AND path IS NOT NULL",
+            task.id,
+          ) === 0,
+        "both worktrees to be taken away on the machine, and said so here",
       );
       expect(
         world.host.store.all(
