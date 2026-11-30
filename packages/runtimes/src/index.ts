@@ -1,7 +1,8 @@
 /*
- * Two things, one import: what a process offers, and the one runtime this repository writes.
+ * Two things, one import: what a process offers, and the runtimes this repository writes.
  */
 export { cursorRuntime } from "./cursor-cli";
+export { vibeRuntime } from "./vibe-cli";
 export {
   effortFor,
   effortsFor,

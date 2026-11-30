@@ -151,3 +151,4 @@ oar 不限制单条记录的大小。一条记录编码后超过 `MAX_FRAME`（�
 - 设置里的「运行方式」页列 SSH 机器上的运行方式。现在那一页只列本机的，从那里看不到远端 Claude Code 的登录状态，只能在新建智能体选机器时看到清单。
 - 「启动时自动重连」的开关。orca 有；这里留着的连接启动时一律拉回来，除了退出前手动断开没有别的办法。
 - 触屏上禁用按钮的原因提示（桌面是悬停才出现）。
+- 自己加的 ACP 智能体（`acp.<id>`）：契约（`packages/client-contracts/src/acp.ts`）和客户端那几页（设置 → 外部智能体、`acp.test` / `acp.refresh` / `acp.deletePreview`）都是从 eta 搬来的，宿主侧一直没有实现，所以界面现在是隐藏的。Mistral Vibe 已经把 ACP 的客户端写好了（`packages/runtimes/src/acp/client.ts`），要做的时候把它接上 `~/.eta/acp.json`（每个 agent 一条 `{id, label, command, args, env}`）和宿主那几个方法即可，`vibe` 那时只是内置的一条。eta 的 `packages/eta-runtime-acp` 不能直接搬：它建在 eta 自己的 `@eta/server` 抽象上，不是 oar 的运行时。
