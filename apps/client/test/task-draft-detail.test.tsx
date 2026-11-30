@@ -212,3 +212,48 @@ test("a description written before and edited is kept as Markdown that reads the
   ])
     expect(description).toContain(part);
 });
+
+for (const width of [1440, 390]) {
+  test(`the form names every project the group is bound to at ${width}px, and sends what it always sent`, async () => {
+    const app = await open("./fixtures/draft-conversation.tsx", {
+      width,
+      height: 844,
+      locale: "en-US",
+      urlScheme: "eta://fixture/two-projects",
+    });
+    await app.press("label:Edit and confirm");
+    await app.waitFor("label:Confirm and start");
+    const texts = app.texts();
+    const at = (text: string) => texts.indexOf(text);
+    // Under one label, every project in the group's order, before the line of the workspace. The
+    // task is made in each of them, so the first alone would say less than the host will do.
+    expect(at("Projects")).toBeGreaterThanOrEqual(0);
+    expect(at("Projects")).toBeLessThan(at("Notes"));
+    expect(at("Notes")).toBeLessThan(at("Site"));
+    expect(at("Site")).toBeLessThan(at("Workspace"));
+    expect(texts).not.toContain("Project");
+    // What is sent is what was sent for the first alone.
+    await app.press("label:Confirm and start");
+    await app.waitFor("text:Calls: 1");
+    const sent = app
+      .texts()
+      .find((text) => text.startsWith("tasks.confirmDraft"))!;
+    expect(sent).toContain(
+      '{"conversationId":"group","messageId":"draft-1","edits":{',
+    );
+    expect(sent).not.toContain("Notes");
+  });
+}
+
+test("a group of one project has it named as it always was", async () => {
+  const app = await open("./fixtures/draft-conversation.tsx", {
+    locale: "en-US",
+    urlScheme: "eta://fixture/one-project",
+  });
+  await app.press("label:Edit and confirm");
+  await app.waitFor("label:Confirm and start");
+  const texts = app.texts();
+  expect(texts).toContain("Project");
+  expect(texts).not.toContain("Projects");
+  expect(texts).toContain("Notes");
+});

@@ -74,6 +74,13 @@ function Fixture() {
   }
   const calls = signal<string[]>([]);
   const rows = signal<MessageView[]>([sample]);
+  // What the page says of where the group works: two projects it is bound to, or the one.
+  const projectNames =
+    scenario === "eta://fixture/two-projects"
+      ? ["Notes", "Site"]
+      : scenario === "eta://fixture/one-project"
+        ? ["Notes"]
+        : undefined;
   // The host's reply to a confirmation, held until "Reply" is pressed: as over
   // the wire, the row's own update (now the task's card) comes first.
   let reply: (() => void) | undefined;
@@ -119,6 +126,7 @@ function Fixture() {
           hasMessages
           paging={false}
           phone={windowSize().width < 600}
+          projectNames={projectNames}
           onAccessLost={noop}
           onPageOlder={noop}
           onInsert={noop}

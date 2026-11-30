@@ -689,8 +689,10 @@ export function Conversation(props: {
               onVisibleRows={visibleRows.set}
               onAccessLost={props.onAccessLost}
               title={title()}
-              projectName={
-                host.state().missing.projects ? undefined : project()?.name
+              projectNames={
+                host.state().missing.projects
+                  ? undefined
+                  : projects().map((one) => one.name)
               }
               accessible={!host.state().missing[target()] && Boolean(summary())}
               onReadDraft={props.onReadDraft}

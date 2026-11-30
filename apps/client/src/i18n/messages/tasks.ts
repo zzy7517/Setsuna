@@ -268,6 +268,7 @@ export const tasksMessages = {
   draftNoTitle: ["No title provided", "未提供标题"],
   draftNoDescription: ["No description provided", "未提供描述"],
   draftExecution: ["Execution details", "执行信息"],
+  draftProjects: ["Projects", "项目"],
   draftWorkspace: ["Workspace", "工作区"],
   draftWorktree: ["Git worktree", "独立 Git 工作树"],
   draftLocal: ["Project directory", "项目目录"],

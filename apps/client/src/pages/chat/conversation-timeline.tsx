@@ -32,7 +32,8 @@ import { isSystemNotice, SystemNotice } from "./system-notice";
 import { TaskDraftDetail } from "./task-draft-detail";
 
 export function ConversationTimeline(props: {
-  projectName?: string;
+  /** Every project the group is bound to, the first first, for the form that confirms a draft. */
+  projectNames?: string[];
   title: string;
   accessible: boolean;
   onAccessLost: () => void;
@@ -401,7 +402,7 @@ export function ConversationTimeline(props: {
           {(message) => (
             <TaskDraftDetail
               message={message()}
-              projectName={props.projectName}
+              projectNames={props.projectNames}
               phone={phone()}
               onClose={closeDraft}
             />

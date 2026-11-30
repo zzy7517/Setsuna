@@ -85,7 +85,11 @@ function toastTitle(title: string) {
  */
 export function TaskDraftDetail(props: {
   message: MessageView;
-  projectName?: string;
+  /**
+   * Every project the group is bound to, the first first, by name: the task is made in each of
+   * them, so each is named. Absent when the host has not said what projects there are.
+   */
+  projectNames?: string[];
   phone: boolean;
   onClose: () => void;
 }) {
@@ -171,9 +175,14 @@ export function TaskDraftDetail(props: {
       : (host.agent(id)?.name ?? id);
     return data().assignee ? name : uiText("draftProposer", { name });
   };
+  /** A row of a project the group is bound to: the first carries the label, the rest lie under it. */
+  const projects = () =>
+    (props.projectNames ?? []).map((name, at) => ({
+      name,
+      labelled: at === 0,
+    }));
   const execution = () =>
     [
-      { label: uiText("project2"), value: props.projectName },
       {
         label: uiText("draftWorkspace"),
         value:
@@ -286,9 +295,25 @@ export function TaskDraftDetail(props: {
                 )}
               </Label>
             </FormRow>
-            <If when={execution().length}>
+            <If when={execution().length || projects().length}>
               <View style={{ gap: space[4] }}>
                 <Caption text={uiText("draftExecution")} />
+                <Each of={projects()} key="index">
+                  {(one) => (
+                    <Detail
+                      label={
+                        one().labelled
+                          ? uiText(
+                              projects().length > 1
+                                ? "draftProjects"
+                                : "project2",
+                            )
+                          : ""
+                      }
+                      value={one().name}
+                    />
+                  )}
+                </Each>
                 <Each of={execution()} key={(field) => field.label}>
                   {(field) => (
                     <Detail label={field().label} value={field().value} />
