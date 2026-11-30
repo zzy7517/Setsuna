@@ -3,8 +3,10 @@
  * one (the third phase's fourth step): an agent made on the machine, with its directory there; a
  * conversation in the machine's project, its reply read from the machine's session; a task run in
  * a worktree made there, reporting through the bridge; a run that goes on while the host is down
- * and is taken up by the host that starts after; and a disconnect that interrupts nothing, with
- * the session ended from the page at last.
+ * and is taken up by the host that starts after; a disconnect that interrupts nothing, with
+ * the session ended from the page at last; another session of the machine ending, which ends
+ * nothing of a run that goes on there; and a session ended from the page, its turn stopped as a
+ * Stop does and not failed.
  *
  * The program runs on the "host" for real, under the scratch home, and its sessions run the
  * scripted CLI (`apps/remote/test/fixtures/`), never a real one. The machine's inventory is not
@@ -107,6 +109,33 @@ const sessionsOf = (world: World, hostId: string) =>
   world
     .call<SshHostResults["sessions"]>("sshHosts", "sessions", { hostId })
     .then((one) => one.sessions);
+
+/** What the machine calls a session of the host's, by the host's id of it. */
+const nativeOf = (world: World, sessionId: string): string =>
+  world.host.store.value<string>(
+    "SELECT native_id FROM session WHERE id = ?",
+    sessionId,
+  )!;
+
+/** Wait until the machine no longer has the session live. */
+const goneFrom = async (
+  world: World,
+  hostId: string,
+  native: string,
+): Promise<void> => {
+  for (const end = Date.now() + 15_000; ; ) {
+    const one = (await sessionsOf(world, hostId)).find(
+      (it) => it.sessionId === native,
+    );
+    if (one === undefined || !one.live) return;
+    if (Date.now() > end)
+      throw new Error(`the session ${native} is live on the machine still`);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+};
+
+/** What a turn ended by the machine's word of a session's end says, and must not, here. */
+const ENDED_THERE = /stopped before this reply finished|ended on the machine/;
 
 /** Wait until a host's connection is in a status, on a host that is up. */
 const standing = (
@@ -438,6 +467,141 @@ describe("agents and tasks on an SSH machine", { timeout: 180_000 }, () => {
       expect((await lab.details(host.id)).log).toContain(
         "the remote program stopped: no session was alive in it",
       );
+    } finally {
+      await close();
+    }
+  });
+
+  it("ends nothing of a run by another session of the machine ending, and the run reads to its end", async () => {
+    const lab = await yard({ runs: true }, usual);
+    const { world, addProject, close } = lab;
+    try {
+      const { host } = await lab.lab();
+      await lab.connect(host.id);
+      await lab.standing(host.id, "connected");
+      const { project } = await addProject(host.machineId, "~/repo");
+      const far = await farAgent(world, host.machineId);
+      // A conversation on the machine, with the short turns; its session stays there, idle.
+      const chat = await world.conversation(project.id, [far.id]);
+      const { replies } = await world.send({
+        conversationId: chat.id,
+        text: "Say hello from over there.",
+      });
+      await world.settled(chat.id, replies[0]!.id, "done");
+      const chatNative = nativeOf(world, await world.session(chat.id, far.id));
+      // A task whose turn is long, and going, in a session of its own.
+      longTurns(join(lab.home, "repo"), 160);
+      const { tasks } = await world.call<TaskResults["create"]>(
+        "tasks",
+        "create",
+        {
+          projectId: project.id,
+          tasks: [
+            { title: "Long", description: "Take your time.", assignee: far.id },
+          ],
+        },
+      );
+      const task = tasks[0]!;
+      await until(
+        () => runOf(world, task.id)?.session_id != null,
+        "the run's session",
+      );
+      const sessionId = runOf(world, task.id)!.session_id!;
+      await world.follow(`sessions.${sessionId}`);
+      await until(
+        () => pieces(world, sessionId).length >= 3,
+        "the first pieces",
+        20_000,
+      );
+      // The conversation's session is ended, as one is from the host's Details: the machine says
+      // that one is over, and the run's session is another one.
+      await world.call("sshHosts", "stopSession", {
+        hostId: host.id,
+        sessionId: chatNative,
+      });
+      await goneFrom(world, host.id, chatNative);
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      expect(runOf(world, task.id)?.status).toBe("running");
+      // Its turn says on to its end: the run is the run it was, with nothing of a failure in it.
+      const run = await runIs(world, task.id, "completed");
+      expect(run).toMatchObject({ error: null, session_id: sessionId });
+      await until(
+        () => pieces(world, sessionId).length === 160,
+        "the whole turn",
+        10_000,
+      );
+      expect(pieces(world, sessionId)).toEqual(
+        Array.from({ length: 160 }, (_value, at) => at + 1),
+      );
+      expect(textOf(world, sessionId)).not.toMatch(ENDED_THERE);
+    } finally {
+      await close();
+    }
+  });
+
+  it("ends a session from the page with its turn stopped as a Stop does: a reply is stopped, not failed, and a run is interrupted", async () => {
+    const lab = await yard({ runs: true }, usual);
+    const { world, addProject, close } = lab;
+    try {
+      longTurns(join(lab.home, "repo"), 160);
+      const { host } = await lab.lab();
+      await lab.connect(host.id);
+      await lab.standing(host.id, "connected");
+      const { project } = await addProject(host.machineId, "~/repo");
+      const far = await farAgent(world, host.machineId);
+      // A reply being written when its session is ended from the page: stopped, as by Stop.
+      const conversation = await world.conversation(project.id, [far.id]);
+      const { replies } = await world.send({
+        conversationId: conversation.id,
+        text: "Take your time.",
+      });
+      const session = await world.session(conversation.id, far.id);
+      await until(
+        () => pieces(world, session).length >= 3,
+        "the first pieces",
+        20_000,
+      );
+      await world.call("sshHosts", "stopSession", {
+        hostId: host.id,
+        sessionId: nativeOf(world, session),
+      });
+      const row = await world.settled(
+        conversation.id,
+        replies[0]!.id,
+        "stopped",
+      );
+      expect(row.text ?? "").toContain("piece 1/160");
+      expect(textOf(world, session)).not.toMatch(ENDED_THERE);
+      // A task's run in the same state: interrupted, as the user stopped it, its turn the same.
+      const { tasks } = await world.call<TaskResults["create"]>(
+        "tasks",
+        "create",
+        {
+          projectId: project.id,
+          tasks: [
+            { title: "Long", description: "Take your time.", assignee: far.id },
+          ],
+        },
+      );
+      const task = tasks[0]!;
+      await until(
+        () => runOf(world, task.id)?.session_id != null,
+        "the run's session",
+      );
+      const runSession = runOf(world, task.id)!.session_id!;
+      await world.follow(`sessions.${runSession}`);
+      await until(
+        () => pieces(world, runSession).length >= 3,
+        "the first pieces",
+        20_000,
+      );
+      await world.call("sshHosts", "stopSession", {
+        hostId: host.id,
+        sessionId: nativeOf(world, runSession),
+      });
+      const run = await runIs(world, task.id, "interrupted");
+      expect(run.error).toBe("The session was ended from the SSH host's page.");
+      expect(textOf(world, runSession)).not.toMatch(ENDED_THERE);
     } finally {
       await close();
     }

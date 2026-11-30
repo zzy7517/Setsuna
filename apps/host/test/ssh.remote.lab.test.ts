@@ -3,8 +3,9 @@
  * system Node (`lab`), one whose Node is where a version manager puts it (`labnvm`), and one with
  * no Node at all (`labnonode`), to which the host brings nodejs.org's build. From "connect" to a
  * command run on the machine through the daemon, the SSH connection killed, the connection made
- * again and the session read on from where the host left off, and the daemon stopped by the
- * disconnect: all of it here, against the real programs.
+ * again and the session read on from where the host left off, the daemon stopped by the
+ * disconnect, and another session of a machine ending from the page halfway through a run, which
+ * ends nothing of the run: all of it here, against the real programs.
  *
  * The lab's coding CLIs are scripted ones (`apps/remote/test/fixtures/`), put on each machine by
  * the test beside the program, and on the first machine's PATH as a fake `claude` where the real
@@ -891,6 +892,192 @@ describe.skipIf(LAB === undefined)(
         expect(await s.details(host.id)).toContain(
           "the remote program stopped: no session was alive in it",
         );
+      } finally {
+        await s.halt();
+      }
+    });
+
+    it("ends nothing of a run on a machine by another session of it ending from the page, halfway through the run", async () => {
+      const s = await station("labnvm", {
+        taskRuns: true,
+        daemonArgs: [
+          "--with-runtimes",
+          `/home/labnvm/${FIXTURES}/scripted-runtime.cjs`,
+        ],
+      });
+      /** The newest run of a task, as the host keeps it. */
+      const runOf = (taskId: string) =>
+        s.world.host.store.get(
+          "SELECT status, error, session_id, reported FROM task_run WHERE task_id = ? ORDER BY created_at DESC LIMIT 1",
+          taskId,
+        ) as
+          | {
+              status: string;
+              error: string | null;
+              session_id: string | null;
+              reported: number;
+            }
+          | undefined;
+      /** What a followed session says: its rows, and the message being written (in its core). */
+      const textOf = (sessionId: string): string => {
+        const saidOf = (message: unknown): string => {
+          const content = (message as { content?: unknown } | undefined)
+            ?.content;
+          return Array.isArray(content)
+            ? content
+                .map((block: { type: string; text?: string }) =>
+                  block.type === "text" ? (block.text ?? "") : "",
+                )
+                .join("")
+            : "";
+        };
+        return [
+          ...s.world.transcript(sessionId).map((row) => saidOf(row.message)),
+          saidOf(s.world.core(sessionId)?.streaming),
+        ].join("\n");
+      };
+      /** The pieces the scripted CLI said so far, in the order they were read. */
+      const pieces = (sessionId: string): number[] =>
+        [...textOf(sessionId).matchAll(/piece (\d+)\/\d+/g)].map((one) =>
+          Number(one[1]),
+        );
+      const sessionsOf = (hostId: string) =>
+        s.world
+          .call<SshHostResults["sessions"]>("sshHosts", "sessions", {
+            hostId,
+          })
+          .then((one) => one.sessions);
+      try {
+        // A clean machine, and a repository whose scripted CLI takes its time.
+        s.direct(
+          `p=$(cut -d" " -f1 ~/.setsuna-remote/run/agent-1.pid 2>/dev/null); if [ -n "$p" ]; then kill "$p" 2>/dev/null; sleep 1; fi; rm -rf ~/.setsuna-remote ~/repo`,
+        );
+        prepare(s.direct);
+        s.direct(
+          `mkdir -p ~/repo && cd ~/repo && printf '%s' '{"TICK_MS":150,"COUNT":100}' > .setsuna-script-cli.json && git init --quiet && git add . && git commit --quiet -m First`,
+        );
+        const { hosts } = await s.call<SshHostResults["importConfig"]>(
+          "importConfig",
+          { aliases: ["labnvm"] },
+        );
+        const host = hosts[0]!;
+        await s.call("connect", { hostId: host.id });
+        await s.standing(host.id, "connected");
+        const far = (
+          await s.world.call<AgentResults["create"]>("agents", "create", {
+            name: "Far",
+            runtime: "scripted",
+            machineId: host.machineId,
+          })
+        ).agent;
+        const { project } = await s.world.call<ProjectResults["add"]>(
+          "projects",
+          "add",
+          { machineId: host.machineId, path: "~/repo" },
+        );
+        // A conversation on the machine, answered: its session stays there, idle.
+        const conversation = await s.world.conversation(project.id, [far.id]);
+        const { replies } = await s.world.send({
+          conversationId: conversation.id,
+          text: "Say something from over there.",
+        });
+        await until(
+          () => s.world.row(conversation.id, replies[0]!.id)?.status === "done",
+          `the reply to be done (it reads ${s.world.row(conversation.id, replies[0]!.id)?.status})`,
+          120_000,
+        );
+        const chat = await s.world.session(conversation.id, far.id);
+        // A task there, its run's turn going on.
+        const made = await s.world.call<TaskResults["create"]>(
+          "tasks",
+          "create",
+          {
+            projectId: project.id,
+            tasks: [
+              {
+                title: "Long",
+                description: "Take your time.",
+                assignee: far.id,
+              },
+            ],
+          },
+        );
+        const task = made.tasks[0]!;
+        await until(
+          () => runOf(task.id)?.session_id != null,
+          "the run's session",
+          60_000,
+        );
+        const sessionId = runOf(task.id)!.session_id!;
+        await s.world.follow(`sessions.${sessionId}`);
+        await until(
+          () => pieces(sessionId).length >= 3,
+          "the first pieces",
+          60_000,
+        );
+        // Halfway through the run, the conversation's session is ended from the page: the machine
+        // says that one is over, and the run, in a session of its own, goes on to its end.
+        const chatNative = (await sessionsOf(host.id)).find(
+          (one) => one.hostId === chat,
+        )?.sessionId;
+        expect(chatNative).toBeDefined();
+        await s.world.call("sshHosts", "stopSession", {
+          hostId: host.id,
+          sessionId: chatNative,
+        });
+        for (const end = Date.now() + 30_000; ; ) {
+          const one = (await sessionsOf(host.id)).find(
+            (it) => it.sessionId === chatNative,
+          );
+          if (one === undefined || !one.live) break;
+          if (Date.now() > end)
+            throw new Error(
+              `the conversation's session is live on the machine still`,
+            );
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+        const before = pieces(sessionId).length;
+        await until(
+          () => pieces(sessionId).length >= before + 5,
+          "pieces after the other session's end",
+          60_000,
+        );
+        expect(runOf(task.id)?.status).toBe("running");
+        await until(
+          () => runOf(task.id)?.status === "completed",
+          `the run to be completed (it reads ${runOf(task.id)?.status}: ${runOf(task.id)?.error ?? ""})`,
+          120_000,
+        );
+        expect(runOf(task.id)).toMatchObject({
+          error: null,
+          reported: 1,
+          session_id: sessionId,
+        });
+        await until(
+          () => pieces(sessionId).length === 100,
+          "the whole turn on the page",
+          30_000,
+        );
+        expect(pieces(sessionId)).toEqual(
+          Array.from({ length: 100 }, (_value, at) => at + 1),
+        );
+        expect(textOf(sessionId)).not.toMatch(
+          /stopped before this reply finished|ended on the machine/,
+        );
+        // The run's session ended too, the program has nothing alive in it, and goes as the
+        // connection is taken down.
+        const runNative = (await sessionsOf(host.id)).find(
+          (one) => one.hostId === sessionId,
+        )?.sessionId;
+        await s.world.call("sshHosts", "stopSession", {
+          hostId: host.id,
+          sessionId: runNative,
+        });
+        expect((await sessionsOf(host.id)).every((one) => !one.live)).toBe(
+          true,
+        );
+        await s.call("disconnect", { hostId: host.id });
+        await until(() => !s.daemonThere(), "the daemon to stop", 30_000);
       } finally {
         await s.halt();
       }

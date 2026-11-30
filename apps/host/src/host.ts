@@ -222,6 +222,9 @@ export async function startHost(options: HostOptions): Promise<Host> {
     warn,
     taskTools: (agentId, taskId) => taskTools.serve(agentId, taskId),
   });
+  // A session ended from an SSH host's page has its turn stopped first, as a Stop does, so that
+  // the session's going does not end it as failed (the board is told of the same for a run).
+  ssh.onStopSession((nativeId) => sessions.stopOnMachine(nativeId));
   // The ssh a host that went without a stop left is taken away first (its masters are in sessions
   // of their own, and outlive it), before anything is connected over a socket of theirs.
   await ssh.clearMasters();

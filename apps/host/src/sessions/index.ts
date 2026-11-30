@@ -367,6 +367,8 @@ export class Live {
   readonly remote: boolean;
   readonly #offClosed: (() => void) | undefined;
   #turn: Turn | undefined;
+  /** The turn whose stop was asked (`abort`): it is stopped, not failed, however the machine ends it. */
+  #stopping: Turn | undefined;
   /** The running token total the last message was charged up to; a reopened runtime counts anew. */
   #charged: TokenTotals | undefined;
   #model: string | null;
@@ -402,7 +404,10 @@ export class Live {
     skipBefore?: number | undefined;
     /** The session is on an SSH machine; `closed` is told when the machine says it is over there. */
     remote?: boolean | undefined;
-    closed?: ((handler: (reason: string) => void) => () => void) | undefined;
+    /** Told of every session of the machine that is over there, by the machine's id of it and the reason (`ssh/runtimes.ts`, `onClosed`). */
+    closed?:
+      | ((handler: (sessionId: string, reason: string) => void) => () => void)
+      | undefined;
     /** A turn is under way on the machine there: it is this host's from the first record replayed. */
     underWay?: boolean | undefined;
   }) {
@@ -415,7 +420,12 @@ export class Live {
     this.#remoteSeq = options.skipBefore ?? null;
     this.#beforeOpen = options.skipBefore ?? null;
     this.remote = options.remote === true;
-    this.#offClosed = options.closed?.((reason) => this.closed(reason));
+    // The machine tells of every session of its that is over, by the machine's id of it: of this
+    // one's alone is something made. (Told of any one's, as this was, every session of the machine
+    // took the first to end for its own end, and ended its turn as failed.)
+    this.#offClosed = options.closed?.((sessionId, reason) => {
+      if (sessionId === options.session.id) this.closed(reason);
+    });
     this.#warn = options.warn;
     this.#onCommit = options.onCommit;
     this.#onChange = options.onChange;
@@ -603,6 +613,9 @@ export class Live {
   async abort(): Promise<void> {
     const turn = this.#turn;
     if (turn === undefined) return;
+    // Asked already: once is enough, and the second ask would be refused as nothing to stop.
+    if (this.#stopping === turn) return;
+    this.#stopping = turn;
     let code: string | undefined;
     try {
       const outcome = await this.session.abort();
@@ -626,8 +639,10 @@ export class Live {
   }
 
   /**
-   * The machine says the session is over there (ended from its page, or its process went): the
-   * turn under way ends with it, and nothing runs in this session again until it is opened anew.
+   * The machine says the session is over there (ended from its page, its process went, or what it
+   * kept of it was lost): the turn under way ends with it, and nothing runs in this session again
+   * until it is opened anew. One the user asked to stop is stopped (`#finish`); one nobody
+   * stopped, with the session gone under it, failed.
    */
   closed(reason: string): void {
     this.#gone = true;
@@ -785,8 +800,14 @@ export class Live {
   }
 
   #finish(turn: Turn, end: RunEnd): void {
+    // A turn the user asked to stop is stopped, however the machine ends it: by its own abort,
+    // by the runtime going with its session (as from the SSH host's page), or by an error on the
+    // way to either. Never failed: nothing was left for the model to fail at.
+    if (end.status === "failed" && this.#stopping === turn)
+      end = { status: "aborted" };
     turn.fold.end(end);
     this.#commit(turn);
+    if (this.#stopping === turn) this.#stopping = undefined;
     if (this.#turn !== turn) return;
     this.#turn = undefined;
     this.#charged = turn.fold.charged;
@@ -1264,6 +1285,17 @@ export class Sessions {
   /** Stop the turn of this session, when one is under way. */
   async stop(recordId: string): Promise<void> {
     await this.#live.get(recordId)?.abort();
+  }
+
+  /**
+   * A session of an SSH machine is about to be ended from the host's page
+   * (`sshHosts.stopSession`), by the machine's id of it: the turn under way in it is stopped as
+   * the user stopped it, so that the session's going ends it as stopped, not as failed. The board
+   * is told of the same for a task's run that works in it (`tasks/index.ts`).
+   */
+  stopOnMachine(nativeId: string): void {
+    for (const live of this.#live.values())
+      if (live.record.nativeId === nativeId) void live.abort();
   }
 
   /**
