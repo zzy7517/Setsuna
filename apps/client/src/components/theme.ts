@@ -12,22 +12,22 @@ import "../../assets/JetBrainsMono-Bold.woff2";
 
 export const light = {
   canvas: "#ffffff",
-  surface: "#fafafa",
-  selected: "#f2f2f2",
+  surface: "#f3f3f4",
+  selected: "#ebebee",
   /** The line of a focused or chosen thing: the box being typed in, the selected chip. Never a
    * resting line (that is `border`). */
-  ink: "#111111",
-  muted: "#6e6e6e",
-  mutedInk: "#505050",
-  faint: "#8c8c8c",
+  ink: "#09090b",
+  muted: "#71717a",
+  mutedInk: "#3f3f46",
+  faint: "#a1a1aa",
   /** The resting line of a container: a box, a row, a chip. One line round the surfaces of a group,
    * so they read as one column and not as unrelated boxes. */
-  border: "#e5e5e5",
+  border: "#e4e4e7",
   /** The line of a hovered container, or of a small control (a checkbox square, an icon button).
    * Never a resting container's line: one step darker at rest makes that box the odd one out of
    * its group. */
-  strong: "#cccccc",
-  button: "#171717",
+  strong: "#d4d4d8",
+  button: "#18181b",
   buttonInk: "#ffffff",
   blue: "#006cb5",
   blueFill: "#e0eff8",
@@ -44,11 +44,11 @@ export const light = {
   red: "#c61623",
   redFill: "#fce9eb",
   /** The design's --color-ring: the keyboard focus ring. */
-  ring: "#737373",
+  ring: "#9f9fa9",
   /** A row's ground between `canvas` and `selected`: hovered or pressed in a list. */
-  selectedSoft: "#f2f2f280",
+  selectedSoft: "#ebebee80",
   /** The design's --color-overlay: the foreground at 3%, a faint wash over a part. */
-  overlay: "#11111108",
+  overlay: "#09090b08",
   /** The scrim of a desktop dialog (12%). */
   scrim: "#0000001e",
   /** The foreground at 16%: the scrim of phone sheets, tablet drawers and
@@ -59,17 +59,17 @@ export const light = {
 };
 
 const dark: typeof light = {
-  canvas: "#0a0a0a",
-  surface: "#090909",
-  selected: "#161616",
+  canvas: "#111113",
+  surface: "#0c0c0e",
+  selected: "#26262a",
   ink: "#fafafa",
-  muted: "#a3a3a3",
-  mutedInk: "#c5c5c5",
-  faint: "#777777",
-  border: "#292929",
-  strong: "#4a4a4a",
-  button: "#f5f5f5",
-  buttonInk: "#101010",
+  muted: "#a1a1aa",
+  mutedInk: "#d4d4d8",
+  faint: "#71717b",
+  border: "#ffffff0f",
+  strong: "#3f3f46",
+  button: "#fafafa",
+  buttonInk: "#18181b",
   blue: "#65b7f0",
   blueFill: "#132a3b",
   green: "#52bb81",
@@ -80,8 +80,8 @@ const dark: typeof light = {
   warningLine: "#de930066",
   red: "#ff6874",
   redFill: "#3a1d21",
-  ring: "#a1a1a1",
-  selectedSoft: "#16161680",
+  ring: "#71717b",
+  selectedSoft: "#26262a80",
   overlay: "#fafafa08",
   scrim: "#00000048",
   sheetScrim: "#0a0a0a99",
@@ -250,14 +250,14 @@ const face = (size: number, line: number, prose: number): TextFace => ({
  * - display: only the connection page's and empty states' artwork */
 const typeScale: Record<TextVariant, Record<Layout, TextFace>> = {
   caption: {
-    desktop: face(10, 14, 16),
-    tablet: face(10, 14, 16),
-    phone: face(11, 15, 16),
+    desktop: face(11, 15, 17),
+    tablet: face(11, 15, 17),
+    phone: face(12, 16, 17),
   },
   small: {
-    desktop: face(12, 16, 18),
-    tablet: face(12, 16, 18),
-    phone: face(13, 18, 20),
+    desktop: face(13, 18, 20),
+    tablet: face(13, 18, 20),
+    phone: face(14, 19, 21),
   },
   body: {
     desktop: face(14, 20, 22),
@@ -265,14 +265,14 @@ const typeScale: Record<TextVariant, Record<Layout, TextFace>> = {
     phone: face(15, 21, 22),
   },
   subtitle: {
-    desktop: face(16, 22, 24),
-    tablet: face(16, 22, 24),
-    phone: face(16, 22, 24),
+    desktop: face(16, 24, 26),
+    tablet: face(16, 24, 26),
+    phone: face(16, 24, 26),
   },
   title: {
-    desktop: face(20, 26, 28),
-    tablet: face(20, 26, 28),
-    phone: face(20, 26, 28),
+    desktop: face(18, 26, 28),
+    tablet: face(18, 26, 28),
+    phone: face(18, 26, 28),
   },
   display: {
     desktop: face(30, 36, 36),

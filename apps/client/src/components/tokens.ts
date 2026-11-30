@@ -48,6 +48,13 @@ export const tracked = (step: keyof typeof tracking, size: number) =>
 /** Border widths. */
 export const border = { hair: 1, thick: 2 } as const;
 
+/**
+ * Corner radii, for what floats: a page's card, a board's column and its cards, a menu, a pill.
+ * A row, a button and an input stay square — the corner is what says "this sits above the page",
+ * and a row does not. `pill` is half the height of what it wraps, for a capsule.
+ */
+export const radius = { sm: 4, md: 6, lg: 8, xl: 12, pill: 999 } as const;
+
 /** A view drawn faded: `disabled` (what cannot be used now), `muted` (what is there but not the
  * point). */
 export const opacity = { disabled: 0.45, muted: 0.7 } as const;
@@ -57,8 +64,11 @@ export const opacity = { disabled: 0.45, muted: 0.7 } as const;
 export const layer = { sticky: 10, modal: 100, toast: 1000 } as const;
 
 /** A shadow, as a `boxShadow` entry: `popover` for menus and popovers, `float` for what floats
- * over content (a toast, a floating button). The colours are today's, the same in both themes. */
+ * over content (a toast, a floating button), `card` for what rests on the page (a card, a board's
+ * column) — a hairline of shadow, so a white card reads as one above a white page.
+ * The colours are today's, the same in both themes. */
 export const shadow = {
+  card: { x: 0, y: 1, blur: 2, color: "#0f172a0a" },
   popover: { x: 0, y: 8, blur: 24, color: "#0000001f" },
   float: { x: 0, y: 4, blur: 16, color: "#0a0a0a14" },
 } as const;
@@ -76,8 +86,8 @@ export const sizes = {
   tabletList: 320,
   rail: 64,
   panel: 400,
-  header: 40,
-  sectionHeader: 36,
+  header: 48,
+  sectionHeader: 40,
   phoneNav: 64,
 };
 

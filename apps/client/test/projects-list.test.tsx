@@ -22,12 +22,12 @@ test("the list shows each project's name, path, kind, tasks and last change, the
   for (const text of [
     "~/notes",
     "Git repository",
-    "1 / 3 done",
+    "1/3",
     "~/site",
     "Plain folder",
-    "No tasks",
+    "—",
     "/srv/old-thing",
-    "2 / 2 done",
+    "2/2",
     "2h",
     "now",
   ])
@@ -64,11 +64,14 @@ test("the scope shows all, the active, or the put away", async () => {
   const app = await desktop();
   await app.waitFor("text:Notes");
 
+  // The scope is the title's own menu: it names the one being shown.
+  await app.press("label:Projects");
   await app.press("label:Archived");
   await app.waitFor("text:Old thing");
   expect(app.shows("text:Notes")).toBe(false);
   expect(app.shows("text:Site")).toBe(false);
 
+  await app.press("label:Projects");
   await app.press("label:Active");
   await app.waitFor("text:Notes");
   expect(app.shows("text:Old thing")).toBe(false);
@@ -76,6 +79,7 @@ test("the scope shows all, the active, or the put away", async () => {
 
   // Both together can hide every project; each is cleared from where it says so.
   await app.type("label:Search projects", "notes");
+  await app.press("label:Projects");
   await app.press("label:Archived");
   await app.waitFor("text:No projects match");
   await app.press("label:Show every project");
@@ -85,6 +89,7 @@ test("the scope shows all, the active, or the put away", async () => {
   await app.press("label:Clear search >> nth=0");
   await app.waitFor("text:Old thing");
   expect(app.shows("text:Site")).toBe(true);
+  await app.press("label:Projects");
   await app.press("label:All");
   await app.waitFor("text:Old thing");
   expect(app.shows("text:Site")).toBe(true);
@@ -136,7 +141,7 @@ test("a tablet's table has the path under the name, with no column of its own", 
   await app.waitFor("text:Notes");
   expect(app.shows("text:Path")).toBe(false);
   expect(app.shows("text:~/notes")).toBe(true);
-  expect(app.shows("text:1 / 3 done")).toBe(true);
+  expect(app.shows("text:1/3")).toBe(true);
 });
 
 test("a phone lists the projects in rows, with the search behind its button", async () => {
@@ -156,15 +161,16 @@ test("a phone lists the projects in rows, with the search behind its button", as
   ])
     expect(app.texts()).toContain(text);
 
-  await app.press("label:Search projects");
+  await app.press("label:Search");
   await app.type("text:Name or path", "notes");
   expect(app.shows("text:Notes")).toBe(true);
   expect(app.shows("text:Site")).toBe(false);
   // The button that showed the search hides it, and the search with it.
-  await app.press("label:Search projects");
+  await app.press("label:Search");
   expect(app.shows("text:Name or path")).toBe(false);
   await app.waitFor("text:Site");
 
+  await app.press("label:Projects");
   await app.press("label:Archived");
   await app.waitFor("text:Old thing");
   expect(app.shows("text:Notes")).toBe(false);
@@ -175,18 +181,86 @@ test("the page says it in Chinese with the device", async () => {
   await app.waitFor("text:Notes");
   const texts = app.texts();
   for (const text of [
-    "项目",
+    "全部",
     "名称",
     "路径",
     "类型",
+    "任务",
+    "最近活动",
     "Git 仓库",
-    "已完成 1 / 3",
+    "1/3",
     "普通目录",
-    "还没有任务",
+    "—",
     "已归档",
-    "全部",
-    "未归档",
-    "添加项目",
   ])
     expect(texts).toContain(text);
+});
+
+test("the board draws one column of what the projects share, a card to each", async () => {
+  const app = await desktop();
+  await app.waitFor("text:Notes");
+
+  await app.press("label:Display");
+  await app.press("label:Board");
+  // A board of machines: every project here is on this one.
+  await app.waitFor("text:This machine");
+  expect(app.shows("text:Name")).toBe(false);
+  expect(app.shows("text:Last activity")).toBe(false);
+  // A card is the whole project: pressed, it opens its page.
+  expect(app.shows("label:Notes")).toBe(true);
+  await app.press("label:Notes");
+  await app.waitFor("text:Properties");
+  await app.press("label:Back");
+  await app.waitFor("label:Add project");
+  // The list comes back from the same menu.
+  await app.press("label:Display");
+  await app.press("label:List");
+  await app.waitFor("text:Last activity");
+});
+
+test("a group band gathers the rows by what they share, and the grouping is the toolbar's", async () => {
+  const app = await desktop();
+  await app.waitFor("text:Notes");
+
+  await app.press("label:Display");
+  await app.press("label:By type");
+  await app.waitFor("text:Plain folders");
+  // Two repositories, two plain folders, each under its own band.
+  expect(app.texts()).toContain("Git repositories");
+  const labels = app.texts();
+  expect(labels.indexOf("Git repositories")).toBeGreaterThanOrEqual(0);
+
+  await app.press("label:Display");
+  await app.press("label:No grouping");
+  await app.waitUntil(() => !app.shows("text:Plain folders"));
+});
+
+test("the filter leaves out a kind of directory, and says how many are left out", async () => {
+  const app = await desktop();
+  await app.waitFor("text:Notes");
+
+  await app.press("label:Filter");
+  await app.press("label:Git repositories");
+  await app.waitUntil(() => !app.shows("text:Notes"));
+  expect(app.shows("text:Site")).toBe(true);
+  expect(app.shows("text:Old thing")).toBe(false);
+
+  await app.press("label:Filter");
+  await app.press("label:Clear filters");
+  await app.waitFor("text:Notes");
+});
+
+test("a ticked row is one the batch bar puts away, and the count says how many", async () => {
+  const app = await desktop();
+  await app.waitFor("text:Notes");
+
+  await app.press("label:Select Notes");
+  await app.waitFor("text:1 selected");
+  await app.press("label:Remove project");
+  await app.waitUntil(() =>
+    app.texts().some((text) => text.includes('"archived":true')),
+  );
+  // Put away, and with the bar gone with the selection.
+  await app.waitUntil(() => !app.shows("text:1 selected"));
+  expect(app.shows("text:Archived")).toBe(true);
 });

@@ -192,12 +192,12 @@ test("narrow zh panel keeps quotes attached to long target titles and preserves 
   const actorLayout = app.layout("text:我 >> nth=0")!;
   const sentenceLayout = app.layout(`${taskLabel} >> nth=0`)!;
   expect(sentenceLayout.x + sentenceLayout.width).toBeLessThanOrEqual(360);
-  expect(sentenceLayout.height).toBeLessThanOrEqual(42);
+  expect(sentenceLayout.height).toBeLessThanOrEqual(48);
   expect(sentenceLayout.y).toBe(actorLayout.y);
 
   const spanSelector = `${artifactLabel} >> text:${longTitle}`;
   expect(app.spanStyle(spanSelector)).toMatchObject({
-    color: "#111111ff",
+    color: "#09090bff",
     underline: false,
   });
   await app.hover(spanSelector);
@@ -242,7 +242,7 @@ test("narrow en panel keeps quotes and suffixes inline around long target titles
   const actorLayout = app.layout("text:Me >> nth=0")!;
   const sentenceLayout = app.layout(`${taskLabel} >> nth=0`)!;
   expect(sentenceLayout.x + sentenceLayout.width).toBeLessThanOrEqual(320);
-  expect(sentenceLayout.height).toBeLessThanOrEqual(42);
+  expect(sentenceLayout.height).toBeLessThanOrEqual(48);
   expect(sentenceLayout.y).toBe(actorLayout.y);
 
   await app.press(`${taskLabel} >> nth=1`);

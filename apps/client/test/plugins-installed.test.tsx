@@ -476,6 +476,7 @@ test("a card that needs configuring keeps both its badge and its source on the l
   )!;
   expect(badge).toBeDefined();
   expect(source).toBeDefined();
-  expect(source.width).toBeGreaterThan(40);
+  // The badge takes its room first; what is left still holds a run of the source.
+  expect(source.width).toBeGreaterThan(30);
   expect(Math.abs(source.y - badge.y)).toBeLessThanOrEqual(4);
 });

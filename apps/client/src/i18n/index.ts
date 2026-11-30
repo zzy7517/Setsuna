@@ -20,6 +20,7 @@ const messages = {
   update: ["Update", "更新"],
   network: ["Network", "网络"],
   more: ["More", "更多"],
+  search: ["Search", "搜索"],
   chat: ["Chat", "聊天"],
   projects: ["Projects", "项目"],
   tasks: ["Tasks", "任务"],
