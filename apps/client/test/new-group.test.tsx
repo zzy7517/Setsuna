@@ -49,12 +49,16 @@ async function enter(app: App, name: string) {
 test("a group is made in a project: this computer's projects are the first step, with where they are", async () => {
   const app = await start();
   expect(app.texts()).toContain(
-    "A group belongs to one project: pick the one its agents work in.",
+    "Pick the projects this group works in. Agents' sessions start in the first one.",
   );
   expect(app.shows("label:Alpha")).toBe(true);
   expect(app.texts()).toContain("~/projects/alpha");
+  // Nothing ticked is no group: the next step waits for one.
+  expect(app.enabled("label:Next: Members")).toBe(false);
   // Added already is no bar: a group is made in it all the same.
   await app.press("label:Alpha");
+  expect(app.enabled("label:Next: Members")).toBe(true);
+  await app.press("label:Next: Members");
   await app.waitFor("label:Ada");
   expect(app.shows("label:LabClaude")).toBe(false);
   expect(app.shows("label:NasCodex")).toBe(false);
@@ -66,11 +70,59 @@ test("a group is made in a project: this computer's projects are the first step,
   await app.waitUntil(() => count(app, "conversations.create") === 1);
   expect(args(app, "conversations.create")).toEqual({
     projectId: "p-local-alpha",
+    projectIds: ["p-local-alpha"],
     name: "Planners",
     agentIds: ["a-ada"],
     stewardId: "a-ada",
   });
   await app.waitUntil(() => opened(app) === "c-1");
+});
+
+test("a group may work in several projects: the order ticked is the order kept, and the first is where sessions start", async () => {
+  const app = await start({ urlScheme: "eta://fixture/group-two-projects" });
+  await app.waitFor("label:Beta");
+  // Beta first, Alpha second: that is the order the group keeps.
+  await app.press("label:Beta");
+  await app.press("label:Alpha");
+  expect(app.texts()).toContain("Ticked: Beta, Alpha");
+  expect(app.texts()).toContain(
+    "Beta is the first: the members' sessions start there.",
+  );
+  // Unticking one takes it out of the list, and out of the order.
+  await app.press("label:Beta");
+  expect(app.texts()).toContain("Ticked: Alpha");
+  await app.press("label:Beta");
+  expect(app.texts()).toContain("Ticked: Alpha, Beta");
+  await app.press("label:Next: Members");
+  await app.waitFor("label:Ada");
+  // Each project is named where the members are chosen, with where it is.
+  expect(app.texts()).toContain("Alpha · ~/projects/alpha");
+  expect(app.texts()).toContain("Beta · ~/projects/beta");
+  // Back keeps them ticked, as they were.
+  await app.press("label:Back");
+  await app.waitFor("label:Next: Members");
+  expect(app.texts()).toContain("Ticked: Alpha, Beta");
+  // Another host is another set of projects: a group's are all on one machine.
+  await app.press("label:Host");
+  await app.press("label:lab");
+  await app.wait(300);
+  expect(app.texts()).toContain("0 ticked");
+  expect(app.texts().some((text) => text.startsWith("Ticked:"))).toBe(false);
+  await app.press("label:Host");
+  await app.press("label:This computer");
+  await app.waitFor("label:Beta");
+  await app.press("label:Alpha");
+  await app.press("label:Beta");
+  await app.press("label:Next: Members");
+  await app.waitFor("label:Ada");
+  await app.press("label:Start");
+  await app.waitUntil(() => count(app, "conversations.create") === 1);
+  expect(args(app, "conversations.create")).toEqual({
+    projectId: "p-local-alpha",
+    projectIds: ["p-local-alpha", "p-local-beta"],
+    agentIds: ["a-ada"],
+    stewardId: "a-ada",
+  });
 });
 
 test("the list is filtered as typed, and says so when nothing matches", async () => {
@@ -99,14 +151,20 @@ test("a project on an SSH host is reached by the host picker, and its agents alo
   await enter(app, "proj");
   await enter(app, "x");
   await app.press("label:Select folder");
-  // Added on the lab, and the group goes on in it: its agent alone.
+  // Added on the lab, and ticked at once: the list stays, for a group of more than one.
+  await app.waitFor("text:Ticked: X");
+  expect(app.texts()).toContain("~/proj/x");
+  await app.press("label:Next: Members");
+  // Its agents alone, and the project named with where it is.
   await app.waitFor("label:LabClaude");
   expect(app.shows("label:Ada")).toBe(false);
-  expect(app.texts()).toContain("X · ~/proj/x · lab");
+  expect(app.texts()).toContain("X · ~/proj/x");
+  expect(app.texts()).toContain("lab");
   await app.press("label:Start");
   await app.waitUntil(() => count(app, "conversations.create") === 1);
   expect(args(app, "conversations.create")).toEqual({
     projectId: "p-m-lab-x",
+    projectIds: ["p-m-lab-x"],
     agentIds: ["a-lab"],
     stewardId: "a-lab",
   });
@@ -123,18 +181,24 @@ test("a host that is not up is connected where it is chosen, and its projects ar
   );
 });
 
-test("from a project's page the project is picked already; Back closes, since there is no step before", async () => {
+test("from a project's page the project is ticked already, and Back is the projects again", async () => {
   const app = await page();
   await app.press("label:New group in alpha");
   await app.waitFor("label:Ada");
   expect(app.shows("label:Filter projects")).toBe(false);
+  // Back is the first step, with the project it came from ticked still.
   await app.press("label:Back");
-  await app.waitUntil(() => !app.shows("label:Ada"));
+  await app.waitFor("label:Filter projects");
+  expect(app.texts()).toContain("Ticked: Alpha");
+  // Cancel closes the dialog.
+  await app.press("label:Cancel");
+  await app.waitUntil(() => !app.shows("label:Filter projects"));
 });
 
 test("what the host refuses is said, and the dialog stays with its members", async () => {
   const app = await start({ urlScheme: "eta://fixture/group-fail" });
   await app.press("label:Alpha");
+  await app.press("label:Next: Members");
   await app.waitFor("label:Ada");
   await app.press("label:Start");
   await app.waitUntil(() =>
@@ -148,6 +212,9 @@ test("what the host refuses is said, and the dialog stays with its members", asy
 async function refusedBy(scheme: string, locale: "en-US" | "zh-CN" = "en-US") {
   const app = await start({ urlScheme: scheme, locale });
   await app.press("label:Alpha");
+  await app.press(
+    locale === "zh-CN" ? "label:下一步：成员" : "label:Next: Members",
+  );
   await app.waitFor("label:Ada");
   await app.press(locale === "zh-CN" ? "label:开始" : "label:Start");
   return app;
@@ -180,6 +247,7 @@ test("the third phase's refusals are said with the names the lists have: the age
 test("a member's row names its runtime as the agent form does, not by its id", async () => {
   const app = await start({ urlScheme: "eta://fixture/agent-opencode" });
   await app.press("label:Alpha");
+  await app.press("label:Next: Members");
   await app.waitFor("label:Ada");
   for (const name of ["Claude Code", "OpenCode"])
     expect(app.texts()).toContain(name);
@@ -218,10 +286,13 @@ test("the third phase's refusals are said in Chinese too", async () => {
 test("in Chinese", async () => {
   const app = await start({ locale: "zh-CN" });
   expect(app.texts()).toContain(
-    "群组属于一个项目：选一个，智能体在它的目录里干活。",
+    "选这个群组干活的项目，可以多选。智能体的会话从第一个里起步。",
   );
   expect(app.shows("label:Alpha")).toBe(true);
   await app.press("label:Alpha");
+  expect(app.texts()).toContain("已选：Alpha");
+  expect(app.texts()).toContain("Alpha 是第一个：成员的会话从那里起步。");
+  await app.press("label:下一步：成员");
   await app.waitFor("label:Ada");
   expect(app.texts()).toContain("谁在这个群里工作？");
   expect(app.shows("label:群组名称")).toBe(true);
@@ -232,6 +303,7 @@ test("on a phone the two steps are a sheet, with a finger's rows", async () => {
   const app = await start({ width: 390 });
   expect(app.shows("label:Add project…")).toBe(true);
   await app.press("label:Alpha");
+  await app.press("label:Next: Members");
   await app.waitFor("label:Ada");
   expect(app.shows("label:LabClaude")).toBe(false);
   await app.press("label:Back");

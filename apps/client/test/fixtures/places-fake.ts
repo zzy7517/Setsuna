@@ -268,7 +268,13 @@ export function placesFakeHost(variant: string) {
     tailnetNode: null,
     build: null,
   };
-  let projects: ProjectView[] = [projectAt(`${LOCAL}/projects/alpha`)];
+  // A second project of this computer, for what a group of two does (the variant says so).
+  let projects: ProjectView[] = [
+    projectAt(`${LOCAL}/projects/alpha`),
+    ...(variant.includes("two-projects")
+      ? [projectAt(`${LOCAL}/projects/beta`)]
+      : []),
+  ];
   const clones = signal<CloneView[]>([]);
   const inner = host.call;
   const section = <T>(items: T) => ({

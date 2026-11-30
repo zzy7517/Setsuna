@@ -26,7 +26,8 @@ test("the page tells what the project is and how its tasks stand, and saves what
   expect(app.texts()).toContain(
     "Agents read this when a task of this project starts.",
   );
-  for (const tile of ["To do 1", "Completed 1", "Backlog 0", "In progress 0"])
+  // The one task of both projects is on this project's board too.
+  for (const tile of ["To do 2", "Completed 1", "Backlog 0", "In progress 0"])
     expect(app.shows(`label:${tile}`)).toBe(true);
   // Nothing to save until something is written.
   expect(app.value(description)).toBe("Keep it short.");
@@ -77,7 +78,7 @@ test("a project with no description and no task says so, as a plain folder", asy
   expect(app.shows("text:Plain folder")).toBe(true);
   expect(app.shows("text:1h")).toBe(true);
   expect(app.value(description)).toBe("");
-  expect(app.shows("label:To do 1")).toBe(true);
+  expect(app.shows("label:To do 2")).toBe(true);
   expect(app.shows("label:Completed 0")).toBe(true);
   // A cancelled task is off the board as the host counts it: no tile of its own, so the tiles
   // add up to the count by the title.
@@ -323,7 +324,7 @@ test("the page says it in Chinese", async () => {
   ])
     expect(app.texts()).toContain(text);
   expect(app.shows("label:项目操作")).toBe(true);
-  expect(app.shows("label:待办 1")).toBe(true);
+  expect(app.shows("label:待办 2")).toBe(true);
   expect(app.shows("label:已完成 1")).toBe(true);
 });
 
@@ -353,6 +354,34 @@ test("on a host that makes groups, the page has a Groups tab: this project's gro
   await app.waitUntil(() =>
     app.texts().some((text) => text.includes("New group in: p-notes")),
   );
+});
+
+test("a task and a group that work in two projects are on each project's page", async () => {
+  const app = await open(fixture, {
+    width: 1280,
+    height: 800,
+    locale: "en-US",
+    storage: { talks: "yes" },
+  });
+  await opened(app);
+  // The notes' board has the task of both; so does the site's.
+  await app.press("label:Tasks");
+  await app.waitFor("text:Both of them");
+  await app.press("label:Back");
+  await app.waitFor("text:Notes");
+  await app.press("label:Site");
+  await app.waitFor("text:Tasks by status");
+  await app.press("label:Tasks");
+  await app.waitFor("text:Both of them");
+  // The group of both is listed under each of them.
+  await app.press("label:Groups");
+  await app.waitFor("label:Both");
+  await app.press("label:Back");
+  await app.waitFor("text:Notes");
+  await app.press("label:Notes");
+  await app.waitFor("text:Tasks by status");
+  await app.press("label:Groups");
+  await app.waitFor("label:Both");
 });
 
 test("on a host without the op, the page has no Groups tab", async () => {

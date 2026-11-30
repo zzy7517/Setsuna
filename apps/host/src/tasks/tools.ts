@@ -256,10 +256,16 @@ function readingTool(deps: TaskToolDeps): HostTool {
         const record = taskOf(stringOf(input, "task") ?? "");
         const detail = board.detail(record.id)!;
         const timeline = board.activity(detail.id).map(entry).join("\n");
-        const where =
-          detail.workspace.mode === "worktree"
-            ? `a git worktree${detail.workspace.path === null ? "" : ` at ${detail.workspace.path}`} on branch ${detail.workspace.branch ?? branchOf(detail.number)}`
+        // Where it works, a project at a time: a task that works in several has a line each.
+        const isAt = (one: typeof detail.workspace): string =>
+          one.mode === "worktree"
+            ? `a git worktree${one.path === null ? "" : ` at ${one.path}`} on branch ${one.branch ?? branchOf(detail.number)}`
             : "the project directory";
+        const places = detail.workspaces ?? [detail.workspace];
+        const where =
+          places.length <= 1
+            ? isAt(places[0] ?? detail.workspace)
+            : `a worktree or a directory of its own in each of ${places.length} projects:\n${places.map((one) => `- ${isAt(one)}`).join("\n")}`;
         const runs = detail.runs
           .map(
             (run) =>

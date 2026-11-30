@@ -47,6 +47,7 @@ import type {
   TaskQueueReason,
 } from "@eta/client-contracts";
 import type { RefusedSessionOptions, Runtime } from "@botiverse/oar";
+import { basename } from "node:path";
 import type { AgentSnapshot } from "../agents";
 import type { Conversations } from "../conversations/store";
 import type { MachineRecord } from "../machines";
@@ -74,6 +75,10 @@ import {
   type Worktree,
   WorktreeFailure,
 } from "./workspace";
+
+/** What one project's kept worktree of a task is known by. */
+const releaseKey = (taskId: string, projectId: string): string =>
+  `${taskId}:${projectId}`;
 
 /** What a run says when the agent that is to execute the task is not in the registry. */
 function executorGoneText(task: {
@@ -225,6 +230,23 @@ function lastSaid(rows: readonly AgentMessage[]): string {
   return "";
 }
 
+/** One of the projects a task works in, as a run is told of it. */
+interface Where {
+  projectId: string;
+  /** The project's name, or the last of its path when it has none. */
+  name: string;
+  /** What the user wrote about the project for the agents that work there. */
+  description?: string | undefined;
+  /** The directory the work is in: the project's, or its worktree's once a run has made one. */
+  cwd: string;
+  /** The worktree's branch; null in `local`. */
+  branch: string | null;
+}
+
+/** The name a project goes by in a sentence: its own, or the last of its path. */
+const nameOfProject = (project: { name: string; path: string }): string =>
+  project.name === "" ? basename(project.path) : project.name;
+
 /**
  * Where a run works, in the words it is told.
  */
@@ -234,14 +256,55 @@ const workingIn = (cwd: string, branch: string | null): string =>
     : `You work in ${cwd}, a git worktree of the project on the branch ${branch}. Commit your work there; the worktree stays after you finish, for the user to review. The worktree is a new checkout: files the project ignores (node_modules, .env) are not in it, so install whatever the task needs.`;
 
 /**
- * What the user wrote about the project, as the executor's first brief carries it: a section of
- * its own, and only when there is something to carry. A continuation and a mentioned agent read
- * the project in the brief above them, or are not there to work on it.
+ * Where a run works when its task works in several projects: a sentence, and then what
+ * `workingIn` says of each, a line each. One project keeps the sentence it has always had.
  */
-const aboutProject = (description: string | undefined): string | undefined =>
-  description === undefined || description.trim() === ""
-    ? undefined
-    : `## The project\n\nThe user's own description of the project you are working in, written for the agents that take its tasks:\n\n${description.trim()}`;
+const workingInAll = (where: readonly Where[]): string => {
+  const first = where[0];
+  if (first === undefined) return "";
+  if (where.length === 1) return workingIn(first.cwd, first.branch);
+  const each =
+    first.branch === null
+      ? "each in a directory of its own"
+      : "each in a git worktree of its own";
+  const lines = where.map(
+    (one) => `- ${one.name} — ${workingIn(one.cwd, one.branch)}`,
+  );
+  return `This task works in ${where.length} projects, ${each}. Your session starts in the first; go into the others by these paths.\n\n${lines.join("\n")}`;
+};
+
+/**
+ * Where the work is, as a mentioned agent is told: the one directory and its branch, or the
+ * projects a line each when the task works in several.
+ */
+const workIsAt = (where: readonly Where[]): string => {
+  const first = where[0];
+  if (first === undefined) return "";
+  const line = (one: Where) =>
+    `${one.cwd}${one.branch === null ? "" : ` (the branch ${one.branch})`}`;
+  if (where.length === 1) return line(first);
+  const paths = where.map((one) => `- ${one.name} — ${line(one)}`).join("\n");
+  return `This task works in ${where.length} projects. Your session starts in the first; the others are reached by their paths.\n\n${paths}`;
+};
+
+/**
+ * What the user wrote about the projects, as the executor's first brief carries it: a section of
+ * its own, and only when there is something to carry. A continuation and a mentioned agent read
+ * the projects in the brief above them, or are not there to work on them.
+ */
+const aboutProject = (where: readonly Where[]): string | undefined => {
+  const told = where.filter(
+    (one) => one.description !== undefined && one.description.trim() !== "",
+  );
+  if (told.length === 0) return undefined;
+  const one = told[0]!;
+  if (told.length === 1 && where.length === 1)
+    return `## The project\n\nThe user's own description of the project you are working in, written for the agents that take its tasks:\n\n${one.description!.trim()}`;
+  const each = told.map(
+    (project) => `### ${project.name}\n\n${project.description!.trim()}`,
+  );
+  return `## The project\n\nThe user's own description of each project this task works in, written for the agents that take their tasks:\n\n${each.join("\n\n")}`;
+};
 
 /** What a task is, to the runner: every field it reads. */
 type Task = TaskRecord;
@@ -258,6 +321,7 @@ export interface TaskRunnerDeps {
     get(id: string):
       | {
           id: string;
+          name: string;
           path: string;
           machineId: string;
           description?: string | undefined;
@@ -553,54 +617,70 @@ export class TaskRunner implements TaskRuns {
   }
 
   /**
-   * The task is finished, archived or deleted: take its worktree away if it is clean. A run still
-   * winding down is waited for (a minute at most); a failure is only logged, since the files are
-   * only tidied, never needed, and leaves the path with the task, to be asked for again as its
-   * machine is linked (`#releaseLeft`). The host going away gives up on the wait: nothing is
-   * asked of the board after it.
+   * The task is finished, archived or deleted: take its worktrees away, in every project it has
+   * one in, each if it is clean. A run still winding down is waited for (a minute at most); a
+   * failure is only logged, since the files are only tidied, never needed, and leaves the path
+   * with the task, to be asked for again as its machine is linked (`#releaseLeft`). The host going
+   * away gives up on the wait: nothing is asked of the board after it.
    */
   release(
-    task: { id: string; projectId: string | null; worktreePath: string | null },
+    task: {
+      id: string;
+      workspaces: readonly { projectId: string; path: string | null }[];
+    },
     attempt = 0,
   ): void {
     if (this.#closing) return;
-    if (task.worktreePath === null || task.projectId === null) return;
+    // Which worktrees there are still to take away: the ones kept for work in them are not asked
+    // for again, and one taken away has no path any more.
+    const left = task.workspaces.filter(
+      (one) =>
+        one.path !== null &&
+        !this.#kept.has(releaseKey(task.id, one.projectId)),
+    );
+    if (left.length === 0) return;
     if (this.active(task.id) && attempt < 12) {
       // Asked again in a moment, unless the host went away in it.
       setTimeout(() => this.release(task, attempt + 1), 5000).unref();
       return;
     }
-    const project = this.#deps.projects.get(task.projectId);
+    for (const one of left) this.#releaseOne(task.id, one.projectId, one.path!);
+  }
+
+  /** Take one project's worktree of the task away, by the rules of the machine it is on. */
+  #releaseOne(taskId: string, projectId: string, path: string): void {
+    const project = this.#deps.projects.get(projectId);
     if (project === undefined) return;
     // On an SSH machine the remote program takes it away, by the same rules.
     const taken: Promise<string | undefined> =
       project.machineId === this.#deps.machine().id ||
       this.#deps.ssh === undefined
-        ? removeWorktree(this.#deps.git, {
-            projectPath: project.path,
-            path: task.worktreePath,
-          })
+        ? removeWorktree(this.#deps.git, { projectPath: project.path, path })
         : this.#deps.ssh
             .worktree(project.machineId, "worktree.remove", {
               projectPath: project.path,
-              path: task.worktreePath,
+              path,
             })
             .then((one) => (one as { result?: string } | null)?.result);
     taken
       .then((result) => {
         if (result === "removed" || result === "absent")
-          this.#deps.tasks.clearWorktree(task.id);
+          this.#deps.tasks.clearWorktree(taskId, projectId);
         // Kept for work not committed: not asked for again until the task is finished anew.
-        if (result === "kept" || result === "unclean") this.#kept.add(task.id);
+        if (result === "kept" || result === "unclean")
+          this.#kept.add(releaseKey(taskId, projectId));
       })
       .catch((error: unknown) => {
         this.#deps.warn(
-          `[tasks] could not remove the worktree of task ${task.id}: ${messageOf(error)}`,
+          `[tasks] could not remove the worktree of task ${taskId} in ${project.path}: ${messageOf(error)}`,
         );
       });
   }
 
-  /** Tasks whose worktree was kept for work in it: not asked for again while they stay as they are. */
+  /**
+   * Worktrees kept for work in them, by task and project: not asked for again while the task stays
+   * as it is. The other projects' worktrees are still asked for.
+   */
   readonly #kept = new Set<string>();
 
   /**
@@ -612,10 +692,7 @@ export class TaskRunner implements TaskRuns {
    */
   #releaseLeft(): void {
     if (this.#closing) return;
-    for (const task of this.#deps.tasks.withWorktrees()) {
-      if (this.#kept.has(task.id)) continue;
-      this.release(task);
-    }
+    for (const task of this.#deps.tasks.withWorktrees()) this.release(task);
   }
 
   withdraw(taskId: string, which: "start" | "executor" = "start"): void {
@@ -1380,6 +1457,37 @@ export class TaskRunner implements TaskRuns {
       return {
         ended: { status: "failed", error: "The task's project is gone." },
       };
+    // Every project it works in, the first first: each has to be there, and on the machine this
+    // run works on, since one session has one machine under it. Built here, and filled with the
+    // worktrees below.
+    const where: Where[] = [];
+    for (const one of task.workspaces) {
+      const there =
+        one.projectId === project.id ? project : projects.get(one.projectId);
+      if (there === undefined)
+        return {
+          ended: {
+            status: "failed",
+            error: "A project this task works in is gone.",
+          },
+        };
+      if (there.machineId !== project.machineId)
+        return {
+          ended: {
+            status: "failed",
+            error: `${nameOfProject(there)} is on another machine than this task's first project: a task's worktrees are all on one machine.`,
+          },
+        };
+      where.push({
+        projectId: there.id,
+        name: nameOfProject(there),
+        ...(there.description === undefined
+          ? {}
+          : { description: there.description }),
+        cwd: there.path,
+        branch: null,
+      });
+    }
     // Whoever is to work in a project is to run on the machine it is on (the page is told so as
     // the task is made): stood by here, where the run starts.
     const machineId = agent.machineId ?? this.#deps.machine().id;
@@ -1411,48 +1519,66 @@ export class TaskRunner implements TaskRuns {
         },
       };
 
-    // Where it works.
-    let cwd = project.path;
-    let branch: string | null = null;
+    // Where it works: a worktree a project in `worktree`, the project's own directory in `local`.
+    // They are made one after another, the first first, and every one is made before the session
+    // opens: a task that works in two projects works in both or in neither.
     if (task.workspaceMode === "worktree") {
-      // The base is worked out now: one the task depends on may be done, and its branch gone.
-      const { base, why } = board.baseFor(task);
-      let made: Worktree;
-      try {
-        made = remote
-          ? ((await this.#deps.ssh?.worktree(machineId, "worktree.create", {
-              projectPath: project.path,
-              projectId: project.id,
-              number: task.number,
-              // No base is the checkout's HEAD, as it is here: said as nothing, not as a word.
-              ...(base === null ? {} : { base }),
-              // The branch an earlier run made: made again on it, were its worktree gone.
-              ...(task.worktreeBranch === null
-                ? {}
-                : { known: task.worktreeBranch }),
-            })) as Worktree)
-          : await prepareWorktree(this.#deps.git, {
-              projectPath: project.path,
-              projectId: project.id,
-              number: task.number,
-              base,
-              known: task.worktreeBranch,
-              root: this.#deps.dataDir,
-            });
-      } catch (error) {
-        return {
-          ended: {
-            status: "failed",
-            error: this.#noWorktree(error, why, run, remote ? machineId : null),
-          },
-        };
+      const ssh = this.#deps.ssh;
+      for (const [at, one] of where.entries()) {
+        const there =
+          one.projectId === project.id ? project : projects.get(one.projectId)!;
+        const before = task.workspaces.find(
+          (row) => row.projectId === one.projectId,
+        );
+        // The base is worked out now: one the task depends on may be done, and its branch gone.
+        // The one the task named is the first project's alone.
+        const { base, why } = board.baseFor(task, one.projectId);
+        let made: Worktree;
+        try {
+          made = remote
+            ? ((await ssh?.worktree(machineId, "worktree.create", {
+                projectPath: there.path,
+                projectId: there.id,
+                number: task.number,
+                // No base is the checkout's HEAD, as it is here: said as nothing, not as a word.
+                ...(base === null ? {} : { base }),
+                // The branch an earlier run made: made again on it, were its worktree gone.
+                ...(before?.branch == null ? {} : { known: before.branch }),
+              })) as Worktree)
+            : await prepareWorktree(this.#deps.git, {
+                projectPath: there.path,
+                projectId: there.id,
+                number: task.number,
+                base,
+                known: before?.branch ?? null,
+                root: this.#deps.dataDir,
+              });
+        } catch (error) {
+          return {
+            ended: {
+              status: "failed",
+              error: this.#noWorktree(
+                error,
+                why,
+                run,
+                remote ? machineId : null,
+                at === 0 ? undefined : one.name,
+              ),
+            },
+          };
+        }
+        one.cwd = made.cwd;
+        one.branch = made.branch;
+        if (before?.path !== made.path)
+          board.setWorktree(task.id, one.projectId, made.path, made.branch);
       }
-      cwd = made.cwd;
-      branch = made.branch;
-      if (task.worktreePath !== made.path)
-        board.setWorktree(task.id, made.path, made.branch);
+      if (live.stopped !== undefined)
+        return { ended: { status: "interrupted" } };
     }
-    if (live.stopped !== undefined) return { ended: { status: "interrupted" } };
+    // What the session is opened on: the first project's, where its own directory is.
+    const place = where[0]!;
+    const cwd = place.cwd;
+    const branch = place.branch;
 
     // The session: the one this run continues, or a new one of the agent — none of what it said in
     // the conversation. A continuation is the session of the run before; a session whose
@@ -1506,11 +1632,11 @@ export class TaskRunner implements TaskRuns {
     const words = [...this.#unpark(laneOf(run)), ...live.pending.splice(0)];
     live.read = true;
     const told = mentioned
-      ? // The work is in the project, whichever directory this agent answers from.
-        this.#mentionedOf(task, agent.name, cwd, branch, carriesOn)
+      ? // The work is in the projects, whichever directory this agent answers from.
+        this.#mentionedOf(task, agent.name, where, carriesOn)
       : carriesOn
-        ? this.#carryOnOf(task, cwd, branch, words.length > 0)
-        : this.#promptOf(task, cwd, branch);
+        ? this.#carryOnOf(task, where, words.length > 0)
+        : this.#promptOf(task, where);
     let prompt = told;
     if (words.length > 0)
       prompt = `${prompt}\n\n${words.map((item) => item.text).join("\n\n")}`;
@@ -1697,7 +1823,9 @@ export class TaskRunner implements TaskRuns {
     why: string | undefined,
     run: RunRecord,
     machineId: string | null,
+    project?: string,
   ): string {
+    const inProject = project === undefined ? "" : `${project}: `;
     // On an SSH machine the remote program's words come back in a refusal: the same two, kept apart.
     const failure =
       error instanceof WorktreeFailure
@@ -1708,36 +1836,34 @@ export class TaskRunner implements TaskRuns {
               String(error.problem.params?.detail ?? ""),
             )
           : undefined;
-    const said = `[tasks] run ${run.id} of task ${run.taskId}: the worktree could not be made${why === undefined ? "" : ` (${why})`}: ${failure?.said ?? messageOf(error)}`;
+    const said = `[tasks] run ${run.id} of task ${run.taskId}: the worktree${project === undefined ? "" : ` of ${project}`} could not be made${why === undefined ? "" : ` (${why})`}: ${failure?.said ?? messageOf(error)}`;
     this.#deps.warn(said);
     // A page shows a sentence only; what git said is in the host's log, and on an SSH machine in
     // that host's Details too, where the user looks.
     if (failure !== undefined && machineId !== null)
       this.#deps.ssh?.note?.(machineId, said);
-    if (failure === undefined) return THE_RUN_FAILED;
-    return why === undefined
-      ? failure.message
-      : `The worktree could not be made: ${why}. Git's own words are in the ${machineId === null ? "host's log" : "SSH host's Details"}.`;
+    if (failure === undefined) return `${inProject}${THE_RUN_FAILED}`;
+    const words =
+      why === undefined
+        ? failure.message
+        : `The worktree could not be made: ${why}. Git's own words are in the ${machineId === null ? "host's log" : "SSH host's Details"}.`;
+    return `${inProject}${words}`;
   }
 
-  /** What the executor is told first: the task, the project, where it works, and how it reports. */
-  #promptOf(task: Task, cwd: string, branch: string | null): string {
+  /** What the executor is told first: the task, its projects, where it works, and how it reports. */
+  #promptOf(task: Task, where: readonly Where[]): string {
     const conversation =
       task.originConversationId === null
         ? undefined
         : this.#deps.conversations.get(task.originConversationId);
-    const project =
-      task.projectId === null
-        ? undefined
-        : this.#deps.projects.get(task.projectId);
     return [
       `You are the executor of task #${task.number}, "${task.title}". This is a session of its own: you have no memory of the conversation the task came from, and everything you need is here.`,
       `## The task\n\n${task.description.trim() === "" ? "(no description)" : task.description.trim()}`,
       conversation === undefined
         ? undefined
         : `It came from the conversation "${conversation.name}" (id ${conversation.id}); your result is posted there.`,
-      aboutProject(project?.description),
-      `## Where you work\n\n${workingIn(cwd, branch)}`,
+      aboutProject(where),
+      `## Where you work\n\n${workingInAll(where)}`,
       `## Reporting\n\n- comment_task posts a progress note or a question on the task.\n- When the work is done, or you cannot go on without the user, call finish_task with a summary: what you did, the result, and what the user should check. It moves the task to review and posts the summary in the conversation. A run that stops without calling it is reminded once, then fails.\n- The user may comment on the task while you work; their comments reach you as messages, and a comment left once this run has ended wakes another one, in this session. Other agents the user mentions on the task answer in its thread; their answers reach you while you work.\n- Merging (opening a pull request) is decided after review: do not merge into the main branch unless the task says to.\n- get_task shows the whole task with its timeline.`,
     ]
       .filter((part) => part !== undefined)
@@ -1751,12 +1877,7 @@ export class TaskRunner implements TaskRuns {
    * here for. Nothing below it happens when the host was restarted between the comment and this
    * run — what is left to read is on the task, and it is told to look.
    */
-  #carryOnOf(
-    task: Task,
-    cwd: string,
-    branch: string | null,
-    hasWords: boolean,
-  ): string {
+  #carryOnOf(task: Task, where: readonly Where[], hasWords: boolean): string {
     const standing: Record<string, string> = {
       in_review:
         "It is in review: you reported it, and what follows is the user's answer to that — a change " +
@@ -1771,7 +1892,7 @@ export class TaskRunner implements TaskRuns {
         standing[task.status] ??
         `It is [${task.status}] and being worked on: what follows is what people on the task want of it now.`
       }\n\nRead what is above before you read the project again, and do not redo what you already did. get_task shows the whole task with its timeline, including anything changed since you were first briefed.`,
-      `## Where you work\n\n${workingIn(cwd, branch)}`,
+      `## Where you work\n\n${workingInAll(where)}`,
       `## Reporting\n\n- comment_task posts a progress note or a question on the task.\n- When this round is done, or you cannot go on without the user, call finish_task with a summary: what you did, the result, and what the user should check. It moves the task to review and posts the summary in the conversation. A run that stops without calling it is reminded once, then fails.\n- Merging (opening a pull request) is decided after review: do not merge into the main branch unless the task says to.`,
       hasWords
         ? "What was said on the task is below."
@@ -1786,8 +1907,7 @@ export class TaskRunner implements TaskRuns {
   #mentionedOf(
     task: Task,
     name: string,
-    cwd: string,
-    branch: string | null,
+    where: readonly Where[],
     carriesOn: boolean,
   ): string {
     const executorId = this.#executorOf(task);
@@ -1800,7 +1920,7 @@ export class TaskRunner implements TaskRuns {
       carriesOn
         ? undefined
         : `## The task\n\n${task.description.trim() === "" ? "(no description)" : task.description.trim()}`,
-      `## Where the work is\n\n${cwd}${branch === null ? "" : ` (the branch ${branch})`}. The executor works there too: change nothing unless the comment asks you to.`,
+      `## Where the work is\n\n${workIsAt(where)}. The executor works there too: change nothing unless the comment asks you to.`,
       `## Answering\n\n- comment_task posts your answer in the task's thread, in your name; the user and the executor read it there. When you have answered, stop: there is nothing to finish, and you are woken again in this session the next time you are mentioned.\n- If you stop without comment_task, what you said last is posted as your answer.\n- get_task shows the whole task with its timeline.`,
       "What you were asked is below.",
     ]

@@ -221,6 +221,14 @@ export const commonMessages = {
     "That agent runs on another machine than the project.",
     "那个智能体在另一台机器上运行，不在这个项目所在的机器上。",
   ],
+  refusalProjectOnAnotherMachine: [
+    "{{project}} is on another machine than the group's first project: a group's projects are all to be on one machine.",
+    "{{project}} 和群组的第一个项目不在同一台机器上：一个群组的项目都要在同一台机器上。",
+  ],
+  refusalProjectElsewhere: [
+    "A project of this group is on another machine than its first: a group's projects are all to be on one machine.",
+    "这个群组里有一个项目和第一个不在同一台机器上：一个群组的项目都要在同一台机器上。",
+  ],
   refusalMachineOffline: [
     "{{machine}} isn't connected. Try again once it is.",
     "{{machine}} 没有连接，连上后再试一次。",

@@ -27,6 +27,7 @@ import { EmptyState } from "../../components/empty-state";
 import { foldNext } from "../../components/motion";
 import { avatar, control, icon, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
+import { taskProjectsOf } from "../../services/bindings";
 import { follow, useHost } from "../../services/host";
 import { useLoadState } from "../../services/load-status";
 import { taskDropZones } from "./drag";
@@ -95,13 +96,16 @@ export function Tasks(props: {
   const projectOpen = signal(false);
   const phone = () => props.layout === "phone";
   const tablet = () => props.layout === "tablet";
-  /** A project's own page lists that project's tasks alone; a task the host does not say the
-   * project of (a host older than this field) is nowhere's. */
+  /**
+   * A project's own page lists that project's tasks alone, a task of several included; a task the
+   * host does not say the project of (a host older than this field) is nowhere's.
+   */
   const own = () => props.projectId;
-  const inProject = (task: BoardTaskView) => !own() || task.projectId === own();
+  const inProject = (task: BoardTaskView) =>
+    !own() || taskProjectsOf(task).includes(own()!);
   /** The Project filter's choice, on the board; the page's own project is not offered there. */
   const inFilter = (task: BoardTaskView) =>
-    !project() || task.projectId === project();
+    !project() || taskProjectsOf(task).includes(project());
   const shown = () =>
     (archive()
       ? host.list<BoardTaskView>("tasks", "archived")
@@ -113,9 +117,8 @@ export function Tasks(props: {
   /** The projects with a task on the board, for the Project filter; the one chosen stays in it
    * when its last task leaves the board, so the filter still says which is chosen. */
   const projectsWithTasks = () => {
-    const ids = new Set(
-      shown().flatMap((task) => (task.projectId ? [task.projectId] : [])),
-    );
+    // Every project a task works in, in any position: a task of several is under each of them.
+    const ids = new Set(shown().flatMap(taskProjectsOf));
     if (project()) ids.add(project());
     return host
       .projects()

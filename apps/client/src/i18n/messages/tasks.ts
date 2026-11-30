@@ -178,6 +178,10 @@ export const tasksMessages = {
   taskBelongsTo: ["Belongs to", "属于"],
   pickAPieceOfWork: ["Pick a piece of work", "选一项工作"],
   taskOwnWorktree: ["Own git worktree", "独立 Git 工作树"],
+  taskOwnWorktrees: [
+    "Own git worktree in each of {{count}} projects",
+    "在 {{count}} 个项目里各有工作树",
+  ],
   taskProjectDirectory: ["Project directory", "项目目录"],
   taskRun: ["Run", "运行"],
   workspace: ["Workspace", "工作区"],

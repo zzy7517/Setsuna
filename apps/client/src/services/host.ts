@@ -389,6 +389,10 @@ export function createHost(options: HostOptions = {}) {
             ?.name
         );
       }),
+    project: (id) =>
+      untracked(
+        () => list<ProjectView>("projects").find((one) => one.id === id)?.name,
+      ),
   };
 
   async function action<T>(work: () => Promise<T>): Promise<T | undefined> {

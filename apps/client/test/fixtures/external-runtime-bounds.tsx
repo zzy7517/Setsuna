@@ -475,8 +475,7 @@ function MembersHarness() {
       <ConversationMembers
         agents={agentsOnMachine(agents, dir().machineId, "m-primary")}
         machineId={dir().machineId}
-        projectName={dir().name}
-        projectPath={dir().display}
+        projects={[{ name: dir().name, path: dir().display }]}
         machineName={dir().machineId === "m-primary" ? "studio" : "gpu-box"}
         name=""
         onName={() => {}}

@@ -85,6 +85,7 @@ function Fixture(props: { surface: string }) {
           <PhoneConversationInfo
             id="group"
             name="Website"
+            projects={["~/srv/website"]}
             members={[]}
             onClose={() => {}}
             onInspect={() => {}}

@@ -131,6 +131,22 @@ export const agentOtherMachine = (
   );
 
 /**
+ * A project of a group that is on another machine than the group's first project: refused, in a
+ * sentence a page shows (`project_other_machine`). A group's projects are all on one machine,
+ * since one member's session has one directory to start in and a task of the group makes its
+ * worktrees there.
+ */
+export const projectOtherMachine = (
+  project: { id: string; name: string },
+  machineId: string,
+): Refusal =>
+  new Refusal(
+    "project_other_machine",
+    `${project.name} is on another machine than the first project of the group: a group's projects are all to be on one machine.`,
+    { projectId: project.id, machineId },
+  );
+
+/**
  * What is kept of what git said. Asked, its word is kept. Not asked (there is no git to run),
  * a repository its markers vouch for is kept as one; nothing is kept of the rest, and it is
  * asked again when the host starts.
