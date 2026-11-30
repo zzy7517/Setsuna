@@ -45,7 +45,7 @@ export const TASK_WORKSPACE_MODES = ["worktree", "local"] as const;
 
 /**
  * Where a worktree starts: a branch name or commit, as the agent that proposed the task wrote it
- * (a `#number` naming another task is resolved to that task's `eta/task-<number>` branch before
+ * (a `#number` naming another task is resolved to that task's `setsuna/task-<number>` branch before
  * it is stored). Null is the old default: the project checkout's HEAD.
  */
 export type TaskBaseBranch = string | null;
@@ -278,7 +278,11 @@ export interface TaskWorkspace {
   base: TaskBaseBranch;
   /** The worktree's directory, once a run has made it; kept after the run. */
   path: string | null;
-  /** The worktree's branch (`eta/task-<number>`); null in `local`. */
+  /**
+   * The worktree's branch: `setsuna/task-<number>`, or `setsuna/task-<number>-<the project's mark>`
+   * when another task of the repository has that name (a name to show as it is, never to parse).
+   * Null in `local`.
+   */
   branch: string | null;
 }
 
@@ -569,7 +573,7 @@ export interface TaskDraftData {
   status?: TaskDraftStatus | undefined;
   /**
    * The branch (or `#number` of another task) the worktree starts at; the board resolves a
-   * `#number` to `eta/task-<number>` when it makes the task. Absent is the project checkout's
+   * `#number` to `setsuna/task-<number>` when it makes the task. Absent is the project checkout's
    * HEAD, the old behavior.
    */
   base?: string | undefined;
@@ -796,7 +800,8 @@ export interface NewTaskArgs {
   under?: number;
   /**
    * Where its worktree starts, as `create_task`'s `base`: a branch, a commit, or `#N` (that task's
-   * `eta/task-<N>` branch). An empty string is the project checkout's HEAD, whatever it waits for.
+   * `setsuna/task-<N>` branch). An empty string is the project checkout's HEAD, whatever it waits
+   * for.
    * Absent is what the host derives when the run starts: the branch of the one unfinished task it
    * waits for in the same project, else HEAD. Only a worktree reads it.
    */
