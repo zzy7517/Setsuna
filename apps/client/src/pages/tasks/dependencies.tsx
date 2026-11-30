@@ -18,7 +18,7 @@ import {
 } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { relativeTime, useHost } from "../../services/host";
-import { isWaiting, runningFor, stepOf, taskDay, taskHint } from "./facts";
+import { isWaiting, runLine, stepOf, taskDay, taskHint } from "./facts";
 import { progressColor, statusName, TaskGlyph } from "./status";
 
 /** A task the open one links to, as a list row: its glyph, `#N title`, what the link says, a chevron. */
@@ -620,7 +620,7 @@ export function Subtasks(props: {
     if (!task) return statusName(child.status);
     if (task.status === "done")
       return uiText("step", { value1: stepOf(task, host.tasks()) ?? 1 });
-    if (task.status === "in_progress") return `■ ${runningFor(task)}`;
+    if (task.status === "in_progress") return runLine(task);
     if (task.status === "in_review") return uiText("forYouToCheck2");
     return taskHint(task, host.tasks()) ?? statusName(task.status);
   };
@@ -628,7 +628,7 @@ export function Subtasks(props: {
   const phoneHint = (child: TaskRefView) => {
     const task = board(child.taskId);
     if (!task) return statusName(child.status);
-    if (task.status === "in_progress") return `■ ${runningFor(task)}`;
+    if (task.status === "in_progress") return runLine(task);
     if (task.status === "in_review") return uiText("forYouToCheck2");
     const step = stepOf(task, host.tasks()) ?? 1;
     const wait = task.waitingOn?.[0];

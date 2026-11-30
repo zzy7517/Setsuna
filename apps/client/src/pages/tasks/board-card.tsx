@@ -11,7 +11,8 @@ import { ownerLine } from "./creator";
 import {
   dependentsOf,
   isWaiting,
-  runningFor,
+  runLine,
+  runUnderWay,
   stepOf,
   taskDay,
   taskTime,
@@ -227,25 +228,34 @@ export function BoardCard(props: {
                   </Label>
                 </If>
               </If>
+              {/* Its run while under way, in blue; once it ended, the name of that, quietly. */}
               <If when={props.task.status === "in_progress"}>
                 <If
                   when={!tablet()}
                   else={
-                    <Label variant="small" tone="blue">
-                      {`■ ${runningFor(props.task)}`}
+                    <Label
+                      variant="small"
+                      tone={runUnderWay(props.task) ? "blue" : "muted"}
+                    >
+                      {runLine(props.task)}
                     </Label>
                   }
                 >
                   <View style={{ ...row, gap: space[4] }}>
-                    <View
-                      style={{
-                        width: dotSize,
-                        height: dotSize,
-                        backgroundColor: c().blue,
-                      }}
-                    />
-                    <Label variant="small" tone="blue">
-                      {runningFor(props.task)}
+                    <If when={runUnderWay(props.task)}>
+                      <View
+                        style={{
+                          width: dotSize,
+                          height: dotSize,
+                          backgroundColor: c().blue,
+                        }}
+                      />
+                    </If>
+                    <Label
+                      variant="small"
+                      tone={runUnderWay(props.task) ? "blue" : "muted"}
+                    >
+                      {runLine(props.task)}
                     </Label>
                   </View>
                 </If>

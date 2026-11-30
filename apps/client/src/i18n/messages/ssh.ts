@@ -92,6 +92,8 @@ export const sshMessages = {
     "No session is running there.",
     "那台机器上没有在跑的会话。",
   ],
+  sshSessionsShowEnded: ["Show ended ({{count}})", "显示已结束（{{count}}）"],
+  sshSessionsHideEnded: ["Hide ended ({{count}})", "收起已结束（{{count}}）"],
   sshSessionsUnavailable: [
     "The sessions there could not be read. Connect the host and open Details again.",
     "读不到那台机器上的会话。连上主机后再打开详情。",
