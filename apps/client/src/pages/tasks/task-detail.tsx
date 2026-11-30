@@ -316,14 +316,15 @@ export function TaskDetail(props: {
               >
                 <View
                   style={{
-                    paddingVertical: space[12],
+                    paddingVertical: space[8],
                     paddingHorizontal: space[16],
                     gap: space[8],
                     borderTopWidth: 1,
                     borderColor: c().border,
                   }}
                 >
-                  <Label variant="caption" tone="muted">
+                  {/* Its status is the line under the title: here only what helps decide, and the two actions. */}
+                  <Label variant="small" tone="muted">
                     {uiText("taskReviewLetsDependentsGo")}
                   </Label>
                   <TaskReviewActions state={state} />

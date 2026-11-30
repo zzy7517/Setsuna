@@ -1,5 +1,6 @@
 import type {
   BoardTaskDetail,
+  BoardTaskStatus,
   ProjectWorkspace,
   TaskWorkspace,
 } from "@eta/client-contracts";
@@ -16,7 +17,9 @@ import {
   Icon,
   inCompact,
   Label,
+  RailSection,
   row,
+  SmoothScroll,
   textFaces,
 } from "../../components";
 import { CheckControl } from "../../components/check-control";
@@ -34,11 +37,13 @@ import { touchScreen } from "../../components/menu";
 import { Spinner } from "../../components/spinner";
 import { StatusDot } from "../../components/status-dot";
 import { densityDefaults } from "../../components/theme";
+import { propertyHeight } from "../../components/rail-section";
 import {
   avatar,
   control,
   icon,
   opacity,
+  radius,
   space,
   weight,
 } from "../../components/tokens";
@@ -52,11 +57,12 @@ import { taskMoment } from "./facts";
 import { activeTaskRun, latestExecutorRun } from "./run-log";
 import { statusName, TaskGlyph } from "./status";
 import { StatusSelect } from "./status-select";
+import { cardStyle } from "./page-bits";
 import { TaskStepsBlock } from "./steps-block";
 import { TaskQuestions } from "./task-questions";
 
 /** The width of a rail row's label; what goes under its value starts there. */
-const railLabelWidth = 76;
+const railLabelWidth = 88;
 
 /** A field's label column in the fields list. */
 const fieldLabelWidth = 68;
@@ -175,6 +181,11 @@ export function TaskCommentBox(props: {
   state: TaskDetailState;
   /** The chat's task panel: the box `inset` in from its sides, the hint drawn by the panel. */
   panelInset?: number;
+  /**
+   * `false` where the box is already inside a card (the thread on a task's page): then it is the
+   * card's last part, under a hairline, and draws no box of its own.
+   */
+  framed?: boolean;
 }) {
   const host = useHost();
   const origin = host.address()?.origin;
@@ -196,11 +207,20 @@ export function TaskCommentBox(props: {
                   paddingVertical: space[12],
                   gap: space[8],
                 }
-              : {
-                  gap: space[4],
-                  marginHorizontal: props.panelInset,
-                  flexShrink: 0,
-                }
+              : props.framed === false
+                ? {
+                    borderTopWidth: 1,
+                    borderColor: c().border,
+                    marginTop: space[12],
+                    paddingTop: space[12],
+                    gap: space[4],
+                    flexShrink: 0,
+                  }
+                : {
+                    gap: space[4],
+                    marginHorizontal: props.panelInset,
+                    flexShrink: 0,
+                  }
           }
         >
           <TaskQuestions state={props.state} />
@@ -208,6 +228,7 @@ export function TaskCommentBox(props: {
             state={props.state}
             origin={origin}
             phone={phone()}
+            framed={props.framed}
             hint={props.panelInset === undefined || phone()}
           />
         </View>
@@ -218,7 +239,8 @@ export function TaskCommentBox(props: {
 
 /**
  * The box itself, per Paper's "Task comment": the editor, 1 to 6 lines then it scrolls inside;
- * under it what ⏎ and ⇧⏎ do (with a keyboard) and a plain Comment button.
+ * under it what ⏎ and ⇧⏎ do (with a keyboard) and a plain Comment button. Inside a card
+ * (`framed` false) the editor has no edge of its own: the card is the box.
  */
 function CommentBox(props: {
   state: TaskDetailState;
@@ -226,6 +248,7 @@ function CommentBox(props: {
   phone: boolean;
   /** The parent's line over the box (the chat's panel draws its own). */
   hint: boolean;
+  framed?: boolean;
 }) {
   const c = colors();
   const type = textFaces();
@@ -237,6 +260,7 @@ function CommentBox(props: {
   const compact = inCompact();
   const line = () => type(density().editor).prose;
   const pad = space[8];
+  const framed = () => props.framed !== false;
   return (
     <>
       <If when={props.hint}>
@@ -249,9 +273,9 @@ function CommentBox(props: {
       </If>
       <View
         style={{
-          borderWidth: 1,
-          borderColor: editor.focused() ? c().ink : c().strong,
-          backgroundColor: c().canvas,
+          borderWidth: framed() ? 1 : 0,
+          borderColor: framed() && editor.focused() ? c().ink : c().strong,
+          backgroundColor: framed() ? c().canvas : undefined,
           flexShrink: 0,
         }}
       >
@@ -334,8 +358,13 @@ export function TaskCommentHint(props: {
   );
 }
 
-export function TaskReviewActions(props: { state: TaskDetailState }) {
+export function TaskReviewActions(props: {
+  state: TaskDetailState;
+  /** Side by side across the width they are given (a phone, the desktop rail). */
+  wide?: boolean;
+}) {
   const { executor, phone, review, submitting } = props.state;
+  const across = () => props.wide === true || phone();
   return (
     <View
       style={{
@@ -346,15 +375,15 @@ export function TaskReviewActions(props: { state: TaskDetailState }) {
       <Button
         label={uiText("sendBack")}
         disabled={!executor() || submitting()}
-        size={phone() ? control.touch : control.md}
-        style={{ flex: phone() ? 1 : undefined }}
+        size={phone() ? control.touch : props.wide ? control.lg : control.md}
+        style={{ flex: across() ? 1 : undefined }}
         onPress={() => review.set("todo")}
       />
       <Button
         label={uiText("acceptAsDone")}
-        size={phone() ? control.touch : control.md}
+        size={phone() ? control.touch : props.wide ? control.lg : control.md}
         tone="primary"
-        style={{ flex: phone() ? 1 : undefined }}
+        style={{ flex: across() ? 1 : undefined }}
         onPress={() => review.set("done")}
       />
     </View>
@@ -473,7 +502,11 @@ export function taskRunText(item: BoardTaskDetail) {
   );
 }
 
-/** The desktop page's right rail: every property of the task, one row each. */
+/**
+ * The desktop page's right rail: what the task is, in sections — what is to be decided about it,
+ * its properties, the tasks it is tied to — one fact a row. The rail is looked at, not read: every
+ * value is a few words, and what runs longer (the description, the thread) is on the page beside.
+ */
 export function TaskRail(detail: {
   item: BoardTaskDetail;
   state: TaskDetailState;
@@ -492,277 +525,413 @@ export function TaskRail(detail: {
   /** A stopped or finished run starts over from the rail; a running one has Stop instead. */
   const canStartOver = () =>
     !item().children?.length && !!run() && !activeTaskRun(run()!);
+  /** The sections folded shut, by name; all are open until one is folded. */
+  const folded = signal<string[]>([]);
+  const isFolded = (name: string) => folded().includes(name);
+  const fold = (name: string) =>
+    folded().includes(name)
+      ? folded.set(folded().filter((one) => one !== name))
+      : folded.set([...folded(), name]);
   function mutate(work: () => Promise<unknown>) {
     void detail.state.mutate(async () => {
       await work();
     });
   }
+  /** One task this one is tied to: its mark, its number and title (opened by a press), and how it stands. */
+  const TiedRow = (edge: {
+    taskId: string;
+    number: number;
+    title: string;
+    status: BoardTaskStatus;
+    state: string;
+    children?: JSX.Element;
+  }) => (
+    <View style={{ gap: space[4] }}>
+      <View
+        role="button"
+        accessibilityLabel={edge.title}
+        onPress={() => detail.onTask(edge.taskId)}
+        hoverStyle={{ backgroundColor: c().selected }}
+        focusVisibleStyle={focusRing(c(), "inset")}
+        style={{
+          ...row,
+          alignItems: "center",
+          gap: space[8],
+          minHeight: propertyHeight,
+          cursor: "pointer",
+        }}
+      >
+        <TaskGlyph status={edge.status} size={icon.sm} />
+        <Label variant="small" lines={1} style={{ flex: 1, minWidth: 0 }}>
+          {`#${edge.number} ${edge.title}`}
+        </Label>
+        <Label
+          variant="caption"
+          tone="muted"
+          lines={1}
+          style={{ flexShrink: 0 }}
+        >
+          {edge.state}
+        </Label>
+      </View>
+      {edge.children}
+    </View>
+  );
   return (
-    <View style={{ ...grow, gap: space[12] }}>
-      <RailRow label={uiText("status")}>
-        <StatusSelect item={item()} state={detail.state} />
-      </RailRow>
-      <RailRow label={uiText("executor")}>
-        <If
-          when={executor()}
-          else={
-            <Label variant="small" weight={weight.strong}>
-              {uiText("unassigned")}
-            </Label>
-          }
-        >
-          {() => (
-            <ActorName
-              actor={{ kind: "agent", agentId: executorId() }}
-              size={avatar.sm}
-            />
-          )}
-        </If>
-      </RailRow>
-      <RailRow label={uiText("taskCreator")}>
-        <ActorName actor={item().createdBy} size={avatar.sm} />
-      </RailRow>
-      <RailRow label={uiText("taskBelongsTo")}>
-        <If
-          when={parent()}
-          else={
-            <Label variant="caption" tone="muted">
-              {uiText("pickAPieceOfWork")}
-            </Label>
-          }
-        >
-          {(entry) => (
-            <View
-              role="button"
-              accessibilityLabel={entry().title}
-              onPress={() => detail.onTask(entry().taskId)}
-              style={{ cursor: "pointer", flex: 1 }}
-            >
-              <Label variant="small" weight={weight.strong}>
-                {`#${entry().number} ${entry().title}`}
-              </Label>
-            </View>
-          )}
-        </If>
-      </RailRow>
-      <RailRow label={uiText("workspace")}>
-        <View style={{ flex: 1, gap: space[2] }}>
-          <Each
-            of={workspaceLines(
-              item(),
-              (id) => host.projects().find((one) => one.id === id)?.name,
-            )}
-            key={(one) => one[0] + one[1]}
+    <SmoothScroll style={grow} scrollbar={false}>
+      <View
+        style={{
+          width: "100%",
+          paddingHorizontal: space[16],
+          paddingTop: space[12],
+          paddingBottom: space[32],
+          gap: space[4],
+        }}
+      >
+        <If when={item().status === "in_review" && !item().children?.length}>
+          <View
+            style={{
+              gap: space[8],
+              marginTop: space[4],
+              marginBottom: space[12],
+              padding: space[12],
+              ...cardStyle(),
+            }}
           >
-            {(one) => (
-              <Label variant="small" weight={weight.strong}>
-                {one()[1]}
-              </Label>
-            )}
-          </Each>
-        </View>
-      </RailRow>
-      <RailRow label={uiText("taskRun")}>
-        <View style={{ ...row, gap: space[4] }}>
-          <If when={run()}>
-            {(last) => (
+            <Label variant="small" weight={weight.strong}>
+              {uiText("forYouToCheck2")}
+            </Label>
+            <Label variant="caption" tone="muted">
+              {uiText("taskReviewLetsDependentsGo")}
+            </Label>
+            <TaskReviewActions state={detail.state} wide />
+          </View>
+        </If>
+        <RailSection
+          label={uiText("taskProperties")}
+          folded={isFolded("properties")}
+          onToggle={() => fold("properties")}
+        >
+          <View style={{ paddingTop: space[4] }}>
+            <RailRow label={uiText("status")}>
+              <StatusSelect item={item()} state={detail.state} quiet />
+            </RailRow>
+            <RailRow label={uiText("executor")}>
               <If
-                when={activeTaskRun(last())}
+                when={executor()}
                 else={
-                  <StatusDot
-                    color={
-                      last().status === "completed" ? c().green : c().muted
-                    }
-                  />
+                  <Label variant="small" tone="muted">
+                    {uiText("unassigned")}
+                  </Label>
                 }
               >
-                <Spinner size={icon.sm} tone="muted" />
+                {() => (
+                  <ActorName
+                    actor={{ kind: "agent", agentId: executorId() }}
+                    size={avatar.sm}
+                  />
+                )}
               </If>
-            )}
-          </If>
-          <Label variant="caption" weight={weight.strong}>
-            {runText()}
-          </Label>
-          <If when={canStartOver()}>
-            <Button
-              label={uiText("rerun")}
-              icon="refresh"
-              spinIcon
-              tone="ghost"
-              size={space[20]}
-              iconSize={icon.sm}
-              labelVariant="caption"
-              labelWeight={weight.strong}
-              busy={rerunning()}
-              disabled={submitting() && !rerunning()}
-              style={{ paddingHorizontal: space[4], gap: space[4] }}
-              onPress={() => {
-                if (rerunning()) return;
-                rerunning.set(true);
-                void detail.state
-                  .mutate(async () => {
-                    await host.call("tasks", "rerun", { taskId: item().id });
-                  })
-                  .finally(() => rerunning.set(false));
-              }}
-            />
-          </If>
-        </View>
-      </RailRow>
-      <If when={canStartOver()}>
-        <View style={{ paddingLeft: railLabelWidth, marginTop: -space[12] }}>
-          <Label variant="caption" tone="muted">
-            {uiText("startOverHint")}
-          </Label>
-        </View>
-      </If>
-      <If when={item().dependsOn?.length}>
-        <RailRow label={uiText("taskWaitsForLabel")} top>
-          <View style={{ gap: space[4], flex: 1 }}>
-            <Each of={item().dependsOn ?? []} key={(edge) => edge.taskId}>
-              {(edge) => (
-                <View style={{ gap: space[4] }}>
+            </RailRow>
+            <RailRow label={uiText("taskCreator")}>
+              <ActorName actor={item().createdBy} size={avatar.sm} />
+            </RailRow>
+            <RailRow label={uiText("taskBelongsTo")}>
+              <If
+                when={parent()}
+                else={
+                  <Label variant="small" tone="muted">
+                    {uiText("pickAPieceOfWork")}
+                  </Label>
+                }
+              >
+                {(entry) => (
                   <View
                     role="button"
-                    accessibilityLabel={edge().title}
-                    onPress={() => detail.onTask(edge().taskId)}
-                    style={{ ...row, gap: space[4], cursor: "pointer" }}
+                    accessibilityLabel={entry().title}
+                    onPress={() => detail.onTask(entry().taskId)}
+                    hoverStyle={{ backgroundColor: c().selected }}
+                    focusVisibleStyle={focusRing(c(), "inset")}
+                    style={{
+                      ...row,
+                      alignItems: "center",
+                      minHeight: propertyHeight,
+                      marginHorizontal: -space[4],
+                      paddingHorizontal: space[4],
+                      borderRadius: radius.sm,
+                      cursor: "pointer",
+                    }}
                   >
-                    <TaskGlyph status={edge().status} size={icon.sm} />
-                    <Label
-                      variant="caption"
-                      weight={weight.strong}
-                      style={{ flex: 1 }}
-                    >
-                      {`#${edge().number} ${edge().title}`}
+                    <Label variant="small" lines={1}>
+                      {`#${entry().number} ${entry().title}`}
                     </Label>
                   </View>
+                )}
+              </If>
+            </RailRow>
+            <RailRow label={uiText("workspace")}>
+              <View style={{ gap: space[2], paddingVertical: space[4] }}>
+                <Each
+                  of={workspaceLines(
+                    item(),
+                    (id) => host.projects().find((one) => one.id === id)?.name,
+                  )}
+                  key={(one) => one[0] + one[1]}
+                >
+                  {(one) => <Label variant="small">{one()[1]}</Label>}
+                </Each>
+              </View>
+            </RailRow>
+            <RailRow label={uiText("taskRun")} top>
+              <View style={{ gap: space[4], paddingVertical: space[4] }}>
+                <View
+                  style={{
+                    ...row,
+                    alignItems: "center",
+                    gap: space[4],
+                    minHeight: control.md,
+                  }}
+                >
+                  <If when={run()}>
+                    {(last) => (
+                      <If
+                        when={activeTaskRun(last())}
+                        else={
+                          <StatusDot
+                            color={
+                              last().status === "completed"
+                                ? c().green
+                                : c().muted
+                            }
+                          />
+                        }
+                      >
+                        <Spinner size={icon.sm} tone="muted" />
+                      </If>
+                    )}
+                  </If>
+                  <Label variant="small">{runText()}</Label>
+                </View>
+                {/* Under it, on a line of its own: the rail is narrow, and the hint is a sentence. */}
+                <If when={canStartOver()}>
+                  <View style={{ gap: space[4] }}>
+                    <Button
+                      label={uiText("rerun")}
+                      icon="refresh"
+                      spinIcon
+                      tone="ghost"
+                      size={control.sm}
+                      iconSize={icon.sm}
+                      labelVariant="caption"
+                      busy={rerunning()}
+                      disabled={submitting() && !rerunning()}
+                      style={{
+                        alignSelf: "flex-start",
+                        marginLeft: -space[4],
+                        paddingHorizontal: space[4],
+                        gap: space[4],
+                      }}
+                      onPress={() => {
+                        if (rerunning()) return;
+                        rerunning.set(true);
+                        void detail.state
+                          .mutate(async () => {
+                            await host.call("tasks", "rerun", {
+                              taskId: item().id,
+                            });
+                          })
+                          .finally(() => rerunning.set(false));
+                      }}
+                    />
+                    <Label variant="caption" tone="muted">
+                      {uiText("startOverHint")}
+                    </Label>
+                  </View>
+                </If>
+              </View>
+            </RailRow>
+            <RailRow label={uiText("taskUpdated")}>
+              <Label variant="small">{taskMoment(item().updatedAt)}</Label>
+            </RailRow>
+          </View>
+        </RailSection>
+        <If
+          when={
+            (item().dependsOn?.length ?? 0) + (item().dependents?.length ?? 0)
+          }
+        >
+          <RailSection
+            label={uiText("dependencies")}
+            folded={isFolded("tied")}
+            onToggle={() => fold("tied")}
+          >
+            <View style={{ gap: space[16], paddingTop: space[4] }}>
+              <If when={item().dependsOn?.length}>
+                <View style={{ gap: space[4] }}>
+                  <Label variant="caption" tone="muted">
+                    {uiText("taskWaitsForLabel")}
+                  </Label>
+                  <Each of={item().dependsOn ?? []} key={(edge) => edge.taskId}>
+                    {(edge) => (
+                      <TiedRow
+                        taskId={edge().taskId}
+                        number={edge().number}
+                        title={edge().title}
+                        status={edge().status}
+                        state={
+                          edge().state === "resolved"
+                            ? uiText("taskReady")
+                            : edge().state === "cancelled"
+                              ? statusName("cancelled")
+                              : uiText("taskWaitingState")
+                        }
+                        children={
+                          <View
+                            style={{
+                              ...row,
+                              alignItems: "center",
+                              gap: space[8],
+                              paddingLeft: space[20],
+                              paddingBottom: space[4],
+                            }}
+                          >
+                            <CheckControl
+                              label={uiText("mustBeDone")}
+                              checked={edge().requireDone}
+                              size={icon.sm}
+                              disabled={submitting()}
+                              style={{ ...row, gap: space[8] }}
+                              onChange={(checked) =>
+                                mutate(() =>
+                                  host.call("tasks", "addDependency", {
+                                    taskId: item().id,
+                                    dependsOn: edge().taskId,
+                                    requireDone: checked,
+                                  }),
+                                )
+                              }
+                            >
+                              <Label variant="caption" tone="muted">
+                                {uiText("mustBeDone")}
+                              </Label>
+                            </CheckControl>
+                            <View style={{ flex: 1 }} />
+                            <View
+                              role="button"
+                              accessibilityLabel={uiText("removePrerequisite", {
+                                number: edge().number,
+                              })}
+                              onPress={() =>
+                                mutate(() =>
+                                  host.call("tasks", "removeDependency", {
+                                    taskId: item().id,
+                                    dependsOn: edge().taskId,
+                                  }),
+                                )
+                              }
+                              hoverStyle={{ backgroundColor: c().selected }}
+                              focusVisibleStyle={focusRing(c(), "inset")}
+                              style={{
+                                ...row,
+                                width: control.md,
+                                height: control.md,
+                                justifyContent: "center",
+                                borderRadius: radius.sm,
+                                cursor: "pointer",
+                              }}
+                            >
+                              <Icon name="close" size={icon.sm} tone="muted" />
+                            </View>
+                          </View>
+                        }
+                      />
+                    )}
+                  </Each>
                   <View
-                    style={{ ...row, gap: space[8], paddingLeft: space[16] }}
+                    role="button"
+                    accessibilityLabel={uiText("editPrerequisites")}
+                    onPress={() => {
+                      search.set("");
+                      replacing.set(true);
+                    }}
+                    hoverStyle={{ backgroundColor: c().selected }}
+                    focusVisibleStyle={focusRing(c(), "inset")}
+                    style={{
+                      ...row,
+                      alignSelf: "flex-start",
+                      alignItems: "center",
+                      minHeight: control.md,
+                      marginLeft: space[16],
+                      paddingHorizontal: space[4],
+                      borderRadius: radius.sm,
+                      cursor: "pointer",
+                    }}
                   >
                     <Label variant="caption" tone="muted">
-                      {edge().state === "resolved"
-                        ? uiText("taskReady")
-                        : edge().state === "cancelled"
-                          ? statusName("cancelled")
-                          : uiText("taskWaitingState")}
+                      {uiText("editPrerequisites")}
                     </Label>
-                    <CheckControl
-                      label={uiText("mustBeDone")}
-                      checked={edge().requireDone}
-                      size={icon.sm}
-                      disabled={submitting()}
-                      style={{ ...row, gap: space[8] }}
-                      onChange={(checked) =>
-                        mutate(() =>
-                          host.call("tasks", "addDependency", {
-                            taskId: item().id,
-                            dependsOn: edge().taskId,
-                            requireDone: checked,
-                          }),
-                        )
-                      }
-                    >
-                      <Label variant="caption" tone="muted">
-                        {uiText("mustBeDone")}
-                      </Label>
-                    </CheckControl>
-                    <View
-                      role="button"
-                      accessibilityLabel={uiText("removePrerequisite", {
-                        number: edge().number,
-                      })}
-                      onPress={() =>
-                        mutate(() =>
-                          host.call("tasks", "removeDependency", {
-                            taskId: item().id,
-                            dependsOn: edge().taskId,
-                          }),
-                        )
-                      }
-                      style={{ cursor: "pointer" }}
-                    >
-                      <Icon name="close" size={icon.sm} />
-                    </View>
                   </View>
                 </View>
-              )}
-            </Each>
-            <View
-              role="button"
-              accessibilityLabel={uiText("editPrerequisites")}
-              onPress={() => {
-                search.set("");
-                replacing.set(true);
-              }}
-              style={{ paddingLeft: space[16], cursor: "pointer" }}
-            >
-              <Label variant="caption" tone="muted">
-                {uiText("editPrerequisites")}
-              </Label>
-            </View>
-          </View>
-        </RailRow>
-      </If>
-      <If when={item().dependents?.length}>
-        <RailRow label={uiText("waitedOnBy")} top>
-          <View style={{ gap: space[4], flex: 1 }}>
-            <Label variant="caption" tone="muted">
-              {item().dependents!.length === 1
-                ? uiText("oneTaskWaitsForIt")
-                : uiText("taskDependentCount", {
-                    count: item().dependents!.length,
-                  })}
-            </Label>
-            <Each of={item().dependents ?? []} key={(edge) => edge.taskId}>
-              {(edge) => (
-                <View
-                  role="button"
-                  accessibilityLabel={edge().title}
-                  onPress={() => detail.onTask(edge().taskId)}
-                  style={{ gap: space[2], cursor: "pointer" }}
-                >
-                  <View style={{ ...row, gap: space[4] }}>
-                    <TaskGlyph status={edge().status} size={icon.sm} />
-                    <Label variant="caption" weight={weight.strong}>
-                      {`#${edge().number} ${edge().title}`}
-                    </Label>
-                  </View>
+              </If>
+              <If when={item().dependents?.length}>
+                <View style={{ gap: space[4] }}>
                   <Label variant="caption" tone="muted">
-                    {edge().status === "todo"
-                      ? uiText("taskWaitingState")
-                      : statusName(edge().status)}
+                    {item().dependents!.length === 1
+                      ? uiText("oneTaskWaitsForIt")
+                      : uiText("taskDependentCount", {
+                          count: item().dependents!.length,
+                        })}
                   </Label>
+                  <Each
+                    of={item().dependents ?? []}
+                    key={(edge) => edge.taskId}
+                  >
+                    {(edge) => (
+                      <TiedRow
+                        taskId={edge().taskId}
+                        number={edge().number}
+                        title={edge().title}
+                        status={edge().status}
+                        state={
+                          edge().status === "todo"
+                            ? uiText("taskWaitingState")
+                            : statusName(edge().status)
+                        }
+                      />
+                    )}
+                  </Each>
                 </View>
-              )}
-            </Each>
-          </View>
-        </RailRow>
-      </If>
-      <RailRow label={uiText("taskUpdated")}>
-        <Label variant="small" weight={weight.strong}>
-          {taskMoment(item().updatedAt)}
-        </Label>
-      </RailRow>
-      <TaskStepsBlock taskId={item().id} />
-      <If when={item().status === "in_review" && !item().children?.length}>
-        <TaskReviewActions state={detail.state} />
-      </If>
-    </View>
+              </If>
+            </View>
+          </RailSection>
+        </If>
+        <TaskStepsBlock taskId={item().id} />
+      </View>
+    </SmoothScroll>
   );
 }
 
+/**
+ * A row of the rail: what a fact is called, muted and at one width, then what it is. A row is as
+ * tall as a control; one whose value runs longer than a line is told so with `top`.
+ */
 function RailRow(props: {
   label: string;
   top?: boolean;
   children: JSX.Element;
 }) {
   return (
-    <View style={{ ...row, alignItems: props.top ? "flex-start" : "center" }}>
+    <View
+      style={{
+        ...row,
+        alignItems: props.top ? "flex-start" : "center",
+        minHeight: propertyHeight,
+      }}
+    >
       <Label variant="caption" tone="muted" style={{ width: railLabelWidth }}>
         {props.label}
       </Label>
-      {props.children}
+      <View style={{ flex: 1, minWidth: 0 }}>{props.children}</View>
     </View>
   );
 }

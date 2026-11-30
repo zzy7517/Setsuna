@@ -60,6 +60,16 @@ export function runTitle(
   });
 }
 
+/** A run's number alone, for a line whose title already says whose it is: "Run 2", "Answer 1 (mentioned)". */
+export function runOrdinal(runs: TaskRunView[], run: TaskRunView): string {
+  return uiText(
+    run.agentId === null ? "taskRunOfNumber" : "taskAnswerOfNumber",
+    {
+      number: runNumber(runs, run),
+    },
+  );
+}
+
 /** What a run that has not ended is doing; "delivered" is the executor's run once the task is in review. */
 export type RunDoing =
   | "working"

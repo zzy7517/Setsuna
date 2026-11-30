@@ -10,9 +10,9 @@ import { untracked, View } from "nsh";
 import { paneWidth } from "../../app/pane-width";
 import {
   Button,
-  Caption,
   colors,
   Field,
+  focusRing,
   grow,
   Icon,
   Label,
@@ -28,7 +28,7 @@ import {
   shownMentions,
 } from "../../components/eta-editor";
 import { StatusDot } from "../../components/status-dot";
-import { control, icon, space, weight } from "../../components/tokens";
+import { control, icon, radius, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useAgentMentions } from "../../services/agent-mentions";
 import { relativeTime, useHost } from "../../services/host";
@@ -39,7 +39,7 @@ import {
   machineLinkWhat,
 } from "../hosts/machine-link";
 import { TaskActivity } from "./activity";
-import { actorLabel, CreatorChip } from "./creator";
+import { actorLabel } from "./creator";
 import {
   NeighbourStrip,
   Prerequisites,
@@ -47,16 +47,24 @@ import {
   TaskLink,
 } from "./dependencies";
 import { createDescription, DescriptionBox } from "./description-box";
-import { runLine, taskMoment, taskWhen, workspaceText } from "./facts";
+import { runLine, taskMoment, taskWhen } from "./facts";
 import {
   activeTaskRun,
   liveRuns,
   runClock,
   runDoingText,
   runElapsed,
+  runOrdinal,
   runTitle,
 } from "./run-log";
 import { statusName, TaskGlyph } from "./status";
+import {
+  cardStyle,
+  descriptionRoom,
+  pageRowHeight,
+  PartTitle,
+  standingOf,
+} from "./page-bits";
 import { TabletOverview } from "./tablet-overview";
 import { TaskCommentBox, TaskFields, TaskRail } from "./task-fields";
 import { PhoneRunTokens, TaskUsageSection } from "./usage-section";
@@ -102,10 +110,12 @@ function RunSummary(props: { item: BoardTaskDetail; state: TaskDetailState }) {
   const now = runClock(() => lines().some((line) => activeTaskRun(line.run)));
   const link = useRunLink(() => props.item);
   const caption = (entry: TaskRunView, doing: RunDoing) => {
-    const title = runTitle(props.item.runs, entry, name(entry));
+    // The card's title says whose run it is and its chevron that it opens the log, so the line
+    // under it says only which run and how long: on a phone it has one line of room.
+    const which = runOrdinal(props.item.runs, entry);
     return doing === "delivered"
-      ? `${title} · ${uiText("taskRunCompletedIn", { time: runElapsed(entry) })}`
-      : `${title} · ${runElapsed(entry, now())}`;
+      ? `${which} · ${uiText("taskRunCompletedIn", { time: runElapsed(entry) })}`
+      : `${which} · ${runElapsed(entry, now())}`;
   };
   return (
     <If when={lines().length ? lines() : undefined}>
@@ -118,26 +128,34 @@ function RunSummary(props: { item: BoardTaskDetail; state: TaskDetailState }) {
             {(line) => (
               <View
                 style={{
+                  ...cardStyle(),
                   ...row,
-                  paddingVertical: space[12],
-                  paddingHorizontal: space[12],
+                  alignItems: "center",
+                  paddingVertical: space[8],
+                  paddingRight: space[8],
                   gap: space[8],
-                  borderWidth: 1,
-                  borderColor:
-                    line().doing === "delivered" ? c().warning : c().strong,
                 }}
               >
-                <If when={line().doing !== "delivered"}>
-                  <StatusDot color={c().blue} />
-                </If>
+                {/* Delivered: waiting for the user; going: the run's own blue. */}
+                <View style={{ width: space[20], alignItems: "center" }}>
+                  <StatusDot
+                    color={
+                      line().doing === "delivered" ? c().warning : c().blue
+                    }
+                  />
+                </View>
                 <View
                   role="button"
                   accessibilityLabel={`${uiText("executionLog")} · ${name(line().run)}`}
+                  hoverStyle={{ backgroundColor: c().selected }}
+                  focusVisibleStyle={focusRing(c(), "inset")}
                   style={{
                     ...row,
                     flex: 1,
                     minWidth: 0,
+                    paddingVertical: space[4],
                     gap: space[8],
+                    borderRadius: radius.sm,
                     cursor: "pointer",
                   }}
                   onPress={() => log.set(line().run)}
@@ -147,9 +165,7 @@ function RunSummary(props: { item: BoardTaskDetail; state: TaskDetailState }) {
                       {runDoingText(line().doing, name(line().run))}
                     </Label>
                     <Label variant="caption" tone="muted">
-                      {uiText("executionLogWithCount", {
-                        runCaption: caption(line().run, line().doing),
-                      })}
+                      {caption(line().run, line().doing)}
                     </Label>
                   </View>
                   <Icon name="right" size={icon.md} tone="muted" />
@@ -175,7 +191,8 @@ function RunRow(props: {
   run: TaskRunView;
   runs: TaskRunView[];
   taskId: string;
-  last: boolean;
+  /** The first row of the card the runs are listed in: the card's edge is above it. */
+  first: boolean;
   executor: string;
   onPress: () => void;
 }) {
@@ -202,13 +219,12 @@ function RunRow(props: {
         ...row,
         height: control.touch,
         gap: space[8],
-        borderTopWidth: 1,
-        borderBottomWidth: props.last ? 1 : 0,
+        borderTopWidth: props.first ? 0 : 1,
         borderColor: c().border,
         cursor: "pointer",
       }}
     >
-      <View style={{ marginHorizontal: space[8] }}>
+      <View style={{ marginHorizontal: space[12] }}>
         <StatusDot
           color={
             active()
@@ -300,9 +316,14 @@ export function RunLine(props: {
                     {runDoingText(line().doing, name(line().run))}
                   </Label>
                   <If when={activeTaskRun(line().run)}>
-                    <Label variant="caption" tone="muted">
-                      {runElapsed(line().run, now())}
-                    </Label>
+                    <View style={{ ...row, gap: space[4] }}>
+                      <Label variant="caption" tone="faint">
+                        ·
+                      </Label>
+                      <Label variant="caption" tone="muted">
+                        {runElapsed(line().run, now())}
+                      </Label>
+                    </View>
                   </If>
                 </View>
                 <View
@@ -344,7 +365,7 @@ export function RunLine(props: {
   );
 }
 
-/** A task's page on desktop: its document in the middle, its properties in the rail. */
+/** A task's page on desktop: what is read in the middle, its facts in the rail beside it. */
 function DesktopOverview(props: {
   item: BoardTaskDetail;
   onTask: (id: string) => void;
@@ -360,6 +381,7 @@ function DesktopOverview(props: {
     describing,
     editDescription,
     editTitle,
+    executor,
     renaming,
     replacing,
     resolveBlock,
@@ -370,23 +392,32 @@ function DesktopOverview(props: {
   } = props.state;
   const item = () => props.item;
   const parent = () => !!item().children?.length;
-  const opensWithHeading = () => /^\s*#/.test(item().description);
+  /** The status' own colour, for the first word of the line under the title. */
+  const statusTone = () =>
+    item().status === "in_progress"
+      ? "blue"
+      : item().status === "in_review" && !parent()
+        ? "warning"
+        : item().status === "done"
+          ? "green"
+          : "mutedInk";
+  const standing = () => standingOf(item(), executor());
   return (
     <View style={{ ...row, ...grow, alignItems: "stretch" }}>
       <SmoothScroll style={grow}>
         <View
           style={{
-            paddingTop: space[16],
-            paddingBottom: space[20],
-            paddingHorizontal: space[24],
             width: "100%",
-            maxWidth: parent() ? contentWidth.parent : contentWidth.task,
+            maxWidth: contentWidth.page,
             alignSelf: "center",
-            gap: parent() ? space[24] : 0,
+            paddingTop: space[24],
+            paddingBottom: space[32],
+            paddingHorizontal: space[32],
+            gap: space[32],
           }}
         >
-          <View style={{ gap: space[12], paddingBottom: parent() ? 0 : 0 }}>
-            <Label variant={parent() ? "small" : "caption"} tone="muted">
+          <View style={{ gap: space[8] }}>
+            <Label variant="caption" tone="muted">
               {parent()
                 ? uiText("parentCreatedBy", {
                     number: item().number,
@@ -398,21 +429,15 @@ function DesktopOverview(props: {
                     value3: actorLabel(item().createdBy, host.agent),
                     relativeTime: taskMoment(item().createdAt),
                     value5: item().ancestors?.at(-1)
-                      ? ` · Part of #${item().ancestors!.at(-1)!.number}`
+                      ? ` · ${uiText("taskPartOf", {
+                          number: item().ancestors!.at(-1)!.number,
+                          title: item().ancestors!.at(-1)!.title,
+                        })}`
                       : "",
                   })}
             </Label>
-            <View
-              style={{
-                ...row,
-                gap: space[8],
-                paddingBottom: parent() ? 0 : space[24],
-              }}
-            >
-              <TaskGlyph
-                status={item().status}
-                size={parent() ? icon.lg : icon.md}
-              />
+            <View style={{ ...row, alignItems: "center", gap: space[12] }}>
+              <TaskGlyph status={item().status} size={icon.lg} />
               <If
                 when={renaming()}
                 else={
@@ -425,10 +450,7 @@ function DesktopOverview(props: {
                     }}
                     style={{ flex: 1, minWidth: 0, cursor: "text" }}
                   >
-                    <Label
-                      variant={parent() ? "title" : "subtitle"}
-                      weight={weight.strong}
-                    >
+                    <Label variant="title" weight={weight.strong}>
                       {item().title}
                     </Label>
                   </View>
@@ -447,13 +469,38 @@ function DesktopOverview(props: {
                     height: space[32],
                     paddingHorizontal: space[8],
                     borderColor: c().ink,
-                    ...textStyle(type("subtitle")),
+                    ...textStyle(type("title")),
                     fontWeight: weight.strong,
                   }}
                 />
               </If>
             </View>
+            <View
+              style={{
+                ...row,
+                flexWrap: "wrap",
+                alignItems: "center",
+                columnGap: space[8],
+              }}
+            >
+              <Label variant="small" weight={weight.strong} tone={statusTone()}>
+                {standing()[0]}
+              </Label>
+              <Each of={standing().slice(1)} key={(part) => part}>
+                {(part) => (
+                  <View style={{ ...row, alignItems: "center", gap: space[8] }}>
+                    <Label variant="small" tone="faint">
+                      ·
+                    </Label>
+                    <Label variant="small" tone="muted" lines={1}>
+                      {part()}
+                    </Label>
+                  </View>
+                )}
+              </Each>
+            </View>
           </View>
+          <RunLine item={item()} state={props.state} />
           <Prerequisites
             item={item()}
             compact
@@ -466,99 +513,99 @@ function DesktopOverview(props: {
             onCancel={() => cancelling.set(true)}
             onTask={props.onTask}
           />
+          <If when={parent()}>
+            <Subtasks item={item()} onTask={props.onTask} />
+          </If>
+          <If when={item().description}>
+            <View
+              style={{
+                ...cardStyle(),
+                paddingHorizontal: space[24],
+                paddingVertical: space[16],
+              }}
+            >
+              <If
+                when={!describing()}
+                else={
+                  <DescriptionEditor
+                    value={editDescription()}
+                    disabled={submitting()}
+                    onCancel={() => describing.set(false)}
+                    onSave={saveDescription}
+                  />
+                }
+              >
+                <View style={{ gap: space[16] }}>
+                  <chatText.View
+                    plugins={[shownMentions(), descriptionRoom()]}
+                    text={{
+                      text: item().description,
+                      mentions: agentMentions(),
+                    }}
+                    label={uiText("description")}
+                    variant="body"
+                  />
+                  <View
+                    role="button"
+                    accessibilityLabel={uiText("editDescription")}
+                    hoverStyle={{ backgroundColor: c().selected }}
+                    focusVisibleStyle={focusRing(c())}
+                    onPress={() => {
+                      editDescription.set(item().description);
+                      describing.set(true);
+                    }}
+                    style={{
+                      ...row,
+                      alignSelf: "flex-start",
+                      gap: space[4],
+                      paddingHorizontal: space[4],
+                      marginLeft: -space[4],
+                      borderRadius: radius.sm,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <Icon name="pencil" size={icon.sm} tone="muted" />
+                    <Label variant="caption" tone="muted">
+                      {uiText("editDescription")}
+                    </Label>
+                  </View>
+                </View>
+              </If>
+            </View>
+          </If>
           <If when={!parent()}>
             <NeighbourStrip item={item()} onTask={props.onTask} />
           </If>
-          <If when={parent()}>
-            <Subtasks item={item()} onTask={props.onTask} />
-            <TaskUsageSection item={item()} layout="desktop" />
-          </If>
-          <If when={item().description}>
-            <If
-              when={parent()}
-              else={
-                <View style={{ gap: space[12], paddingBottom: space[20] }}>
-                  <If
-                    when={!describing()}
-                    else={
-                      <DescriptionEditor
-                        value={editDescription()}
-                        disabled={submitting()}
-                        onCancel={() => describing.set(false)}
-                        onSave={saveDescription}
-                      />
-                    }
-                  >
-                    <If when={!opensWithHeading()}>
-                      <Label variant="subtitle" weight={weight.strong}>
-                        {uiText("goal")}
-                      </Label>
-                    </If>
-                    <chatText.View
-                      plugins={[shownMentions()]}
-                      text={{
-                        text: item().description,
-                        mentions: agentMentions(),
-                      }}
-                      label={uiText("description")}
-                      variant="small"
-                    />
-                    <View
-                      role="button"
-                      accessibilityLabel={uiText("editDescription")}
-                      onPress={() => {
-                        editDescription.set(item().description);
-                        describing.set(true);
-                      }}
-                      style={{
-                        ...row,
-                        alignSelf: "flex-start",
-                        gap: space[4],
-                        cursor: "pointer",
-                      }}
-                    >
-                      <Icon name="pencil" size={icon.sm} tone="muted" />
-                      <Label variant="caption" tone="muted">
-                        {uiText("editDescription")}
-                      </Label>
-                    </View>
-                  </If>
-                </View>
-              }
+          <TaskUsageSection item={item()} layout="desktop" />
+          <View style={{ gap: space[8] }}>
+            <PartTitle title={uiText("activity")} />
+            <View
+              style={{
+                ...cardStyle(),
+                paddingHorizontal: space[20],
+                paddingTop: space[8],
+                paddingBottom: space[12],
+              }}
             >
-              <View style={{ gap: space[4] }}>
-                <Label weight={weight.strong}>{uiText("description")}</Label>
-                <chatText.View
-                  plugins={[shownMentions()]}
-                  text={{ text: item().description, mentions: agentMentions() }}
-                  label={uiText("description")}
-                />
-              </View>
-            </If>
-          </If>
-          <If when={!parent()}>
-            <TaskUsageSection item={item()} layout="desktop" />
-          </If>
-          <TaskActivity
-            heading="desktop"
-            entries={activity()}
-            runs={item().runs}
-            createdBy={item().createdBy}
-            onLog={(run) => props.state.log.set(run)}
-            onTask={props.onTask}
-            onArtifact={(artifact, version) =>
-              props.state.artifact.set({ artifact, version })
-            }
-          />
-          <RunLine item={item()} state={props.state} />
-          <TaskCommentBox state={props.state} />
+              <TaskActivity
+                heading="bare"
+                entries={activity()}
+                runs={item().runs}
+                createdBy={item().createdBy}
+                onLog={(run) => props.state.log.set(run)}
+                onTask={props.onTask}
+                onArtifact={(artifact, version) =>
+                  props.state.artifact.set({ artifact, version })
+                }
+              />
+              <TaskCommentBox state={props.state} framed={false} />
+            </View>
+          </View>
         </View>
       </SmoothScroll>
       <View
         style={{
           width: paneWidth("task"),
-          paddingVertical: space[20],
-          paddingHorizontal: space[16],
           borderLeftWidth: 1,
           borderColor: c().border,
           flexShrink: 0,
@@ -601,7 +648,6 @@ export function TaskOverview(props: {
   const runName = useRunName(props.state);
   const item = () => props.item;
   const parent = () => !!item().subtasks?.total;
-  const opensWithHeading = () => /^\s*#/.test(item().description);
   const partOf = () => {
     const up = item().ancestors?.at(-1);
     if (!up) return "";
@@ -609,26 +655,17 @@ export function TaskOverview(props: {
       ? ` · ${uiText("taskPartOf", { number: up.number, title: up.title })}`
       : ` · Part of #${up.number}`;
   };
-  /** The phone's one status line, toned as a whole: "In progress · Executor Ada · Own git worktree". */
-  const statusLine = () =>
-    [
-      item().status === "in_review" && !parent()
-        ? uiText("forYouToCheck2")
-        : statusName(item().status),
-      parent() ? uiText("taskAuto") : undefined,
-      executor()
-        ? uiText("taskExecutorName", { name: executor()!.name })
-        : undefined,
-      parent() ? undefined : workspaceText(item()),
-    ]
-      .filter(Boolean)
-      .join(" · ");
+  const standing = () => standingOf(item(), executor());
   const statusTone = () =>
     item().status === "in_progress"
       ? "blue"
       : item().status === "in_review"
-        ? "warning"
-        : "mutedInk";
+        ? parent()
+          ? "mutedInk"
+          : "warning"
+        : item().status === "done"
+          ? "green"
+          : "mutedInk";
   const prerequisiteState = (edge: TaskDependencyView) => {
     if (edge.status === "cancelled" || edge.state === "cancelled")
       return uiText("taskEdgeCancelled");
@@ -671,14 +708,16 @@ export function TaskOverview(props: {
                 width: "100%",
                 maxWidth: contentWidth.page,
                 alignSelf: "center",
-                gap: phone() ? space[20] : space[12],
+                gap: phone() ? space[24] : space[16],
               }}
             >
-              <View style={{ gap: phone() ? space[8] : space[12] }}>
+              <View style={{ gap: space[8] }}>
+                {/* On a phone the line has one row of room: that it is a parent, its subtasks say below. */}
                 <Label variant="caption" tone="muted">
                   {uiText("createdBy", {
                     number: item().number,
-                    value2: item().subtasks?.total ? " · Parent" : "",
+                    value2:
+                      !phone() && item().subtasks?.total ? " · Parent" : "",
                     value3: actorLabel(item().createdBy, host.agent),
                     relativeTime: phone()
                       ? taskWhen(item().createdAt)
@@ -686,8 +725,11 @@ export function TaskOverview(props: {
                     value5: partOf(),
                   })}
                 </Label>
-                <View style={{ ...row, gap: space[8] }}>
-                  <TaskGlyph status={item().status} size={icon.md} />
+                <View style={{ ...row, alignItems: "center", gap: space[12] }}>
+                  <TaskGlyph
+                    status={item().status}
+                    size={phone() ? icon.lg : icon.md}
+                  />
                   <If
                     when={phone()}
                     else={
@@ -703,27 +745,62 @@ export function TaskOverview(props: {
                     <TitleInPlace
                       title={item().title}
                       state={props.state}
-                      variant="subtitle"
+                      variant="title"
                       weight={weight.strong}
                     />
                   </If>
                 </View>
                 <If when={phone()}>
+                  {/* The status is changed from the line that says it: a press opens the sheet. */}
                   <View
                     role={parent() ? undefined : "button"}
                     accessibilityLabel={
                       parent() ? undefined : uiText("changeStatus")
                     }
                     onPress={parent() ? undefined : () => status.set(true)}
-                    style={{ alignSelf: "flex-start" }}
+                    hoverStyle={
+                      parent() ? undefined : { backgroundColor: c().selected }
+                    }
+                    focusVisibleStyle={parent() ? undefined : focusRing(c())}
+                    style={{
+                      ...row,
+                      alignSelf: "flex-start",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      columnGap: space[8],
+                      marginLeft: -space[8],
+                      paddingHorizontal: space[8],
+                      borderRadius: radius.sm,
+                    }}
                   >
-                    <Label variant="small" tone={statusTone()}>
-                      {statusLine()}
+                    <Label
+                      variant="small"
+                      weight={weight.strong}
+                      tone={statusTone()}
+                    >
+                      {standing()[0]}
                     </Label>
+                    <Each of={standing().slice(1)} key={(part) => part}>
+                      {(part) => (
+                        <View
+                          style={{
+                            ...row,
+                            alignItems: "center",
+                            gap: space[8],
+                          }}
+                        >
+                          <Label variant="small" tone="faint">
+                            ·
+                          </Label>
+                          <Label variant="small" tone="muted" lines={1}>
+                            {part()}
+                          </Label>
+                        </View>
+                      )}
+                    </Each>
                   </View>
                 </If>
               </View>
-              <CreatorChip creator={item().createdBy} />
               <If when={phone()}>
                 <RunSummary item={item()} state={props.state} />
               </If>
@@ -762,25 +839,20 @@ export function TaskOverview(props: {
               <If when={item().description && !(phone() && describing())}>
                 <View
                   style={{
-                    gap: space[4],
-                    // The first heading's space above is the section gap's already.
-                    marginTop: phone() && opensWithHeading() ? -space[8] : 0,
+                    ...cardStyle(),
+                    paddingHorizontal: phone() ? space[16] : space[20],
+                    paddingVertical: space[16],
+                    gap: space[12],
                   }}
                 >
-                  <If when={!phone() || !opensWithHeading()}>
-                    <Label weight={weight.strong}>
-                      {item().children?.length
-                        ? uiText("description")
-                        : uiText("goal")}
-                    </Label>
-                  </If>
                   <chatText.View
-                    plugins={[shownMentions()]}
+                    plugins={[shownMentions(), descriptionRoom()]}
                     text={{
                       text: item().description,
                       mentions: agentMentions(),
                     }}
                     label={uiText("description")}
+                    variant="body"
                   />
                   <If when={phone()}>
                     <EditDescriptionLink
@@ -804,52 +876,50 @@ export function TaskOverview(props: {
                   item().dependents?.length
                 }
               >
-                <View>
-                  <Caption
-                    text={uiText("dependencies")}
-                    style={{ paddingBottom: space[8] }}
-                  />
-                  <Each
-                    of={item().dependsOn ?? []}
-                    key={(entry) => entry.taskId}
-                  >
-                    {(entry, index) => (
-                      <TaskLink
-                        onTask={props.onTask}
-                        item={entry()}
-                        suffix={uiText("taskWaitsForIt", {
-                          state: prerequisiteState(entry()),
-                        })}
-                        tone={
-                          entry().status === "in_progress" &&
-                          entry().state !== "resolved"
-                            ? "blue"
-                            : undefined
-                        }
-                        last={
-                          !item().dependents?.length &&
-                          index() === (item().dependsOn?.length ?? 0) - 1
-                        }
-                      />
-                    )}
-                  </Each>
-                  <Each
-                    of={item().dependents ?? []}
-                    key={(entry) => entry.taskId}
-                  >
-                    {(entry, index) => (
-                      <TaskLink
-                        onTask={props.onTask}
-                        item={entry()}
-                        suffix={
-                          item().status === "in_review"
-                            ? `${uiText("taskWaitsForThisTask")} · ${uiText("taskGoesNext")}`
-                            : uiText("taskWaitsForThisTask")
-                        }
-                        last={index() === (item().dependents?.length ?? 0) - 1}
-                      />
-                    )}
-                  </Each>
+                <View style={{ gap: space[8] }}>
+                  <PartTitle title={uiText("dependencies")} />
+                  <View style={{ ...cardStyle(), overflow: "hidden" }}>
+                    <Each
+                      of={item().dependsOn ?? []}
+                      key={(entry) => entry.taskId}
+                    >
+                      {(entry, index) => (
+                        <TaskLink
+                          onTask={props.onTask}
+                          item={entry()}
+                          card
+                          first={index() === 0}
+                          suffix={uiText("taskWaitsForIt", {
+                            state: prerequisiteState(entry()),
+                          })}
+                          tone={
+                            entry().status === "in_progress" &&
+                            entry().state !== "resolved"
+                              ? "blue"
+                              : undefined
+                          }
+                        />
+                      )}
+                    </Each>
+                    <Each
+                      of={item().dependents ?? []}
+                      key={(entry) => entry.taskId}
+                    >
+                      {(entry, index) => (
+                        <TaskLink
+                          onTask={props.onTask}
+                          item={entry()}
+                          card
+                          first={index() === 0 && !item().dependsOn?.length}
+                          suffix={
+                            item().status === "in_review"
+                              ? `${uiText("taskWaitsForThisTask")} · ${uiText("taskGoesNext")}`
+                              : uiText("taskWaitsForThisTask")
+                          }
+                        />
+                      )}
+                    </Each>
+                  </View>
                 </View>
               </If>
               <If
@@ -858,72 +928,91 @@ export function TaskOverview(props: {
                   (!phone() || item().status !== "blocked")
                 }
               >
-                <View style={{ gap: phone() ? 0 : space[12] }}>
-                  <Caption
-                    text={uiText("runs", { length: item().runs.length })}
-                    style={phone() ? { paddingBottom: space[8] } : undefined}
+                <View style={{ gap: space[8] }}>
+                  <PartTitle
+                    title={uiText("runs", { length: item().runs.length })}
                   />
-                  <Each of={item().runs} key={(run) => run.id}>
-                    {(run, index) => (
-                      <If
-                        when={phone()}
-                        else={
-                          <View
-                            style={{
-                              ...row,
-                              gap: space[8],
-                              padding: space[8],
-                              borderWidth: 1,
-                              borderColor: c().border,
-                            }}
-                          >
-                            <Label
-                              variant="small"
-                              lines={1}
-                              style={{ flex: 1 }}
+                  <If
+                    when={phone()}
+                    else={
+                      <View style={{ ...cardStyle(), overflow: "hidden" }}>
+                        <Each of={item().runs} key={(run) => run.id}>
+                          {(run, index) => (
+                            <View
+                              style={{
+                                ...row,
+                                gap: space[8],
+                                height: pageRowHeight.regular,
+                                paddingHorizontal: space[12],
+                                borderTopWidth: index() === 0 ? 0 : 1,
+                                borderColor: c().border,
+                              }}
                             >
-                              {`${runTitle(item().runs, run(), runName(run()))} · ${run().status}`}
-                            </Label>
-                            <Button
-                              label={uiText("runLog")}
-                              accessibilityLabel={`${uiText("runLog")} · ${runName(run())}`}
-                              end="right"
-                              onPress={() => log.set(run())}
-                            />
-                            <If when={activeTaskRun(run())}>
+                              <Label
+                                variant="small"
+                                lines={1}
+                                style={{ flex: 1 }}
+                              >
+                                {`${runTitle(item().runs, run(), runName(run()))} · ${run().status}`}
+                              </Label>
                               <Button
-                                label={uiText("stop")}
-                                disabled={submitting()}
-                                onPress={() => stop(run())}
+                                label={uiText("runLog")}
+                                accessibilityLabel={`${uiText("runLog")} · ${runName(run())}`}
+                                end="right"
+                                onPress={() => log.set(run())}
                               />
-                            </If>
-                          </View>
-                        }
-                      >
-                        <RunRow
-                          run={run()}
-                          runs={item().runs}
-                          taskId={item().id}
-                          last={index() === item().runs.length - 1}
-                          executor={executor()?.name ?? uiText("executor")}
-                          onPress={() => log.set(run())}
-                        />
-                      </If>
-                    )}
-                  </Each>
+                              <If when={activeTaskRun(run())}>
+                                <Button
+                                  label={uiText("stop")}
+                                  disabled={submitting()}
+                                  onPress={() => stop(run())}
+                                />
+                              </If>
+                            </View>
+                          )}
+                        </Each>
+                      </View>
+                    }
+                  >
+                    <View style={{ ...cardStyle(), overflow: "hidden" }}>
+                      <Each of={item().runs} key={(run) => run.id}>
+                        {(run, index) => (
+                          <RunRow
+                            run={run()}
+                            runs={item().runs}
+                            taskId={item().id}
+                            first={index() === 0}
+                            executor={executor()?.name ?? uiText("executor")}
+                            onPress={() => log.set(run())}
+                          />
+                        )}
+                      </Each>
+                    </View>
+                  </If>
                 </View>
               </If>
-              <TaskActivity
-                heading={phone() ? "phone" : "desktop"}
-                entries={activity()}
-                runs={item().runs}
-                createdBy={item().createdBy}
-                onLog={(run) => log.set(run)}
-                onTask={props.onTask}
-                onArtifact={(artifact, version) =>
-                  props.state.artifact.set({ artifact, version })
-                }
-              />
+              <View style={{ gap: space[8] }}>
+                <PartTitle title={uiText("activity")} />
+                <View
+                  style={{
+                    ...cardStyle(),
+                    paddingHorizontal: phone() ? space[12] : space[16],
+                    paddingVertical: space[8],
+                  }}
+                >
+                  <TaskActivity
+                    heading="bare"
+                    entries={activity()}
+                    runs={item().runs}
+                    createdBy={item().createdBy}
+                    onLog={(run) => log.set(run)}
+                    onTask={props.onTask}
+                    onArtifact={(artifact, version) =>
+                      props.state.artifact.set({ artifact, version })
+                    }
+                  />
+                </View>
+              </View>
               <If when={!phone()}>
                 <TaskCommentBox state={props.state} />
               </If>

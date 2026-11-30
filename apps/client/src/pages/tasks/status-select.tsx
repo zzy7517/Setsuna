@@ -1,8 +1,16 @@
 import type { BoardTaskDetail } from "@eta/client-contracts";
 import type { TaskDetailState } from "./task-detail-state";
 import { View } from "nsh";
-import { Button, colors, Icon, inCompact, Label, row } from "../../components";
-import { control, icon, space, weight } from "../../components/tokens";
+import {
+  Button,
+  colors,
+  focusRing,
+  Icon,
+  inCompact,
+  Label,
+  row,
+} from "../../components";
+import { control, icon, radius, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { StatusOptions, TaskMenu } from "./menu";
 import { statusName, TaskGlyph, tones } from "./status";
@@ -36,6 +44,12 @@ export function StatusSelect(props: {
   align?: "start" | "end";
   /** The tablet header's: an untinted status is a plain 22px label. */
   compact?: boolean;
+  /**
+   * The rail's: no box at all, only the status's mark, its name in its colour and the chevron,
+   * on the row of the property it is. A property is read among others; a box would say it is the
+   * one thing to do here.
+   */
+  quiet?: boolean;
 }) {
   const c = colors();
   const { change, changing, status, statusError } = props.state;
@@ -64,16 +78,22 @@ export function StatusSelect(props: {
         accessibilityState={{ busy: busy() }}
         disabled={busy()}
         onPress={pressable ? open : undefined}
+        hoverStyle={
+          props.quiet && !busy() ? { backgroundColor: c().selected } : undefined
+        }
+        focusVisibleStyle={props.quiet ? focusRing(c(), "inset") : undefined}
         style={{
           ...row,
           height: plain() || dense() ? control.sm : control.md,
-          minWidth: plain() ? undefined : selectWidth,
+          minWidth: plain() || props.quiet ? undefined : selectWidth,
           maxWidth: "100%",
           paddingHorizontal: space[8],
+          marginLeft: props.quiet ? -space[8] : undefined,
+          borderRadius: props.quiet ? radius.sm : undefined,
           gap: space[4],
-          borderWidth: 1,
+          borderWidth: props.quiet ? 0 : 1,
           borderColor: tint() ? c()[tones[props.item.status]] : c().strong,
-          backgroundColor: tint() ? c()[tint()!] : c().canvas,
+          backgroundColor: tint() && !props.quiet ? c()[tint()!] : undefined,
           cursor: busy() ? "default" : "pointer",
         }}
       >
@@ -88,7 +108,7 @@ export function StatusSelect(props: {
           weight={plain() ? weight.strong : weight.regular}
           tone={ink()}
           lines={1}
-          style={plain() ? undefined : { flex: 1, minWidth: 0 }}
+          style={plain() || props.quiet ? undefined : { flex: 1, minWidth: 0 }}
         >
           {statusName(props.item.status)}
         </Label>
@@ -106,7 +126,7 @@ export function StatusSelect(props: {
         alignItems: props.align === "end" ? "flex-end" : "flex-start",
         gap: space[4],
         minWidth: 0,
-        flexShrink: 1,
+        flexShrink: props.quiet ? 0 : 1,
       }}
     >
       <If when={!props.state.phone()} else={<Trigger pressable />}>

@@ -5,7 +5,6 @@ import type {
 } from "@eta/client-contracts";
 import type { Layout } from "../../components";
 import { MAX_PROJECT_DESCRIPTION, TASK_STATUSES } from "@eta/client-contracts";
-import type { JSX } from "nsh";
 import { effect, signal, View } from "nsh";
 import {
   ActionItem,
@@ -18,6 +17,7 @@ import {
   Header,
   Icon,
   Label,
+  RailSection,
   row,
   SmoothScroll,
 } from "../../components";
@@ -56,8 +56,6 @@ const overviewWidth = 760;
 /** The rail beside the tasks, and the box the description is written in, at each width. */
 const railWidth = 320;
 const descriptionHeight = { page: 160, rail: 120 } as const;
-/** A section of the rail: its head, and the rows under it. */
-const railHeadHeight = 24;
 /** A property's row: its name at the left, at one width, and its value beside it. */
 const propertyWidth = 64;
 const propertyHeight = 32;
@@ -712,57 +710,6 @@ function CalloutLine(props: { failure: ProjectFailure }) {
       title={props.failure.text}
       description={props.failure.detail}
     />
-  );
-}
-
-/**
- * A section of the rail: its name, a chevron, and what it holds when it is open. Folded, only
- * the name stands — the way a page's properties, progress, description and resources sit
- * together in one column without a tab each.
- */
-function RailSection(props: {
-  label: string;
-  folded: boolean;
-  onToggle: () => void;
-  children?: JSX.Element;
-}) {
-  const c = colors();
-  return (
-    <View style={{ paddingTop: space[4] }}>
-      <View
-        role="button"
-        accessibilityLabel={props.label}
-        accessibilityState={{ expanded: !props.folded }}
-        onPress={props.onToggle}
-        hoverStyle={{ backgroundColor: c().selected }}
-        focusVisibleStyle={focusRing(c(), "inset")}
-        style={{
-          ...row,
-          alignItems: "center",
-          gap: space[4],
-          height: railHeadHeight,
-          paddingHorizontal: space[4],
-          marginLeft: -space[4],
-          borderRadius: radius.sm,
-          cursor: "pointer",
-        }}
-      >
-        <Label
-          variant="small"
-          weight={weight.strong}
-          tone={props.folded ? "muted" : "ink"}
-          lines={1}
-        >
-          {props.label}
-        </Label>
-        <Icon
-          name={props.folded ? "right" : "down"}
-          size={icon.sm}
-          tone="faint"
-        />
-      </View>
-      <If when={!props.folded}>{props.children}</If>
-    </View>
   );
 }
 

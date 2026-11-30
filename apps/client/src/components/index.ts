@@ -12,6 +12,7 @@ export {
 } from "./loading-skeleton";
 export { dialogWidth, Modal, NativeDialog } from "./modal";
 export { PaneHandle } from "./pane-handle";
+export { RailSection } from "./rail-section";
 export { keyboardShown, SafeArea } from "./safe-area";
 export { SmoothScroll } from "./smooth-scroll";
 export { Caption, Icon, Label, Markdown, RowChevron } from "./text";

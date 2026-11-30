@@ -30,7 +30,7 @@ import { AgentFace, UserFace } from "../../components/agent-face";
 import { EmptyState } from "../../components/empty-state";
 import { chatText, shownFiles } from "../../components/eta-editor";
 import { canHover, touchScreen } from "../../components/menu";
-import { densityDefaults } from "../../components/theme";
+import { densityDefaults, inCompact } from "../../components/theme";
 import { icon, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { follow, useHost } from "../../services/host";
@@ -300,8 +300,12 @@ export function TaskActivity(props: {
   runs: TaskRunView[];
   /** Who a run's events read as when the host wrote them: the task's maker, as on the web. */
   createdBy: TaskActor;
-  /** The heading over the thread; the chat panel has its own "N replies" rule instead. */
-  heading?: "desktop" | "tablet" | "phone";
+  /**
+   * The heading over the thread; the chat panel has its own "N replies" rule instead. `bare` is
+   * the page's: the thread is one card under a title of its own, so the heading is drawn there,
+   * and the empty state is still this one's.
+   */
+  heading?: "desktop" | "tablet" | "phone" | "bare";
   /** The space between a face and its text; a line's text starts at 20 + this. */
   gap?: number;
   onLog?: (run: TaskRunView) => void;
@@ -319,6 +323,7 @@ export function TaskActivity(props: {
   follow(() => (props.onArtifact ? "artifacts" : undefined));
   /** An author's face: the density's (24 in a task's page, 16 in the side panel). */
   const face = densityDefaults();
+  const compact = inCompact();
   const gap = () => props.gap ?? 8;
   const indent = () => face().avatar + gap();
   /** An author's name: an agent's, the user's own, or the app's for what the host wrote itself. */
@@ -567,6 +572,9 @@ export function TaskActivity(props: {
   // A comment's files as a chat message shows them: a file saves, a picture opens large, and
   // pictures are chips or cards as Settings › Appearance › Images in messages says.
   const shown = [shownFiles()];
+  /** The first comment of the thread: the ones after it are set apart by a rule above them. */
+  const firstComment = () =>
+    items().find((one) => one.kind === "message")?.entry.id;
   const Message = (message: { entry: TaskActivityView; head: boolean }) => {
     const full = signal(false);
     const body = () => message.entry.body ?? "";
@@ -580,6 +588,12 @@ export function TaskActivity(props: {
       Array.isArray(message.entry.data.imagesUnseenBy)
         ? (message.entry.data.imagesUnseenBy as string[])
         : [];
+    /** On a task's page a comment that opens a new author's is set apart by a rule; the side panel has not the room. */
+    const ruled = () =>
+      message.head &&
+      message.entry.id !== firstComment() &&
+      !compact() &&
+      props.heading !== undefined;
     return (
       <View
         style={{
@@ -587,6 +601,13 @@ export function TaskActivity(props: {
           alignItems: "flex-start",
           gap: gap(),
           paddingTop: message.head ? space[12] : space[4],
+          ...(ruled()
+            ? {
+                marginTop: space[12],
+                borderTopWidth: 1,
+                borderColor: c().border,
+              }
+            : {}),
         }}
       >
         <View style={{ width: face().avatar, flexShrink: 0 }}>
@@ -620,7 +641,7 @@ export function TaskActivity(props: {
                   ? body()
                   : `${body().slice(0, commentPreview)}…`
               }
-              variant="small"
+              variant={compact() ? "small" : "body"}
             />
           </If>
           <If when={files().length > 0}>

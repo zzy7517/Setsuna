@@ -286,12 +286,14 @@ test("model source toggle updates optimistically with zero layout shift, rolls b
 
 test("task inline rename and description edit update optimistically with zero layout shift, roll back on error, and retry via toast", async () => {
   const app = await openMode("task");
-  await app.waitFor("text:Goal");
+  // What stands under the title and the description: it stays where it is while either is saved.
+  const under = "text:Edit description";
+  await app.waitFor(under);
 
-  const goal0 = app.layout("text:Goal")!;
+  const under0 = app.layout(under)!;
   const checkTaskStable = () => {
     expectNoInlineStatus(app);
-    expect(app.layout("text:Goal")!.y).toBe(goal0.y);
+    expect(app.layout(under)!.y).toBe(under0.y);
   };
 
   // Inline title rename.

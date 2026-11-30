@@ -1,15 +1,10 @@
 import type { BoardTaskDetail } from "@eta/client-contracts";
 import type { TaskDetailState } from "./task-detail-state";
 import { View } from "nsh";
-import {
-  colors,
-  grow,
-  Icon,
-  Label,
-  Markdown,
-  row,
-  SmoothScroll,
-} from "../../components";
+import { colors, grow, Icon, Label, row, SmoothScroll } from "../../components";
+import { useAgentMentions } from "../../services/agent-mentions";
+import { chatText, shownMentions } from "../../components/eta-editor";
+import { propertyHeight } from "../../components/rail-section";
 import { control, icon, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
@@ -21,6 +16,13 @@ import { activeTaskRun, latestExecutorRun } from "./run-log";
 import { Segmented } from "./segmented";
 import { statusName, TaskGlyph, tones } from "./status";
 import { StatusSelect } from "./status-select";
+import {
+  cardStyle,
+  descriptionRoom,
+  pageWidth,
+  PartTitle,
+  standingOf,
+} from "./page-bits";
 import { TaskCommentBox, taskRunText } from "./task-fields";
 import {
   DescriptionEditor,
@@ -30,18 +32,24 @@ import {
 } from "./task-overview";
 import { TaskUsageSection } from "./usage-section";
 
-/** A task's page on tablet: its properties under the title, the run line and the reply box pinned below. */
+/**
+ * A task's page on tablet: what is read in one column, its facts in a grid under the title, and
+ * the reply box pinned below. It is the desktop page without its rail: the same title and the same
+ * line under it, the same cards, and what the rail would have said laid out across the page.
+ */
 export function TabletOverview(props: {
   item: BoardTaskDetail;
   onTask: (id: string) => void;
   state: TaskDetailState;
 }) {
   const host = useHost();
+  const agentMentions = useAgentMentions();
   const {
     activity,
     cancelling,
     describing,
     editDescription,
+    executor,
     plan,
     replacing,
     resolveBlock,
@@ -52,74 +60,115 @@ export function TabletOverview(props: {
   const item = () => props.item;
   const parent = () => !!item().children?.length;
   const creator = () => actorLabel(item().createdBy, host.agent);
+  const standing = () => standingOf(item(), executor());
+  /** The status' own colour, for the first word of the line under the title. */
+  const statusTone = () =>
+    item().status === "in_progress"
+      ? "blue"
+      : item().status === "in_review" && !parent()
+        ? "warning"
+        : item().status === "done"
+          ? "green"
+          : "mutedInk";
   return (
     <View style={grow}>
       <SmoothScroll style={grow} scrollbar={false}>
         <View
           style={{
-            paddingHorizontal: space[20],
-            paddingTop: space[16],
-            paddingBottom: space[12],
-            gap: space[12],
+            width: "100%",
+            maxWidth: pageWidth,
+            alignSelf: "center",
+            paddingHorizontal: space[24],
+            paddingTop: space[20],
+            paddingBottom: space[24],
+            gap: space[24],
           }}
         >
-          <View style={{ ...row, gap: space[8] }}>
-            <Label variant="caption" tone="muted" style={{ flex: 1 }}>
-              {parent()
-                ? uiText("parentCreatedBy", {
-                    number: item().number,
-                    name: creator(),
-                  })
-                : uiText("createdBy", {
-                    number: item().number,
-                    value2: "",
-                    value3: creator(),
-                    relativeTime: taskMoment(item().createdAt),
-                    value5: item().ancestors?.at(-1)
-                      ? ` · Part of #${item().ancestors!.at(-1)!.number}`
-                      : "",
-                  })}
-            </Label>
-            <If when={parent()}>
-              <Segmented
-                options={[
-                  { value: "overview", label: uiText("overview") },
-                  { value: "plan", label: uiText("plan") },
-                ]}
-                value={plan() ? "plan" : "overview"}
-                height={control.sm}
-                labelVariant="caption"
-                paddingHorizontal={space[8]}
-                strong
-                onChange={(value) => plan.set(value === "plan")}
-              />
-            </If>
-          </View>
-          <View style={{ ...row, gap: space[8] }}>
-            <TaskGlyph status={item().status} size={icon.md} />
-            <TitleInPlace
-              title={item().title}
-              state={props.state}
-              variant="subtitle"
-              weight={weight.strong}
-            />
-            <If
-              when={!parent()}
-              else={
-                <Label variant="caption" tone={tones[item().status]}>
-                  {`${statusName(item().status)} · ${uiText("taskAuto")}`}
-                </Label>
-              }
-            >
-              <StatusSelect
-                item={item()}
+          <View style={{ gap: space[8] }}>
+            <View style={{ ...row, alignItems: "center", gap: space[8] }}>
+              <Label variant="caption" tone="muted" style={{ flex: 1 }}>
+                {parent()
+                  ? uiText("parentCreatedBy", {
+                      number: item().number,
+                      name: creator(),
+                    })
+                  : uiText("createdBy", {
+                      number: item().number,
+                      value2: "",
+                      value3: creator(),
+                      relativeTime: taskMoment(item().createdAt),
+                      value5: item().ancestors?.at(-1)
+                        ? ` · ${uiText("taskPartOf", {
+                            number: item().ancestors!.at(-1)!.number,
+                            title: item().ancestors!.at(-1)!.title,
+                          })}`
+                        : "",
+                    })}
+              </Label>
+              <If when={parent()}>
+                <Segmented
+                  options={[
+                    { value: "overview", label: uiText("overview") },
+                    { value: "plan", label: uiText("plan") },
+                  ]}
+                  value={plan() ? "plan" : "overview"}
+                  height={control.sm}
+                  labelVariant="caption"
+                  paddingHorizontal={space[8]}
+                  strong
+                  onChange={(value) => plan.set(value === "plan")}
+                />
+              </If>
+            </View>
+            <View style={{ ...row, alignItems: "center", gap: space[12] }}>
+              <TaskGlyph status={item().status} size={icon.lg} />
+              <TitleInPlace
+                title={item().title}
                 state={props.state}
-                align="end"
-                compact
+                variant="title"
+                weight={weight.strong}
               />
-            </If>
+              <If
+                when={!parent()}
+                else={
+                  <Label variant="small" tone={tones[item().status]}>
+                    {statusName(item().status)}
+                  </Label>
+                }
+              >
+                <StatusSelect
+                  item={item()}
+                  state={props.state}
+                  align="end"
+                  quiet
+                />
+              </If>
+            </View>
+            <View
+              style={{
+                ...row,
+                flexWrap: "wrap",
+                alignItems: "center",
+                columnGap: space[8],
+              }}
+            >
+              <Label variant="small" weight={weight.strong} tone={statusTone()}>
+                {standing()[0]}
+              </Label>
+              <Each of={standing().slice(1)} key={(part) => part}>
+                {(part) => (
+                  <View style={{ ...row, alignItems: "center", gap: space[8] }}>
+                    <Label variant="small" tone="faint">
+                      ·
+                    </Label>
+                    <Label variant="small" tone="muted" lines={1}>
+                      {part()}
+                    </Label>
+                  </View>
+                )}
+              </Each>
+            </View>
           </View>
-          <CreatorChip creator={item().createdBy} />
           <Prerequisites
             item={item()}
             compact
@@ -149,58 +198,60 @@ export function TabletOverview(props: {
               onSave={saveDescription}
             />
           </If>
-          <If when={!describing()}>
-            <View style={{ gap: parent() ? space[2] : space[4] }}>
-              <If
-                when={
-                  item().description &&
-                  (parent() || !/^\s*#/.test(item().description))
-                }
-              >
-                <Label variant="small" weight={weight.strong}>
-                  {parent() ? uiText("description") : uiText("goal")}
-                </Label>
-              </If>
-              <If when={item().description}>
-                <Markdown
-                  value={item().description}
-                  dense
-                  heading={{
-                    variant: "small",
-                    weight: weight.strong,
-                    space: 0,
-                    after: -8,
-                  }}
-                  compactHeadings
-                />
-              </If>
-              <View style={{ paddingTop: item().description ? space[4] : 0 }}>
-                <EditDescriptionLink
-                  onPress={() => {
-                    editDescription.set(item().description);
-                    describing.set(true);
-                  }}
-                />
-              </View>
+          <If when={!describing() && item().description}>
+            <View
+              style={{
+                ...cardStyle(),
+                paddingHorizontal: space[20],
+                paddingVertical: space[16],
+                gap: space[12],
+              }}
+            >
+              <chatText.View
+                plugins={[shownMentions(), descriptionRoom()]}
+                text={{ text: item().description, mentions: agentMentions() }}
+                label={uiText("description")}
+                variant="body"
+              />
+              <EditDescriptionLink
+                onPress={() => {
+                  editDescription.set(item().description);
+                  describing.set(true);
+                }}
+              />
             </View>
           </If>
           <TaskUsageSection item={item()} layout="tablet" />
-          <TaskActivity
-            heading="tablet"
-            entries={activity()}
-            runs={item().runs}
-            createdBy={item().createdBy}
-            onLog={(run) => props.state.log.set(run)}
-            onTask={props.onTask}
-            onArtifact={(artifact, version) =>
-              props.state.artifact.set({ artifact, version })
-            }
-          />
+          <View style={{ gap: space[8] }}>
+            <PartTitle title={uiText("activity")} />
+            <View
+              style={{
+                ...cardStyle(),
+                paddingHorizontal: space[16],
+                paddingVertical: space[8],
+              }}
+            >
+              <TaskActivity
+                heading="bare"
+                entries={activity()}
+                runs={item().runs}
+                createdBy={item().createdBy}
+                onLog={(run) => props.state.log.set(run)}
+                onTask={props.onTask}
+                onArtifact={(artifact, version) =>
+                  props.state.artifact.set({ artifact, version })
+                }
+              />
+            </View>
+          </View>
         </View>
       </SmoothScroll>
       <View
         style={{
-          paddingHorizontal: space[20],
+          width: "100%",
+          maxWidth: pageWidth,
+          alignSelf: "center",
+          paddingHorizontal: space[24],
           paddingBottom: space[16],
           gap: space[12],
         }}
@@ -212,8 +263,13 @@ export function TabletOverview(props: {
   );
 }
 
-/** Every property of the task in two columns: what it is on the left, what it waits on the right. */
-/** A property's label column (a parent has shorter labels); the inline Rerun under the run. */
+/**
+ * What is not already said above, in two columns: the task's run and when it last moved on the
+ * left, what it waits for on the right. Who works on it and where are the line under the title,
+ * and which task it is part of is the line above that; saying them again here is what made the
+ * page crowded.
+ */
+/** A property's label column (a parent has shorter labels); the inline Rerun beside the run. */
 const fieldLabelWidth = { parent: 64, task: 76 } as const;
 const rerunHeight = 20;
 
@@ -225,15 +281,10 @@ function Properties(props: { item: BoardTaskDetail; state: TaskDetailState }) {
   const run = () => latestExecutorRun(item());
   /** A stopped or finished run starts over from its row, as on the desktop rail. */
   const canStartOver = () => !parent() && !!run() && !activeTaskRun(run()!);
-  const executor = () =>
-    host.agent(item().assigneeAgentId ?? item().createdBy.agentId)?.name ??
-    uiText("unassigned");
   const workspace = () => workspaceText(item());
   const group = () => host.conversation(item().originConversationId)?.name;
-  const belongsTo = () => {
-    const entry = item().ancestors?.at(-1);
-    return entry ? `#${entry.number} ${entry.title}` : undefined;
-  };
+  /** Part of no other task: the row asks for one then, which nothing else on the page does. */
+  const needsParent = () => !parent() && !item().ancestors?.length;
   const edges = (
     list: { number: number; title: string }[] | undefined,
     state?: (index: number) => string,
@@ -247,21 +298,17 @@ function Properties(props: { item: BoardTaskDetail; state: TaskDetailState }) {
   const left = () =>
     parent()
       ? [
-          [uiText("executor"), executor()],
           [uiText("taskGroup"), group()],
+          [uiText("taskUpdated"), taskMoment(item().updatedAt)],
         ]
       : [
-          [uiText("executor"), executor()],
-          [uiText("taskBelongsTo"), belongsTo()],
-          [uiText("workspace"), workspace()],
+          ...(needsParent() ? [[uiText("taskBelongsTo"), ""]] : []),
           [uiText("taskRun"), taskRunText(item())],
+          [uiText("taskUpdated"), taskMoment(item().updatedAt)],
         ];
   const right = () =>
     parent()
-      ? [
-          [uiText("workspace"), workspace()],
-          [uiText("taskUpdated"), taskMoment(item().updatedAt)],
-        ]
+      ? [[uiText("workspace"), workspace()]]
       : [
           [
             uiText("taskWaitsForLabel"),
@@ -275,7 +322,6 @@ function Properties(props: { item: BoardTaskDetail; state: TaskDetailState }) {
             }),
           ],
           [uiText("waitedOnBy"), edges(item().dependents)],
-          [uiText("taskUpdated"), taskMoment(item().updatedAt)],
         ];
   return (
     <View
@@ -283,11 +329,6 @@ function Properties(props: { item: BoardTaskDetail; state: TaskDetailState }) {
         ...row,
         alignItems: "flex-start",
         gap: space[24],
-        paddingVertical: parent() ? space[8] : space[12],
-        paddingHorizontal: space[12],
-        borderWidth: 1,
-        borderColor: c().border,
-        backgroundColor: c().surface,
       }}
     >
       <Each
@@ -303,7 +344,12 @@ function Properties(props: { item: BoardTaskDetail; state: TaskDetailState }) {
             <Each of={column()} key={(field) => field[0]!}>
               {(field) => (
                 <View
-                  style={{ ...row, alignItems: "flex-start", gap: space[8] }}
+                  style={{
+                    ...row,
+                    alignItems: "center",
+                    gap: space[8],
+                    minHeight: propertyHeight,
+                  }}
                 >
                   <Label
                     variant="caption"
@@ -325,11 +371,7 @@ function Properties(props: { item: BoardTaskDetail; state: TaskDetailState }) {
                       </Label>
                     }
                   >
-                    <Label
-                      variant="caption"
-                      weight={weight.strong}
-                      style={{ flex: 1, minWidth: 0 }}
-                    >
+                    <Label variant="small" style={{ flex: 1, minWidth: 0 }}>
                       {field()[1]}
                     </Label>
                     <If

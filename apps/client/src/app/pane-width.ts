@@ -4,14 +4,15 @@ import { sizes } from "../components/tokens";
 /**
  * The widths the reader dragged the desktop sidebar, conversation panel and task page's rail to,
  * kept on this device.
- * The defaults are the fixed widths the panes had before they could be dragged.
+ * The defaults are the fixed widths the panes had before they could be dragged; the task page's
+ * rail is as wide as a project page's rail, which gives what it lists the room to read in full.
  */
 export type Pane = "sidebar" | "panel" | "task";
 
 export const paneLimits = {
   sidebar: { min: 260, max: 420, fallback: sizes.sidebar },
   panel: { min: 320, max: 720, fallback: sizes.panel },
-  task: { min: 240, max: 480, fallback: 280 },
+  task: { min: 240, max: 480, fallback: 320 },
 } as const;
 
 const keys: Record<Pane, string> = {

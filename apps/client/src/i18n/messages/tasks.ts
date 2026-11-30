@@ -95,6 +95,11 @@ export const tasksMessages = {
     "Run {{number}} · {{name}}",
     "第 {{number}} 次运行 · {{name}}",
   ],
+  taskAnswerOfNumber: [
+    "Answer {{number}} (mentioned)",
+    "第 {{number}} 次回答（被 @）",
+  ],
+  taskRunOfNumber: ["Run {{number}}", "第 {{number}} 次运行"],
   taskRunMentioned: [
     "Answer {{number}} · {{name}} (mentioned)",
     "第 {{number}} 次回答 · {{name}}（被 @）",
@@ -196,6 +201,7 @@ export const tasksMessages = {
   editPrerequisites: ["Edit…", "编辑…"],
   waitedOnBy: ["Waited on by", "被等待"],
   taskUpdated: ["Updated", "更新于"],
+  taskProperties: ["Properties", "属性"],
   activityStatus: [
     "changed status from “{{from}}” to “{{to}}”",
     "把状态从「{{from}}」改为「{{to}}」",
@@ -360,10 +366,6 @@ export const tasksMessages = {
   dontWaitStartNow: ["Don’t wait, start now", "不等了，现在开始"],
   editTask: ["Edit task", "编辑任务"],
   executionLog: ["Execution log", "执行记录"],
-  executionLogWithCount: [
-    "{{runCaption}} · execution log",
-    "{{runCaption}} · 执行日志",
-  ],
   executor: ["Executor", "执行者"],
   executorWithCount: ["· Executor {{name}}", "· 执行者 {{name}}"],
   findATask: ["Find a task", "查找任务"],

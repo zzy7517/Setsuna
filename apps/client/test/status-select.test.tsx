@@ -31,21 +31,27 @@ for (const [surface, width] of surfaces) {
     expect(app.texts()).toContain("In progress");
     const before = app.layout(trigger)!;
     expect(before).not.toBeNull();
-    const beforeExecutor =
-      surface === "page" && width === 1440 ? app.layout("text:Executor") : null;
+    // On its page at 1440 a task that comes into review gets the review card above its properties:
+    // the trigger steps down once with the choice, and from there stays where it is, as everywhere.
+    const reviewCard = surface === "page" && width === 1440;
+    const homeY: { at: number | null } = { at: reviewCard ? null : before.y };
+    const beforeExecutor = reviewCard
+      ? app.layout("text:Executor")!.y - before.y
+      : null;
     const beforeDescription =
       surface === "page" && width === 1024
         ? app.layout("text:Add POST /api/login.")
         : null;
     const checkStable = () => {
       const current = app.layout(trigger)!;
-      expect(current.y).toBe(before.y);
+      homeY.at ??= current.y;
+      expect(current.y).toBe(homeY.at);
       expect(current.height).toBe(before.height);
       expect(app.shows("id:optimistic-status")).toBe(false);
       expect(app.texts()).not.toContain("Saving…");
       expect(app.texts()).not.toContain("Saved");
-      if (beforeExecutor) {
-        expect(app.layout("text:Executor")?.y).toBe(beforeExecutor.y);
+      if (beforeExecutor !== null) {
+        expect(app.layout("text:Executor")!.y - current.y).toBe(beforeExecutor);
       }
       if (beforeDescription) {
         expect(app.layout("text:Add POST /api/login.")?.y).toBe(
