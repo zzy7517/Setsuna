@@ -1,0 +1,25 @@
+{
+  "name": "@setsuna/cursor-runtime",
+  "type": "module",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Cursor CLI as an oar runtime: one cursor-agent process per turn.",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "test": "vitest --run --passWithNoTests",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@botiverse/oar": "0.136.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.19",
+    "typescript": "5.9.3",
+    "vitest": "4.1.9"
+  }
+}

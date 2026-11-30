@@ -63,7 +63,7 @@ export interface HostOptions {
   now?: (() => number) | undefined;
   /** False leaves tasks where they are: the board alone, for a test of it. */
   taskRuns?: boolean | undefined;
-  /** A test hands in its own runtimes (a scripted one); by default it is oar's registry. */
+  /** A test hands in its own runtimes (a scripted one); by default it is oar's registry plus Cursor CLI. */
   runtimes?:
     | { get(id: string): Runtime | undefined; list(): readonly Runtime[] }
     | undefined;

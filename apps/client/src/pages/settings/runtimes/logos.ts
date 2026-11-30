@@ -75,7 +75,7 @@ const MATCHES: readonly (readonly [RegExp, string])[] = [
 
 /**
  * A runtime's mark: a built-in runtime by its id (`claude`, `codex`, `opencode`, `pi`,
- * `antigravity`, `grok`, `qwen`), an external agent (`acp.<id>`) by a known name in its id or
+ * `antigravity`, `grok`, `qwen`, `cursor`), an external agent (`acp.<id>`) by a known name in its id or
  * label; undefined draws its letter. A mark is SVG markup drawn in the text colour, or a data URI
  * (a mark in its own colours) drawn as it is.
  */

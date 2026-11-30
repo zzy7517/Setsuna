@@ -19,6 +19,7 @@
     "@botiverse/oar": "0.136.0",
     "@eta/client-contracts": "*",
     "@eta/places": "*",
+    "@setsuna/cursor-runtime": "*",
     "@setsuna/reposcan": "*"
   },
   "devDependencies": {

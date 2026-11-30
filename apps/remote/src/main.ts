@@ -58,9 +58,12 @@ async function selftest(): Promise<void> {
 }
 
 async function inventory(): Promise<void> {
+  // Everything this build could run, and the ones oar lists but it cannot (`machineRuntimes` leaves
+  // them out): a report of what a machine has should not hide pi from whoever reads it.
   const { defaultRuntimes } = await import("@botiverse/oar");
+  const { cursorRuntime } = await import("@setsuna/cursor-runtime");
   const lines: Record<string, unknown>[] = [];
-  for (const runtime of defaultRuntimes.list()) {
+  for (const runtime of [...defaultRuntimes.list(), cursorRuntime]) {
     const at = Date.now();
     let found: unknown;
     try {

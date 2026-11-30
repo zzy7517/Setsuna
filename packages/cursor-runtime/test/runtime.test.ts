@@ -1,0 +1,342 @@
+import { randomUUID } from "node:crypto";
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { cursorRuntime } from "../src/index";
+
+const bins: string[] = [];
+const homes: string[] = [];
+
+afterEach(() => {
+  for (const dir of bins.splice(0))
+    rmSync(dir, { recursive: true, force: true });
+  for (const dir of homes.splice(0))
+    rmSync(dir, { recursive: true, force: true });
+});
+
+function fake(script: string): { bin: string; log: string } {
+  const bin = mkdtempSync(join(tmpdir(), "cursor-bin-"));
+  const log = join(bin, "log");
+  writeFileSync(join(bin, "cursor-agent"), script, { mode: 0o755 });
+  chmodSync(join(bin, "cursor-agent"), 0o755);
+  bins.push(bin);
+  return { bin, log };
+}
+
+const agent = `#!/usr/bin/env node
+const { appendFileSync, existsSync, readFileSync, writeFileSync } = require("node:fs");
+const { join } = require("node:path");
+const log = process.env.CURSOR_FAKE_LOG;
+const note = (row) => appendFileSync(log, JSON.stringify(row) + "\\n");
+let stdin = "";
+const args = process.argv.slice(2);
+if (args.includes("-p")) {
+  process.stdin.on("data", (chunk) => { stdin += chunk; });
+  process.stdin.on("end", main);
+} else main();
+function main() {
+  let mcp;
+  try { mcp = readFileSync(join(process.env.HOME, ".cursor", "mcp.json"), "utf8"); } catch { mcp = null; }
+  note({ args, stdin, home: process.env.HOME, xdg: process.env.XDG_CONFIG_HOME, mcp });
+  if (args.includes("--version")) { process.stdout.write("2026.11.30\\n"); return; }
+  if (args[0] === "models") {
+    if (process.env.CURSOR_FAKE_MODELS === "out") { process.stderr.write("Not logged in\\n"); process.exit(1); }
+    process.stdout.write("auto - Auto (default)\\ncomposer-2.5 - Composer\\n");
+    return;
+  }
+  if (args[0] === "create-chat") { process.stdout.write("chat-123\\n"); return; }
+  const started = process.env.CURSOR_FAKE_STARTED;
+  const release = process.env.CURSOR_FAKE_RELEASE;
+  if (started) writeFileSync(started, "1");
+  const go = () => {
+    for (const line of [
+      { type: "system", subtype: "init", session_id: "chat-123", model: "composer-2.5" },
+      { type: "assistant", message: { content: [{ type: "text", text: "Hello" }] } },
+      { type: "tool_call", subtype: "started", call_id: "c1", tool_call: { shellToolCall: { args: { command: "echo hi" } } } },
+      { type: "tool_call", subtype: "completed", call_id: "c1", tool_call: { shellToolCall: { result: { success: { stdout: "hi", exitCode: 0 } } } } },
+      { type: "result", subtype: "success", session_id: "chat-123" },
+    ]) process.stdout.write(JSON.stringify(line) + "\\n");
+  };
+  if (!release) { go(); return; }
+  const timer = setInterval(() => {
+    if (existsSync(release)) { clearInterval(timer); go(); }
+  }, 10);
+}
+`;
+
+async function withPath<T>(bin: string, body: () => Promise<T>): Promise<T> {
+  const previous = process.env.PATH;
+  const log = process.env.CURSOR_FAKE_LOG;
+  process.env.PATH = `${bin}${delimiter}${previous ?? ""}`;
+  process.env.CURSOR_FAKE_LOG = join(bin, "log");
+  try {
+    return await body();
+  } finally {
+    process.env.PATH = previous;
+    if (log === undefined) delete process.env.CURSOR_FAKE_LOG;
+    else process.env.CURSOR_FAKE_LOG = log;
+  }
+}
+
+function rows(log: string): {
+  args: string[];
+  stdin: string;
+  home: string;
+  xdg: string;
+  mcp: string | null;
+}[] {
+  return readFileSync(log, "utf8")
+    .trim()
+    .split("\n")
+    .filter((line) => line !== "")
+    .map(
+      (line) =>
+        JSON.parse(line) as {
+          args: string[];
+          stdin: string;
+          home: string;
+          xdg: string;
+          mcp: string | null;
+        },
+    );
+}
+
+describe("cursorRuntime", () => {
+  it("reports the CLI missing when PATH has no cursor-agent", async () => {
+    const previous = process.env.PATH;
+    process.env.PATH = "";
+    try {
+      expect(await cursorRuntime.installation?.()).toEqual({
+        kind: "not_found",
+      });
+    } finally {
+      process.env.PATH = previous;
+    }
+  });
+
+  it("reads the version and the model list from the CLI", async () => {
+    const { bin } = fake(agent);
+    await withPath(bin, async () => {
+      const found = await cursorRuntime.installation?.();
+      expect(found).toMatchObject({
+        kind: "available",
+        via: "executable",
+        version: "2026.11.30",
+      });
+      if (found?.kind !== "available") return;
+      expect(await cursorRuntime.listModels?.(found)).toEqual({
+        kind: "ok",
+        models: [
+          { id: "auto", displayName: "Auto", default: true },
+          { id: "composer-2.5", displayName: "Composer" },
+        ],
+      });
+    });
+  });
+
+  it("says unauthenticated when the CLI is not signed in", async () => {
+    const { bin } = fake(agent);
+    const previous = process.env.CURSOR_FAKE_MODELS;
+    process.env.CURSOR_FAKE_MODELS = "out";
+    try {
+      await withPath(bin, async () => {
+        const found = await cursorRuntime.installation?.();
+        if (found?.kind !== "available") throw new Error("expected the CLI");
+        const listed = await cursorRuntime.listModels?.(found);
+        expect(listed?.kind).toBe("unauthenticated");
+      });
+    } finally {
+      if (previous === undefined) delete process.env.CURSOR_FAKE_MODELS;
+      else process.env.CURSOR_FAKE_MODELS = previous;
+    }
+  });
+
+  it("opens a chat, sends the prompt on stdin, and keeps MCP out of the project", async () => {
+    const { bin, log } = fake(agent);
+    const cwd = mkdtempSync(join(tmpdir(), "cursor-cwd-"));
+    homes.push(cwd);
+    const userCursor = join(process.env.HOME ?? "", ".cursor", "mcp.json");
+    const before = exists(userCursor);
+    await withPath(bin, async () => {
+      const found = await cursorRuntime.installation?.();
+      if (found?.kind !== "available") throw new Error("expected the CLI");
+      await expect(
+        cursorRuntime.session(found, { cwd, effort: "high" }),
+      ).rejects.toThrow(/effort/);
+      const session = await cursorRuntime.session(found, {
+        cwd,
+        model: "composer-2.5",
+        mcpServers: [{ name: "setsuna", command: "node", args: ["mcp"] }],
+      });
+      expect(session.id).toBe("chat-123");
+      const seen: string[] = [];
+      session.events((event) => {
+        if (event.kind === "text_delta") seen.push(event.text);
+        if (event.kind === "turn_ended") seen.push(event.outcome.kind);
+      });
+      const taken = await session.prompt("ping-token");
+      expect(taken.kind).toBe("accepted");
+      await until(() => seen.includes("completed"));
+      const again = await session.prompt("again");
+      expect(again.kind).toBe("accepted");
+      await until(
+        () => seen.filter((item) => item === "completed").length === 2,
+      );
+      const calls = rows(log);
+      const prompts = calls.filter((call) => call.args.includes("-p"));
+      expect(prompts).toHaveLength(2);
+      expect(prompts[0]?.stdin).toBe("ping-token");
+      expect(prompts[0]?.args.join(" ")).not.toContain("ping-token");
+      expect(prompts[0]?.args).toContain("--resume");
+      expect(prompts[0]?.args).toContain("chat-123");
+      expect(prompts[0]?.args).toContain("--model");
+      expect(prompts[0]?.args).toContain("--force");
+      expect(prompts[1]?.args).toContain("chat-123");
+      expect(prompts[0]?.home).not.toBe(process.env.HOME);
+      expect(prompts[0]?.xdg).toBe(
+        process.env.XDG_CONFIG_HOME ?? join(process.env.HOME ?? "", ".config"),
+      );
+      expect(prompts[0]?.mcp).toContain("setsuna");
+      expect(exists(join(cwd, ".cursor", "mcp.json"))).toBe(false);
+      const home = prompts[0]?.home;
+      if (home !== undefined) homes.push(home);
+      await session.dispose();
+      if (home !== undefined) expect(exists(home)).toBe(false);
+      expect(seen).toContain("Hello");
+    });
+    expect(exists(userCursor)).toBe(before);
+  });
+
+  it("rejects a second prompt while a turn is running", async () => {
+    const { bin } = fake(agent);
+    const cwd = mkdtempSync(join(tmpdir(), "cursor-cwd-"));
+    const release = join(bin, "release");
+    homes.push(cwd);
+    const previousRelease = process.env.CURSOR_FAKE_RELEASE;
+    process.env.CURSOR_FAKE_RELEASE = release;
+    try {
+      await withPath(bin, async () => {
+        const found = await cursorRuntime.installation?.();
+        if (found?.kind !== "available") throw new Error("expected the CLI");
+        const session = await cursorRuntime.session(found, { cwd });
+        const first = await session.prompt("one");
+        const second = await session.prompt("two");
+        expect(first.kind).toBe("accepted");
+        expect(second.kind).toBe("rejected");
+        if (second.kind === "rejected") expect(second.code).toBe("busy");
+        writeFileSync(release, "1");
+        await session.dispose();
+      });
+    } finally {
+      if (previousRelease === undefined) delete process.env.CURSOR_FAKE_RELEASE;
+      else process.env.CURSOR_FAKE_RELEASE = previousRelease;
+    }
+  });
+
+  it("sends a queued prompt as the next turn, once the one in flight is done", async () => {
+    const { bin, log } = fake(agent);
+    const cwd = mkdtempSync(join(tmpdir(), "cursor-cwd-"));
+    const release = join(bin, "release");
+    homes.push(cwd);
+    const previousRelease = process.env.CURSOR_FAKE_RELEASE;
+    process.env.CURSOR_FAKE_RELEASE = release;
+    try {
+      await withPath(bin, async () => {
+        const found = await cursorRuntime.installation?.();
+        if (found?.kind !== "available") throw new Error("expected the CLI");
+        const session = await cursorRuntime.session(found, { cwd });
+        const ended: string[] = [];
+        session.events((event) => {
+          if (event.kind === "turn_ended") ended.push(event.outcome.kind);
+        });
+        expect((await session.prompt("one")).kind).toBe("accepted");
+        const held = randomUUID();
+        expect((await session.queue("two", { inputId: held })).kind).toBe(
+          "accepted",
+        );
+        // Nothing is sent while the first turn runs, and it is the queue that holds it.
+        const prompts = () =>
+          rows(log).filter((call) => call.args.includes("-p"));
+        await until(() => prompts().length === 1);
+        expect(prompts()).toHaveLength(1);
+        writeFileSync(release, "1");
+        await until(() => ended.length === 2);
+        expect(prompts()).toHaveLength(2);
+        expect(prompts()[1]?.stdin).toBe("two");
+        // The held input went out as its own prompt, under the id it was queued with.
+        expect(JSON.stringify(session.records())).toContain(held);
+        await session.dispose();
+      });
+    } finally {
+      if (previousRelease === undefined) delete process.env.CURSOR_FAKE_RELEASE;
+      else process.env.CURSOR_FAKE_RELEASE = previousRelease;
+    }
+  });
+
+  it("takes a queued prompt back before it is sent", async () => {
+    const { bin, log } = fake(agent);
+    const cwd = mkdtempSync(join(tmpdir(), "cursor-cwd-"));
+    const release = join(bin, "release");
+    homes.push(cwd);
+    const previousRelease = process.env.CURSOR_FAKE_RELEASE;
+    process.env.CURSOR_FAKE_RELEASE = release;
+    try {
+      await withPath(bin, async () => {
+        const found = await cursorRuntime.installation?.();
+        if (found?.kind !== "available") throw new Error("expected the CLI");
+        const session = await cursorRuntime.session(found, { cwd });
+        const ended: string[] = [];
+        session.events((event) => {
+          if (event.kind === "turn_ended") ended.push(event.outcome.kind);
+        });
+        expect((await session.prompt("one")).kind).toBe("accepted");
+        const held = randomUUID();
+        await session.queue("two", { inputId: held });
+        expect(typeof session.withdraw).toBe("function");
+        const taken = await session.withdraw?.(held);
+        expect(taken?.kind).toBe("accepted");
+        writeFileSync(release, "1");
+        await until(() => ended.length === 1);
+        expect(
+          rows(log).filter((call) => call.args.includes("-p")),
+        ).toHaveLength(1);
+        await session.dispose();
+      });
+    } finally {
+      if (previousRelease === undefined) delete process.env.CURSOR_FAKE_RELEASE;
+      else process.env.CURSOR_FAKE_RELEASE = previousRelease;
+    }
+  });
+});
+
+function exists(path: string): boolean {
+  try {
+    readFileSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function until(done: () => boolean): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setInterval(() => {
+      if (done()) {
+        clearInterval(timer);
+        clearTimeout(stop);
+        resolve();
+      }
+    }, 10);
+    const stop = setTimeout(() => {
+      clearInterval(timer);
+      reject(new Error("timed out"));
+    }, 2000);
+  });
+}

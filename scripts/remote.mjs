@@ -6,9 +6,9 @@
  * but a Node to run them:
  *
  * - `setsuna-remote.cjs`, the program, with everything the daemon needs in it —
- *   `@botiverse/oar`, `@eta/places`, `@setsuna/reposcan` and the packages they pull in. The host
- *   sends it as it is and names the build by its sha256 (`apps/host/src/ssh/deploy.ts`), and the
- *   daemon says the same hash of itself in `hello`.
+ *   `@botiverse/oar`, `@eta/places`, `@setsuna/reposcan`, `@setsuna/cursor-runtime` and the
+ *   packages they pull in. The host sends it as it is and names the build by its sha256
+ *   (`apps/host/src/ssh/deploy.ts`), and the daemon says the same hash of itself in `hello`.
  * - `setsuna-remote-relay.cjs`, the relay alone (`relay-main.ts`): a few kilobytes, run by the
  *   host for every connection (`connect`). It is apart because a file is loaded whole: from the
  *   program's file the relay took 160 ms and 87 MB for what is a copy between two streams, where
@@ -93,7 +93,7 @@ const shims = [
 ];
 const banner = [
   `/*! setsuna-remote ${appPackage.version}: Setsuna's remote program (Apache-2.0; the repository's LICENSE).`,
-  ` * Bundles @botiverse/oar ${oarPackage.version} (Apache-2.0) and the packages it depends on, @eta/places (MIT) and their packages;`,
+  ` * Bundles @botiverse/oar ${oarPackage.version} (Apache-2.0) and the packages it depends on, @eta/places (MIT), @setsuna/cursor-runtime, @setsuna/reposcan (Apache-2.0) and their packages;`,
   ` * the notice of each is printed by: node setsuna-remote.cjs licenses`,
   ` * A single CommonJS file so that a machine needs nothing but Node to run it; do not edit: built by scripts/remote.mjs. */`,
   ...shims,
@@ -131,6 +131,17 @@ const bundle = (entry, out, bannerText, licenses) =>
     absWorkingDir: root,
   });
 
+/** The name a workspace package's manifest gives it; the directory's, when it has no manifest. */
+function nameOf(dir, folder) {
+  try {
+    const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+    if (typeof pkg.name === "string") return pkg.name;
+  } catch {
+    // Its directory still names it well enough for a notice.
+  }
+  return `@setsuna/${folder}`;
+}
+
 /** The notices of a build: read from what the last build bundled (the metafile is kept beside the file). */
 async function licensesOf(result) {
   const seen = new Map();
@@ -140,16 +151,22 @@ async function licensesOf(result) {
       /node_modules\/\.pnpm\/([^/]+)\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(
         path,
       );
-    if (match === null) continue;
-    const spec = match[1].replace(/_.*$/, "");
-    const name = match[2];
-    // The metafile names files relative to the working directory the build was given.
-    const dir = resolve(root, path.slice(0, match.index + match[0].length - 1));
-    if (seen.has(name)) continue;
-    seen.set(name, { spec, name, dir });
+    // A workspace package is linked, not stored: its files are under `packages/<dir>/` in this
+    // repository, and its name is the one its manifest gives (`@eta/places` for `places`).
+    const workspace = /^packages\/([^/]+)\//.exec(path);
+    if (match === null && workspace === null) continue;
+    const spec = match === null ? "" : match[1].replace(/_.*$/, "");
+    const dir =
+      match === null
+        ? resolve(root, "packages", workspace[1])
+        : // The metafile names files relative to the working directory the build was given.
+          resolve(root, path.slice(0, match.index + match[0].length - 1));
+    const name = match === null ? nameOf(dir, workspace[1]) : match[2];
+    if (name === undefined || seen.has(name)) continue;
+    seen.set(name, { spec, name, dir, own: match === null });
   }
   const notices = [];
-  for (const { spec, name, dir } of [...seen.values()].sort((a, b) =>
+  for (const { spec, name, dir, own } of [...seen.values()].sort((a, b) =>
     a.name.localeCompare(b.name),
   )) {
     let pkg = {};
@@ -166,11 +183,19 @@ async function licensesOf(result) {
       "license",
       "license.md",
     ].find((one) => existsSync(join(dir, one)));
-    const text =
-      file === undefined ? "" : readFileSync(join(dir, file), "utf8").trim();
+    // A workspace package of this repository has no file of its own: the repository's LICENSE is
+    // the notice it ships under.
+    const at =
+      file === undefined
+        ? own && existsSync(join(root, "LICENSE"))
+          ? join(root, "LICENSE")
+          : undefined
+        : join(dir, file);
+    const text = at === undefined ? "" : readFileSync(at, "utf8").trim();
     notices.push({
       name,
-      version: pkg.version ?? spec.slice(spec.lastIndexOf("@") + 1),
+      version:
+        pkg.version ?? (spec.slice(spec.lastIndexOf("@") + 1) || "0.0.0"),
       license:
         typeof pkg.license === "string"
           ? pkg.license

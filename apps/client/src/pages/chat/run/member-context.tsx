@@ -34,6 +34,7 @@ const RUNTIME_NAMES: Record<string, string> = {
   antigravity: "Antigravity",
   grok: "Grok Build",
   qwen: "Qwen Code",
+  cursor: "Cursor CLI",
 };
 
 /** A runtime's name: the settings screen's for the built-in ones, the label the user gave an ACP
