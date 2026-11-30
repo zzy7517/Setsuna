@@ -80,6 +80,7 @@ const runtimeLabels: Record<string, string> = {
   antigravity: "Antigravity",
   grok: "Grok Build",
   qwen: "Qwen Code",
+  cursor: "Cursor CLI",
 };
 
 /** A runtime's name: eta's own as the interface calls it, a known CLI as its maker does. */

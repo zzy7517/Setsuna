@@ -8,7 +8,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./protocol": "./src/protocol.ts",
-    "./project-files": "./src/project-files.ts"
+    "./project-files": "./src/project-files.ts",
+    "./cursor-cli": "./src/cursor-cli.ts"
   },
   "scripts": {
     "build": "node ../../scripts/remote.mjs build",

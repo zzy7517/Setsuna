@@ -4,10 +4,16 @@
  * every agent names one.
  *
  * Which runtimes are offered is the list eta's clients know how to draw (`AGENT_RUNTIMES` without
- * `eta`), kept to the ones oar's registry has. oar has more; a client that knows their names can
- * have them by widening the list.
+ * `eta`), kept to the ones this registry has. oar has more; a client that knows their names can
+ * have them by widening the list. Cursor CLI is the one runtime this repository writes
+ * (`apps/remote/src/cursor-cli.ts`); the host runs that same adapter.
  */
-import { defaultRuntimes, type Runtime } from "@botiverse/oar";
+import {
+  createRuntimeRegistry,
+  defaultRuntimes,
+  type Runtime,
+} from "@botiverse/oar";
+import { cursorRuntime } from "@setsuna/remote/cursor-cli";
 import type { AgentRuntimeInfo } from "@eta/client-contracts";
 import { AGENT_RUNTIMES } from "@eta/client-contracts";
 import { messageOf } from "./store";
@@ -23,6 +29,15 @@ export const RUNTIME_UNNAMED = "its runtime";
 export const OFFERED: readonly string[] = AGENT_RUNTIMES.filter(
   (id) => id !== "eta",
 );
+
+/**
+ * oar's built-in runtimes, plus Cursor CLI. A registry refuses two runtimes with one id, so this
+ * breaks the moment oar's default list gains a `cursor` of its own: the id here is Setsuna's.
+ */
+const defaultRegistry = createRuntimeRegistry([
+  ...defaultRuntimes.list(),
+  cursorRuntime,
+]);
 
 /**
  * The effort a runtime is asked for at a thinking level: the level itself where the model takes
@@ -58,12 +73,12 @@ export class Runtimes {
   readonly #warn: (message: string) => void;
   #cached: Cached | undefined;
 
-  /** A test hands in its own runtimes (a scripted one); by default it is oar's registry. */
+  /** A test hands in its own runtimes (a scripted one); by default it is oar's registry plus Cursor CLI. */
   constructor(
     private readonly registry: {
       get(id: string): Runtime | undefined;
       list(): readonly Runtime[];
-    } = defaultRuntimes,
+    } = defaultRegistry,
     options: { warn?: (message: string) => void; now?: () => number } = {},
   ) {
     this.#warn = options.warn ?? (() => undefined);

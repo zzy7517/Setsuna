@@ -44,6 +44,7 @@ export const LOGIN_COMMANDS: Partial<Record<string, string>> = {
   codex: "codex login",
   antigravity: "agy acp --login",
   grok: "grok login",
+  cursor: "cursor-agent login",
 };
 
 /**

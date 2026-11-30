@@ -21,8 +21,6 @@ import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
 import {
-  createRuntimeRegistry,
-  defaultRuntimes,
   type AvailableInstallation,
   type InstallationSnapshot,
   type ListModelsResult,
@@ -36,6 +34,7 @@ import {
   walkProjectFiles,
 } from "../project-files";
 import { runProgram } from "../run";
+import { machineRuntimes, NOT_BUILT } from "../runtimes";
 import type { Paths } from "../self";
 import {
   listWorktrees,
@@ -49,9 +48,6 @@ import { ErrorCode } from "../protocol";
 /** What the host's environment says that is not for git: another repository, or a language. */
 const NOT_FOR_GIT =
   /^(?:GIT_DIR|GIT_WORK_TREE|GIT_INDEX_FILE|GIT_COMMON_DIR|GIT_OBJECT_DIRECTORY|GIT_ALTERNATE_OBJECT_DIRECTORIES|GIT_NAMESPACE|GIT_PREFIX|LANGUAGE|LANG|LC_.*)$/;
-
-/** The runtimes that are not in this build: oar's `installation()` says pi is available because it ships with oar, but its SDK is not bundled (a single file with it is 20 MB), and a session on it would only fail. */
-const NOT_BUILT: ReadonlySet<string> = new Set(["pi"]);
 
 /** How long a git the host asks of has, and the most it may say. */
 const GIT_MS = 20_000;
@@ -78,7 +74,7 @@ export interface GitAnswer {
 
 export interface Services {
   readonly paths: Paths;
-  readonly registry: ReturnType<typeof createRuntimeRegistry>;
+  readonly registry: ReturnType<typeof machineRuntimes>;
   readonly login: LoginShellCapture;
   /** The environment everything here starts with. */
   env(): NodeJS.ProcessEnv;
@@ -124,9 +120,6 @@ export async function makeServices(options: ServiceOptions): Promise<Services> {
   for (const [name, value] of Object.entries(login.overlay))
     process.env[name] = value;
 
-  const own = defaultRuntimes
-    .list()
-    .filter((runtime) => !NOT_BUILT.has(runtime.id));
   let extra: Runtime[] = [];
   if (options.withRuntimes !== undefined && options.withRuntimes !== "") {
     // The host's own choice of file, on the user's machine: a CommonJS module exporting a
@@ -140,7 +133,7 @@ export async function makeServices(options: ServiceOptions): Promise<Services> {
     }) => Runtime[] | Promise<Runtime[]>;
     extra = await loaded({ oar: options.oar, kernel: options.kernel });
   }
-  const registry = createRuntimeRegistry([...own, ...extra]);
+  const registry = machineRuntimes(extra);
   const machine = new Places({ home: homedir(), os: process.platform });
   const running = new Map<string, AbortController>();
 

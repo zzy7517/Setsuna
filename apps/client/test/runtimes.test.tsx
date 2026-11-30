@@ -180,7 +180,7 @@ test("a runtime that cannot run here is offered after the ones that can", async 
   const texts = app.texts();
   // Each group keeps its own order: the ones that can run here (eta's own, then those the
   // machine answers for), and under them the ones that cannot, each with its reason. What the
-  // machine's answer leaves out it has not: Grok Build and Qwen Code are not installed here.
+  // machine's answer leaves out it has not: Grok Build, Qwen Code and Cursor CLI are not installed here.
   expect(texts.slice(texts.lastIndexOf("eta (built-in)"))).toEqual([
     "eta (built-in)",
     "Claude Code",
@@ -195,6 +195,8 @@ test("a runtime that cannot run here is offered after the ones that can", async 
     "Grok Build",
     "Not installed",
     "Qwen Code",
+    "Not installed",
+    "Cursor CLI",
     "Not installed",
     "Gemini CLI",
     "Probe failed",

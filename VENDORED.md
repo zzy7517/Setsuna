@@ -12,7 +12,8 @@ conversation and reports what it did as events. Setsuna's host has no agent loop
 
 **Bundled into the remote program** (`apps/remote`, built by `scripts/remote.mjs`): the daemon
 and its dependencies, oar among them, are built into one minified CommonJS file by esbuild, and
-so are `@eta/places`, `@setsuna/reposcan` and the parts of `@eta/client-contracts` it reads.
+so are `@eta/places`, `@setsuna/reposcan` and the parts of
+`@eta/client-contracts` it reads.
 The file carries, in itself, the licence text of every package in it — oar's and
 `@agentclientprotocol/sdk`'s whole (both Apache-2.0), and the rest MIT, ISC, BSD-2-Clause and
 BlueOak-1.0 — and `node setsuna-remote.cjs licenses` prints them. Pi's SDK is left out of the build: its `pi` runtime is
