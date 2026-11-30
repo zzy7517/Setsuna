@@ -402,3 +402,25 @@ test("on a host that runs tasks on its SSH hosts too, a remote project's page ha
   await app.waitUntil(() => app.texts().includes("on lab"));
   expect(app.texts()).toContain("Lab site");
 });
+
+test("while the link to the project's host is down, its page says what is there goes on, and offers the way to connect it", async () => {
+  const app = await open(fixture, {
+    width: 1280,
+    height: 800,
+    locale: "en-US",
+    storage: { runs: "yes", lab: "down" },
+  });
+  await opened(app, "Lab site");
+  await app.waitFor(
+    "text:lab isn't connected. Its agents, groups and tasks go on there; they show once it is.",
+  );
+  await app.press("label:Connect");
+  await app.waitUntil(() =>
+    app
+      .texts()
+      .some((line) => line.startsWith('sshHosts.connect {"hostId":"s-lab"}')),
+  );
+  expect(app.texts().includes('sshHosts.connect {"hostId":"s-lab"}')).toBe(
+    true,
+  );
+});

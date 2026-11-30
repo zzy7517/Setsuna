@@ -36,7 +36,7 @@ import {
 import { connect } from "websocket";
 import { formatLocale, uiText } from "../i18n";
 import { machineOfAgent } from "./agent-machine";
-import type { RefusalNames } from "./machine-refusal";
+import { machineRefusal, type RefusalNames } from "./machine-refusal";
 import {
   logProblem,
   problemDetail,
@@ -173,6 +173,8 @@ export function createHost(options: HostOptions = {}) {
   /** The last failed action in the user's words, and as it came (for Details and the console). */
   const error = signal("");
   const errorDetail = signal("");
+  /** The machine the failed action asked for, when it was one not connected: the way to connect it is offered then. */
+  const errorMachine = signal("");
   const address = signal<HostAddress | null>(null);
   const hasConnected = signal(false);
   /** This run has been online at least once: the workspace, once shown, is not thrown away. */
@@ -235,6 +237,7 @@ export function createHost(options: HostOptions = {}) {
     state.set(initialWireState());
     error.set("");
     errorDetail.set("");
+    errorMachine.set("");
     failures.set(0);
     paused.set(false);
     hasConnected.set(false);
@@ -391,12 +394,18 @@ export function createHost(options: HostOptions = {}) {
   async function action<T>(work: () => Promise<T>): Promise<T | undefined> {
     error.set("");
     errorDetail.set("");
+    errorMachine.set("");
     try {
       return await work();
     } catch (problem) {
       logProblem(problem);
       error.set(problemText(problem, names));
       errorDetail.set(problemHasDetail(problem) ? problemDetail(problem) : "");
+      // A machine not connected is refused by its id: the banner offers the way to connect it.
+      const refusal = machineRefusal(problem);
+      errorMachine.set(
+        refusal?.code === "machine_offline" ? (refusal.machineId ?? "") : "",
+      );
       return undefined;
     }
   }
@@ -420,6 +429,7 @@ export function createHost(options: HostOptions = {}) {
     disconnected,
     error,
     errorDetail,
+    errorMachine,
     failures,
     paused,
     lastOnline,

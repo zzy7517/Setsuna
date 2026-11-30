@@ -27,6 +27,7 @@ import { uiText } from "../../i18n";
 import { useFeatures } from "../../services/features";
 import { follow, relativeTime, useHost } from "../../services/host";
 import { sshHostOf, useSshHosts } from "../../services/ssh-hosts";
+import { MachineLinkNote, machineLinkOf } from "../hosts/machine-link";
 import { statusName, TaskGlyph } from "../tasks/status";
 import { TaskWorkspace } from "../tasks/task-workspace";
 import { projectFailure, type ProjectFailure } from "./project-failure";
@@ -80,6 +81,7 @@ export function ProjectDetail(props: {
   /** The SSH host the project is on, when it is not on this machine. */
   const sshHosts = useSshHosts();
   const remote = () => sshHostOf(sshHosts(), props.project.machineId);
+  const link = () => machineLinkOf(sshHosts(), props.project.machineId);
   /**
    * A host that keeps connections puts its program on the SSH host: groups and tasks run there
    * too, and what the project's description says is read by the agents that take its tasks.
@@ -355,6 +357,10 @@ export function ProjectDetail(props: {
             </Label>
           </View>
         )}
+      </If>
+      {/* The link to that host is down: what is there goes on all the same, and the way to connect it is here. */}
+      <If when={link()}>
+        {(one) => <MachineLinkNote link={one()} what="work" />}
       </If>
       <If when={tabs().length > 1}>
         <Tabs

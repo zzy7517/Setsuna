@@ -414,7 +414,17 @@ export function sshFakeHost(variant: string): {
             name: `box-${at + 1}`,
           }))
         : [lab, build, edge, relay, nas, old, broken, vault, box]
-  ).map(phase2 ? strip : (one) => (one.id === "s-lab" ? labUp(variant) : one));
+  ).map(
+    phase2
+      ? strip
+      : (one) =>
+          one.id === "s-lab"
+            ? // "lab-down": lab's connection is not up (disconnected, never dropped mid-way).
+              variant.includes("lab-down")
+              ? { ...labUp(variant), connection: null }
+              : labUp(variant)
+            : one,
+  );
   let prompt: SshCredentialPrompt | null = null;
   const projects: ProjectView[] = [];
   const withSsh = !variant.includes("plain");

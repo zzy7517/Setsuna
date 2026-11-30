@@ -177,6 +177,22 @@ test("the third phase's refusals are said with the names the lists have: the age
   expect(unknown.texts().some((text) => text.includes("m-nope"))).toBe(false);
 });
 
+test("a machine not connected, having refused the Start, is connected from the failure itself", async () => {
+  const app = await refusedBy("eta://fixture/refuse-offline-lab-down");
+  await app.waitUntil(() =>
+    app.texts().includes("lab isn't connected. Try again once it is."),
+  );
+  await app.press("label:Connect");
+  const lines = () => app.texts().flatMap((text) => (text ?? "").split("\n"));
+  await app.waitUntil(() =>
+    lines().includes('sshHosts.connect {"hostId":"s-lab"}'),
+  );
+  // Connecting it answers the failure.
+  expect(
+    app.texts().includes("lab isn't connected. Try again once it is."),
+  ).toBe(false);
+});
+
 test("the third phase's refusals are said in Chinese too", async () => {
   const other = await refusedBy("eta://fixture/refuse-other", "zh-CN");
   await other.waitUntil(() =>

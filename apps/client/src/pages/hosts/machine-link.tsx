@@ -4,7 +4,7 @@ import { Button, colors, Icon, Label, row } from "../../components";
 import { control, icon, space } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
-import { sshUp } from "../../services/ssh-hosts";
+import { sshUp, useSshHosts } from "../../services/ssh-hosts";
 
 /** The link to an SSH machine, for what runs there: down, and getting back or not. */
 export interface MachineLink {
@@ -30,7 +30,7 @@ export function machineLinkOf(
 }
 
 /** What is said of the link, by what waits on it: a task's run under way, one that has not begun, or a conversation's agents. */
-export type MachineLinkWhat = "run" | "wait" | "talk";
+export type MachineLinkWhat = "run" | "wait" | "talk" | "work";
 
 /** A run's word for the link: one that has not begun waits for it; one under way goes on behind it. */
 export function machineLinkWhat(run: { status: string }): MachineLinkWhat {
@@ -47,6 +47,10 @@ export function machineLinkText(
     return link.reconnecting
       ? uiText("linkReconnectingWait", { machine })
       : uiText("linkDownWait", { machine });
+  if (what === "work")
+    return link.reconnecting
+      ? uiText("linkReconnectingWork", { machine })
+      : uiText("linkDownWork", { machine });
   if (link.reconnecting)
     return what === "run"
       ? uiText("linkReconnectingRun", { machine })
@@ -99,5 +103,45 @@ export function MachineLinkNote(props: {
         />
       </If>
     </View>
+  );
+}
+
+/**
+ * The way to a machine that refused something because it is not connected: the machine's host
+ * connected from here, where the host keeps connections and brings one up when asked. Nothing
+ * where the host is bringing the link back itself, or where it is not an SSH host's machine.
+ */
+export function ConnectMachineButton(props: {
+  machineId: string | null | undefined;
+  /** The failure it answered is put away, as connecting answers it. */
+  onConnect?: () => void;
+}) {
+  const host = useHost();
+  const sshHosts = useSshHosts();
+  const link = () => {
+    if (!props.machineId) return undefined;
+    const one = machineLinkOf(sshHosts(), props.machineId);
+    return one && !one.reconnecting && host.can("sshHosts.connect")
+      ? one
+      : undefined;
+  };
+  return (
+    <If when={link()}>
+      {(one) => (
+        <Button
+          label={uiText("connect")}
+          tone="plain"
+          size={control.sm}
+          onPress={() => {
+            // Read before the failure is put away: that may take this button off the page.
+            const hostId = one().host.id;
+            props.onConnect?.();
+            void host.action(() =>
+              host.call("sshHosts", "connect", { hostId }),
+            );
+          }}
+        />
+      )}
+    </If>
   );
 }

@@ -30,9 +30,13 @@ import {
   useHostChoices,
 } from "../hosts/host-choices";
 import { HostSelector } from "../hosts/host-selector";
+import { ConnectMachineButton } from "../hosts/machine-link";
 import { AddProjectDialog } from "../projects/add/add-project-dialog";
 import { ConversationMembers } from "./conversation-members";
-import { machineRefusalText } from "../../services/machine-refusal";
+import {
+  machineRefusal,
+  machineRefusalText,
+} from "../../services/machine-refusal";
 import { failureText, placeFailure } from "./place-errors";
 
 /** The dialog's height off phones; on a phone the sheet takes part of the screen for each step. */
@@ -92,6 +96,8 @@ export function NewGroup(props: {
   const adding = signal(false);
   const saving = signal(false);
   const failure = signal<string | undefined>(undefined);
+  /** The machine the failure was about, when it is one not connected. */
+  const failureMachine = signal("");
   /** The group's name; none means the host names it. */
   const name = signal("");
 
@@ -207,6 +213,11 @@ export function NewGroup(props: {
       failure.set(
         machineRefusalText(problem, host.names) ??
           failureText(placeFailure(problem)),
+      );
+      // A machine not connected is refused by its id: the way to connect it is offered beside the failure.
+      const refusal = machineRefusal(problem);
+      failureMachine.set(
+        refusal?.code === "machine_offline" ? (refusal.machineId ?? "") : "",
       );
       saving.set(false);
     }
@@ -441,7 +452,20 @@ export function NewGroup(props: {
             {projectStep()}
           </If>
           <If when={failure()}>
-            {(why) => <Callout tone="danger" inline alert title={why()} />}
+            {(why) => (
+              <Callout
+                tone="danger"
+                inline
+                alert
+                title={why()}
+                actions={
+                  <ConnectMachineButton
+                    machineId={failureMachine()}
+                    onConnect={() => failure.set(undefined)}
+                  />
+                }
+              />
+            )}
           </If>
         </SmoothScroll>
         <If when={!phone() && step() === "project"}>

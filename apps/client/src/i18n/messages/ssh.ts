@@ -125,6 +125,15 @@ export const sshMessages = {
     "{{machine}} isn't connected. The run starts there once it is.",
     "{{machine}} 没有连接。连上后运行才开始。",
   ],
+  // The link to an SSH machine is down: its agents, groups and tasks go on all the same.
+  linkReconnectingWork: [
+    "The connection to {{machine}} dropped; getting it back. Its agents, groups and tasks go on there, and show once it is back.",
+    "到 {{machine}} 的连接断了，正在重连。那边的智能体、群组和任务照常进行，连上后就能看到。",
+  ],
+  linkDownWork: [
+    "{{machine}} isn't connected. Its agents, groups and tasks go on there; they show once it is.",
+    "{{machine}} 没有连接。那边的智能体、群组和任务照常进行，连上后才能看到。",
+  ],
   linkDownTalk: [
     "{{machine}} isn't connected. Its agents go on working there; what they say shows once it is.",
     "{{machine}} 没有连接。那边的智能体还在干活，连上后才能看到它们说的话。",

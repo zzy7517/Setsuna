@@ -10,6 +10,7 @@ import {
   windowSize,
 } from "nsh";
 import { uiText } from "../i18n";
+import { ConnectMachineButton } from "../pages/hosts/machine-link";
 import { Host } from "../services/host";
 import { Button } from "../ui/button";
 import { CopyButton } from "../ui/copy-button";
@@ -137,6 +138,11 @@ function HostErrorAlert(props: {
           </If>
         </View>
         <View style={{ ...row, gap: space[4], flexShrink: 0 }}>
+          {/* A machine not connected refused the action: connecting it is the way out, here. */}
+          <ConnectMachineButton
+            machineId={props.host.errorMachine()}
+            onConnect={() => props.host.error.set("")}
+          />
           <If when={!props.phone() && props.host.errorDetail()}>
             <Button
               label={

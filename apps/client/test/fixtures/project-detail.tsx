@@ -198,6 +198,8 @@ function Fixture(props: {
   restore: "ok" | "fails";
   talks: "yes" | "none";
   runs: "yes" | "none";
+  /** Whether lab's connection stands ("down": the link to it is not up). */
+  lab: "up" | "down";
 }) {
   const host = createHost();
   const calls = signal<string[]>([]);
@@ -287,14 +289,17 @@ function Fixture(props: {
                     lastTest: null,
                     createdAt: now,
                     updatedAt: now,
-                    connection: {
-                      status: "connected",
-                      stage: null,
-                      failure: null,
-                      remote: null,
-                      attempts: 0,
-                      at: now,
-                    },
+                    connection:
+                      props.lab === "down"
+                        ? null
+                        : {
+                            status: "connected",
+                            stage: null,
+                            failure: null,
+                            remote: null,
+                            attempts: 0,
+                            at: now,
+                          },
                   },
                 ],
               },
@@ -406,14 +411,17 @@ void Storage.getItem("board").then((board) =>
   Storage.getItem("restore").then((restore) =>
     Storage.getItem("talks").then((talks) =>
       Storage.getItem("runs").then((runs) =>
-        mount(() => (
-          <Fixture
-            board={board === "none" ? "none" : "yes"}
-            restore={restore === "fails" ? "fails" : "ok"}
-            talks={talks === "yes" ? "yes" : "none"}
-            runs={runs === "yes" ? "yes" : "none"}
-          />
-        )),
+        Storage.getItem("lab").then((lab) =>
+          mount(() => (
+            <Fixture
+              board={board === "none" ? "none" : "yes"}
+              restore={restore === "fails" ? "fails" : "ok"}
+              talks={talks === "yes" ? "yes" : "none"}
+              runs={runs === "yes" ? "yes" : "none"}
+              lab={lab === "down" ? "down" : "up"}
+            />
+          )),
+        ),
       ),
     ),
   ),

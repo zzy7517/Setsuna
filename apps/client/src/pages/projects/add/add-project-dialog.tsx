@@ -559,7 +559,10 @@ function ConnectionPanel(props: {
   const c = colors();
   const status = () => sshStatus(props.host, true);
   const notes = () => sshConnectionNotes(props.host);
+  // A host never connected, or disconnected, is connected from here too: the panel is where the
+  // person is told the host is not up.
   const retry = () =>
+    status().verb === "connect" ||
     status().verb === "reconnect" ||
     status().verb === "retry" ||
     status().verb === "details";

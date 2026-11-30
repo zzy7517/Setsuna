@@ -277,6 +277,26 @@ test("a way the menu opened on a host that is up goes straight to the way, and C
   expect(app.shows("text:OTHER WAYS TO ADD")).toBe(false);
 });
 
+test("a host disconnected while the panel is on it offers the way to connect it, there in the panel", async () => {
+  const app = await page("eta://fixture/drops");
+  await app.press("label:Add a project");
+  await app.waitFor("text:Add a project");
+  await app.press("label:Host");
+  await app.press("label:lab");
+  await app.waitUntil(() => !app.shows("label:lab"));
+  await app.press("label:Drop lab");
+  await app.waitUntil(() => count(app, "sshHosts.disconnect") === 1);
+  await app.waitFor("text:Connect to lab to add a project on it.");
+  // Not a dead end: the panel's own button connects it.
+  await app.press("label:Connect");
+  await app.waitUntil(() => count(app, "sshHosts.connect") === 1);
+  // Brought up from here: the panel's word goes as the connection stands.
+  await app.waitUntil(() =>
+    app.shows("text:Connect to lab to add a project on it.") ? false : true,
+  );
+  expect(app.enabled("label:Browse folder…")).toBe(true);
+});
+
 test("when a host's connection comes back, a folder that could not be listed is listed again", async () => {
   const app = await page("eta://fixture/drops");
   await app.press("label:Add a project");
