@@ -68,7 +68,8 @@ export function runLine(task: BoardTaskView, host: RunLineHost): string {
   switch (task.runStatus) {
     case "queued": {
       // Why it waits is the board row's to say (`queueReason`), which an older host does not send.
-      if (task.queueReason !== "machine_offline") return uiText("taskRunQueued");
+      if (task.queueReason !== "machine_offline")
+        return uiText("taskRunQueued");
       const executor = task.assigneeAgentId ?? task.createdBy.agentId;
       const machineId = executor ? host.agent(executor)?.machineId : undefined;
       const machine = machineId ? host.names.machine?.(machineId) : undefined;
