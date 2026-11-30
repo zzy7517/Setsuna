@@ -328,7 +328,9 @@ const opsOf = (variant: string) =>
  * - "program-failed" / "program-update": the remote program on `lab`, connected, did not
  *   start there / waits to be swapped for a newer one;
  * - "sessions": the host lists the sessions the program has on a connected computer (`lab` has
- *   two running and one ended), and ends them; "sessions-no-stop": lists, and cannot end;
+ *   two running and one ended), and ends them; "sessions-named": three running, each said to be
+ *   an agent's and a task's or a group's, with the agents, tasks and group to name them by;
+ *   "sessions-no-stop": lists, and cannot end;
  *   "sessions-none": none; "sessions-refused": listing refused as unsupported; "sessions-fail":
  *   ending one fails; "sessions-gone": the one ended from here is gone from the machine already;
  * - "phase2": the host of the second phase, which reaches its hosts for a command at a time
@@ -351,45 +353,82 @@ export function sshFakeHost(variant: string): {
   const phase2 = variant.includes("phase2");
   const calls = signal<string[]>([]);
   // The sessions the remote program has on a computer (with "sessions" in the URL): two running,
-  // one of them left by a host this one does not know, and one ended.
+  // one of them left by a host this one does not know, and one ended. A host that says whose a
+  // session is ("sessions-named"): two of tasks, each in its worktree, and one of a group's.
   const sessions = signal<SshRemoteSession[]>(
     variant.includes("sessions-none")
       ? []
-      : [
-          {
-            sessionId: "rs-1",
-            hostId: "s-lab",
-            runtimeId: "claude",
-            cwd: "/home/lab/monorepo/a",
-            live: true,
-            startedAt: now - 5 * 60_000,
-          },
-          {
-            sessionId: "rs-2",
-            hostId: null,
-            runtimeId: "codex",
-            cwd: "/home/lab/proj/x",
-            live: true,
-            startedAt: now - 3 * 3_600_000,
-          },
-          {
-            sessionId: "rs-3",
-            hostId: "s-lab",
-            runtimeId: "claude",
-            cwd: "/home/lab/old",
-            live: false,
-            startedAt: now - 26 * 3_600_000,
-          },
-          // A task's worktree: a long path, told apart by its last part.
-          {
-            sessionId: "rs-4",
-            hostId: "s-lab",
-            runtimeId: "claude",
-            cwd: "/home/lab/.setsuna-remote/worktrees/c9811988-3b18-47db-926f-875baed6de10/task-14",
-            live: false,
-            startedAt: now - 2 * 60_000,
-          },
-        ],
+      : variant.includes("sessions-named")
+        ? [
+            {
+              sessionId: "rs-5",
+              hostId: "h-5",
+              runtimeId: "claude",
+              cwd: "/home/lab/.setsuna-remote/worktrees/c9811988-3b18-47db-926f-875baed6de10/task-15",
+              live: true,
+              startedAt: now - 9 * 60_000,
+              agentId: "ada",
+              taskId: "t15",
+              conversationId: null,
+            },
+            {
+              sessionId: "rs-6",
+              hostId: "h-6",
+              runtimeId: "claude",
+              cwd: "/home/lab/.setsuna-remote/worktrees/0d5ba1a3-6b2e-4b0f-9c0f-6f3f2c4b5a11/task-18",
+              live: true,
+              startedAt: now - 4 * 60_000,
+              agentId: "lin",
+              taskId: "t18",
+              conversationId: null,
+            },
+            {
+              sessionId: "rs-7",
+              hostId: "h-7",
+              runtimeId: "codex",
+              cwd: "/home/lab/web",
+              live: true,
+              startedAt: now - 60_000,
+              agentId: "grace",
+              taskId: null,
+              conversationId: "c-signin",
+            },
+          ]
+        : [
+            {
+              sessionId: "rs-1",
+              hostId: "s-lab",
+              runtimeId: "claude",
+              cwd: "/home/lab/monorepo/a",
+              live: true,
+              startedAt: now - 5 * 60_000,
+            },
+            {
+              sessionId: "rs-2",
+              hostId: null,
+              runtimeId: "codex",
+              cwd: "/home/lab/proj/x",
+              live: true,
+              startedAt: now - 3 * 3_600_000,
+            },
+            {
+              sessionId: "rs-3",
+              hostId: "s-lab",
+              runtimeId: "claude",
+              cwd: "/home/lab/old",
+              live: false,
+              startedAt: now - 26 * 3_600_000,
+            },
+            // A task's worktree: a long path, told apart by its last part.
+            {
+              sessionId: "rs-4",
+              hostId: "s-lab",
+              runtimeId: "claude",
+              cwd: "/home/lab/.setsuna-remote/worktrees/c9811988-3b18-47db-926f-875baed6de10/task-14",
+              live: false,
+              startedAt: now - 2 * 60_000,
+            },
+          ],
   );
   const log = (target: string, action: string, args: unknown) =>
     calls.update((lines) => [
@@ -470,6 +509,94 @@ export function sshFakeHost(variant: string): {
         },
         machines: list([studio]),
         ...(extra.targets.projects ? {} : { projects: list(projects) }),
+        // What names a session by, where the host says whose it is ("sessions-named").
+        ...(variant.includes("sessions-named")
+          ? {
+              agents: list([
+                {
+                  id: "ada",
+                  name: "Ada",
+                  runtime: "claude",
+                  machineId: "m-lab",
+                  status: "idle",
+                },
+                {
+                  id: "lin",
+                  name: "Lin",
+                  runtime: "claude",
+                  machineId: "m-lab",
+                  status: "idle",
+                },
+                {
+                  id: "grace",
+                  name: "Grace",
+                  runtime: "codex",
+                  machineId: "m-lab",
+                  status: "working",
+                },
+              ]),
+              tasks: list([
+                {
+                  id: "t15",
+                  number: 15,
+                  title: "Build the login API",
+                  status: "in_progress",
+                  createdBy: { kind: "agent", agentId: "ada" },
+                  assigneeAgentId: "ada",
+                  conversationId: "c-signin",
+                  runStatus: "running",
+                  comments: 0,
+                  createdAt: now,
+                  updatedAt: now,
+                  projectId: null,
+                  workspaceMode: "local",
+                  runs: [],
+                },
+                {
+                  id: "t18",
+                  number: 18,
+                  title: "Write the docs",
+                  status: "in_progress",
+                  createdBy: { kind: "user", agentId: null },
+                  assigneeAgentId: "lin",
+                  conversationId: "c-signin",
+                  runStatus: "running",
+                  comments: 0,
+                  createdAt: now,
+                  updatedAt: now,
+                  projectId: null,
+                  workspaceMode: "local",
+                  runs: [],
+                },
+              ]),
+              conversations: list([
+                {
+                  id: "c-signin",
+                  projectId: null,
+                  projectIds: [],
+                  kind: "group",
+                  name: "Ship sign-in",
+                  archived: false,
+                  stewardId: "ada",
+                  participants: [
+                    {
+                      agentId: "grace",
+                      sessionId: "h-7",
+                      lastSeq: 0,
+                      status: "working",
+                    },
+                  ],
+                  lastSeq: 0,
+                  readSeq: 0,
+                  unread: 0,
+                  preview: "",
+                  lastMessageAt: now,
+                  createdAt: now,
+                  updatedAt: now,
+                },
+              ]),
+            }
+          : {}),
         ...(withSsh
           ? {
               sshHosts: {

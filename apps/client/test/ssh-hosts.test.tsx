@@ -378,6 +378,60 @@ test("Details list the sessions on the computer: what runs, where, since when, a
   expect(count(app, "sshHosts.sessions")).toBe(1);
 });
 
+test("where the host says whose a session is, the row names the agent and its task or its group; a task's is asked about before it is ended", async () => {
+  const app = await details("sessions-named");
+  await app.waitFor("text:Grace");
+  const shown = app.texts().join("\n");
+  for (const text of [
+    "Ada",
+    "Task #15 Build the login API",
+    "Lin",
+    "Task #18 Write the docs",
+    "Grace",
+    "Ship sign-in",
+    // What runs in it is said still, under the row, with where it works.
+    "Claude Code",
+    "Codex",
+    "…/task-15",
+    "…/task-18",
+  ])
+    expect(shown).toContain(text);
+  // Three run; each has its End.
+  expect(app.texts().filter((text) => text === "End").length).toBe(3);
+
+  // A task's: asked first, and nothing is ended until it is said.
+  await app.press("label:End >> nth=0");
+  await app.waitFor("text:Ending it interrupts the run of task #15.");
+  expect(count(app, "sshHosts.stopSession")).toBe(0);
+  await app.press("label:Cancel");
+  await app.waitUntil(
+    () => !app.texts().includes("Ending it interrupts the run of task #15."),
+  );
+  expect(app.texts().filter((text) => text === "Running").length).toBe(3);
+  expect(count(app, "sshHosts.stopSession")).toBe(0);
+
+  // Asked again, and said: it is ended.
+  await app.press("label:End >> nth=0");
+  await app.waitFor("text:Ending it interrupts the run of task #15.");
+  await app.press("label:End >> nth=0");
+  await app.waitUntil(() => count(app, "sshHosts.stopSession") === 1);
+  expect(args(app, "sshHosts.stopSession")).toEqual({
+    hostId: "s-lab",
+    sessionId: "rs-5",
+  });
+  await app.waitUntil(
+    () => app.texts().filter((text) => text === "Running").length === 2,
+  );
+
+  // A group's is no task's: ended as before, without asking.
+  await app.press("label:End >> nth=1");
+  await app.waitUntil(() => count(app, "sshHosts.stopSession") === 2);
+  expect(args(app, "sshHosts.stopSession")).toEqual({
+    hostId: "s-lab",
+    sessionId: "rs-7",
+  });
+});
+
 test("a host that lists the sessions but cannot end them shows no End; none running says so; a refusal is said", async () => {
   const noStop = await details("sessions-no-stop");
   await noStop.waitFor("text:Claude Code");

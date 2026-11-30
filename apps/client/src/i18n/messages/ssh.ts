@@ -115,6 +115,15 @@ export const sshMessages = {
   sshSessionEnded: ["Ended", "已结束"],
   sshSessionStarted: ["started {{time}}", "{{time}} 开始"],
   sshSessionStop: ["End", "结束"],
+  /* What a session is for, as the host's record of it says: a task's run, in its worktree. */
+  sshSessionOfTask: [
+    "Task #{{number}} {{title}}",
+    "任务 #{{number}} {{title}}",
+  ],
+  sshSessionInterrupts: [
+    "Ending it interrupts the run of task #{{number}}.",
+    "结束它会打断任务 #{{number}} 的这一轮运行。",
+  ],
   sshSessionStopFailed: ["The session was not ended.", "会话没有结束。"],
   // The link to an SSH machine is down while work goes on there (a disconnect interrupts nothing).
   linkReconnectingRun: [

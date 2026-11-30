@@ -61,14 +61,26 @@ function startedAt(at: number) {
 }
 
 /**
- * A session the remote program has on the computer: what runs, in which folder, since when, and
- * whether it still does; one still running can be ended from here.
+ * A session the remote program has on the computer: whose it is and what it is for where the host
+ * says (else what runs in it), in which folder, since when, and whether it still does; one still
+ * running can be ended from here. A task's is asked about first: what runs in it is the task's
+ * run, which the ending interrupts.
  */
 function SessionRow(props: {
   item: SshRemoteSession;
+  /** Whose it is and what it is for, where the host's record says; a session it does not know has none. */
+  named?: { agent: string; what: string | undefined } | undefined;
   canStop: boolean;
+  /** The ending is being asked about: said under the row, with the way out. */
+  asking: boolean;
+  /** What is said in asking: the task whose run the ending interrupts. */
+  interrupting: string | undefined;
   stopping: boolean;
+  /** End, on the row: a task's session is asked about, any other is ended. */
   onStop: () => void;
+  /** End, once it is asked about: the session is ended. */
+  onConfirm: () => void;
+  onCancel: () => void;
 }) {
   const c = colors();
   const live = () => props.item.live;
@@ -76,20 +88,55 @@ function SessionRow(props: {
     <View style={{ gap: space[2] }}>
       <View style={{ ...row, alignItems: "center", gap: space[8] }}>
         <StatusDot color={live() ? c().green : c().muted} />
-        <Label
-          variant="small"
-          tone="mutedInk"
-          weight={weight.strong}
-          lines={1}
-          style={{ flexShrink: 1 }}
+        <If
+          when={props.named}
+          else={
+            <Label
+              variant="small"
+              tone="mutedInk"
+              weight={weight.strong}
+              lines={1}
+              style={{ flexShrink: 1 }}
+            >
+              {runtimeName(props.item.runtimeId)}
+            </Label>
+          }
         >
-          {runtimeName(props.item.runtimeId)}
-        </Label>
+          {(named) => (
+            <>
+              <Label
+                variant="small"
+                tone="mutedInk"
+                weight={weight.strong}
+                lines={1}
+              >
+                {named().agent}
+              </Label>
+              <If when={named().what}>
+                {(what) => (
+                  <>
+                    <Label variant="small" tone="faint" lines={1}>
+                      ·
+                    </Label>
+                    <Label
+                      variant="small"
+                      tone="mutedInk"
+                      lines={1}
+                      style={{ flexShrink: 1 }}
+                    >
+                      {what()}
+                    </Label>
+                  </>
+                )}
+              </If>
+            </>
+          )}
+        </If>
         <Label variant="small" tone="muted">
           {live() ? uiText("sshSessionRunning") : uiText("sshSessionEnded")}
         </Label>
         <View style={{ flex: 1 }} />
-        <If when={live() && props.canStop}>
+        <If when={live() && props.canStop && !props.asking}>
           <Button
             label={uiText("sshSessionStop")}
             tone="ghost"
@@ -99,7 +146,8 @@ function SessionRow(props: {
           />
         </If>
       </View>
-      {/* When it started, then where it works: the folder is what gives way on a narrow screen. */}
+      {/* When it started, then what runs in it where the row is named by whose it is, then where it
+          works: the folder is what gives way on a narrow screen. */}
       <View
         style={{
           ...row,
@@ -113,10 +161,43 @@ function SessionRow(props: {
             time: startedAt(props.item.startedAt),
           })}
         </Label>
+        <If when={props.named}>
+          <Label variant="small" tone="muted" lines={1}>
+            {`· ${runtimeName(props.item.runtimeId)}`}
+          </Label>
+        </If>
         <Label variant="caption" mono tone="muted" lines={1}>
           {where(props.item.cwd)}
         </Label>
       </View>
+      <If when={props.asking}>
+        <View
+          style={{
+            ...row,
+            alignItems: "center",
+            gap: space[8],
+            paddingLeft: dotSize + space[8],
+            paddingTop: space[4],
+          }}
+        >
+          <Label variant="small" tone="muted" style={{ flex: 1 }}>
+            {props.interrupting}
+          </Label>
+          <Button
+            label={uiText("cancel")}
+            tone="ghost"
+            size={control.sm}
+            onPress={props.onCancel}
+          />
+          <Button
+            label={uiText("sshSessionStop")}
+            tone="danger"
+            size={control.sm}
+            busy={props.stopping}
+            onPress={props.onConfirm}
+          />
+        </View>
+      </If>
     </View>
   );
 }
@@ -166,6 +247,33 @@ export function SshDetailsDialog(props: {
   const sessions = signal<SshRemoteSession[] | null | undefined>(undefined);
   /** The session being ended, if any; why the last ending failed, if it did. */
   const stopping = signal<string | undefined>(undefined);
+  /** The task's session whose ending is being asked about, if any: the run in it is interrupted. */
+  const asking = signal<string | undefined>(undefined);
+  /** Whose a session is and what it is for, as the host's record of it says; nothing for one it does not know. */
+  const named = (one: SshRemoteSession) => {
+    if (one.agentId === undefined) return undefined;
+    const task =
+      one.taskId === undefined || one.taskId === null
+        ? undefined
+        : host.tasks().find((it) => it.id === one.taskId);
+    const group =
+      task !== undefined ||
+      one.conversationId === undefined ||
+      one.conversationId === null
+        ? undefined
+        : host.conversation(one.conversationId)?.name;
+    return {
+      agent: host.agent(one.agentId)?.name ?? one.agentId,
+      number: task?.number,
+      what:
+        task !== undefined
+          ? uiText("sshSessionOfTask", {
+              number: task.number,
+              title: task.title,
+            })
+          : group,
+    };
+  };
   const stopFailure = signal<string | undefined>(undefined);
   /** Bumped to ask for the sessions again (a session the machine no longer has). */
   const askedAgain = signal(0);
@@ -230,9 +338,19 @@ export function SshDetailsDialog(props: {
         },
       );
   });
+  /**
+   * End is pressed: a task's session is asked about first (its run is interrupted), any other is
+   * ended at once.
+   */
+  function end(one: SshRemoteSession) {
+    if (stopping()) return;
+    if (one.taskId === undefined || one.taskId === null) void stop(one);
+    else asking.set(one.sessionId);
+  }
   /** Ends a session there; it is then shown as ended, as the host will list it. */
   async function stop(one: SshRemoteSession) {
     if (stopping()) return;
+    asking.set(undefined);
     stopping.set(one.sessionId);
     stopFailure.set(undefined);
     try {
@@ -333,9 +451,20 @@ export function SshDetailsDialog(props: {
               {(one) => (
                 <SessionRow
                   item={one()}
+                  named={named(one())}
                   canStop={host.can("sshHosts.stopSession")}
+                  asking={asking() === one().sessionId}
+                  interrupting={
+                    one().taskId === undefined || one().taskId === null
+                      ? undefined
+                      : uiText("sshSessionInterrupts", {
+                          number: named(one())?.number,
+                        })
+                  }
                   stopping={stopping() === one().sessionId}
-                  onStop={() => void stop(one())}
+                  onStop={() => end(one())}
+                  onConfirm={() => void stop(one())}
+                  onCancel={() => asking.set(undefined)}
                 />
               )}
             </Each>
@@ -356,9 +485,14 @@ export function SshDetailsDialog(props: {
                 {(one) => (
                   <SessionRow
                     item={one()}
+                    named={named(one())}
                     canStop={false}
+                    asking={false}
+                    interrupting={undefined}
                     stopping={false}
                     onStop={() => {}}
+                    onConfirm={() => {}}
+                    onCancel={() => {}}
                   />
                 )}
               </Each>

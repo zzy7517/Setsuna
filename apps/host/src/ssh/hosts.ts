@@ -886,20 +886,38 @@ export class SshHosts {
   async sessions(hostId: string): Promise<SshRemoteSession[]> {
     const record = this.require(hostId);
     const had = await this.requireRuntimes(record.machineId).sessionsOf();
-    return had.map((one) => ({
-      sessionId: one.sessionId,
+    return had.map((one) => {
       // What the machine was told the session is for: the host's record of it, where there is one.
-      hostId:
-        one.hostId !== null &&
-        this.#store.get("SELECT id FROM session WHERE id = ?", one.hostId) !==
-          undefined
-          ? one.hostId
-          : null,
-      runtimeId: one.runtimeId,
-      cwd: one.cwd ?? "",
-      live: one.live,
-      startedAt: one.startedAt ?? Date.now() - one.ageMs,
-    }));
+      // The record says too whose it is and what it works on, which is how a reader tells the
+      // sessions of one computer apart: the agent, and its task or its conversation.
+      const own =
+        one.hostId === null
+          ? undefined
+          : this.#store.get<{
+              id: string;
+              agent_id: string;
+              task_id: string | null;
+              conversation_id: string | null;
+            }>(
+              "SELECT id, agent_id, task_id, conversation_id FROM session WHERE id = ?",
+              one.hostId,
+            );
+      return {
+        sessionId: one.sessionId,
+        hostId: own?.id ?? null,
+        ...(own === undefined
+          ? {}
+          : {
+              agentId: own.agent_id,
+              taskId: own.task_id,
+              conversationId: own.conversation_id,
+            }),
+        runtimeId: one.runtimeId,
+        cwd: one.cwd ?? "",
+        live: one.live,
+        startedAt: one.startedAt ?? Date.now() - one.ageMs,
+      };
+    });
   }
 
   /** End a session of the remote program on a computer there, as its own dispose would. */

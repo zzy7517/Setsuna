@@ -246,7 +246,8 @@ describe("agents and tasks on an SSH machine", { timeout: 180_000 }, () => {
         "user",
         "assistant",
       ]);
-      // The machine's session, as the page lists them: the host's own, by its record.
+      // The machine's session, as the page lists them: the host's own, by its record, which
+      // says too whose it is (the agent's) and what it is for (the conversation's).
       const native = world.host.store.value<string>(
         "SELECT native_id FROM session WHERE id = ?",
         session,
@@ -259,6 +260,9 @@ describe("agents and tasks on an SSH machine", { timeout: 180_000 }, () => {
           cwd: project.path,
           live: true,
           startedAt: expect.any(Number),
+          agentId: far.id,
+          taskId: null,
+          conversationId: conversation.id,
         },
       ]);
 
@@ -304,11 +308,20 @@ describe("agents and tasks on an SSH machine", { timeout: 180_000 }, () => {
       expect(textOf(world, run.session_id!)).toContain(
         "Task #1 is now [in_review]",
       );
-      // The conversation's session and the task's are both on the machine.
+      // The conversation's session and the task's are both on the machine, and each says
+      // whose it is and what it is for: the task's run is the task's.
       const after = await sessionsOf(world, host.id);
       expect(after).toHaveLength(2);
       expect(after.map((one) => one.hostId).sort()).toEqual(
         [session, run.session_id!].sort(),
+      );
+      expect(
+        after.map((one) => [one.agentId, one.taskId, one.conversationId]),
+      ).toEqual(
+        expect.arrayContaining([
+          [far.id, null, conversation.id],
+          [far.id, task.id, null],
+        ]),
       );
     } finally {
       await close();

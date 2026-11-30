@@ -858,6 +858,14 @@ export interface SshRemoteSession {
   /** Still running there. */
   live: boolean;
   startedAt: number;
+  /**
+   * Whose it is and what it is for, as the host's record of it says where it is one the host
+   * opened (`hostId`): the agent, and the task or the conversation it works in (one of the two).
+   * Absent from a session the host does not know, and from a host that predates them.
+   */
+  agentId?: string | undefined;
+  taskId?: string | null | undefined;
+  conversationId?: string | null | undefined;
 }
 
 /** Where the host's connection to an SSH host stands. */
