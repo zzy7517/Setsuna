@@ -496,6 +496,8 @@ describe("the task board", () => {
         workspaceMode: "local",
         runStatus: null,
         runStartedAt: null,
+        // Nothing has run, so nothing is waited for.
+        queueReason: null,
         parentId: null,
         subtasks: null,
       };

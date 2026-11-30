@@ -939,6 +939,19 @@ describe("a task's run", () => {
       expect(await taskIs(world, made[2]!.id, "todo")).toMatchObject({
         runStatus: "queued",
       });
+      // The board says why too, as the page does of the run: a card can say what the task waits
+      // for. The two that run wait for nothing.
+      await until(
+        () =>
+          boardOf(world).find((one) => one.id === made[2]!.id)?.queueReason ===
+          "waiting_deps",
+        "the board to say why the third task waits",
+      );
+      expect(
+        boardOf(world)
+          .filter((one) => one.id !== made[2]!.id)
+          .map((one) => one.queueReason),
+      ).toEqual([null, null]);
       // The two that run do so together: which of them the model hears first is no promise.
       expect(tasksTold(ada).toSorted()).toEqual([1, 2]);
 
@@ -953,6 +966,13 @@ describe("a task's run", () => {
       gates[0]!.open();
       await runIs(world, made[0]!.id, "completed");
       await runIs(world, made[2]!.id, ["running", "completed"]);
+      // Once it has started, the board says it waits for nothing.
+      await until(
+        () =>
+          boardOf(world).find((one) => one.id === made[2]!.id)?.queueReason ===
+          null,
+        "the board to say the third task waits for nothing",
+      );
       const path = join(world.dataDir, "worktrees", project.id, "task-3");
       expect(ada.told[2]!.input).toBe(
         `${brief(made[2]!, conversation, path, "setsuna/task-3")}\n\n${commentFrom("the user", 3, "Also say goodbye.")}`,

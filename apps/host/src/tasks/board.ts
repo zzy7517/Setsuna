@@ -254,6 +254,8 @@ const viewOf = (task: TaskRecord, graph: TaskGraph): BoardTaskView => ({
   workspaceMode: task.workspaceMode,
   runStatus: task.runStatus,
   runStartedAt: task.runStartedAt,
+  // Why its run waits, for a card to say ("waits for a machine to come up"); null when none does.
+  queueReason: task.queueReason ?? null,
   dependsOn: dependsOnOf(graph, task.id),
   waitingOn: waitingOnOf(graph, task.id),
   parentId: task.parentId,

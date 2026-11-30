@@ -11,6 +11,7 @@ import type {
   TaskActivityKind,
   TaskActivityView,
   TaskActor,
+  TaskQueueReason,
   TaskRunStatus,
   TaskWorkspaceMode,
 } from "@eta/client-contracts";
@@ -119,6 +120,7 @@ interface TaskRow extends Row {
   number: number;
   run_status: string | null;
   run_started_at: number | null;
+  run_queue_reason: string | null;
   id: string;
   title: string;
   description: string;
@@ -188,6 +190,8 @@ const recordOf = (
     row.run_started_at === null || row.run_started_at === undefined
       ? null
       : Number(row.run_started_at),
+  // Why the newest run waits, while it is queued (it is NULL once the run starts or ends).
+  queueReason: (row.run_queue_reason as TaskQueueReason | null) ?? null,
   createdBy:
     row.created_by_agent === null
       ? { kind: "user", agentId: null }
@@ -226,8 +230,8 @@ const activityOf = (row: ActivityRow): TaskActivityView => {
 };
 
 /**
- * A task with its comment count and its executor's newest run's status and start, which the board
- * and every card show: a mentioned agent answering is not the task running.
+ * A task with its comment count and its executor's newest run's status, start and why it waits,
+ * which the board and every card show: a mentioned agent answering is not the task running.
  */
 const SELECT_TASK = `
   SELECT t.*,
@@ -237,7 +241,10 @@ const SELECT_TASK = `
            AS run_status,
          (SELECT COALESCE(r.started_at, r.created_at) FROM task_run r
            WHERE r.task_id = t.id AND r.agent_id IS NULL ORDER BY r.created_at DESC, r.rowid DESC LIMIT 1)
-           AS run_started_at
+           AS run_started_at,
+         (SELECT r.queue_reason FROM task_run r
+           WHERE r.task_id = t.id AND r.agent_id IS NULL ORDER BY r.created_at DESC, r.rowid DESC LIMIT 1)
+           AS run_queue_reason
     FROM task t`;
 
 /**
