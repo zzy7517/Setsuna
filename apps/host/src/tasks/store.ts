@@ -450,6 +450,27 @@ export class TaskStore {
     );
   }
 
+  /** The task's worktree is gone (taken away, or never there): its path is nothing now. The branch stays, for a run again. */
+  clearWorktree(id: string): void {
+    this.#store.run(
+      "UPDATE task SET worktree_path = NULL, updated_at = ? WHERE id = ?",
+      Date.now(),
+      id,
+    );
+  }
+
+  /**
+   * The tasks that are done, cancelled or archived and still have a worktree's path: its removal
+   * was asked for and did not happen (the machine was away, or the worktree was not clean then).
+   */
+  withWorktrees(): TaskRecord[] {
+    return this.#store
+      .all<TaskRow>(
+        `${SELECT_TASK} WHERE t.worktree_path IS NOT NULL AND (t.status IN ('done', 'cancelled') OR t.archived_at IS NOT NULL)`,
+      )
+      .map(recordOf);
+  }
+
   /** The newest `status` entry of a task: who moved it last, and why. */
   lastStatusEntry(taskId: string): TaskActivityView | undefined {
     const row = this.#store.get<ActivityRow>(

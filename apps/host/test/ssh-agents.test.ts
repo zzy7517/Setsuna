@@ -6,7 +6,8 @@
  * and is taken up by the host that starts after; a disconnect that interrupts nothing, with
  * the session ended from the page at last; another session of the machine ending, which ends
  * nothing of a run that goes on there; and a session ended from the page, its turn stopped as a
- * Stop does and not failed.
+ * Stop does and not failed; a task's branch named with the project's mark when the first name is
+ * another task's on the machine; and what git said of a worktree in the SSH host's Details.
  *
  * The program runs on the "host" for real, under the scratch home, and its sessions run the
  * scripted CLI (`apps/remote/test/fixtures/`), never a real one. The machine's inventory is not
@@ -15,7 +16,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type {
   AgentResults,
   AgentView,
@@ -602,6 +603,144 @@ describe("agents and tasks on an SSH machine", { timeout: 180_000 }, () => {
       const run = await runIs(world, task.id, "interrupted");
       expect(run.error).toBe("The session was ended from the SSH host's page.");
       expect(textOf(world, runSession)).not.toMatch(ENDED_THERE);
+    } finally {
+      await close();
+    }
+  });
+
+  it("names a task's branch on the machine as it is named here when the first name is another's, and puts what git said of a worktree in the host's Details", async () => {
+    const lab = await yard({ runs: true }, usual);
+    const { world, addProject, close } = lab;
+    try {
+      const { host } = await lab.lab();
+      await lab.connect(host.id);
+      await lab.standing(host.id, "connected");
+      const { project } = await addProject(host.machineId, "~/repo");
+      const far = await farAgent(world, host.machineId);
+      // Another project's task of the same number, as another host leaves one on a repository
+      // it shares: a worktree of the machine's repository on the name that would be this task's.
+      const other = join(
+        lab.home,
+        ".setsuna-remote",
+        "worktrees",
+        "another-project",
+        "task-1",
+      );
+      mkdirSync(dirname(other), { recursive: true });
+      execFileSync("git", [
+        "-C",
+        join(lab.home, "repo"),
+        "worktree",
+        "add",
+        "-b",
+        "setsuna/task-1",
+        other,
+      ]);
+      const { tasks } = await world.call<TaskResults["create"]>(
+        "tasks",
+        "create",
+        {
+          projectId: project.id,
+          tasks: [{ title: "First", description: "Greet.", assignee: far.id }],
+        },
+      );
+      const task = tasks[0]!;
+      await runIs(world, task.id, "completed");
+      // The next of its names, with the project's mark in it; the worktree where it always is.
+      const marked = `setsuna/task-1-${project.id.replaceAll("-", "").slice(0, 8)}`;
+      expect(
+        world.host.store.value<string>(
+          "SELECT worktree_branch FROM task WHERE id = ?",
+          task.id,
+        ),
+      ).toBe(marked);
+      expect(
+        existsSync(
+          join(lab.home, ".setsuna-remote", "worktrees", project.id, "task-1"),
+        ),
+      ).toBe(true);
+      // The other's is left as it was.
+      expect(
+        execFileSync("git", ["-C", other, "status", "--porcelain"], {
+          encoding: "utf8",
+        }),
+      ).toBe("");
+      expect((await lab.details(host.id)).log).not.toMatch(/could not be made/);
+      // What a worktree starts at and the repository has not: the run fails in a sentence that
+      // says so and reads, and git's words are in the SSH host's Details.
+      const made = await world.call<TaskResults["create"]>("tasks", "create", {
+        projectId: project.id,
+        tasks: [
+          {
+            title: "Named",
+            description: "Greet.",
+            assignee: far.id,
+            base: "no-such-branch",
+          },
+        ],
+      });
+      const run = await runIs(world, made.tasks[0]!.id, "failed");
+      expect(run.error).toBe(
+        "The worktree could not be made: what it starts at, no-such-branch, is not in the repository. Git's own words are in the SSH host's Details.",
+      );
+      expect(reads(run.error!)).toBe(true);
+      expect((await lab.details(host.id)).log).toContain(
+        "fatal: invalid reference: no-such-branch",
+      );
+    } finally {
+      await close();
+    }
+  });
+
+  it("takes a finished task's worktree away on the machine once the machine is linked, when it was away as the task finished", async () => {
+    const lab = await yard({ runs: true }, usual);
+    const { world, addProject, close } = lab;
+    try {
+      const { host } = await lab.lab();
+      await lab.connect(host.id);
+      await lab.standing(host.id, "connected");
+      const { project } = await addProject(host.machineId, "~/repo");
+      const far = await farAgent(world, host.machineId);
+      const { tasks } = await world.call<TaskResults["create"]>(
+        "tasks",
+        "create",
+        {
+          projectId: project.id,
+          tasks: [{ title: "First", description: "Greet.", assignee: far.id }],
+        },
+      );
+      const task = tasks[0]!;
+      await runIs(world, task.id, "completed");
+      const worktree = join(
+        lab.home,
+        ".setsuna-remote",
+        "worktrees",
+        project.id,
+        "task-1",
+      );
+      expect(existsSync(worktree)).toBe(true);
+      // The machine away as the task is finished: nothing can be asked of it, and the worktree
+      // stays, its path with the task.
+      await lab.disconnect(host.id);
+      await lab.standing(host.id, "disconnected");
+      await world.call("tasks", "update", { taskId: task.id, status: "done" });
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      expect(existsSync(worktree)).toBe(true);
+      expect(world.logs.join("\n")).toMatch(/could not remove the worktree/);
+      // Linked again: taken away, and the task has no path any more (its branch stays).
+      await lab.connect(host.id);
+      await lab.standing(host.id, "connected");
+      await until(
+        () => !existsSync(worktree),
+        "the worktree to be taken away",
+        30_000,
+      );
+      expect(
+        world.host.store.value<string>(
+          "SELECT worktree_path FROM task WHERE id = ?",
+          task.id,
+        ),
+      ).toBeNull();
     } finally {
       await close();
     }

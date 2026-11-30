@@ -781,7 +781,7 @@ export class SshHosts {
     }
   }
 
-  /** A task's worktree on the machine, made by the rules the host applies here (`tasks/workspace.ts`): `worktree.create`, `worktree.remove` or `worktree.list`, as the program takes them. */
+  /** A task's worktree on the machine, made by the rules the host applies here (`tasks/workspace.ts`): `worktree.create`, `worktree.remove` or `worktree.list`, as the program takes them. A refusal comes as the program's sentence, with what it said of it (`said`) apart, as `detail`. */
   async worktree(
     machineId: string,
     method: "worktree.create" | "worktree.remove" | "worktree.list",
@@ -791,12 +791,24 @@ export class SshHosts {
     try {
       return await program.request(method, params);
     } catch (error) {
-      if (error instanceof RemoteRefusal && error.remoteCode === -32005)
+      if (error instanceof RemoteRefusal && error.remoteCode === -32005) {
+        // What the program said apart from its sentence (git's words of a worktree, `apps/remote`).
+        const data = error.data as { said?: unknown } | undefined;
         throw new Refusal("other", error.message, {
-          detail: JSON.stringify(error.data ?? {}).slice(0, 300),
+          detail:
+            typeof data?.said === "string"
+              ? data.said.slice(0, 2_000)
+              : JSON.stringify(error.data ?? {}).slice(0, 300),
         });
+      }
       throw this.#unreached(error);
     }
+  }
+
+  /** A line for the Details of the SSH host a machine is, as the host's own dealings write there (`tasks/runner.ts`: what git said of a worktree). A machine no host is is nothing to write of. */
+  noteMachine(machineId: string, line: string): void {
+    const record = this.byMachine(machineId);
+    if (record !== undefined) this.#note(record, line);
   }
 
   /**

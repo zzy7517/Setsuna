@@ -27,8 +27,9 @@
  * - A failure that says "the server" in eta says "the host" here (`RUN_RESTART_TEXT`), as every
  *   sentence of this host's does.
  * - Every sentence a run ends with is one a page shows (the client's `services/problem-text.ts`):
- *   what git or the runtime said is in the host's log, never on a timeline. eta's sentences are
- *   kept where they pass, and the one that names the project's path is without the path.
+ *   what git or the runtime said is in the host's log, never on a timeline, and on an SSH machine
+ *   in that host's Details too, where the user looks. eta's sentences are kept where they pass,
+ *   and the one that names the project's path is without the path.
  * - A run that is going when its task is made done, cancelled or archived is stopped with the
  *   reason on its timeline ("The task is cancelled."); eta writes "Stopped by the user." of each.
  * - What a run's tools say once the run was stopped is not written, though the run's last turn is
@@ -36,6 +37,8 @@
  *   run: the edit is refused while the agent works (`agents.update`), and the sessions leave a
  *   run's session to the run (`sessions/index.ts`).
  * - `detach` waits no longer than a grace, as the engine's shutdown does.
+ * - A finished task's worktree, whose removal was asked while its machine was away, is asked for
+ *   again as the machine is linked (`#releaseLeft`): eta's one machine is never away.
  */
 import type {
   BoardTaskDetail,
@@ -245,7 +248,7 @@ type Task = TaskRecord;
 
 export interface TaskRunnerDeps {
   board: TaskBoard;
-  tasks: Pick<TaskStore, "find" | "get">;
+  tasks: Pick<TaskStore, "find" | "get" | "withWorktrees" | "clearWorktree">;
   runs: TaskRunStore;
   agents: { get(agentId: string): AgentSnapshot | undefined };
   /** This machine, the primary: where a run of a project on it works, and how many at once. */
@@ -296,6 +299,8 @@ export interface TaskRunnerDeps {
           method: "worktree.create" | "worktree.remove",
           params: Record<string, unknown>,
         ): Promise<unknown>;
+        /** A line for the Details of the SSH host a machine is: what a page shows a sentence of, in full (what git said of a worktree). */
+        note?(machineId: string, line: string): void;
       }
     | undefined;
   /** The host's tools for a session taken up again (`tasks/tools.ts`), as a session is opened with. */
@@ -382,6 +387,7 @@ export class TaskRunner implements TaskRuns {
     this.#offSsh?.();
     this.#offSsh = this.#deps.ssh?.onChange(() => this.#lookAgain());
     this.#lookAgain();
+    this.#releaseLeft();
     this.pump();
   }
 
@@ -426,6 +432,8 @@ export class TaskRunner implements TaskRuns {
         .finally(() => this.#work.delete(work));
       this.#work.add(work);
     }
+    // A machine linked now can be asked for the worktrees taken away while it was away.
+    this.#releaseLeft();
     this.pump();
   }
 
@@ -550,8 +558,9 @@ export class TaskRunner implements TaskRuns {
   /**
    * The task is finished, archived or deleted: take its worktree away if it is clean. A run still
    * winding down is waited for (a minute at most); a failure is only logged, since the files are
-   * only tidied, never needed. The host going away gives up on the wait: nothing is asked of the
-   * board after it.
+   * only tidied, never needed, and leaves the path with the task, to be asked for again as its
+   * machine is linked (`#releaseLeft`). The host going away gives up on the wait: nothing is
+   * asked of the board after it.
    */
   release(
     task: { id: string; projectId: string | null; worktreePath: string | null },
@@ -567,22 +576,49 @@ export class TaskRunner implements TaskRuns {
     const project = this.#deps.projects.get(task.projectId);
     if (project === undefined) return;
     // On an SSH machine the remote program takes it away, by the same rules.
-    const taken =
+    const taken: Promise<string | undefined> =
       project.machineId === this.#deps.machine().id ||
       this.#deps.ssh === undefined
         ? removeWorktree(this.#deps.git, {
             projectPath: project.path,
             path: task.worktreePath,
           })
-        : this.#deps.ssh.worktree(project.machineId, "worktree.remove", {
-            projectPath: project.path,
-            path: task.worktreePath,
-          });
-    taken.catch((error: unknown) => {
-      this.#deps.warn(
-        `[tasks] could not remove the worktree of task ${task.id}: ${messageOf(error)}`,
-      );
-    });
+        : this.#deps.ssh
+            .worktree(project.machineId, "worktree.remove", {
+              projectPath: project.path,
+              path: task.worktreePath,
+            })
+            .then((one) => (one as { result?: string } | null)?.result);
+    taken
+      .then((result) => {
+        if (result === "removed" || result === "absent")
+          this.#deps.tasks.clearWorktree(task.id);
+        // Kept for work not committed: not asked for again until the task is finished anew.
+        if (result === "kept" || result === "unclean") this.#kept.add(task.id);
+      })
+      .catch((error: unknown) => {
+        this.#deps.warn(
+          `[tasks] could not remove the worktree of task ${task.id}: ${messageOf(error)}`,
+        );
+      });
+  }
+
+  /** Tasks whose worktree was kept for work in it: not asked for again while they stay as they are. */
+  readonly #kept = new Set<string>();
+
+  /**
+   * The worktrees of tasks that are done, cancelled or archived and still have one's path, asked
+   * for now: when the host starts, and whenever a machine is linked, for a removal asked while
+   * the machine was away did not happen. A worktree of another host's, or of a project no host
+   * lists any more, is nobody's here to take away: it stays, and a task finding its name taken
+   * takes another of its names.
+   */
+  #releaseLeft(): void {
+    if (this.#closing) return;
+    for (const task of this.#deps.tasks.withWorktrees()) {
+      if (this.#kept.has(task.id)) continue;
+      this.release(task);
+    }
   }
 
   withdraw(taskId: string, which: "start" | "executor" = "start"): void {
@@ -1399,17 +1435,25 @@ export class TaskRunner implements TaskRuns {
               number: task.number,
               // No base is the checkout's HEAD, as it is here: said as nothing, not as a word.
               ...(base === null ? {} : { base }),
+              // The branch an earlier run made: made again on it, were its worktree gone.
+              ...(task.worktreeBranch === null
+                ? {}
+                : { known: task.worktreeBranch }),
             })) as Worktree)
           : await prepareWorktree(this.#deps.git, {
               projectPath: project.path,
               projectId: project.id,
               number: task.number,
               base,
+              known: task.worktreeBranch,
               root: this.#deps.dataDir,
             });
       } catch (error) {
         return {
-          ended: { status: "failed", error: this.#noWorktree(error, why, run) },
+          ended: {
+            status: "failed",
+            error: this.#noWorktree(error, why, run, remote ? machineId : null),
+          },
         };
       }
       cwd = made.cwd;
@@ -1657,7 +1701,12 @@ export class TaskRunner implements TaskRuns {
    * Why the worktree could not be made, as the timeline reads it: what git said is for the
    * host's log. `why` says where a derived base came from, when the task has one.
    */
-  #noWorktree(error: unknown, why: string | undefined, run: RunRecord): string {
+  #noWorktree(
+    error: unknown,
+    why: string | undefined,
+    run: RunRecord,
+    machineId: string | null,
+  ): string {
     // On an SSH machine the remote program's words come back in a refusal: the same two, kept apart.
     const failure =
       error instanceof WorktreeFailure
@@ -1668,13 +1717,16 @@ export class TaskRunner implements TaskRuns {
               String(error.problem.params?.detail ?? ""),
             )
           : undefined;
-    this.#deps.warn(
-      `[tasks] run ${run.id} of task ${run.taskId}: the worktree could not be made${why === undefined ? "" : ` (${why})`}: ${failure?.said ?? messageOf(error)}`,
-    );
+    const said = `[tasks] run ${run.id} of task ${run.taskId}: the worktree could not be made${why === undefined ? "" : ` (${why})`}: ${failure?.said ?? messageOf(error)}`;
+    this.#deps.warn(said);
+    // A page shows a sentence only; what git said is in the host's log, and on an SSH machine in
+    // that host's Details too, where the user looks.
+    if (failure !== undefined && machineId !== null)
+      this.#deps.ssh?.note?.(machineId, said);
     if (failure === undefined) return THE_RUN_FAILED;
     return why === undefined
       ? failure.message
-      : `The worktree could not be made: ${why}. Git's own words are in the host's log.`;
+      : `The worktree could not be made: ${why}. Git's own words are in the ${machineId === null ? "host's log" : "SSH host's Details"}.`;
   }
 
   /** What the executor is told first: the task, the project, where it works, and how it reports. */
