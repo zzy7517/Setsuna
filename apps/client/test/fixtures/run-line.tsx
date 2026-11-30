@@ -45,6 +45,15 @@ const tasks = [
   (({ runStatus: _gone, ...rest }) => rest)(
     task(5, "On an old host", { runStartedAt: now - 60_000 }),
   ) as BoardTaskView,
+  // Queued: for a reason the row does not say, and for its machine, which is away.
+  task(6, "Waits its turn", { runStatus: "queued" }),
+  {
+    ...task(7, "Waits for lab", {
+      runStatus: "queued",
+      assigneeAgentId: "lab-claude",
+    }),
+    queueReason: "machine_offline",
+  } as unknown as BoardTaskView,
 ];
 
 function Fixture() {
@@ -54,6 +63,20 @@ function Fixture() {
     status: "open",
     targets: {
       ...state.targets,
+      machines: {
+        version: 1,
+        revisions: {},
+        sections: {
+          list: [{ id: "m-lab", name: "lab", kind: "ssh" }],
+        },
+      },
+      agents: {
+        version: 1,
+        revisions: {},
+        sections: {
+          list: [{ id: "lab-claude", name: "LabClaude", machineId: "m-lab" }],
+        },
+      },
       tasks: {
         version: 1,
         revisions: {},

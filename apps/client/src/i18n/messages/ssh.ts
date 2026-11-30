@@ -116,6 +116,15 @@ export const sshMessages = {
     "The connection to {{machine}} dropped; getting it back. Its agents go on working there; what they say arrives once it is back.",
     "到 {{machine}} 的连接断了，正在重连。那边的智能体照常干活，连上后它们说的话会补上来。",
   ],
+  // The link to an SSH machine is down while a run of its task has not begun: it waits for the link.
+  linkReconnectingWait: [
+    "The connection to {{machine}} dropped; getting it back. The run starts there once it is back.",
+    "到 {{machine}} 的连接断了，正在重连。连上后运行才开始。",
+  ],
+  linkDownWait: [
+    "{{machine}} isn't connected. The run starts there once it is.",
+    "{{machine}} 没有连接。连上后运行才开始。",
+  ],
   linkDownTalk: [
     "{{machine}} isn't connected. Its agents go on working there; what they say shows once it is.",
     "{{machine}} 没有连接。那边的智能体还在干活，连上后才能看到它们说的话。",

@@ -39,6 +39,28 @@ test("a run on an SSH machine is said to go on while the link to it is down: bro
   ).toBe(false);
 });
 
+test("a run of the task that has not begun waits for the link: said so, not as going on there", async () => {
+  const app = await open(fixture, {
+    width: 1440,
+    height: 1000,
+    locale: "en-US",
+    urlScheme: "eta://fixture/box-queued",
+  });
+  await app.waitFor(
+    "text:box isn't connected. The run starts there once it is.",
+  );
+  expect(
+    app.texts().some((text) => (text ?? "").includes("goes on there")),
+  ).toBe(false);
+  const zh = await open(fixture, {
+    width: 1440,
+    height: 1000,
+    locale: "zh-CN",
+    urlScheme: "eta://fixture/relay-queued",
+  });
+  await zh.waitFor("text:到 relay 的连接断了，正在重连。连上后运行才开始。");
+});
+
 test("in Chinese, and on a phone", async () => {
   const app = await open(fixture, {
     width: 390,

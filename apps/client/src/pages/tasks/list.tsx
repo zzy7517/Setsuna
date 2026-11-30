@@ -159,8 +159,8 @@ export function PhoneTaskList(props: {
                           title: wait.title || `#${wait.number}`,
                         });
                       }
-                      if (task.runStatus === "queued") return uiText("queued");
-                      if (task.status === "in_progress") return runLine(task);
+                      if (task.status === "in_progress")
+                        return runLine(task, host);
                       return statusName(task.status);
                     };
                     /** Only the state is toned, after the muted number and owner; a blocked row is muted ink throughout. */
@@ -351,7 +351,7 @@ export function TabletTaskList(props: {
     const state = () => {
       if (task.status === "in_review") return uiText("forYouToCheck2");
       if (task.status === "blocked") return uiText("taskNeedsDecision");
-      if (task.status === "in_progress") return runLine(task);
+      if (task.status === "in_progress") return runLine(task, host);
       if (task.status === "done") {
         const step = stepOf(task, host.tasks());
         return step ? uiText("step", { value1: step }) : statusName("done");

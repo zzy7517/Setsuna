@@ -237,7 +237,7 @@ export function BoardCard(props: {
                       variant="small"
                       tone={runUnderWay(props.task) ? "blue" : "muted"}
                     >
-                      {runLine(props.task)}
+                      {runLine(props.task, host)}
                     </Label>
                   }
                 >
@@ -255,7 +255,7 @@ export function BoardCard(props: {
                       variant="small"
                       tone={runUnderWay(props.task) ? "blue" : "muted"}
                     >
-                      {runLine(props.task)}
+                      {runLine(props.task, host)}
                     </Label>
                   </View>
                 </If>

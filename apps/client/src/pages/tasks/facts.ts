@@ -1,6 +1,6 @@
 import type { BoardTaskView } from "@eta/client-contracts";
 import { uiText } from "../../i18n";
-import { clock } from "../../services/host";
+import { clock, type createHost } from "../../services/host";
 
 /** When a task last moved, said in full: "6 minutes ago", or the day (11-17) once a day has passed or it is over. */
 export function taskTime(task: BoardTaskView) {
@@ -42,27 +42,41 @@ export function runningFor(task: BoardTaskView) {
   });
 }
 
+/** What a card's line of a run asks of the host: the executor's machine, and how it is named. */
+export type RunLineHost = Pick<
+  ReturnType<typeof createHost>,
+  "agent" | "names"
+>;
+
 /**
- * Whether a task's run is under way by what the host says of it. A host that says nothing of it
- * (one from before `runStatus`), or a task that never ran, is not known to have ended.
+ * Whether a task's run is under way by what the host says of it: one it says nothing of (a host
+ * before `runStatus`, or a task that never ran) is not known to have ended. One queued is not under
+ * way: it waits, and the card says so.
  */
 export function runUnderWay(task: BoardTaskView): boolean {
   const status = task.runStatus;
-  return (
-    status == null ||
-    status === "queued" ||
-    status === "starting" ||
-    status === "running"
-  );
+  return status == null || status === "starting" || status === "running";
 }
 
 /**
- * What a card says of a task in progress: "Running 1 min" while its run is under way, and the
- * name of how its run ended once it did. A task stays in progress when its run is stopped or
- * fails; its card went on saying it ran, for an hour and more.
+ * What a card says of a task in progress: "Running 1 min" while its run is under way, "Queued"
+ * while it waits (for its machine, by name, when that is why), and the name of how its run ended
+ * once it did. A task stays in progress when its run is stopped or fails; its card went on saying
+ * it ran, for an hour and more.
  */
-export function runLine(task: BoardTaskView): string {
+export function runLine(task: BoardTaskView, host: RunLineHost): string {
   switch (task.runStatus) {
+    case "queued": {
+      // Why it waits is the board row's to say (`queueReason`), which an older host does not send.
+      const reason = (task as { queueReason?: string | null }).queueReason;
+      if (reason !== "machine_offline") return uiText("taskRunQueued");
+      const executor = task.assigneeAgentId ?? task.createdBy.agentId;
+      const machineId = executor ? host.agent(executor)?.machineId : undefined;
+      const machine = machineId ? host.names.machine?.(machineId) : undefined;
+      return machine
+        ? uiText("taskQueuedForMachine", { machine })
+        : uiText("taskRunQueued");
+    }
     case "failed":
       return uiText("failed");
     case "interrupted":

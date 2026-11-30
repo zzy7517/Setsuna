@@ -507,6 +507,10 @@ export const tasksMessages = {
   taskRunStopped: ["Stopped", "已停止"],
   taskRunRunning: ["Running", "运行中"],
   taskRunQueued: ["Queued", "排队中"],
+  taskQueuedForMachine: [
+    "Queued · waiting for {{machine}}",
+    "排队中 · 等待 {{machine}} 连上",
+  ],
   taskRunTook: [
     "Run {{number}} · took {{elapsed}}",
     "第 {{number}} 次运行 · 用时 {{elapsed}}",

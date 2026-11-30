@@ -11,7 +11,11 @@ import { uiText } from "../../i18n";
 import { follow, useHost } from "../../services/host";
 import { problemText } from "../../services/problem-text";
 import { useSshHosts } from "../../services/ssh-hosts";
-import { MachineLinkNote, machineLinkOf } from "../hosts/machine-link";
+import {
+  MachineLinkNote,
+  machineLinkOf,
+  machineLinkWhat,
+} from "../hosts/machine-link";
 import { MemberRun } from "../chat/run/member-run";
 import { RunPanel } from "../chat/run/run-panel";
 
@@ -195,7 +199,9 @@ export function TaskRunLog(props: {
       onClose={props.onClose}
     >
       <If when={link()}>
-        {(one) => <MachineLinkNote link={one()} what="run" />}
+        {(one) => (
+          <MachineLinkNote link={one()} what={machineLinkWhat(props.run)} />
+        )}
       </If>
       <If
         when={props.run.sessionId}

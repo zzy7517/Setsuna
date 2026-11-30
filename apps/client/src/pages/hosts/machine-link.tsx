@@ -29,12 +29,24 @@ export function machineLinkOf(
   return { host: one, reconnecting: one.connection?.status === "reconnecting" };
 }
 
-/** What is said of the link, by what goes on there: a task's run, or a conversation's agents. */
+/** What is said of the link, by what waits on it: a task's run under way, one that has not begun, or a conversation's agents. */
+export type MachineLinkWhat = "run" | "wait" | "talk";
+
+/** A run's word for the link: one that has not begun waits for it; one under way goes on behind it. */
+export function machineLinkWhat(run: { status: string }): MachineLinkWhat {
+  return run.status === "queued" ? "wait" : "run";
+}
+
+/** What is said of the link, by what goes on there: a task's run, one waiting to begin, or a conversation's agents. */
 export function machineLinkText(
   link: MachineLink,
-  what: "run" | "talk",
+  what: MachineLinkWhat,
 ): string {
   const machine = link.host.name;
+  if (what === "wait")
+    return link.reconnecting
+      ? uiText("linkReconnectingWait", { machine })
+      : uiText("linkDownWait", { machine });
   if (link.reconnecting)
     return what === "run"
       ? uiText("linkReconnectingRun", { machine })
@@ -51,7 +63,7 @@ export function machineLinkText(
  */
 export function MachineLinkNote(props: {
   link: MachineLink;
-  what: "run" | "talk";
+  what: MachineLinkWhat;
 }) {
   const host = useHost();
   const c = colors();

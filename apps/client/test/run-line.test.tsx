@@ -23,6 +23,9 @@ test("a task in progress says its run is running only while it is; once stopped,
   expect(stateAbove("Stopped mid-way")).toBe("Stopped");
   expect(stateAbove("Failed outright")).toBe("Failed");
   expect(stateAbove("Done without a word")).toBe("Done");
+  // Queued is said as waiting, not running; for a machine that is away, by its name.
+  expect(stateAbove("Waits its turn")).toBe("Queued");
+  expect(stateAbove("Waits for lab")).toBe("Queued · waiting for lab");
 });
 
 test("in Chinese", async () => {
@@ -38,4 +41,6 @@ test("in Chinese", async () => {
   expect(stateAbove("Stopped mid-way")).toBe("已停止");
   expect(stateAbove("Failed outright")).toBe("失败");
   expect(stateAbove("Done without a word")).toBe("已完成");
+  expect(stateAbove("Waits its turn")).toBe("排队中");
+  expect(stateAbove("Waits for lab")).toBe("排队中 · 等待 lab 连上");
 });

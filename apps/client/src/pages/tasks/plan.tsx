@@ -426,7 +426,7 @@ function PlanCard(props: {
     const task = props.task;
     if (task.status === "done")
       return `${uiText("taskDone")} · ${taskDay(task.updatedAt)}`;
-    if (task.status === "in_progress") return runLine(task);
+    if (task.status === "in_progress") return runLine(task, host);
     return taskHint(task, host.tasks()) ?? statusName(task.status);
   };
   const tone = () =>

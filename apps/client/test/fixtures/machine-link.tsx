@@ -27,11 +27,11 @@ const said = (session: string, text: string): ViewMessageRow[] => [
   },
 ];
 
-const runOn = (machineId: string): TaskRunView => ({
+const runOn = (machineId: string, queued = false): TaskRunView => ({
   id: "r-ada",
   agentId: null,
-  status: "running",
-  queueReason: null,
+  status: queued ? "queued" : "running",
+  queueReason: queued ? "machine_offline" : null,
   machineId,
   sessionId: "s-ada",
   continuesRunId: null,
@@ -43,7 +43,7 @@ const runOn = (machineId: string): TaskRunView => ({
   finishedAt: null,
 });
 
-const taskOn = (machineId: string) =>
+const taskOn = (machineId: string, queued = false) =>
   ({
     id: "t1",
     number: 1,
@@ -52,7 +52,7 @@ const taskOn = (machineId: string) =>
     createdBy: { kind: "agent", agentId: "ada" },
     assigneeAgentId: "ada",
     conversationId: "group",
-    runStatus: "running",
+    runStatus: queued ? "queued" : "running",
     comments: 0,
     createdAt: start,
     updatedAt: start,
@@ -66,13 +66,14 @@ const taskOn = (machineId: string) =>
       branch: null,
     },
     originConversationId: "group",
-    runs: [runOn(machineId)],
+    runs: [runOn(machineId, queued)],
   }) as unknown as BoardTaskDetail;
 
 function Fixture() {
   const variant = (UrlScheme.url() ?? "") as string;
   const { host, calls } = placesFakeHost(variant);
   const machineId = variant.includes("relay") ? "m-relay" : "m-box";
+  const queued = variant.includes("queued");
   host.state.update((state) => ({
     ...state,
     targets: {
@@ -80,12 +81,12 @@ function Fixture() {
       tasks: {
         version: 1,
         revisions: {},
-        sections: { list: [taskOn(machineId)], archived: [] },
+        sections: { list: [taskOn(machineId, queued)], archived: [] },
       },
       "tasks.t1": {
         version: 1,
         revisions: {},
-        sections: { task: taskOn(machineId), activity: [] },
+        sections: { task: taskOn(machineId, queued), activity: [] },
       },
       "sessions.s-ada": {
         version: 1,

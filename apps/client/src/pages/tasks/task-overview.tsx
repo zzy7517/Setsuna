@@ -33,7 +33,11 @@ import { uiText } from "../../i18n";
 import { useAgentMentions } from "../../services/agent-mentions";
 import { relativeTime, useHost } from "../../services/host";
 import { useSshHosts } from "../../services/ssh-hosts";
-import { MachineLinkNote, machineLinkOf } from "../hosts/machine-link";
+import {
+  MachineLinkNote,
+  machineLinkOf,
+  machineLinkWhat,
+} from "../hosts/machine-link";
 import { TaskActivity } from "./activity";
 import { actorLabel, CreatorChip } from "./creator";
 import {
@@ -76,11 +80,14 @@ function useRunName(state: TaskDetailState) {
  */
 function useRunLink(item: () => BoardTaskDetail) {
   const sshHosts = useSshHosts();
-  return () =>
-    machineLinkOf(
-      sshHosts(),
-      liveRuns(item()).find((line) => activeTaskRun(line.run))?.run.machineId,
-    );
+  return () => {
+    const active = liveRuns(item()).filter((line) => activeTaskRun(line.run));
+    // One under way says so for all; one that has not begun waits for the link instead.
+    const line = active.find((one) => one.run.status !== "queued") ?? active[0];
+    if (!line) return undefined;
+    const link = machineLinkOf(sshHosts(), line.run.machineId);
+    return link && { link, what: machineLinkWhat(line.run) };
+  };
 }
 
 /**
@@ -105,7 +112,7 @@ function RunSummary(props: { item: BoardTaskDetail; state: TaskDetailState }) {
       {(list) => (
         <View style={{ gap: space[8] }}>
           <If when={link()}>
-            {(one) => <MachineLinkNote link={one()} what="run" />}
+            {(one) => <MachineLinkNote link={one().link} what={one().what} />}
           </If>
           <Each of={list()} key={(line) => line.run.id}>
             {(line) => (
@@ -260,7 +267,7 @@ export function RunLine(props: {
           style={{ gap: space[4], paddingBottom: props.tablet ? 0 : space[8] }}
         >
           <If when={link()}>
-            {(one) => <MachineLinkNote link={one()} what="run" />}
+            {(one) => <MachineLinkNote link={one().link} what={one().what} />}
           </If>
           <Each of={list()} key={(line) => line.run.id}>
             {(line) => (
@@ -633,7 +640,7 @@ export function TaskOverview(props: {
     if (edge.state === "resolved") return uiText("taskEdgeDelivered");
     if (edge.status === "in_progress") {
       const task = host.tasks().find((other) => other.id === edge.taskId);
-      return task ? runLine(task) : uiText("running");
+      return task ? runLine(task, host) : uiText("running");
     }
     return statusName(edge.status);
   };
