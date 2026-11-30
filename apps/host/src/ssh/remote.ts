@@ -476,6 +476,26 @@ export class RemoteProgram {
     });
   }
 
+  /**
+   * Forget a session of the machine: nothing is kept here of where its stream was read to, nor
+   * that it is over. For a stream begun again under the same id, so that this one is counted
+   * from its first record and a reconnection resumes it from where it stands (`ssh/runtimes.ts`).
+   */
+  forget(sessionId: string): void {
+    this.#seen.delete(sessionId);
+    this.attached.delete(sessionId);
+    this.#sessions.delete(sessionId);
+  }
+
+  /** Whether anything is kept here of a session of the machine: where its stream was read to, or that it is over. */
+  held(sessionId: string): boolean {
+    return (
+      this.#sessions.has(sessionId) ||
+      this.#seen.has(sessionId) ||
+      this.attached.has(sessionId)
+    );
+  }
+
   /** Attach again every session of this machine that is not closed, as a new client does after the connection went. */
   async reattach(limitMs?: number): Promise<void> {
     for (const session of this.#sessions.values()) {
