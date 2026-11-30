@@ -4,7 +4,7 @@ import { Button, colors, Icon, Label, row } from "../../components";
 import { control, icon, space } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
-import { sshUp, useSshHosts } from "../../services/ssh-hosts";
+import { sshNeverUp, sshUp, useSshHosts } from "../../services/ssh-hosts";
 
 /** The link to an SSH machine, for what runs there: down, and getting back or not. */
 export interface MachineLink {
@@ -26,11 +26,16 @@ export function machineLinkOf(
     ? hosts.find((host) => host.machineId === machineId)
     : undefined;
   if (!one || sshUp(one)) return undefined;
-  return { host: one, reconnecting: one.connection?.status === "reconnecting" };
+  // A first connection being tried again is not a link that dropped and is coming back: the way
+  // to connect it is offered, as for one that is not connected.
+  return {
+    host: one,
+    reconnecting: one.connection?.status === "reconnecting" && !sshNeverUp(one),
+  };
 }
 
 /** What is said of the link, by what waits on it: a task's run under way, one that has not begun, or a conversation's agents. */
-export type MachineLinkWhat = "run" | "wait" | "talk" | "work";
+export type MachineLinkWhat = "run" | "wait" | "talk" | "work" | "form";
 
 /** A run's word for the link: one that has not begun waits for it; one under way goes on behind it. */
 export function machineLinkWhat(run: { status: string }): MachineLinkWhat {
@@ -51,6 +56,10 @@ export function machineLinkText(
     return link.reconnecting
       ? uiText("linkReconnectingWork", { machine })
       : uiText("linkDownWork", { machine });
+  if (what === "form")
+    return link.reconnecting
+      ? uiText("linkReconnectingForm", { machine })
+      : uiText("linkDownForm", { machine });
   if (link.reconnecting)
     return what === "run"
       ? uiText("linkReconnectingRun", { machine })

@@ -174,7 +174,12 @@ const relay: SshHostView = {
   home: "/home/op",
   os: "linux",
   lastTest: { at: now - 60_000, ok: true, failure: null },
-  connection: connection("reconnecting", { attempts: 3, at: now - 2000 }),
+  // It stood before it dropped: the host keeps what the machine said of itself.
+  connection: connection("reconnecting", {
+    attempts: 3,
+    at: now - 2000,
+    remote,
+  }),
 };
 
 const nas: SshHostView = {
@@ -423,7 +428,17 @@ export function sshFakeHost(variant: string): {
               variant.includes("lab-down")
               ? { ...labUp(variant), connection: null }
               : labUp(variant)
-            : one,
+            : // "box-retrying": box's first connection failed and is being tried again.
+              one.id === "s-box" && variant.includes("box-retrying")
+              ? {
+                  ...one,
+                  connection: connection("reconnecting", {
+                    failure: unreachable,
+                    attempts: 2,
+                    at: now - 3000,
+                  }),
+                }
+              : one,
   );
   let prompt: SshCredentialPrompt | null = null;
   const projects: ProjectView[] = [];

@@ -53,7 +53,8 @@ test("the list names this computer first, then each SSH host with how its connec
     "Connecting… - SSH",
     "Reconnecting… - SSH",
     "Auth failed - SSH",
-    "Reconnection failed - SSH",
+    // A first connection given up is not "re-".
+    "Connection failed - SSH",
     "Error - SSH",
     "Disconnected - SSH",
     "Add remote host",

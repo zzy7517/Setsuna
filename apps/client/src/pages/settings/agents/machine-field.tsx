@@ -14,6 +14,8 @@ import { CheckControl } from "../../../components/check-control";
 import { StatusDot } from "../../../components/status-dot";
 import { control, icon, space, weight } from "../../../components/tokens";
 import { localizedText, uiText } from "../../../i18n";
+import { sshStatus, sshUp, useSshHosts } from "../../../services/ssh-hosts";
+import { MachineLinkNote, machineLinkOf } from "../../hosts/machine-link";
 
 import { EditorRow } from "./editor-row";
 
@@ -40,6 +42,20 @@ export function MachineField(props: { form: AgentForm }) {
   } = props.form;
   const external = () => isExternalRuntime(runtime());
   const c = colors();
+  const sshHosts = useSshHosts();
+  /** The SSH host a machine is, where it is one; what it says of its connection is the row's. */
+  const hostOf = (id: string) => sshHosts().find((one) => one.machineId === id);
+  const stateOf = (id: string) => {
+    const one = hostOf(id);
+    if (!one) return uiText("sshStatusDisconnected");
+    const { word, ready } = sshStatus(one, true);
+    return ready
+      ? `${word} - ${uiText("sshHostSsh")}`
+      : (word ?? uiText("sshStatusDisconnected"));
+  };
+  /** The link to the machine chosen, where it is an SSH host's and down: said under the choice. */
+  const link = () =>
+    machineId() ? machineLinkOf(sshHosts(), machineId()) : undefined;
   // The editor lists where the agent runs as rows (the design's Runs on block); the creator
   // keeps a select.
   if (!creating) {
@@ -63,14 +79,18 @@ export function MachineField(props: { form: AgentForm }) {
           item.kind === "primary"
             ? localizedText(`${item.name} (primary)`, `${item.name}（主机）`)
             : item.name,
-        // An SSH host's machine says it is connected over ssh, as the host picker says.
+        // An SSH host's machine says how its connection stands, as the host's row does: connected
+        // over ssh, or not connected, connecting, refused.
         detail:
           item.kind === "ssh"
-            ? `${uiText("sshStatusConnected")} - ${uiText("sshHostSsh")}`
+            ? stateOf(item.id)
             : item.status === "online"
               ? localizedText("Online", "在线")
               : localizedText("Offline", "离线"),
-        online: item.status === "online",
+        online:
+          item.kind === "ssh"
+            ? Boolean(hostOf(item.id) && sshUp(hostOf(item.id)!))
+            : item.status === "online",
       })),
     ];
     const block = (rows: JSX.Element, note?: JSX.Element) => (
@@ -159,44 +179,64 @@ export function MachineField(props: { form: AgentForm }) {
             online: false,
           }
         : items().find((item) => item.id === null));
-    return block(
-      <If when={kept()}>{(item) => rowOf(item())}</If>,
-      <Label variant="small" tone="muted">
-        {uiText("machineFixedNote")}
-      </Label>,
+    return (
+      <>
+        {block(
+          <If when={kept()}>{(item) => rowOf(item())}</If>,
+          <Label variant="small" tone="muted">
+            {uiText("machineFixedNote")}
+          </Label>,
+        )}
+        {/* Its machine's link is down: the agent is whole, the machine is away; the way to it is here. */}
+        <If when={link()}>
+          {(one) => <MachineLinkNote link={one()} what="form" />}
+        </If>
+      </>
     );
   }
   return (
-    <EditorRow label={uiText("runsOn")} stack={stacked()}>
-      <ActionMenu
-        label={uiText("runsOn")}
-        value={
-          machines().find((item) => item.id === machineId())?.name ??
-          (machineId()
-            ? localizedText("Unavailable machine", "机器不可用")
-            : external()
-              ? localizedText("Choose a machine", "选择机器")
-              : uiText("followProject"))
-        }
-        triggerStyle={selectStyle()}
-      >
-        <If when={!external()}>
-          <ActionItem
-            label={uiText("followProject")}
-            checked={!machineId()}
-            onSelect={() => machineId.set(null)}
-          />
-        </If>
-        <Each of={machines()} key={(item) => item.id}>
-          {(item) => (
+    <>
+      <EditorRow label={uiText("runsOn")} stack={stacked()}>
+        <ActionMenu
+          label={uiText("runsOn")}
+          value={
+            machines().find((item) => item.id === machineId())?.name ??
+            (machineId()
+              ? localizedText("Unavailable machine", "机器不可用")
+              : external()
+                ? localizedText("Choose a machine", "选择机器")
+                : uiText("followProject"))
+          }
+          triggerStyle={selectStyle()}
+        >
+          <If when={!external()}>
             <ActionItem
-              label={item().name}
-              checked={machineId() === item().id}
-              onSelect={() => machineId.set(item().id)}
+              label={uiText("followProject")}
+              checked={!machineId()}
+              onSelect={() => machineId.set(null)}
             />
-          )}
-        </Each>
-      </ActionMenu>
-    </EditorRow>
+          </If>
+          <Each of={machines()} key={(item) => item.id}>
+            {(item) => (
+              <ActionItem
+                label={item().name}
+                // An SSH host's machine that is not up is a choice still, said as such (after orca).
+                detail={
+                  item().kind === "ssh" &&
+                  !(hostOf(item().id) && sshUp(hostOf(item().id)!))
+                    ? uiText("sshStatusDisconnected")
+                    : undefined
+                }
+                checked={machineId() === item().id}
+                onSelect={() => machineId.set(item().id)}
+              />
+            )}
+          </Each>
+        </ActionMenu>
+      </EditorRow>
+      <If when={link()}>
+        {(one) => <MachineLinkNote link={one()} what="form" />}
+      </If>
+    </>
   );
 }

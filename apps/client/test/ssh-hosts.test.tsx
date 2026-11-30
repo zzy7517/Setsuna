@@ -92,7 +92,8 @@ test("each host is listed in its group with how it is reached, its key, and how 
     "deploy@build.internal:2222",
     // Each way of failing, in a word.
     "Auth failed",
-    "Reconnection failed",
+    // One whose first connection never went through, given up: not "re-".
+    "Connection failed",
     "Error",
     "The host did not accept a key: the user name may be wrong, the key may not be allowed there, or it is not loaded in the ssh agent.",
     "Check the user name and the key; load an encrypted key with ssh-add, then try again.",
@@ -790,7 +791,7 @@ test("in Chinese", async () => {
     "连接中…",
     "重连中…",
     "认证失败",
-    "重连失败",
+    "连接失败",
     "出错",
   ])
     expect(shown).toContain(text);
@@ -837,4 +838,20 @@ test("on a phone the rows stack, the menu is a sheet, and the form is a page", a
   await app.waitFor(inAdd("Add host"));
   expect(app.value("label:Port")).toBe("22");
   expect(app.shows("label:Fill from ~/.ssh/config…")).toBe(true);
+});
+
+test("a host whose first connection keeps failing is being connected, not re-connected: nothing dropped, and the try is counted", async () => {
+  const app = await pane({ urlScheme: "eta://fixture/box-retrying" });
+  await app.waitFor("text:Connection failed; trying again (try 2)…");
+  expect(app.texts()).toContain("Connecting…");
+  // relay, which stood before it dropped, is still said to be reconnecting.
+  expect(app.texts()).toContain("Reconnecting…");
+  expect(app.texts()).toContain("The connection dropped; getting it back…");
+  const zh = await pane({
+    locale: "zh-CN",
+    urlScheme: "eta://fixture/box-retrying",
+  });
+  await zh.waitFor("text:连接失败，正在重试（第 2 次）…");
+  expect(zh.texts()).toContain("连接中…");
+  expect(zh.texts()).toContain("重连中…");
 });

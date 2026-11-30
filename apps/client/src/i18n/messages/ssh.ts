@@ -20,6 +20,12 @@ export const sshMessages = {
   sshStatusReconnecting: ["Reconnecting…", "重连中…"],
   sshStatusAuthFailed: ["Auth failed", "认证失败"],
   sshStatusReconnectFailed: ["Reconnection failed", "重连失败"],
+  // A first connection that keeps failing is not "re-": it is being made, again and again.
+  sshStatusConnectFailed: ["Connection failed", "连接失败"],
+  sshFirstTryNote: [
+    "Connection failed; trying again (try {{n}})…",
+    "连接失败，正在重试（第 {{n}} 次）…",
+  ],
   sshStatusError: ["Error", "出错"],
   sshStatusDisconnected: ["Disconnected", "未连接"],
   sshDisconnect: ["Disconnect", "断开"],
@@ -133,6 +139,15 @@ export const sshMessages = {
   linkDownWork: [
     "{{machine}} isn't connected. Its agents, groups and tasks go on there; they show once it is.",
     "{{machine}} 没有连接。那边的智能体、群组和任务照常进行，连上后才能看到。",
+  ],
+  // The link to an SSH machine is down while an agent is being made or seen there.
+  linkReconnectingForm: [
+    "{{machine}}'s connection is being brought back; an agent is made there once it is.",
+    "正在重连 {{machine}}，连上以后才能在它上面建智能体。",
+  ],
+  linkDownForm: [
+    "{{machine}} isn't connected. Connect it to make an agent there, or choose another machine.",
+    "{{machine}} 没有连接。连上以后才能在它上面建智能体，或者换一台机器。",
   ],
   linkDownTalk: [
     "{{machine}} isn't connected. Its agents go on working there; what they say shows once it is.",

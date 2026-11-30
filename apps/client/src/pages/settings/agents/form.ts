@@ -20,7 +20,7 @@ import { useModels } from "../../../components/model-select";
 import { space } from "../../../components/tokens";
 import { uiText } from "../../../i18n";
 import { useFeatures } from "../../../services/features";
-import { sshUp, useSshHosts } from "../../../services/ssh-hosts";
+import { useSshHosts } from "../../../services/ssh-hosts";
 import { follow, useHost } from "../../../services/host";
 import { runtimeName } from "../../../services/machine-refusal";
 import { problemText } from "../../../services/problem-text";
@@ -118,9 +118,11 @@ export function createAgentForm(props: AgentEditorProps) {
   const builtIn = () => features.models();
   follow(() => (features.plugins() ? "plugins" : undefined));
   follow(() => (runtime() === "eta" ? "personas" : undefined));
-  // An SSH host's machine is a choice once its connection is up (the third phase's host keeps
-  // one and puts its program there); a host that reaches its hosts for a command at a time
-  // offers this computer alone, and refuses any other without a word said here.
+  // An SSH host's machine is a choice whenever the host keeps connections (the third phase's
+  // host keeps one and puts its program there), connected or not: the row says which it is, and
+  // a machine not connected is connected from the form (after orca, whose picker keeps a host
+  // that is not up, with its state and Connect). A host that reaches its hosts for a command at
+  // a time offers this computer alone, and refuses any other without a word said here.
   const sshHosts = useSshHosts();
   follow(() => (host.can("sshHosts.connect") ? "sshHosts" : undefined));
   const machines = () =>
@@ -128,8 +130,7 @@ export function createAgentForm(props: AgentEditorProps) {
       .list<MachineView>("machines")
       .filter((item) =>
         item.kind === "ssh"
-          ? host.can("sshHosts.connect") &&
-            sshHosts().some((one) => one.machineId === item.id && sshUp(one))
+          ? host.can("sshHosts.connect")
           : item.id === machineId() ||
             item.status === "online" ||
             item.status === "offline",

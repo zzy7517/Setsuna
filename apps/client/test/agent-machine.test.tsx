@@ -5,31 +5,79 @@ const fixture = "./fixtures/new-group.tsx";
 type App = Awaited<ReturnType<typeof open>>;
 
 /** The agent creator, where a host keeps connections to its SSH hosts. */
-async function creator(urlScheme = "eta://fixture/agent") {
+async function creator(
+  urlScheme = "eta://fixture/agent",
+  locale: "en-US" | "zh-CN" = "en-US",
+) {
   const app = await open(fixture, {
     width: 1440,
     height: 1000,
-    locale: "en-US",
+    locale,
     urlScheme,
   });
-  await app.waitFor("label:Runs on");
+  await app.waitFor(locale === "zh-CN" ? "label:运行机器" : "label:Runs on");
   return app;
 }
 
-test("a new agent runs on this computer, or on an SSH host whose connection is up; one that is not up is no choice yet", async () => {
+test("a new agent runs on this computer, or on an SSH host's machine, connected or not: one that is not up says so, and is connected from here", async () => {
   const app = await creator();
   await app.press("label:Runs on");
   await app.waitFor("label:lab");
   expect(app.shows("label:studio")).toBe(true);
-  // `nas` is refused, `box` not connected: neither is offered, and nothing says so.
-  expect(app.shows("label:nas")).toBe(false);
-  expect(app.shows("label:box")).toBe(false);
-  expect(
-    app.texts().some((text) => /refused|failed|not connected/i.test(text)),
-  ).toBe(false);
+  // After orca: a host that is not up is kept in the picker, with its state; `box` is not
+  // connected and `nas` refused the sign-in, and both are choices still.
+  expect(app.shows("label:box")).toBe(true);
+  expect(app.shows("label:nas")).toBe(true);
+  // Neither was ever brought up here: both are "Disconnected", as the hosts page says.
+  expect(app.texts().filter((text) => text === "Disconnected").length).toBe(2);
   await app.press("label:lab");
   // Named on the field, as this computer was.
   await app.waitUntil(() => app.shows("text:lab"));
+  expect(app.texts().some((text) => text.includes("isn't connected"))).toBe(
+    false,
+  );
+});
+
+test("a machine that is not connected, chosen for a new agent, says so under the choice with the way to connect it", async () => {
+  const app = await creator("eta://fixture/agent-box-down");
+  await app.press("label:Runs on");
+  await app.waitFor("label:box");
+  await app.press("label:box");
+  await app.waitFor(
+    "text:box isn't connected. Connect it to make an agent there, or choose another machine.",
+  );
+  await app.press("label:Connect");
+  await app.waitUntil(() =>
+    app.texts().includes('sshHosts.connect {"hostId":"s-box"}'),
+  );
+  const zh = await creator("eta://fixture/agent-box-down", "zh-CN");
+  await zh.press("label:运行机器");
+  await zh.waitFor("label:box");
+  expect(zh.texts()).toContain("未连接");
+  await zh.press("label:box");
+  await zh.waitFor(
+    "text:box 没有连接。连上以后才能在它上面建智能体，或者换一台机器。",
+  );
+});
+
+test("a saved agent's machine stays by its name while its link is down, said as not connected, with the way to connect it", async () => {
+  const up = await creator("eta://fixture/edit-lab");
+  await up.waitFor("label:lab");
+  expect(up.enabled("label:lab")).toBe(false);
+  expect(up.texts()).toContain("Connected - SSH");
+  expect(up.shows("label:Unavailable machine")).toBe(false);
+  const down = await creator("eta://fixture/edit-lab-lab-down");
+  await down.waitFor("label:lab");
+  // The agent is whole: its machine is named, and said to be away.
+  expect(down.shows("label:Unavailable machine")).toBe(false);
+  expect(down.texts()).toContain("Disconnected");
+  await down.waitFor(
+    "text:lab isn't connected. Connect it to make an agent there, or choose another machine.",
+  );
+  await down.press("label:Connect");
+  await down.waitUntil(() =>
+    down.texts().includes('sshHosts.connect {"hostId":"s-lab"}'),
+  );
 });
 
 test("on a host that reaches its hosts for a command at a time, an agent runs on this computer alone", async () => {

@@ -60,8 +60,18 @@ export interface SshStatus {
   ready: boolean;
 }
 
+/**
+ * Whether an SSH host's connection never went through: it stands as being tried again, or given
+ * up, without having stood once. The host learns what the machine has only once it is up and
+ * keeps that (`remote`); a connection that dropped has it, a first one that keeps failing has not.
+ * Nothing is "re-" about a first connection that fails: it is being made, again.
+ */
+export const sshNeverUp = (host: SshHostView): boolean =>
+  host.connection != null && host.connection.remote === null;
+
 /** The status word of a standing connection, as a row says it; a host not connected has none. */
-function statusWord(status: SshConnectionStatus): string | undefined {
+function statusWord(host: SshHostView): string | undefined {
+  const status = host.connection?.status ?? "disconnected";
   switch (status) {
     case "connected":
       return uiText("sshStatusConnected");
@@ -70,11 +80,15 @@ function statusWord(status: SshConnectionStatus): string | undefined {
     case "deploying":
       return uiText("sshStatusDeploying");
     case "reconnecting":
-      return uiText("sshStatusReconnecting");
+      return sshNeverUp(host)
+        ? uiText("sshStatusConnecting")
+        : uiText("sshStatusReconnecting");
     case "auth-failed":
       return uiText("sshStatusAuthFailed");
     case "reconnection-failed":
-      return uiText("sshStatusReconnectFailed");
+      return sshNeverUp(host)
+        ? uiText("sshStatusConnectFailed")
+        : uiText("sshStatusReconnectFailed");
     case "error":
       return uiText("sshStatusError");
     default:
@@ -126,7 +140,7 @@ export function sshStatus(host: SshHostView, keeps: boolean): SshStatus {
     stood === "retry" && host.connection?.failure?.kind === "host-key"
       ? "details"
       : stood;
-  return { word: statusWord(status), tone, verb, ready };
+  return { word: statusWord(host), tone, verb, ready };
 }
 
 /** What the row's button is called for what it does. */
@@ -180,7 +194,12 @@ export function sshConnectionNotes(host: SshHostView): string[] {
     if (now.stage !== null) out.push(sshStageLine(now.stage, host.name)!);
     out.push(uiText("sshStageNote", { name: host.name }));
   }
-  if (now.status === "reconnecting") out.push(uiText("sshConnectingNote"));
+  if (now.status === "reconnecting")
+    out.push(
+      sshNeverUp(host)
+        ? uiText("sshFirstTryNote", { n: now.attempts })
+        : uiText("sshConnectingNote"),
+    );
   return out;
 }
 

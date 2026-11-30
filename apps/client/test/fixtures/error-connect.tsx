@@ -1,4 +1,4 @@
-import { mount, Text, windowSize } from "nsh";
+import { colorScheme, mount, Text, windowSize } from "nsh";
 import {
   Button,
   Fonts,
@@ -17,7 +17,7 @@ import { placesFakeHost } from "./places-fake";
 function Fixture() {
   const { host, calls } = placesFakeHost("refuse-offline-lab-down");
   const layout = () => (windowSize().width < 600 ? "phone" : "desktop");
-  const c = () => palette();
+  const c = () => palette(colorScheme());
   const fonts = () => ({ interface: "", mono: "" });
   return (
     <Host.Provider value={host}>

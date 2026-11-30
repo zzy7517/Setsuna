@@ -30,7 +30,16 @@ function Fixture() {
           style={{ flex: 1, padding: 24, gap: 12, alignItems: "flex-start" }}
         >
           <Button label="New group" onPress={() => open.set("new")} />
-          <If when={creator}>
+          {/* "edit-lab": the editor of the agent saved on lab (whose link may be down). */}
+          <If when={variant.includes("edit-lab")}>
+            <AgentEditor
+              id="a-lab"
+              phone={false}
+              onClose={() => {}}
+              onModelServices={() => {}}
+            />
+          </If>
+          <If when={creator && !variant.includes("edit-lab")}>
             <AgentEditor
               phone={false}
               onClose={() => {}}

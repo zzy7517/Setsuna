@@ -178,7 +178,14 @@ function Fixture() {
       status: "reconnecting",
       stage: null,
       failure: null,
-      remote: null,
+      // It stood before it dropped: the host keeps what the machine said of itself.
+      remote: {
+        version: "340eace",
+        nodeVersion: "v24.22.3",
+        platform: "linux",
+        arch: "x64",
+        libc: "glibc",
+      },
       attempts: 3,
       at: 0,
     },
