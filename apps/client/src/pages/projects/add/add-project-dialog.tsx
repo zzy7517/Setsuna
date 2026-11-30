@@ -42,6 +42,7 @@ import {
 import { useHostConnect } from "../../hosts/host-list";
 import { HostSelector } from "../../hosts/host-selector";
 import { SshDetailsDialog } from "../../settings/ssh/ssh-details-dialog";
+import { ForgetKeyLine } from "../../settings/ssh/forget-key";
 import { placeFailure } from "../../new-group/place-errors";
 import { projectFailure, type ProjectFailure } from "../project-failure";
 import { toastAddedMany, useAddProject } from "./added";
@@ -631,6 +632,10 @@ function ConnectionPanel(props: {
                 <Label variant="small" tone="muted">
                   {why().next}
                 </Label>
+                {/* A changed key: the command for the user's own file, here too. */}
+                <If when={why().kind === "host-key" ? true : undefined}>
+                  <ForgetKeyLine host={props.host} />
+                </If>
               </>
             )}
           </If>

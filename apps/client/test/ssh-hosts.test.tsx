@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { forgetKeyCommand } from "../src/pages/settings/ssh/forget-key";
 
 const fixture = "./fixtures/ssh-hosts.tsx";
 
@@ -89,6 +90,9 @@ test("each host is listed in its group with how it is reached, its key, and how 
     "Checking edge for what it has…",
     "Reconnecting…",
     "The connection dropped; getting it back…",
+    // A changed key: the command for the user's own file is here, not only in Details.
+    "In your own known_hosts, to forget the old key:",
+    "ssh-keygen -R vault.internal",
     "deploy@build.internal:2222",
     // Each way of failing, in a word.
     "Auth failed",
@@ -854,4 +858,19 @@ test("a host whose first connection keeps failing is being connected, not re-con
   await zh.waitFor("text:连接失败，正在重试（第 2 次）…");
   expect(zh.texts()).toContain("连接中…");
   expect(zh.texts()).toContain("重连中…");
+});
+
+test("the command that forgets a changed key names the host as OpenSSH writes it: [host]:port off the default port, quoted then", async () => {
+  const base = { host: "lab.internal", port: 22 };
+  expect(forgetKeyCommand(base)).toBe("ssh-keygen -R lab.internal");
+  expect(forgetKeyCommand({ ...base, port: 2222 })).toBe(
+    "ssh-keygen -R '[lab.internal]:2222'",
+  );
+  // A name with a space, a quote or brackets is quoted the way a shell reads it as one word.
+  expect(forgetKeyCommand({ host: "my host", port: 22 })).toBe(
+    "ssh-keygen -R 'my host'",
+  );
+  expect(forgetKeyCommand({ host: "lab.internal", port: 0 })).toBe(
+    "ssh-keygen -R lab.internal",
+  );
 });

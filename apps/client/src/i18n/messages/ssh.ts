@@ -28,6 +28,10 @@ export const sshMessages = {
   ],
   sshStatusError: ["Error", "出错"],
   sshStatusDisconnected: ["Disconnected", "未连接"],
+  sshForgetKeyCommand: [
+    "In your own known_hosts, to forget the old key:",
+    "在你自己的 known_hosts 里忘掉旧钥匙：",
+  ],
   sshDisconnect: ["Disconnect", "断开"],
   sshConnecting: ["Connecting", "连接中"],
   sshReconnect: ["Reconnect", "重新连接"],

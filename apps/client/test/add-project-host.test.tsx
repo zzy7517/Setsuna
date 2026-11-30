@@ -106,6 +106,8 @@ test("a host whose key changed offers its Details here too", async () => {
   await app.press("label:vault");
   await app.waitUntil(() => has(app, "The host's key has changed"));
   expect(app.texts()).toContain("Error");
+  // The command for the user's own file is in the panel, not only in Details.
+  expect(app.texts()).toContain("ssh-keygen -R vault.internal");
   expect(app.shows("label:Retry")).toBe(false);
   expect(app.enabled("label:Browse folder…")).toBe(false);
   await app.press("label:Details… >> nth=0");

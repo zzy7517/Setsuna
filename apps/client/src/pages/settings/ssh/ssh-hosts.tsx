@@ -37,6 +37,7 @@ import {
 import { ConfirmDialog } from "../../../ui";
 import { emptyStyle, SectionHeader } from "../section";
 import { SshDetailsDialog } from "./ssh-details-dialog";
+import { ForgetKeyLine } from "./forget-key";
 import { SshHostForm } from "./ssh-host-form";
 
 /** Past this many hosts the count gives way to a filter (orca's list). */
@@ -300,6 +301,10 @@ export function SshHostRow(props: {
                     />
                   </If>
                 </View>
+                {/* A changed key: the command for the user's own file, here and not only in Details. */}
+                <If when={why().kind === "host-key" ? true : undefined}>
+                  <ForgetKeyLine host={item()} />
+                </If>
               </>
             )}
           </If>
