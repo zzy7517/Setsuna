@@ -394,6 +394,32 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
     }
   });
 
+  it("is put on the machine at the first connection though its login shell prints a line at every command", async () => {
+    const lab = await yard({}, usual);
+    try {
+      const { host } = await lab.lab();
+      // As a cluster's login node does: a line from `.bashrc` before every command's own output.
+      lab.ssh.plan({ banner: "Welcome to the lab, lab.\n" });
+      await lab.connect(host.id);
+      await lab.standing(host.id, "connected");
+      const up = lab.connection(host.id)!;
+      expect(up, (await lab.details(host.id)).log).toMatchObject({
+        stage: null,
+        failure: null,
+        program: { status: "running", failure: null },
+      });
+      const log = (await lab.details(host.id)).log;
+      expect(log).toContain(`put ${built().sha256}.cjs there`);
+      expect(log).not.toContain("did not go");
+      const hello = await lab.world.host.ssh
+        .requireProgram(host.machineId)
+        .request<RemoteHello>("hello");
+      expect(hello.sha256).toBe(built().sha256);
+    } finally {
+      await lab.close();
+    }
+  });
+
   it("answers its places there, by the same code as this machine's", async () => {
     const lab = await yard({}, usual);
     try {

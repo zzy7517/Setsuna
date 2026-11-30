@@ -618,6 +618,9 @@ export class Deployer {
    * machine said of it, `isThere`; one there under the name and not what the name says is sent
    * again, over it). The machine checks what arrived before it takes the name: a transfer cut
    * short leaves nothing under the name, and its half-written file is taken away.
+   *
+   * What the script says is read after a fence: a login shell that prints a line at every command
+   * (a cluster's, with a message in its `.bashrc`) is left out of the answer.
    */
   async #sendIfAbsent(
     link: LinkAccess,
@@ -638,6 +641,7 @@ export class Deployer {
         `${name} is there but not what it is named by (the machine says ${saidOf(machine, name)}): it is sent again`,
       );
     const script = [
+      `printf '%s\\n' ${shellQuote("@@setsuna@@")}`,
       `f=${remote}`,
       'd="$(dirname "$f")"',
       'mkdir -p "$d" && chmod 700 "$d" 2>/dev/null',
@@ -650,7 +654,8 @@ export class Deployer {
     stream.stdin.on("error", () => undefined);
     stream.stdin.end(bytes);
     const run = await stream.done;
-    const said = run.stdout.trim();
+    // The script's one line: the first after the fence, whatever else the shell printed around it.
+    const said = afterFence(run.stdout, "@@setsuna@@")[0] ?? "";
     const checked = said === sha256 || said === `bytes=${bytes.length}`;
     if (run.code !== 0 || !checked) {
       note(
