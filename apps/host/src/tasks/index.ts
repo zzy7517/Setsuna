@@ -55,7 +55,7 @@ import {
   type NewTaskInput,
 } from "./board";
 import { boardSettings, saveBoardSettings, TaskArchiver } from "./archiver";
-import { resolveAssignee } from "./assignee";
+import { assigneeScopeFor, resolveAssignee } from "./assignee";
 import { landingStatus, TaskDrafts } from "./drafts";
 import { TaskStore } from "./store";
 import { TaskRunStore, viewOf as runViewOf } from "./runs";
@@ -450,6 +450,29 @@ export class Tasks {
   }
 
   /**
+   * Whether the agent a proposal hands its work to can do it where the work would be, asked of the
+   * board as it is asked when the user confirms the draft (`board.make`): a member of the group,
+   * and on the machine of every project the work would be in, which is the parent's for a subtask
+   * and else the conversation's. Asked before the row is written, so the model hears the board's
+   * own refusal now, and the user is not asked to confirm a draft that cannot be made. Throws it.
+   */
+  #assigneeFits(taskId: string, agentId: string, subtask: boolean): void {
+    const task = this.board.find(taskId);
+    if (task === undefined) throw new Error(`no such task: ${taskId}`);
+    const conversationId = task.conversationId ?? undefined;
+    resolveAssignee(
+      agentId,
+      this.#deps.agents,
+      assigneeScopeFor(conversationId, this.#deps.conversations),
+    );
+    const { projectIds } = this.board.whereTheyWork({
+      ...(subtask ? { parent: taskId } : {}),
+      conversationId,
+    });
+    for (const projectId of projectIds) this.#executorOn(agentId, projectId);
+  }
+
+  /**
    * The host's tools for one task session, served over MCP (`tools.ts`): what its runtime session
    * is opened with. `agentId` is the agent the session is, `taskId` the task it works on; a call
    * says neither, so each session has a server of its own.
@@ -462,6 +485,8 @@ export class Tasks {
         agentOf: (id) => this.#deps.agents.get(id),
         drafts: this.#deps.drafts,
         agentNamed: (name) => this.#agentNamed(name),
+        assigneeFits: (taskId, agentId, subtask) =>
+          this.#assigneeFits(taskId, agentId, subtask),
       },
       { agentId, taskId },
     );

@@ -2328,6 +2328,97 @@ describe("the host's tools", () => {
     }
   }, 20_000);
 
+  it("refuses to draft for an agent the board would refuse, in the board's words, and drafts for one it would take", async () => {
+    const said: { text: string; refused: boolean }[] = [];
+    const ada = model(async (turn, tools) => {
+      const host = served(tools);
+      // Only the task the test made drafts: the two its drafts become only report.
+      if (numberOf(turn.input) === 1) {
+        said.push(
+          await host.call("draft_task", {
+            title: "For a stranger",
+            goal: "Hand the work to an agent outside the group.",
+            acceptance: "The user is never asked to confirm it.",
+            assignee: "Cara",
+          }),
+        );
+        said.push(
+          await host.call("create_subtask", {
+            title: "Split for a stranger",
+            goal: "Split the work off to an agent outside the group.",
+            acceptance: "The user is never asked to confirm it.",
+            assignee: "cara",
+          }),
+        );
+        said.push(
+          await host.call("draft_task", {
+            title: "For a member",
+            goal: "Hand the work to another member of the group.",
+            acceptance: "Bob waves back.",
+            assignee: "Bob",
+          }),
+        );
+        said.push(
+          await host.call("create_subtask", {
+            title: "Split for a member",
+            goal: "Split the work off to another member of the group.",
+            acceptance: "Bob waves back.",
+            assignee: "Bob",
+          }),
+        );
+      }
+      await host.call("finish_task", { summary: "Proposed." });
+      turn.say("Proposed.");
+    });
+    const { world, agent, conversation, task, others } = await yard({
+      runtimes: [claude(ada.turn)],
+      others: [{ name: "Bob", runtime: "claude" }],
+    });
+    const bob = others[0]!;
+    try {
+      // An agent that exists, on this machine, and is in no group.
+      await world.agent("Cara");
+      const made = await task({ title: "Greet", description: "Say hello." });
+      await page(world, made.id);
+      await runIs(world, made.id, "completed");
+
+      // What the board says of the user's own task for an agent outside the group, it says to the
+      // model now, by the name it gave and by the name in another case, for a subtask as for a task.
+      for (const refused of said.slice(0, 2)) {
+        expect(refused.refused).toBe(true);
+        expect(refused.text).toContain("is not a member of group");
+        expect(refused.text).toContain(`Ada (${agent.id})`);
+        expect(refused.text).toContain(`Bob (${bob.id})`);
+      }
+      // A member is taken, as the tool always said it was.
+      expect(said[2]).toEqual({
+        text: 'Drafted "For a member" for the user to confirm, for Bob.',
+        refused: false,
+      });
+      expect(said[3]).toMatchObject({ refused: false });
+
+      // Nothing of what was refused is left for the user, and what was drafted is the member's.
+      const drafts = world
+        .timeline(conversation.id)
+        .filter((row) => row.kind === "task_draft");
+      expect(drafts.map((row) => [row.data.title, row.data.assignee])).toEqual([
+        ["For a member", bob.id],
+        ["Split for a member", bob.id],
+      ]);
+      // Each confirms, as the user's own task made by the board: the member's to do.
+      for (const draft of drafts) {
+        const confirmed = await world.call<TaskResults["confirmDraft"]>(
+          "tasks",
+          "confirmDraft",
+          { conversationId: conversation.id, messageId: draft.id },
+        );
+        expect(confirmed.task.assigneeAgentId).toBe(bob.id);
+      }
+    } finally {
+      await world.stop();
+    }
+  }, 20_000);
+
   it("wake an agent the user mentions in a session of its own, and carry its answer to the executor", async () => {
     const ada = model(async (turn, tools) => {
       turn.say("Working.");

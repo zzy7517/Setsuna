@@ -71,6 +71,13 @@ export interface TaskToolDeps {
    * so the row says an agent that exists and the user reads a name they know.
    */
   agentNamed: (name: string) => { id: string; name: string } | undefined;
+  /**
+   * Whether the agent a proposal hands its work to can do it where the work would be, as the board
+   * asks when the user confirms the draft (`tasks/index.ts`): a member of the group, on the machine
+   * of every project the work is in. Asked before the row is written, so the user is never asked to
+   * confirm what cannot be made; what the board would refuse then, this throws now, in its words.
+   */
+  assigneeFits: (taskId: string, agentId: string, subtask: boolean) => void;
 }
 
 /** A failure the model can act on, from anything the board refused. */
@@ -483,8 +490,10 @@ function runTools(
         assignee: {
           type: "string",
           description:
-            "The agent to do it, by name or id; absent is you. It must be an agent that exists" +
-            (subtask ? "" : " and, in a group, a member of it"),
+            "The agent to do it, by name or id; absent is you. It has to be able to work where " +
+            "the task would: an agent that exists, in a group a member of it, and on the machine " +
+            "of each of its projects. What the user's own task would be refused for is refused " +
+            "here, before anything is drafted",
         },
         workspace: {
           type: "string",
@@ -515,6 +524,9 @@ function runTools(
         const assignee = asked === "" ? undefined : deps.agentNamed(asked);
         if (asked !== "" && assignee === undefined)
           throw new Error(`no agent is ${asked}`);
+        // What the board would refuse when the user confirms the draft is said now, before a row
+        // is left that cannot be made. Absent an assignee, the proposer does the work.
+        deps.assigneeFits(who.taskId, assignee?.id ?? who.agentId, subtask);
         const workspace = stringOf(input, "workspace") ?? task().workspaceMode;
         if (workspace !== "worktree" && workspace !== "local")
           throw new Error(`workspace is worktree or local, not ${workspace}`);
