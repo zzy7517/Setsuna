@@ -303,6 +303,16 @@ export function Tasks(props: {
               </TaskMenu>
             </If>
             <ViewMenu phone />
+            {/* The phone's way to a new task: the header's, as the desktop's button is, kept off
+                the phone until a task could only be made from an empty list. */}
+            <Button
+              label={uiText("new")}
+              icon="plus"
+              iconOnly
+              disabled={!canCreate()}
+              tooltip={canCreate() ? undefined : uiText("projectRemoteNoTasks")}
+              onPress={props.onCreate}
+            />
           </If>
           <If when={!phone()}>
             <If when={!archive()} else={<View style={{ flex: 1 }} />}>
