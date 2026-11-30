@@ -417,6 +417,19 @@ describe("the daemon", { timeout: 90_000 }, () => {
     );
   });
 
+  it("takes its pid file away again when it cannot listen on its socket", async () => {
+    // The file is written before the listen (a relay reads it as it connects, and ends when the
+    // process it names is gone), so a listen that is refused must not leave it: it would name a
+    // process that is going. The socket's place is taken by what is no socket.
+    const other = mkdtempSync(join(tmpdir(), "setsuna-remote-socket-"));
+    dirs.push(other);
+    mkdirSync(join(other, "run", "agent-1.sock"), { recursive: true });
+    const refused = await daemonAlone(other);
+    expect(refused.code).toBe(1);
+    expect(refused.said).toContain("EADDRINUSE");
+    expect(existsSync(join(other, "run", "agent-1.pid"))).toBe(false);
+  });
+
   it("leaves out a record too large for a frame of the connection, says so, and goes on with what follows it", async () => {
     const one = await daemon();
     const client = await Client.open(one.paths.socket);

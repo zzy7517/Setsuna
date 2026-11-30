@@ -1626,12 +1626,22 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
     ended.resolve({ code: 0, why });
   };
 
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(at.socket, () => resolve());
-  });
-  await chmod(at.socket, 0o600).catch(() => undefined);
+  // The pid file before the socket can be connected to: a relay reads it once, as it connects,
+  // and ends when the process it names is gone; one a dead daemon left names that daemon still.
   await writeFile(at.pidFile, pidText, { mode: 0o600 });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(at.socket, () => resolve());
+    });
+  } catch (error) {
+    // Not a daemon's word after all. The socket is left: a listen refused may have found one there.
+    const kept = await readFile(at.pidFile, "utf8").catch(() => "");
+    if (kept === pidText)
+      await rm(at.pidFile, { force: true }).catch(() => undefined);
+    throw error;
+  }
+  await chmod(at.socket, 0o600).catch(() => undefined);
   log("daemon", "listening", {
     socket: at.socket,
     pidFile: at.pidFile,
