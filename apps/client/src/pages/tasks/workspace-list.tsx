@@ -45,6 +45,11 @@ export function TaskWorkspaceList(props: {
    * The tasks under their topmost parent, as deep as they go: a subtask of a subtask is a row
    * three levels in, not an orphan beside its grandparent's heading. A task whose parent the
    * filter left out is a root of its own, since the row it would sit under is not on the page.
+   *
+   * A parent heads a group while any of its subtasks is a row here, whether or not the host counts
+   * it: `subtasks.total` leaves the cancelled ones out, and they stay on the board until they are
+   * put away. A parent that is a heading only when it counts a subtask leaves those rows with
+   * neither a group nor a place of their own.
    */
   const byParent = computed(() => {
     const shown = new Set(props.items.map((task) => task.id));
@@ -58,6 +63,11 @@ export function TaskWorkspaceList(props: {
     }
     for (const list of children.values())
       list.sort((a, b) => a.number - b.number);
+    /** A task with no parent on the page: the top of a tree of its own. */
+    const atTop = (task: BoardTaskView) =>
+      task.parentId === null ||
+      task.parentId === undefined ||
+      !shown.has(task.parentId);
     /** Every task under one parent, nearest first, each with how far under it sits. */
     const under = (parent: BoardTaskView) => {
       const found: { task: BoardTaskView; depth: number }[] = [];
@@ -72,23 +82,15 @@ export function TaskWorkspaceList(props: {
     };
     const roots = props.items.filter(
       (task) =>
-        !!task.subtasks?.total &&
-        (task.parentId === null ||
-          task.parentId === undefined ||
-          !shown.has(task.parentId)),
+        (!!task.subtasks?.total || children.has(task.id)) && atTop(task),
     );
-    const nested = new Set(
-      roots.flatMap((root) => under(root).map((one) => one.task.id)),
-    );
+    const groups = roots.map((parent) => ({ parent, children: under(parent) }));
+    const headed = new Set(groups.map((group) => group.parent.id));
     return {
-      groups: roots.map((parent) => ({ parent, children: under(parent) })),
+      groups,
+      // What stands alone: at the top of the page, and the head of no group.
       orphans: props.items.filter(
-        (task) =>
-          !task.subtasks?.total &&
-          !nested.has(task.id) &&
-          (task.parentId === null ||
-            task.parentId === undefined ||
-            !shown.has(task.parentId)),
+        (task) => atTop(task) && !headed.has(task.id),
       ),
     };
   });
