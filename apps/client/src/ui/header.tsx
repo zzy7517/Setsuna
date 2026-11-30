@@ -11,8 +11,9 @@ import { Label } from "./text";
 
 export function Header(props: {
   title: string;
-  /** In the title's place: a control that names the page itself, such as the list's scope menu
-   * (`title` then names it for a screen reader only). */
+  /** In the title's place: a control that names the page itself, such as the list's scope menu.
+   * `title` still names the bar for a screen reader — the slot's own label says what the control
+   * does, not which page it is on. */
   titleSlot?: JSX.Element;
   count?: number;
   /** The count's role (`small` by default); `body` draws it 6pt after the title. */
@@ -111,7 +112,10 @@ export function Header(props: {
         />
       </If>
       {props.leading}
-      <View style={{ minWidth: 0, flexShrink: 1 }}>
+      <View
+        accessibilityLabel={props.titleSlot ? props.title : undefined}
+        style={{ minWidth: 0, flexShrink: 1 }}
+      >
         <If
           when={props.titleSlot}
           else={

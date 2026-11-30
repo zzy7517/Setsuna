@@ -29,7 +29,6 @@ import {
   icon,
   opacity,
   radius,
-  shadow,
   space,
   weight,
 } from "../../components/tokens";
@@ -249,7 +248,9 @@ export function ProjectDetail(props: {
   /** Which of the page's parts is shown: the tab, when that tab is one this page has. */
   const shown = () =>
     tab() === "tasks" && !features.tasks()
-      ? "groups"
+      ? withGroups()
+        ? "groups"
+        : "overview"
       : tab() === "groups" && !withGroups()
         ? "overview"
         : tab();
@@ -327,7 +328,7 @@ export function ProjectDetail(props: {
             onToggle={() => fold("progress")}
           >
             <View style={{ gap: space[8], paddingTop: space[4] }}>
-              {progressBar(6)}
+              {progressBar(space[8])}
               <View
                 style={{
                   ...row,
@@ -388,7 +389,7 @@ export function ProjectDetail(props: {
               )}
             </Label>
             <If when={!saved() && !dirty()}>
-              <Label variant="caption" tone="faint">
+              <Label variant="caption" tone="muted">
                 {uiText(
                   remoteIdle()
                     ? "projectDescriptionEmptyRemote"
@@ -621,7 +622,11 @@ export function ProjectDetail(props: {
             else={
               <If
                 when={shown() === "groups" && withGroups()}
-                else={overview(false)}
+                else={
+                  /* The rail is the overview's place beside the tasks; a page that has no
+                     column of its own draws it as its one tab. */
+                  <If when={!railBeside()}>{overview(false)}</If>
+                }
               >
                 <ProjectGroups
                   phone={phone()}
@@ -884,6 +889,7 @@ function StatusTile(props: {
       accessibilityLabel={`${statusName(props.status)} ${props.count}`}
       onPress={props.onPress}
       hoverStyle={{ backgroundColor: c().selected }}
+      focusVisibleStyle={focusRing(c(), "inset")}
       style={{
         // Six in a row where there is room, three where there is not.
         flex: "1 1 104px",

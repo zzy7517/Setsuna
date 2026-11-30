@@ -230,6 +230,8 @@ test("a host with no task board shows no count of tasks and no tab for them", as
   await app.press("label:Notes");
   await app.waitFor("text:Description");
   expect(app.shows("text:Progress")).toBe(false);
+  // And what stands in its place stands once: one section head, one box to write in.
+  expect(app.count("label:Description")).toBe(2);
   expect(app.shows("label:See the tasks")).toBe(false);
   expect(app.shows("label:Backlog 0")).toBe(false);
   expect(app.shows("label:Tasks")).toBe(false);

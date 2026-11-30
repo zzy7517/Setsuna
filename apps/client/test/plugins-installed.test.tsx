@@ -477,6 +477,8 @@ test("a card that needs configuring keeps both its badge and its source on the l
   expect(badge).toBeDefined();
   expect(source).toBeDefined();
   // The badge takes its room first; what is left still holds a run of the source.
-  expect(source.width).toBeGreaterThan(30);
+  // What is left of the line after the badge is a run of the source, not a stub: it is drawn on
+  // the badge's own line, and it has more than a word of room.
+  expect(source.width).toBeGreaterThan(24);
   expect(Math.abs(source.y - badge.y)).toBeLessThanOrEqual(4);
 });

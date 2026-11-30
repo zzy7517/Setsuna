@@ -68,12 +68,19 @@ const progressOf = (project: ProjectView) => {
   return doneOf(project) >= total ? ("done" as const) : ("started" as const);
 };
 
-/** The list's columns off a phone: the name has what is left of the width. */
+/**
+ * The list's one column template: the head and every row are drawn into it, slot for slot, so a
+ * head stands over its own column. The name takes what is left; a tablet has not the width for a
+ * path of its own, so it goes under the name there.
+ */
 const column = {
-  path: "24%",
+  check: space[16],
+  icon: icon.lg,
+  path: { desktop: 200, tablet: 0 },
   type: { desktop: 104, tablet: 88 },
   tasks: { desktop: 136, tablet: 112 },
   activity: { desktop: 96, tablet: 80 },
+  menu: space[24],
 } as const;
 /** A row: one line on a computer, two on a tablet, three on a phone. */
 const rowHeight = { desktop: 40, tablet: 48, phone: 64 } as const;
@@ -83,9 +90,10 @@ const searchWidth = 200;
 const boardColumnWidth = 264;
 const boardCardPadding = 12;
 const progressBarHeight = 4;
-/** The room a row's checkbox takes, and the one its menu takes. */
-const checkColumn = space[16];
-const menuColumn = space[24];
+/** The bar that gathers the ticked rows, and the pad a list keeps under its last row while that
+ * bar is there (its height, its 16 from the edge, and nothing less): a row is never under it. */
+const batchBarHeight = space[40];
+const listBottomRoom = space[48] + space[8];
 /** A group's band: as tall as a section's own head. */
 const groupHeight = 40;
 
@@ -329,15 +337,12 @@ export function ProjectList(props: {
         { key: "started", label: uiText("projectsGroupInProgress") },
         { key: "done", label: uiText("projectsGroupDone") },
       ].map(({ key, label }) => byKey.get(key) ?? { key, label, items: [] });
-    const here: Group = byKey.get(localMachine()) ?? {
-      key: localMachine(),
-      label: uiText("projectThisMachine"),
-      items: [],
-    };
+    // This machine's column leads, and stands only when something of it is here.
+    const here = byKey.get(localMachine());
     const rest = [...byKey.values()].filter(
       (one) => one.key !== localMachine(),
     );
-    return [here, ...rest];
+    return here ? [here, ...rest] : rest;
   };
   /**
    * What this machine is called in the grouping: the id a project on it carries. A list with a
@@ -393,11 +398,17 @@ export function ProjectList(props: {
       showToast({ title: why.text, body: why.detail, tone: "red" });
     }
   }
-  /** The same for every ticked project, then a clean bar. */
+  /** The same for every ticked project: what went through leaves the tick, what was refused stays
+   * ticked, so the bar can be tried again. */
   async function archiveSelected(archived: boolean) {
     const ids = selected();
-    selected.set([]);
-    for (const id of ids) await archiveOne(id, archived);
+    for (const id of ids) {
+      const before = all().find((entry) => entry.id === id)?.archived;
+      await archiveOne(id, archived);
+      const after = all().find((entry) => entry.id === id)?.archived;
+      if (before !== after)
+        selected.set(selected().filter((one) => one !== id));
+    }
   }
   return (
     <View style={{ ...grow, backgroundColor: c().canvas }}>
@@ -539,6 +550,7 @@ export function ProjectList(props: {
                 accessibilityLabel={uiText("projectsClearSearch")}
                 onPress={() => query.set("")}
                 hoverStyle={{ backgroundColor: c().selected }}
+                focusVisibleStyle={focusRing(c(), "inset")}
                 style={{
                   width: space[16],
                   height: space[16],
@@ -570,24 +582,26 @@ export function ProjectList(props: {
             checked={view() === "board"}
             onSelect={() => view.set("board")}
           />
-          <ActionItem
-            label={uiText("projectsGroupNone")}
-            checked={group() === "none"}
-            onSelect={() => group.set("none")}
-          />
+          <If when={view() === "list"}>
+            <ActionItem
+              label={uiText("projectsGroupNone")}
+              checked={group() === "none"}
+              onSelect={() => group.set("none")}
+            />
+          </If>
           <ActionItem
             label={uiText("projectsGroupKind")}
-            checked={group() === "kind"}
+            checked={groupField() === "kind"}
             onSelect={() => group.set("kind")}
           />
           <ActionItem
             label={uiText("projectsGroupMachine")}
-            checked={group() === "machine"}
+            checked={groupField() === "machine"}
             onSelect={() => group.set("machine")}
           />
           <ActionItem
             label={uiText("projectsGroupProgress")}
-            checked={group() === "progress"}
+            checked={groupField() === "progress"}
             onSelect={() => group.set("progress")}
           />
         </ActionMenu>
@@ -620,6 +634,8 @@ export function ProjectList(props: {
           layout={props.layout}
           iconOnly
           tone="primary"
+          size={phone() ? control.touch : undefined}
+          iconSize={phone() ? icon.md : undefined}
           trigger={{ marginLeft: space[4] }}
           onAdded={props.onAdded}
         />
@@ -683,47 +699,53 @@ export function ProjectList(props: {
           />
         }
       >
-        <If
-          when={view() === "board"}
-          else={
-            <If
-              when={!phone()}
-              else={<PhoneRows items={listed()} onOpen={props.onOpen} />}
-            >
-              <ProjectTable
-                items={listed()}
-                groups={groups()}
-                grouped={groupField() !== "none"}
-                tablet={tablet()}
-                selected={selected()}
-                sorting={sort()}
-                newestFirst={newestFirst()}
-                onSort={(field) => {
-                  if (sort() === field) newestFirst.set(!newestFirst());
-                  else {
-                    sort.set(field);
-                    newestFirst.set(field === "activity");
-                  }
-                }}
-                onToggle={toggleSelected}
-                onOpen={props.onOpen}
-                onArchive={(id, archived) => void archiveOne(id, archived)}
-              />
-            </If>
-          }
+        <View
+          style={{
+            ...grow,
+            paddingBottom: selected().length > 0 ? listBottomRoom : 0,
+          }}
         >
-          <ProjectBoard
-            columns={groups()}
-            onOpen={props.onOpen}
-            onArchive={(id, archived) => void archiveOne(id, archived)}
-            selected={selected()}
-            onToggle={toggleSelected}
-          />
-        </If>
+          <If
+            when={view() === "board"}
+            else={
+              <If
+                when={!phone()}
+                else={<PhoneRows items={listed()} onOpen={props.onOpen} />}
+              >
+                <ProjectTable
+                  items={listed()}
+                  groups={groups()}
+                  grouped={groupField() !== "none"}
+                  tablet={tablet()}
+                  selected={selected()}
+                  sorting={sort()}
+                  newestFirst={newestFirst()}
+                  onSort={(field) => {
+                    if (sort() === field) newestFirst.set(!newestFirst());
+                    else {
+                      sort.set(field);
+                      newestFirst.set(field === "activity");
+                    }
+                  }}
+                  onToggle={toggleSelected}
+                  onOpen={props.onOpen}
+                  onArchive={(id, archived) => void archiveOne(id, archived)}
+                />
+              </If>
+            }
+          >
+            <ProjectBoard
+              columns={groups()}
+              onOpen={props.onOpen}
+              onArchive={(id, archived) => void archiveOne(id, archived)}
+              selected={selected()}
+              onToggle={toggleSelected}
+            />
+          </If>
+        </View>
       </If>
       <If when={selected().length > 0}>
         <BatchBar
-          phone={phone()}
           count={selected().length}
           archived={selectedProjects().every((entry) => entry.archived)}
           onClear={() => selected.set([])}
@@ -746,12 +768,21 @@ function ColumnHead(props: {
   descending?: boolean;
 }) {
   const c = colors();
+  /** The label, and the arrow that says which way it sorts — before the label on a head that
+   * stands to the right, so the caption's own right edge is the column's edge either way. */
   const head = (
     <>
+      <If when={props.sorted && props.align === "right"}>
+        <Icon
+          name={props.descending ? "down" : "arrowUp"}
+          size={icon.sm}
+          tone="muted"
+        />
+      </If>
       <Label variant="caption" tone={props.sorted ? "ink" : "muted"} lines={1}>
         {props.label}
       </Label>
-      <If when={props.sorted}>
+      <If when={props.sorted && props.align !== "right"}>
         <Icon
           name={props.descending ? "down" : "arrowUp"}
           size={icon.sm}
@@ -784,8 +815,8 @@ function ColumnHead(props: {
         style={{
           ...row,
           alignItems: "center",
+          justifyContent: props.align === "right" ? "flex-end" : "flex-start",
           gap: space[4],
-          paddingRight: space[4],
         }}
       >
         {head}
@@ -982,7 +1013,7 @@ function RowCheck(props: {
 }) {
   const c = colors();
   return (
-    <View style={{ width: checkColumn, flexShrink: 0 }}>
+    <View style={{ width: column.check, flexShrink: 0 }}>
       <CheckControl
         label={uiText("projectsSelect", { name: props.name })}
         checked={props.checked}
@@ -1004,13 +1035,13 @@ function RowMenu(props: {
 }) {
   const c = colors();
   return (
-    <View style={{ width: menuColumn, flexShrink: 0 }}>
+    <View style={{ width: column.menu, flexShrink: 0 }}>
       <ActionMenu
         label={uiText("projectActions")}
         iconSize={icon.md}
         triggerStyle={{
-          width: menuColumn,
-          height: menuColumn,
+          width: column.menu,
+          height: column.menu,
           paddingHorizontal: 0,
           borderWidth: 0,
         }}
@@ -1084,6 +1115,26 @@ function ProjectTable(props: {
   const layout = () => (props.tablet ? "tablet" : "desktop");
   const rows = () =>
     props.grouped ? props.groups : [{ key: "", label: "", items: props.items }];
+  /** The slots between the tick and the menu: the name takes what the others leave. */
+  const Columns = (props2: {
+    icon?: JSX.Element;
+    name: JSX.Element;
+    path?: JSX.Element;
+    kind: JSX.Element;
+    tasks: JSX.Element;
+    activity: JSX.Element;
+  }) => (
+    <>
+      <View style={{ width: column.icon, flexShrink: 0, alignItems: "center" }}>
+        {props2.icon}
+      </View>
+      {props2.name}
+      <If when={!props.tablet}>{props2.path}</If>
+      {props2.kind}
+      {props2.tasks}
+      {props2.activity}
+    </>
+  );
   const Row = (project: ProjectView) => (
     <View
       style={{
@@ -1093,7 +1144,6 @@ function ProjectTable(props: {
         paddingHorizontal: space[16],
         borderBottomWidth: 1,
         borderColor: c().border,
-        opacity: project.archived ? opacity.muted : 1,
         height: rowHeight[layout()],
       }}
     >
@@ -1102,72 +1152,82 @@ function ProjectTable(props: {
         checked={props.selected.includes(project.id)}
         onChange={() => props.onToggle(project.id)}
       />
-      <View style={{ ...row, flex: 1, minWidth: 0, alignItems: "center" }}>
-        <PressedRow
-          label={project.name}
-          style={{
-            flex: 1,
-            minWidth: 0,
-            height: "100%",
-            paddingHorizontal: 0,
-            borderBottomWidth: 0,
-            gap: space[12],
-          }}
-          onPress={() => props.onOpen(project.id)}
-        >
-          <View style={{ width: icon.lg, alignItems: "center", flexShrink: 0 }}>
+      {/* The row's own press, between its tick and its menu: the two keep their own targets. */}
+      <View
+        role="button"
+        accessibilityLabel={project.name}
+        onPress={() => props.onOpen(project.id)}
+        hoverStyle={{ backgroundColor: c().selected }}
+        focusVisibleStyle={focusRing(c(), "inset")}
+        style={{
+          ...row,
+          flex: 1,
+          minWidth: 0,
+          alignItems: "center",
+          gap: space[12],
+          cursor: "pointer",
+          opacity: project.archived ? opacity.muted : 1,
+        }}
+      >
+        <Columns
+          icon={
             <Icon
               name={project.git === true ? "gitBranch" : "folder"}
               size={icon.md}
               tone="muted"
             />
-          </View>
-          <NameCell project={project} path={props.tablet} />
-          <If when={!props.tablet}>
+          }
+          name={<NameCell project={project} path={props.tablet} />}
+          path={
             <Label
               variant="small"
               tone="muted"
               lines={1}
-              style={{ width: column.path, flexShrink: 0 }}
+              style={{ width: column.path[layout()], flexShrink: 0 }}
             >
               {project.display}
             </Label>
-          </If>
-          <Label
-            variant="small"
-            tone="mutedInk"
-            lines={1}
-            style={{ width: column.type[layout()], flexShrink: 0 }}
-          >
-            {kindOf(project)}
-          </Label>
-          <View style={{ width: column.tasks[layout()], flexShrink: 0 }}>
-            <TaskProgress total={totalOf(project)} done={doneOf(project)} />
-          </View>
-          <Label
-            variant="small"
-            tone="muted"
-            lines={1}
-            style={{
-              width: column.activity[layout()],
-              flexShrink: 0,
-              textAlign: "right",
-            }}
-          >
-            {relativeTime(activityOf(project))}
-          </Label>
-        </PressedRow>
-        <RowMenu
-          project={project}
-          onArchive={(archived) => props.onArchive(project.id, archived)}
+          }
+          kind={
+            <Label
+              variant="small"
+              tone="mutedInk"
+              lines={1}
+              style={{ width: column.type[layout()], flexShrink: 0 }}
+            >
+              {kindOf(project)}
+            </Label>
+          }
+          tasks={
+            <View style={{ width: column.tasks[layout()], flexShrink: 0 }}>
+              <TaskProgress total={totalOf(project)} done={doneOf(project)} />
+            </View>
+          }
+          activity={
+            <Label
+              variant="small"
+              tone="muted"
+              lines={1}
+              style={{
+                width: column.activity[layout()],
+                flexShrink: 0,
+                textAlign: "right",
+              }}
+            >
+              {relativeTime(activityOf(project))}
+            </Label>
+          }
         />
       </View>
+      <RowMenu
+        project={project}
+        onArchive={(archived) => props.onArchive(project.id, archived)}
+      />
     </View>
   );
   return (
     <>
       <View
-        accessibilityElementsHidden
         style={{
           ...row,
           alignItems: "center",
@@ -1179,35 +1239,57 @@ function ProjectTable(props: {
           backgroundColor: c().canvas,
         }}
       >
-        <View style={{ width: checkColumn, flexShrink: 0 }} />
-        <View style={{ width: icon.lg, flexShrink: 0 }} />
-        <ColumnHead
-          label={uiText("projectName")}
-          flex
-          onPress={() => props.onSort("name")}
-          sorted={props.sorting === "name"}
-          descending={props.newestFirst}
-        />
-        <If when={!props.tablet}>
-          <ColumnHead label={uiText("projectPath")} width={column.path} />
-        </If>
-        <ColumnHead
-          label={uiText("projectType")}
-          width={column.type[layout()]}
-        />
-        <ColumnHead
-          label={uiText("projectTasks")}
-          width={column.tasks[layout()]}
-        />
-        <ColumnHead
-          label={uiText("projectActivity")}
-          width={column.activity[layout()]}
-          align="right"
-          onPress={() => props.onSort("activity")}
-          sorted={props.sorting === "activity"}
-          descending={props.newestFirst}
-        />
-        <View style={{ width: menuColumn, flexShrink: 0 }} />
+        <View style={{ width: column.check, flexShrink: 0 }} />
+        <View
+          style={{
+            ...row,
+            flex: 1,
+            minWidth: 0,
+            alignItems: "center",
+            gap: space[12],
+          }}
+        >
+          <Columns
+            name={
+              <ColumnHead
+                label={uiText("projectName")}
+                flex
+                onPress={() => props.onSort("name")}
+                sorted={props.sorting === "name"}
+                descending={props.newestFirst}
+              />
+            }
+            path={
+              <ColumnHead
+                label={uiText("projectPath")}
+                width={column.path[layout()]}
+              />
+            }
+            kind={
+              <ColumnHead
+                label={uiText("projectType")}
+                width={column.type[layout()]}
+              />
+            }
+            tasks={
+              <ColumnHead
+                label={uiText("projectTasks")}
+                width={column.tasks[layout()]}
+              />
+            }
+            activity={
+              <ColumnHead
+                label={uiText("projectActivity")}
+                width={column.activity[layout()]}
+                align="right"
+                onPress={() => props.onSort("activity")}
+                sorted={props.sorting === "activity"}
+                descending={props.newestFirst}
+              />
+            }
+          />
+        </View>
+        <View style={{ width: column.menu, flexShrink: 0 }} />
       </View>
       <Each of={rows()} key={(one) => one.key}>
         {(one) => (
@@ -1506,9 +1588,12 @@ function ProjectBoard(props: {
   );
 }
 
-/** What the ticked rows can be done to, over the page as they are ticked. */
+/**
+ * What the ticked rows can be done to, over the page as they are ticked. It floats, so the list
+ * keeps a pad under its last row for it (`listBottomRoom`), and the frame around the bar lets a
+ * press through to the page: only the bar itself takes one.
+ */
 function BatchBar(props: {
-  phone: boolean;
   count: number;
   archived: boolean;
   onClear: () => void;
@@ -1523,6 +1608,7 @@ function BatchBar(props: {
         right: 0,
         bottom: space[16],
         alignItems: "center",
+        pointerEvents: "none",
       }}
     >
       <View
@@ -1530,7 +1616,7 @@ function BatchBar(props: {
           ...row,
           alignItems: "center",
           gap: space[8],
-          height: space[40],
+          height: batchBarHeight,
           paddingLeft: space[12],
           paddingRight: space[8],
           borderRadius: radius.lg,
@@ -1538,6 +1624,7 @@ function BatchBar(props: {
           borderColor: c().border,
           backgroundColor: c().canvas,
           boxShadow: [shadow.popover],
+          pointerEvents: "auto",
         }}
       >
         <Label variant="small" weight={weight.strong}>

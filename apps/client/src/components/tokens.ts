@@ -49,9 +49,11 @@ export const tracked = (step: keyof typeof tracking, size: number) =>
 export const border = { hair: 1, thick: 2 } as const;
 
 /**
- * Corner radii, for what floats: a page's card, a board's column and its cards, a menu, a pill.
- * A row, a button and an input stay square — the corner is what says "this sits above the page",
- * and a row does not. `pill` is half the height of what it wraps, for a capsule.
+ * Corner radii (the design's own ladder, 4/6/8/12 — the one scale here that is not on the 4 grid,
+ * because a corner reads as a corner at these steps and not at the next one up): for what floats
+ * — a card, a board's column and its cards, a menu, a band, a capsule, the box of an input — and
+ * not for a row or a table's column head, whose corner would say "this sits above the page" when
+ * it does not. `pill` is half the height of what it wraps.
  */
 export const radius = { sm: 4, md: 6, lg: 8, xl: 12, pill: 999 } as const;
 

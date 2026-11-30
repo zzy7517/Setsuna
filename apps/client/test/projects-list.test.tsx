@@ -264,3 +264,31 @@ test("a ticked row is one the batch bar puts away, and the count says how many",
   await app.waitUntil(() => !app.shows("text:1 selected"));
   expect(app.shows("text:Archived")).toBe(true);
 });
+
+test("a head stands over its own column, on a computer and on a tablet", async () => {
+  for (const [width, height] of [
+    [1280, 800],
+    [1024, 768],
+  ] as const) {
+    const app = await open(fixture, { width, height, locale: "en-US" });
+    await app.waitFor("text:Notes");
+    const head = app.layout("text:Type >> nth=0")!;
+    const cell = app.layout("text:Plain folder >> nth=0")!;
+    expect(Math.abs(cell.x - head.x)).toBeLessThanOrEqual(1);
+    const last = app.layout("text:Last activity")!;
+    const when = app.layout("text:1h >> nth=0")!;
+    expect(
+      Math.abs(when.x + when.width - (last.x + last.width)),
+    ).toBeLessThanOrEqual(2);
+  }
+});
+
+test("the bar of the ticked rows never rests on a row's own press", async () => {
+  const app = await desktop();
+  await app.waitFor("text:Notes");
+  // The last project of the list, ticked, leaves its own row pressable: the bar is below it.
+  await app.press("label:Select Old thing");
+  await app.waitFor("text:1 selected");
+  await app.press("label:Old thing");
+  await app.waitFor("text:Properties");
+});

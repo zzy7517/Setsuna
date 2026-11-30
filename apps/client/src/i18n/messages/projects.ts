@@ -37,7 +37,6 @@ export const projectsMessages = {
   projectsSortActivity: ["Last activity", "最近活动"],
   projectsSortAscending: ["Oldest first", "从早到晚"],
   projectsSortDescending: ["Newest first", "从新到旧"],
-  projectsGroupMenu: ["Group", "分组"],
   projectsGroupNone: ["No grouping", "不分组"],
   projectsGroupKind: ["By type", "按类型"],
   projectsGroupMachine: ["By machine", "按机器"],
@@ -163,14 +162,12 @@ export const projectsMessages = {
   projectProperties: ["Properties", "属性"],
   projectProgressSection: ["Progress", "进度"],
   projectResources: ["Resources", "资源"],
-  projectTasksByStatus: ["Tasks by status", "各状态的任务数"],
   projectSeeTasks: ["See the tasks", "查看任务"],
   projectActions: ["Project actions", "项目操作"],
   projectNoTasksYet: ["No tasks in this project yet.", "这个项目还没有任务。"],
   renameProjectTitle: ["Rename project", "重命名项目"],
 
   /* A project on an SSH host */
-  projectOnHost: ["on {{name}}", "在 {{name}} 上"],
   projectThisMachine: ["This machine", "本机"],
   projectHostFact: ["Machine", "所在机器"],
   projectRemoteNote: [

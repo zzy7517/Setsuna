@@ -19,7 +19,7 @@ export const light = {
   ink: "#09090b",
   muted: "#71717a",
   mutedInk: "#3f3f46",
-  faint: "#a1a1aa",
+  faint: "#7b7b85",
   /** The resting line of a container: a box, a row, a chip. One line round the surfaces of a group,
    * so they read as one column and not as unrelated boxes. */
   border: "#e4e4e7",
@@ -44,7 +44,7 @@ export const light = {
   red: "#c61623",
   redFill: "#fce9eb",
   /** The design's --color-ring: the keyboard focus ring. */
-  ring: "#9f9fa9",
+  ring: "#71717a",
   /** A row's ground between `canvas` and `selected`: hovered or pressed in a list. */
   selectedSoft: "#ebebee80",
   /** The design's --color-overlay: the foreground at 3%, a faint wash over a part. */
@@ -66,7 +66,7 @@ const dark: typeof light = {
   muted: "#a1a1aa",
   mutedInk: "#d4d4d8",
   faint: "#71717b",
-  border: "#ffffff0f",
+  border: "#ffffff24",
   strong: "#3f3f46",
   button: "#fafafa",
   buttonInk: "#18181b",

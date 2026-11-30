@@ -734,9 +734,13 @@ Projects page takes from it is the look of a projects page:
   and what it is — on a muted column with a bordered card;
 - **a project's page**: the rail beside the tasks, its sections folded one at a time (progress,
   description, properties, resources), and the project's own name as its menu;
-- **the visual layer**: the page as a card on a grey frame, a tinted neutral in place of pure
-  grey, one more step of small type (11/13 in place of 10/12), 8px on what floats — cards,
-  menus, pills — and square rows, buttons and inputs.
+- **the visual layer**: the page as the brightest ground on a quieter frame, a tinted neutral in
+  place of pure grey, one more step of small type (11/13 in place of 10/12), a corner on what
+  floats (cards, board columns and cards, menus, bands, the box of an input, pills) and a square
+  corner on what does not (rows, column heads, buttons). Its numbers — the radius ladder
+  4/6/8/12, the small-type steps, the card shadow — are the values of its
+  `packages/ui/styles/tokens.css`, taken as design values and drawn again in this repository's
+  own tokens.
 
 Where the page differs from multica is Setsuna's own choice, not its design: multica searches
 titles only, here names and paths too; multica's scopes are four (all, active, closed, archived),
