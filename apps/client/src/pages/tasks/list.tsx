@@ -430,9 +430,11 @@ export function TabletTaskList(props: {
 export function TaskTableRow(props: {
   item: BoardTaskView;
   layout: Layout;
-  nested?: boolean;
+  /** How far under its parent it sits: 0 is a task at the top of the list, 1 a child, and so on. */
+  depth?: number;
   onOpen: () => void;
 }) {
+  const depth = () => props.depth ?? 0;
   const c = colors();
   const host = useHost();
   const desktop = () => props.layout === "desktop";
@@ -466,10 +468,10 @@ export function TaskTableRow(props: {
         height: space[32],
         borderBottomWidth: 1,
         borderColor: c().border,
-        // Nested under its parent's title: the row's inset, the glyph's column and its gap.
-        paddingLeft: props.nested
-          ? space[16] + (desktop() ? space[24] : space[12] + space[8])
-          : space[16],
+        // Nested under its parent's title: the row's inset, then one indent per level, so a
+        // subtask of a subtask reads as deep as it is (`workspace-list.tsx` walks the tree).
+        paddingLeft:
+          space[16] + depth() * (desktop() ? space[24] : space[12] + space[8]),
         paddingRight: space[16],
         gap: desktop() ? 0 : space[8],
         cursor: "pointer",
@@ -517,7 +519,7 @@ export function TaskTableRow(props: {
             ? columnWidth.hintPhone
             : desktop()
               ? columnWidth.hint
-              : props.nested
+              : depth() > 0
                 ? columnWidth.hintNested
                 : columnWidth.hintTablet,
           flexShrink: 0,

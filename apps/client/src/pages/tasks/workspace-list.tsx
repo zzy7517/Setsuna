@@ -41,25 +41,55 @@ export function TaskWorkspaceList(props: {
   const tablet = () => props.layout === "tablet";
   const column = (status: BoardTaskStatus) =>
     props.items.filter((task) => task.status === status);
+  /**
+   * The tasks under their topmost parent, as deep as they go: a subtask of a subtask is a row
+   * three levels in, not an orphan beside its grandparent's heading. A task whose parent the
+   * filter left out is a root of its own, since the row it would sit under is not on the page.
+   */
   const byParent = computed(() => {
-    const tasks = new Map(host.tasks().map((task) => [task.id, task]));
-    const groups = new Map<string, BoardTaskView[]>();
+    const shown = new Set(props.items.map((task) => task.id));
+    const children = new Map<string, BoardTaskView[]>();
     for (const task of props.items) {
-      const key =
-        task.parentId && tasks.has(task.parentId) ? task.parentId : "";
-      const entries = groups.get(key) ?? [];
+      if (task.parentId === null || task.parentId === undefined) continue;
+      if (!shown.has(task.parentId)) continue;
+      const entries = children.get(task.parentId) ?? [];
       entries.push(task);
-      groups.set(key, entries);
-      if (task.subtasks?.total && !groups.has(task.id)) groups.set(task.id, []);
+      children.set(task.parentId, entries);
     }
+    for (const list of children.values())
+      list.sort((a, b) => a.number - b.number);
+    /** Every task under one parent, nearest first, each with how far under it sits. */
+    const under = (parent: BoardTaskView) => {
+      const found: { task: BoardTaskView; depth: number }[] = [];
+      const walk = (id: string, depth: number) => {
+        for (const child of children.get(id) ?? []) {
+          found.push({ task: child, depth });
+          walk(child.id, depth + 1);
+        }
+      };
+      walk(parent.id, 1);
+      return found;
+    };
+    const roots = props.items.filter(
+      (task) =>
+        !!task.subtasks?.total &&
+        (task.parentId === null ||
+          task.parentId === undefined ||
+          !shown.has(task.parentId)),
+    );
+    const nested = new Set(
+      roots.flatMap((root) => under(root).map((one) => one.task.id)),
+    );
     return {
-      groups: [...groups].flatMap(([id, children]) => {
-        const parent = tasks.get(id);
-        return parent
-          ? [{ parent, children: children.sort((a, b) => a.number - b.number) }]
-          : [];
-      }),
-      orphans: (groups.get("") ?? []).filter((task) => !groups.has(task.id)),
+      groups: roots.map((parent) => ({ parent, children: under(parent) })),
+      orphans: props.items.filter(
+        (task) =>
+          !task.subtasks?.total &&
+          !nested.has(task.id) &&
+          (task.parentId === null ||
+            task.parentId === undefined ||
+            !shown.has(task.parentId)),
+      ),
     };
   });
   return (
@@ -205,13 +235,13 @@ export function TaskWorkspaceList(props: {
                   </View>
                   <If when={!isFolded()}>
                     <View>
-                      <Each of={group().children} key={(task) => task.id}>
-                        {(task) => (
+                      <Each of={group().children} key={(one) => one.task.id}>
+                        {(one) => (
                           <TaskTableRow
                             layout={props.layout}
-                            nested
-                            item={task()}
-                            onOpen={() => props.onOpen(task().id)}
+                            depth={one().depth}
+                            item={one().task}
+                            onOpen={() => props.onOpen(one().task.id)}
                           />
                         )}
                       </Each>

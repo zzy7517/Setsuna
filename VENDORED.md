@@ -248,8 +248,8 @@ the questions an executor may ask the user, the steps block, usage by run, and a
 - `src/tasks/archived.ts` ← `apps/eta/src/tasks/archived.ts`, as it is.
 - `src/tasks/runs.ts` ← `apps/eta/src/tasks/runs.ts`: the rows go through this host's `Store`.
 - `src/tasks/board.ts` ← `apps/eta/src/tasks/board.ts`, without the cards' `create` (only an
-  agent's tool calls it), the drafts (`draft`, `confirmDraft`, `discardDraft`, `settleExpiredDrafts`)
-  and the refreshing of cards in the same write as a change; the attachments' hooks
+  agent's tool calls it), the refreshing of cards in the same write as a change; the attachments'
+  hooks
   (`imagesUnseen`, `artifactPublished`, `artifactsChanged`); and what belongs to Captain and to
   several machines. Three of Setsuna's own: a comment sent with files is refused ("this host
   takes no files with a comment") rather than kept without them; the news of a change waits until
@@ -302,7 +302,10 @@ the questions an executor may ask the user, the steps block, usage by run, and a
 - `src/tasks/index.ts` ← `apps/eta/src/tasks/plugin.ts` and the `workspaceChooser` of
   `apps/eta/src/tasks/workspace.ts`: no cordis, so it is a class that registers on `wire.ts`
   (`Tasks`, made by `product.ts`); the actions of what is not here are not registered (`usage`,
-  `confirmDraft`, `discardDraft`, `attach`, `unattach`, `attachment`); whether a project is a git
+  `attach`, `unattach`, `attachment`); the drafts an agent proposes are a row of the conversation's
+  timeline and the user's two answers to it (`src/tasks/drafts.ts`, `confirmDraft`,
+  `discardDraft`), where eta's also came from Captain and from a conversation's agent; whether a
+  project is a git
   repository is asked of the git the host was given (`ProductDeps.git`, the one its clones run
   with; the machine's `git` unless a test says another) in a child process, not over a transport;
   and of the `workspaceChooser` only the half a user's task meets is here. A user's task is never

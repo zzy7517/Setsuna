@@ -735,7 +735,7 @@ export function Message(props: {
                 {draftTitle(item())}
               </Label>
               <If
-                when={!discarded()}
+                when={!discarded() && host.can("tasks.confirmDraft")}
                 else={
                   <View
                     style={{

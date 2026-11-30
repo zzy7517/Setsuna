@@ -22,9 +22,10 @@
  * - The tools that write do so only for a run that is going of its own will. One that was stopped
  *   (its task made done, cancelled or archived; its agent deleted) is in its last turn for a
  *   moment yet, and what the model says in it is not written; eta takes it.
- * - No `create_subtask` (a task is split from the page, not by its executor), no `list_tasks`,
- *   which nothing tells of, and no tools for a session that is an agent in a conversation (eta's
- *   `conversationTools`): a task is made from the page here.
+ * - `draft_task` and `create_subtask` are here, as eta has them: an executor proposes work that
+ *   leaves the task, and the user confirms it (`drafts.ts`, `tasks.confirmDraft`). Still absent:
+ *   `list_tasks`, which nothing tells of, and the tools for a session that is an agent in a
+ *   conversation (eta's `conversationTools`): a task is made from the page, or from a draft.
  * - Nothing is said of published artifacts, in a description or on a timeline: this host has none.
  */
 import type {
@@ -32,6 +33,7 @@ import type {
   TaskActivityView,
   TaskActor,
   TaskDependencyView,
+  TaskDraftData,
   TaskRefView,
 } from "@eta/client-contracts";
 import {
@@ -45,6 +47,7 @@ import { serveMcpTools } from "@botiverse/oar";
 import type { HostTool, HostToolResult, ServedMcpTools } from "@botiverse/oar";
 import type { TaskBoard } from "./board";
 import { ARCHIVED_RULE, archivedNote, archivedSaid } from "./archived";
+import type { TaskDrafts } from "./drafts";
 import type { TaskRunner } from "./runner";
 import { branchOf } from "./graph";
 import { executorOf, type TaskRecord } from "./store";
@@ -60,6 +63,14 @@ export interface TaskToolDeps {
     "workingRunOf" | "requireGoing" | "submit" | "answer"
   >;
   agentOf: (agentId: string) => { name: string } | undefined;
+  /** Where a proposal goes: the conversation's timeline (`drafts.ts`). */
+  drafts: Pick<TaskDrafts, "propose">;
+  /**
+   * An agent as a model named it, an id first and then a name, as `tasks.create` reads an
+   * assignee: what a proposal that hands the work to someone else resolves before it is drafted,
+   * so the row says an agent that exists and the user reads a name they know.
+   */
+  agentNamed: (name: string) => { id: string; name: string } | undefined;
 }
 
 /** A failure the model can act on, from anything the board refused. */
@@ -396,6 +407,144 @@ function runTools(
     },
   };
 
+  /**
+   * The conversation this task was asked from: where a proposal leaves for the user to decide. A
+   * task made from a project's page has none, and its executor has nowhere to draft into.
+   */
+  const askIn = (): string => {
+    const conversationId = task().conversationId;
+    if (conversationId === null || conversationId === undefined)
+      throw new Error(
+        "this task came from no conversation, so there is nowhere to put a draft the user would " +
+          "read: say what should be done in finish_task instead",
+      );
+    return conversationId;
+  };
+
+  /**
+   * The body a draft shows, in eta's three parts: what it is for, what the work already knows, and
+   * what makes it done. A reader who knows nothing else decides from these, so the goal and the
+   * acceptance are not optional.
+   */
+  const described = (input: Readonly<Record<string, unknown>>): string => {
+    const goal = stringOf(input, "goal")?.trim() ?? "";
+    const decided = stringOf(input, "decided")?.trim() ?? "";
+    const acceptance = stringOf(input, "acceptance")?.trim() ?? "";
+    if (goal === "") throw new Error("a draft needs a goal");
+    if (acceptance === "")
+      throw new Error("a draft needs to say how the work will be judged done");
+    return [
+      "**Goal**",
+      "",
+      goal,
+      "",
+      ...(decided === "" ? [] : ["**Already decided**", "", decided, ""]),
+      "**Done when**",
+      "",
+      acceptance,
+    ].join("\n");
+  };
+
+  /**
+   * A tool that proposes work: `draft_task` for work that leaves this task, `create_subtask` for
+   * work that this task then waits on. Neither makes a task — the user confirms the draft, and the
+   * board makes it as theirs, in the proposer's name (`tasks/index.ts`, `drafts.ts`).
+   */
+  const proposal = (subtask: boolean): HostTool => ({
+    name: subtask ? "create_subtask" : "draft_task",
+    description: subtask
+      ? `Split work off this task as a subtask: part of it that someone else can do, which this ` +
+        `task then waits on. It is a draft on the conversation's timeline, for the user to ` +
+        `confirm; once they do, this task stops running its own work and takes its status from ` +
+        `its subtasks. Write the goal and the acceptance for a reader who knows nothing else. ` +
+        `${ARCHIVED_RULE}`
+      : `Work that leaves this task and comes back to the board: a change to make, a build or a ` +
+        `run to do, anything the user should accept as a result. It is a draft on the ` +
+        `conversation's timeline, for the user to confirm, edit or discard. Hand it to another ` +
+        `agent with \`assignee\`. What stays here: reading, looking things up, explaining. Write ` +
+        `the goal and the acceptance for a reader who knows nothing else. ${ARCHIVED_RULE}`,
+    inputSchema: schema(
+      {
+        title: {
+          type: "string",
+          description: "A short title for this piece of work",
+        },
+        goal: { type: "string", description: "What it should achieve" },
+        decided: {
+          type: "string",
+          description:
+            "What you have already established, so the executor need not rediscover it",
+        },
+        acceptance: {
+          type: "string",
+          description: "How it will be judged done",
+        },
+        assignee: {
+          type: "string",
+          description:
+            "The agent to do it, by name or id; absent is you. It must be an agent that exists" +
+            (subtask ? "" : " and, in a group, a member of it"),
+        },
+        workspace: {
+          type: "string",
+          description:
+            "worktree (its own checkout) or local (this project's directory); absent is this task's",
+        },
+        status: {
+          type: "string",
+          description:
+            "todo (the user confirms it and it starts at once, the default) or backlog (it is only put on the board)",
+        },
+        base: {
+          type: "string",
+          description:
+            "The branch, commit or `#N` of another task the worktree starts at; absent is the project checkout's HEAD",
+        },
+      },
+      ["title", "goal", "acceptance"],
+      true,
+    ),
+    handler(input) {
+      try {
+        const archived = archivedNotice.before(who.taskId);
+        const title = stringOf(input, "title")?.trim() ?? "";
+        if (title === "") throw new Error("a draft needs a title");
+        const asked = stringOf(input, "assignee")?.trim() ?? "";
+        const assignee = asked === "" ? undefined : deps.agentNamed(asked);
+        if (asked !== "" && assignee === undefined)
+          throw new Error(`no agent is ${asked}`);
+        const workspace = stringOf(input, "workspace") ?? task().workspaceMode;
+        if (workspace !== "worktree" && workspace !== "local")
+          throw new Error(`workspace is worktree or local, not ${workspace}`);
+        const status = stringOf(input, "status") ?? "todo";
+        if (status !== "todo" && status !== "backlog")
+          throw new Error(`status is todo or backlog, not ${status}`);
+        const base = stringOf(input, "base")?.trim();
+        const data: TaskDraftData = {
+          title,
+          description: described(input),
+          workspace,
+          status,
+          ...(assignee === undefined ? {} : { assignee: assignee.id }),
+          ...(base === undefined || base === "" ? {} : { base }),
+          ...(subtask ? { parentId: who.taskId } : {}),
+        };
+        deps.drafts.propose({
+          conversationId: askIn(),
+          agentId: who.agentId,
+          data,
+        });
+        return `Drafted "${title}" for the user to confirm${
+          assignee === undefined ? "" : `, for ${assignee.name}`
+        }.${subtask ? ` It is a subtask of #${taskOf(who.taskId).number}.` : ""}${
+          archived?.after() ?? ""
+        }`;
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  });
+
   const finish: HostTool = {
     name: "finish_task",
     description:
@@ -436,7 +585,14 @@ function runTools(
     },
   };
 
-  return [readingTool(deps), update, comment, finish];
+  return [
+    readingTool(deps),
+    update,
+    comment,
+    proposal(false),
+    proposal(true),
+    finish,
+  ];
 }
 
 /** A mentioned agent's tools: read the board, and answer in the task's thread. */

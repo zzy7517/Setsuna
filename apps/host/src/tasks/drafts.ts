@@ -1,0 +1,172 @@
+/*
+ * A task an agent proposes: the row it leaves in the conversation, and what becomes of it.
+ *
+ * Work leaves a conversation as a draft, never as a task: the row is a `task_draft` in the
+ * timeline, the user reads it there, edits it and confirms it (`tasks.confirmDraft`), and only
+ * then is a task made (`board.ts`, as the user's own). An agent cannot put work on the board
+ * behind the user's back, which is the rule eta has and this host keeps.
+ *
+ * The shape is the contracts' (`TaskDraftData`, `packages/client-contracts/src/tasks.ts`): what the
+ * row carries is what the client already reads, so a host that writes drafts and a client that has
+ * drawn them since before this host could say one are not two formats.
+ *
+ * Ported rules: eta's `apps/eta/src/tasks/drafts.ts` (0xfe-project/eta, MIT; see VENDORED.md),
+ * which keeps the same row and the same two decisions. Changed: a draft is written here by a task's
+ * executor (`draft_task`, `tools.ts`), where eta's also came from a conversation's agent and from
+ * Captain; there is no draft timeout yet (`archiver.ts` says the setting is kept, unread), no
+ * automatic confirmation, and no refreshing of the card after it is made (`cards.ts` is not here),
+ * so the row keeps the facts it had when it was confirmed.
+ */
+import type {
+  MessageView,
+  TaskDraftData,
+  TaskDraftStatus,
+} from "@eta/client-contracts";
+import type { Timeline } from "../conversations/store";
+import { Refusal } from "../wire";
+
+/** The half of a conversation's timeline a draft needs: its own row, and the decisions on it. */
+export type DraftTimeline = Pick<
+  Timeline,
+  "append" | "get" | "setData" | "setKind"
+>;
+
+/** What a draft says once it is a task's card: the client finds the task in the board by `taskId`. */
+interface DraftTask {
+  id: string;
+  number: number;
+  title: string;
+  status: string;
+}
+
+export class TaskDrafts {
+  readonly #timeline: DraftTimeline;
+
+  constructor(timeline: DraftTimeline) {
+    this.#timeline = timeline;
+  }
+
+  /**
+   * Write what an agent proposes at the end of its conversation's timeline. The proposer is the
+   * row's author, so the page says who is asking, and `traceTask` is the task the proposer works
+   * on, for the reader's benefit: it is not the new task's parent (that is `parentId`, when the
+   * proposal is a subtask's).
+   */
+  propose(input: {
+    conversationId: string;
+    agentId: string;
+    data: TaskDraftData;
+    /** The reply row this proposal came out of, when it came out of one. */
+    turnMessageId?: string | undefined;
+  }): MessageView {
+    const data: TaskDraftData = {
+      ...input.data,
+      ...(input.turnMessageId === undefined
+        ? {}
+        : { turnMessageId: input.turnMessageId }),
+    };
+    return this.#timeline.append({
+      conversationId: input.conversationId,
+      kind: "task_draft",
+      author: "agent",
+      agentId: input.agentId,
+      text: data.title,
+      data: data as unknown as Record<string, unknown>,
+    });
+  }
+
+  /**
+   * The task a confirmed draft already made, when its row is a card now: a second confirm, from a
+   * click that arrived twice, returns that task instead of making a second one.
+   */
+  madeBy(
+    conversationId: string,
+    messageId: string,
+  ): { row: MessageView; taskId: string } | undefined {
+    const row = this.#timeline.get(messageId);
+    if (row === undefined || row.conversationId !== conversationId)
+      return undefined;
+    if (row.kind !== "task_card") return undefined;
+    const taskId = row.data.taskId;
+    return typeof taskId === "string" ? { row, taskId } : undefined;
+  }
+
+  /**
+   * The draft a call names. A row that is a task's card was confirmed before (and says so), one
+   * that was discarded says that, and a row that is neither is not a draft at all: each is refused
+   * with what the row is, rather than making a second task from the same proposal.
+   */
+  require(
+    conversationId: string,
+    messageId: string,
+  ): { row: MessageView; data: TaskDraftData } {
+    const row = this.#timeline.get(messageId);
+    if (row === undefined || row.conversationId !== conversationId)
+      throw new Refusal(
+        "unknown_draft",
+        `no draft is ${messageId} in this conversation`,
+        { id: messageId },
+      );
+    if (row.kind === "task_card")
+      throw new Refusal("draft_confirmed", "this draft is already a task", {
+        id: messageId,
+      });
+    if (row.kind !== "task_draft")
+      throw new Refusal(
+        "not_a_draft",
+        `this row is a ${row.kind}, not a draft`,
+        {
+          id: messageId,
+        },
+      );
+    const data = row.data as Partial<TaskDraftData>;
+    if (data.discarded === true)
+      throw new Refusal("draft_discarded", "this draft was discarded", {
+        id: messageId,
+      });
+    if (typeof data.title !== "string" || data.title.trim() === "")
+      throw new Refusal("draft_no_title", "this draft has no title", {
+        id: messageId,
+      });
+    return { row, data: data as TaskDraftData };
+  }
+
+  /**
+   * The draft became its task: the row turns into that task's card where it stands. `turnMessageId`
+   * is carried over, so a reader that draws a card inside the turn that proposed it keeps doing so.
+   */
+  confirmed(row: MessageView, task: DraftTask): MessageView {
+    const data = row.data as Partial<TaskDraftData>;
+    const card = {
+      taskId: task.id,
+      number: task.number,
+      taskNumber: task.number,
+      title: task.title,
+      status: task.status,
+      ...(data.turnMessageId === undefined
+        ? {}
+        : { turnMessageId: data.turnMessageId }),
+    };
+    this.#timeline.setKind(row.id, "task_card");
+    this.#timeline.setData(row.id, card);
+    return (
+      this.#timeline.get(row.id) ?? { ...row, kind: "task_card", data: card }
+    );
+  }
+
+  /** The user said no: the row stays where it is, saying it makes no task. */
+  discarded(row: MessageView): MessageView {
+    const data = { ...(row.data as Record<string, unknown>), discarded: true };
+    this.#timeline.setData(row.id, data);
+    return this.#timeline.get(row.id) ?? { ...row, data };
+  }
+}
+
+/** Where a confirmed draft's task goes: the draft's own say, else `todo`. */
+export function landingStatus(
+  draft: Partial<TaskDraftData>,
+  edited: TaskDraftStatus | undefined,
+): TaskDraftStatus {
+  if (edited === "todo" || edited === "backlog") return edited;
+  return draft.status === "backlog" ? "backlog" : "todo";
+}

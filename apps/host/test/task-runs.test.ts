@@ -19,6 +19,7 @@ import type {
   ProjectView,
   TaskActivityView,
   TaskDetailSections,
+  TaskListSections,
   TaskResults,
   TaskRunView,
 } from "@eta/client-contracts";
@@ -253,6 +254,10 @@ function worktrees(repo: string): { path: string; branch: string | null }[] {
 /** The page the client holds for a task, as it stands now. */
 const heldTask = (world: World, id: string) =>
   section<TaskDetailSections["task"]>(world.client, `tasks.${id}`, "task");
+
+/** The board the client holds: what is on it, and nothing more. */
+const boardOf = (world: World): BoardTaskView[] =>
+  section<TaskListSections["list"]>(world.client, "tasks", "list") ?? [];
 
 const runsOf = (world: World, id: string): TaskRunView[] =>
   heldTask(world, id)?.runs ?? [];
@@ -2001,6 +2006,8 @@ describe("the host's tools", () => {
 
       expect(listed).toEqual([
         "comment_task",
+        "create_subtask",
+        "draft_task",
         "finish_task",
         "get_task",
         "update_task",
@@ -2114,6 +2121,151 @@ describe("the host's tools", () => {
       await world.stop();
     }
   });
+
+  it("drafts work for the board, and makes a task of it only when the user confirms", async () => {
+    const drafted: { text: string; refused: boolean }[] = [];
+    const ada = model(async (turn, tools) => {
+      const mine = served(tools);
+      drafted.push(
+        await mine.call("draft_task", {
+          title: "Wave",
+          goal: "Say hello and wave, in hello.txt.",
+          decided: "The greeting is already written.",
+          acceptance: "hello.txt says hello, and the agent waved.",
+        }),
+      );
+      drafted.push(
+        await mine.call("draft_task", {
+          title: "Never",
+          goal: "Work the user throws away.",
+          acceptance: "It makes no task.",
+          status: "backlog",
+        }),
+      );
+      // A draft names an agent that exists: this one does not, and is refused.
+      drafted.push(
+        await mine.call("draft_task", {
+          title: "Nobody",
+          goal: "Work for an agent that is not here.",
+          acceptance: "It cannot be drafted.",
+          assignee: "Nobody At All",
+        }),
+      );
+      await mine.call("finish_task", { summary: "Proposed two." });
+      turn.say("Proposed two.");
+    }, finishes("Waved."));
+    const { world, agent, conversation, task } = await yard({
+      runtimes: [claude(ada.turn)],
+    });
+    try {
+      const first = await task({ title: "Greet", description: "Say hello." });
+      await page(world, first.id);
+      await runIs(world, first.id, "completed");
+
+      expect(drafted[0]!.refused).toBe(false);
+      expect(drafted[0]!.text).toContain('Drafted "Wave"');
+      expect(drafted[2]!.refused).toBe(true);
+      expect(drafted[2]!.text).toContain("no agent is Nobody At All");
+
+      const rows = world.timeline(conversation.id);
+      const drafts = rows.filter((row) => row.kind === "task_draft");
+      expect(drafts).toHaveLength(2);
+      expect(drafts[0]!.author).toBe("agent");
+      expect(drafts[0]!.agentId).toBe(agent.id);
+      expect(drafts[0]!.data.title).toBe("Wave");
+      expect(drafts[0]!.data.workspace).toBe("worktree");
+      expect(String(drafts[0]!.data.description)).toContain("**Done when**");
+      expect(drafts[1]!.data.status).toBe("backlog");
+      // A draft alone is not work: the board has what the user made, and nothing else.
+      expect(boardOf(world)).toHaveLength(1);
+
+      const confirmed = await world.call<TaskResults["confirmDraft"]>(
+        "tasks",
+        "confirmDraft",
+        { conversationId: conversation.id, messageId: drafts[0]!.id },
+      );
+      expect(confirmed.task.title).toBe("Wave");
+      expect(confirmed.task.parentId).toBeNull();
+      expect(confirmed.task.createdBy).toEqual({
+        kind: "agent",
+        agentId: agent.id,
+      });
+      // The row becomes that task's card, in the place the proposal was made.
+      expect(confirmed.message.kind).toBe("task_card");
+      expect(confirmed.message.data.taskId).toBe(confirmed.task.id);
+      await page(world, confirmed.task.id);
+      await runIs(world, confirmed.task.id, "completed");
+
+      // A second confirm is the same task, not a second one.
+      const again = await world.call<TaskResults["confirmDraft"]>(
+        "tasks",
+        "confirmDraft",
+        { conversationId: conversation.id, messageId: drafts[0]!.id },
+      );
+      expect(again.task.id).toBe(confirmed.task.id);
+      expect(boardOf(world)).toHaveLength(2);
+
+      const discarded = await world.call<TaskResults["discardDraft"]>(
+        "tasks",
+        "discardDraft",
+        { conversationId: conversation.id, messageId: drafts[1]!.id },
+      );
+      expect(discarded.message.kind).toBe("task_draft");
+      expect(discarded.message.data.discarded).toBe(true);
+      await expect(
+        world.call("tasks", "confirmDraft", {
+          conversationId: conversation.id,
+          messageId: drafts[1]!.id,
+        }),
+      ).rejects.toThrow(/discarded/);
+      expect(boardOf(world)).toHaveLength(2);
+    } finally {
+      await world.stop();
+    }
+  }, 20_000);
+
+  it("makes a subtask of a draft, and the task it was split from waits on it", async () => {
+    const ada = model(async (turn, tools) => {
+      const mine = served(tools);
+      const made = await mine.call("create_subtask", {
+        title: "Cover it",
+        goal: "Cover the greeting with a test.",
+        acceptance: "The suite passes.",
+      });
+      expect(made.refused).toBe(false);
+      await mine.call("finish_task", { summary: "Split it." });
+      turn.say("Split it.");
+    }, finishes("Covered."));
+    const { world, conversation, task } = await yard({
+      runtimes: [claude(ada.turn)],
+    });
+    try {
+      const parent = await task({ title: "Greet", description: "Say hello." });
+      await page(world, parent.id);
+      await runIs(world, parent.id, "completed");
+      const draft = world
+        .timeline(conversation.id)
+        .find((row) => row.kind === "task_draft");
+      expect(draft).toBeDefined();
+      expect(draft!.data.parentId).toBe(parent.id);
+
+      const confirmed = await world.call<TaskResults["confirmDraft"]>(
+        "tasks",
+        "confirmDraft",
+        { conversationId: conversation.id, messageId: draft!.id },
+      );
+      expect(confirmed.task.parentId).toBe(parent.id);
+      await page(world, confirmed.task.id);
+      await runIs(world, confirmed.task.id, "completed");
+      // The task it was split from takes its status from its subtask.
+      const above = await page(world, parent.id);
+      expect(above.children?.map((child) => child.taskId)).toEqual([
+        confirmed.task.id,
+      ]);
+    } finally {
+      await world.stop();
+    }
+  }, 20_000);
 
   it("wake an agent the user mentions in a session of its own, and carry its answer to the executor", async () => {
     const ada = model(async (turn, tools) => {

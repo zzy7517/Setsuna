@@ -668,6 +668,20 @@ export class Timeline {
     );
   }
 
+  /**
+   * Change what kind of row this is, in the place it already has. An agent's draft becomes its
+   * task's card when the user confirms it: the reader sees the same row turn into the task, at the
+   * spot the proposal was made, rather than a card arriving somewhere else in the timeline.
+   */
+  setKind(id: string, kind: MessageKind): void {
+    this.#store.run(
+      "UPDATE message SET kind = ?, revision = revision + 1, updated_at = ? WHERE id = ?",
+      kind,
+      this.#now(),
+      id,
+    );
+  }
+
   /** Set the mentions a row names. */
   setMentions(id: string, mentions: readonly string[]): void {
     this.#store.run(

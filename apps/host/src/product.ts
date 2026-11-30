@@ -50,6 +50,7 @@ import { Settings } from "./settings";
 import type { SshHosts } from "./ssh/hosts";
 import { messageOf, newId, type Store } from "./store";
 import { Tasks } from "./tasks";
+import { TaskDrafts } from "./tasks/drafts";
 import { op, publish, Refusal } from "./wire";
 import type { Wire } from "./pipe/wire-service";
 
@@ -213,6 +214,8 @@ export function registerProduct(deps: ProductDeps): Product {
     agents,
     projects,
     conversations: engine.conversations,
+    // A draft an agent proposes is a row of the conversation's timeline (`tasks/drafts.ts`).
+    drafts: new TaskDrafts(engine.timeline),
     settings: new Settings(store),
     sessions,
     runtimes: {
