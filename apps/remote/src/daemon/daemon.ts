@@ -598,11 +598,37 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
       ...PERMISSIONS,
       mcpServers: [...(given.mcpServers ?? []), ...bridged],
     };
+    // The bridges are the daemon's from here, before the CLI starts: its MCP server (this program)
+    // may ask for its bridge while the session is still being opened, as one that is resumed waits
+    // for the CLI's own readbacks, and a CLI that starts its servers first waits for theirs.
+    for (const each of mcp) {
+      bridges.set(each.bridgeId, {
+        bridgeId: each.bridgeId,
+        name: each.name,
+        hostId,
+        owner: client,
+        shim: null,
+        pending: new Set(),
+      });
+      client.bridges.add(each.bridgeId);
+    }
     const began = Date.now();
     let session: Session;
     try {
       session = await runtime.session(params.installation as never, options);
     } catch (error) {
+      // Nothing was opened for the bridges: a server that asked for one already is told so.
+      for (const each of mcp) {
+        const bridge = bridges.get(each.bridgeId);
+        if (bridge !== undefined && bridge.shim !== null && !bridge.shim.closed)
+          notify(bridge.shim, "mcp.close", {
+            bridgeId: each.bridgeId,
+            reason:
+              "the session this server was started for could not be opened",
+          });
+        bridges.delete(each.bridgeId);
+        client.bridges.delete(each.bridgeId);
+      }
       const shaped = remoteError(error);
       log("session", "open failed", {
         hostId,
@@ -632,17 +658,6 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
     };
     entries.set(entry.sessionId, entry);
     observe(entry);
-    for (const each of mcp) {
-      bridges.set(each.bridgeId, {
-        bridgeId: each.bridgeId,
-        name: each.name,
-        hostId,
-        owner: client,
-        shim: null,
-        pending: new Set(),
-      });
-      client.bridges.add(each.bridgeId);
-    }
     client.attached.set(entry.sessionId, -1);
     log("session", "opened", {
       sessionId: entry.sessionId,

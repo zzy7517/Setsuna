@@ -14,6 +14,14 @@
  * machine's (one `RemoteRuntimes` per machine), and outlive a connection: a new client of the
  * daemon is `joined`, and goes on feeding them.
  *
+ * Every stream is read from its first record. One begun again under an id the host held a stream
+ * by already is a new stream, not the old one gone on: the CLI on the machine ended (reaped when
+ * idle, ended from the page, gone between two turns, lost with the daemon) and the conversation
+ * is opened where it left off, which oar's adapters do under the same id, numbering from 0 again.
+ * The answer of that start drops what was kept of the old stream here, and reads the new one
+ * again from the machine (`RemoteRuntimes.#anew`); a host that started again finds nothing kept
+ * and takes the session up as it is (`resume`).
+ *
  * The host's tools for a task's session do not cross: what crosses is a bridge (`McpBridge`). The
  * daemon turns its id into a stdio MCP server for the CLI there (this program, `mcp --bridge`),
  * which hands the CLI's JSON-RPC lines to the daemon, which hands them to the host as `mcp.write`;
@@ -248,11 +256,22 @@ export class Mirror {
   #lastSeq = -1;
   #waiters: (() => void)[] = [];
   #closed: { reason: string } | null = null;
+  /**
+   * While set, the first record this takes is the one numbered so: the stream is being read again
+   * from the machine's start of it, and what comes of the session meanwhile was sent before that
+   * began, and comes again in it.
+   */
+  #first: number | null;
   /** Records came with a seq past what was expected: never applied, and the session is not to be read on. */
   gap: GapError | null = null;
 
-  constructor(readonly sessionId: string) {
+  constructor(
+    readonly sessionId: string,
+    /** The seq of the first record this is to take, for a stream read again from its start. */
+    first: number | null = null,
+  ) {
     this.kernel = createSessionKernel(sessionId);
+    this.#first = first;
   }
 
   /** The last record applied (-1 before the first). */
@@ -264,8 +283,15 @@ export class Mirror {
     return this.#closed;
   }
 
-  /** Replay one of the machine's records into the kernel: false for one already there, a throw for a hole. */
+  /**
+   * Replay one of the machine's records into the kernel: false for one already there, or one
+   * before the first this takes; a throw for a hole.
+   */
   apply(record: RawEvent): boolean {
+    if (this.#first !== null) {
+      if (record.seq !== this.#first) return false;
+      this.#first = null;
+    }
     if (record.seq <= this.#lastSeq) return false;
     if (record.seq !== this.#lastSeq + 1) {
       this.gap = new GapError(this.sessionId, this.#lastSeq, record.seq);
@@ -925,10 +951,71 @@ export class RemoteRuntimes {
           : null;
       return (await this.resume(runtime, open, served ?? undefined)).session;
     }
+    // The answer is a new stream, numbered from its first record. Under an id the host kept a
+    // stream by already it is one begun again (the CLI on the machine ended, and the conversation
+    // is opened where it left off: oar's adapters keep the id on a resume), and the records the
+    // start made came before this answer into the mirror of the old one, taken for ones already
+    // held: the stream is read again from its first record.
+    if (this.held(started.sessionId)) return await this.#anew(started, runtime);
     program.adopt(started.sessionId, started.hostId, false, null);
     const mirror = this.hold(started.sessionId);
     await mirror.until(started.lastSeq);
     return sealMirror(mirror, started, runtime, this);
+  }
+
+  /** Whether the host keeps anything of a session of the machine: a mirror of its stream, or where the client read it to. */
+  held(sessionId: string): boolean {
+    return this.#mirrors.has(sessionId) || this.require().held(sessionId);
+  }
+
+  /**
+   * The stream a start's answer names, read again from the first record the machine keeps, into
+   * a mirror of its own. What the host kept under that id is dropped first: the old mirror, and
+   * where the client read the old stream to (`RemoteProgram.forget`), so that a reconnection
+   * resumes the new stream from where it stands, not from past its end.
+   */
+  async #anew(started: Started, runtime: ThinRuntime): Promise<Session> {
+    const program = this.require();
+    const sessionId = started.sessionId;
+    program.forget(sessionId);
+    let mirror = new Mirror(sessionId, 0);
+    this.#mirrors.set(sessionId, mirror);
+    const attach = async (afterSeq: number): Promise<Attached> =>
+      await this.rpc<Attached>(
+        "session.attach",
+        { sessionId, afterSeq },
+        120_000,
+      );
+    let attached: Attached;
+    try {
+      attached = await attach(-1).catch((error: unknown) => {
+        if (
+          !(error instanceof RemoteRefusal) ||
+          error.remoteCode !== ErrorCode.gap
+        )
+          throw error;
+        // Kept on the machine only from its `earliestSeq` record: that is the first this takes.
+        const earliest = Number(
+          (error.data as { earliestSeq?: unknown })?.earliestSeq ?? 0,
+        );
+        mirror = new Mirror(sessionId, earliest);
+        this.#mirrors.set(sessionId, mirror);
+        return attach(earliest - 1);
+      });
+    } catch (error) {
+      // Nothing is held of it: the next opening begins again.
+      program.forget(sessionId);
+      this.#mirrors.delete(sessionId);
+      throw error;
+    }
+    program.adopt(sessionId, started.hostId, attached.dead, attached.reason);
+    await mirror.until(attached.toSeq);
+    return sealMirror(
+      mirror,
+      { ...started, lastSeq: attached.toSeq },
+      runtime,
+      this,
+    );
   }
 
   /**

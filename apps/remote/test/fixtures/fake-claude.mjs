@@ -18,10 +18,18 @@
  * The MCP servers of its `--mcp-config` (a file oar feeds, or a document given inline, as the
  * model listing gives an empty one) are started before the first turn, as Claude Code does.
  *
+ * When it says it is initialized, as the real one does: the readbacks oar's adapter makes at an
+ * open (`initialize`, which a resume waits for; `get_status`; `get_usage`) are answered before
+ * the `system/init` line, which comes `INIT_MS` after the process began, and a user input that
+ * came before it is held until then. oar takes an init with no prompt outstanding for a turn of
+ * the runtime's own, and refuses the next prompt as busy: a stand-in that said `system/init` at
+ * once, before answering, could be resumed under oar, but never prompted after the resume.
+ *
  * Knobs, as `scripted-cli.mjs` reads them: the environment (`SETSUNA_SCRIPT_<name>`), or a file
  * in the directory it works in, `.setsuna-script-cli.json`:
  *   TICK_MS     ms between the pieces of a turn (default 300)
  *   COUNT       pieces a turn (default 8)
+ *   INIT_MS     ms after its start that it says it is initialized (default 300)
  *   TOOL        "call": every turn calls a tool of its first MCP server
  *   MODEL       the model it says it runs (default fake-sonnet; what the session asks, it runs)
  *   MODELS      what `list_models` lists, comma-separated (default fake-sonnet,fake-opus; oar's
@@ -51,6 +59,8 @@ const knob = (name, fallback) =>
   env[`SETSUNA_SCRIPT_${name}`] ?? file[name] ?? fallback;
 const tick = Number(knob("TICK_MS", 300));
 const count = Number(knob("COUNT", 8));
+const initMs = Number(knob("INIT_MS", 300));
+const began = Date.now();
 const toolMode = knob("TOOL", "none");
 const models = String(knob("MODELS", "fake-sonnet,fake-opus"))
   .split(",")
@@ -408,6 +418,11 @@ const onLine = (line) => {
       });
       return;
     }
+    // No turn before it said it is initialized, as the real one's: the input waits for that.
+    if (!initialized) {
+      held.push(line);
+      return;
+    }
     // Claude Code's receipt of the input (`--replay-user-messages` echoes it after this).
     if (message.uuid !== undefined)
       say({
@@ -428,10 +443,13 @@ const onLine = (line) => {
 };
 
 process.stdin.setEncoding("utf8");
-// The inputs are held until the MCP servers are up, as none is read before that.
+// The inputs are held until the MCP servers are up, as none is read before that; and until it
+// said it is initialized, as no turn is. Control requests are answered from the first line.
 let ready = false;
+let initialized = false;
 let buffer = "";
 const early = [];
+const held = [];
 process.stdin.on("data", (chunk) => {
   buffer += chunk;
   for (;;) {
@@ -449,22 +467,7 @@ process.stdin.on("end", () => {
 });
 process.stdout.on("error", () => process.exit(1));
 
-say({
-  type: "system",
-  subtype: "init",
-  session_id: sessionId,
-  model,
-  permissionMode: "bypassPermissions",
-  cwd: process.cwd(),
-  tools: [
-    "Bash",
-    "Read",
-    ...mcpServers.map(([name]) => `mcp__${name}__finish_task`),
-  ],
-  mcp_servers: mcpServers.map(([name]) => ({ name, status: "connected" })),
-  capabilities: ["interrupt_cancel_queued_v1"],
-});
-// Start the MCP servers the config names, as Claude Code does before its first turn.
+// Start the MCP servers the config names, as Claude Code does before it says it is initialized.
 for (const [name, server] of mcpServers) {
   try {
     const client = await connectMcp(
@@ -483,6 +486,31 @@ for (const [name, server] of mcpServers) {
 ready = true;
 for (const line of early) onLine(line);
 early.length = 0;
+// It says it is initialized `INIT_MS` after it began, as the real one does after its own start:
+// the readbacks of an open were answered by then, and the host's prompt is what the init is taken for.
+setTimeout(initialize, Math.max(0, initMs - (Date.now() - began)));
+
+function initialize() {
+  if (initialized) return;
+  initialized = true;
+  say({
+    type: "system",
+    subtype: "init",
+    session_id: sessionId,
+    model,
+    permissionMode: "bypassPermissions",
+    cwd: process.cwd(),
+    tools: [
+      "Bash",
+      "Read",
+      ...mcpServers.map(([name]) => `mcp__${name}__finish_task`),
+    ],
+    mcp_servers: mcpServers.map(([name]) => ({ name, status: "connected" })),
+    capabilities: ["interrupt_cancel_queued_v1"],
+  });
+  for (const line of held) onLine(line);
+  held.length = 0;
+}
 
 /** A minimal MCP stdio client: starts one server, does the initialize handshake over lines of JSON-RPC. */
 async function connectMcp(server, log = () => undefined) {
