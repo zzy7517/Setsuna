@@ -222,6 +222,9 @@ export async function startHost(options: HostOptions): Promise<Host> {
     warn,
     taskTools: (agentId, taskId) => taskTools.serve(agentId, taskId),
   });
+  // The ssh a host that went without a stop left is taken away first (its masters are in sessions
+  // of their own, and outlive it), before anything is connected over a socket of theirs.
+  await ssh.clearMasters();
   // The connections the host that stopped was asked to keep up are brought up again now, before
   // the board looks at what it left going: a run that went on on a machine is taken up as the
   // machine is linked (`tasks/runner.ts`).

@@ -52,6 +52,8 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
+  readdirSync,
+  rmSync,
   statSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -78,13 +80,21 @@ import {
   parseSshGOutput,
   type SshConfigHost,
 } from "./config";
-import { type LinkDeps, Links, TIMINGS, type Timings } from "./connection";
+import {
+  type LinkDeps,
+  Links,
+  MASTER,
+  TIMINGS,
+  type Timings,
+} from "./connection";
 import { SshRefused, UNREADABLE } from "./failure";
 import { KnownHosts } from "./knownhosts";
 import {
   CONFIG_MS,
   configArgs,
   CONNECTION_FAILED,
+  EXIT_MS,
+  exitArgs,
   failureOfRun,
   type HostKeys,
   remoteCommand,
@@ -2168,6 +2178,46 @@ export class SshHosts {
       shown.word.answer(null);
     }
     this.#queue.length = 0;
+  }
+
+  /**
+   * The ssh a host that went without a stop left (killed, or gone with the terminal it ran in) is
+   * taken away before anything connects: every master is asked to go over the socket it left
+   * under the data directory (`run.ts`, `exitArgs`), and that socket goes, as does the channel a
+   * word was asked through (`askpass.ts`). The directory is one host's, so what listens there
+   * belongs to none that is living, and a socket left where the next connection's goes is in its
+   * way. Only a directory that is there is looked at: none is made for this.
+   */
+  async clearMasters(): Promise<void> {
+    let names: string[];
+    try {
+      names = readdirSync(this.#socketDir);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      const path = join(this.#socketDir, name);
+      if (!name.startsWith(MASTER)) {
+        if (/^ask-.*\.sock$/.test(name)) this.#remove(path);
+        continue;
+      }
+      // Asked to go over its socket: one that is not there says so, and goes anyway.
+      await runSsh(
+        this.#program(),
+        exitArgs(path, this.#options),
+        EXIT_MS,
+      ).catch(() => undefined);
+      this.#remove(path);
+    }
+  }
+
+  /** A socket a host that went left; one that will not go is left as it was, in its way as before. */
+  #remove(path: string): void {
+    try {
+      rmSync(path, { force: true });
+    } catch {
+      // Said of by the next connection, which finds it there.
+    }
   }
 
   /* ---------------------------------------------------------------- the wire */

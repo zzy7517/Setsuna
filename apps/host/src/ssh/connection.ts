@@ -119,8 +119,11 @@ const KEPT: ReadonlySet<SshConnectionStatus> = new Set([
   "error",
 ]);
 
-/** The prefix of a kept master's socket, before the one commands share for a moment (`controlSocket`). */
-const MASTER = "m-";
+/**
+ * The name a kept connection's master gives its socket (`run.ts`, `controlSocket`): tells the
+ * masters' sockets from the ones commands share for a moment.
+ */
+export const MASTER = "m-";
 
 /** What a connection's keeper needs of the host (`hosts.ts`). */
 export interface LinkDeps {
