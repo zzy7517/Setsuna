@@ -27,6 +27,7 @@ import type {
   MessageView,
   SendResult,
 } from "@eta/client-contracts";
+import { basename } from "node:path";
 import type { AgentSnapshot } from "../agents";
 import { Agents } from "../agents";
 import type { Projects } from "../projects";
@@ -552,7 +553,7 @@ export class Engine {
       const outcome = await this.#sessions.run(
         session,
         this.#snapshot(agent, conversation),
-        told.text,
+        `${this.#projectsNote(conversation)}${told.text}`,
         `${agent.name} · ${conversation.name}`,
         {
           go: () => this.#timeline.get(replyId)?.status === "working",
@@ -575,6 +576,23 @@ export class Engine {
       this.#running.delete(key);
       this.#changed([conversationId]);
     }
+  }
+
+  /**
+   * What a member is told before its briefing when the group works in several projects: which they
+   * are, where each is, and that its own session starts in the first. One project says nothing: its
+   * session already starts there, and its briefing names no projects.
+   */
+  #projectsNote(conversation: ConversationRecord): string {
+    const projects = conversation.projectIds
+      .map((id) => this.#projects.get(id))
+      .filter((project) => project !== undefined);
+    if (projects.length < 2) return "";
+    const lines = projects.map(
+      (project) =>
+        `- ${project.name === "" ? basename(project.path) : project.name} — ${project.path}`,
+    );
+    return `[projects in this conversation: ${projects.length}. Your session starts in the first; the others are reached by their paths.]\n${lines.join("\n")}\n\n`;
   }
 
   /** The turn ended: the reply's row gets its words, and what it keeps of the run. */

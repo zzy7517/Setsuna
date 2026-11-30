@@ -33,6 +33,7 @@ import {
   weight,
 } from "../../components/tokens";
 import { uiText } from "../../i18n";
+import { groupInProject, taskInProject } from "../../services/bindings";
 import { useFeatures } from "../../services/features";
 import { follow, relativeTime, useHost } from "../../services/host";
 import { sshHostOf, useSshHosts } from "../../services/ssh-hosts";
@@ -126,23 +127,25 @@ export function ProjectDetail(props: {
   // The overview counts the board, and the other tab is it; the groups tab counts the groups.
   follow(() => (features.tasks() ? "tasks" : undefined));
   follow(() => (withGroups() ? "conversations" : undefined));
-  /** The groups made in this project, the one that changed last first. */
+  /** The groups that work in this project, in any position, the one that changed last first. */
   const groups = () =>
     host
       .conversations()
-      .filter((one) => one.projectId === props.project.id)
+      .filter((one) => groupInProject(one, props.project.id))
       .sort(
         (a, b) =>
           Number(a.archived) - Number(b.archived) ||
           (b.lastMessageAt ?? b.updatedAt) - (a.lastMessageAt ?? a.updatedAt),
       );
   const project = () => props.project;
-  /** Its tasks on the board, as the list has them. */
+  /** Its tasks on the board, as the list has them: a task of several projects is under each. */
   const tasks = () =>
     features.tasks()
       ? host
           .tasks()
-          .filter((task) => task.projectId === project().id && !task.archivedAt)
+          .filter(
+            (task) => taskInProject(task, project().id) && !task.archivedAt,
+          )
       : [];
   /**
    * How many of its tasks are on the board, counted as the host counts them (neither archived

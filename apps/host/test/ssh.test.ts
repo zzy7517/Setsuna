@@ -2312,6 +2312,42 @@ describe("on the host", () => {
     }
   });
 
+  it("refuses a group whose projects are not all on one machine, naming the one that is not", async () => {
+    const { lab, connect, standing, addProject, world, close } = await yard(
+      {},
+      usual,
+    );
+    try {
+      const ada = await world.agent("Ada");
+      const { host } = await lab();
+      await connect(host.id);
+      await standing(host.id, "connected");
+      const { project: far } = await addProject(host.machineId, "~/srv");
+      const here = join(world.dataDir, "here");
+      mkdirSync(here, { recursive: true });
+      const { project: near } = await world.project(here);
+      // One machine at a time: one member's session starts in one directory, and a task of the
+      // group makes a worktree a project on that machine.
+      const asked = (projectIds: string[]) =>
+        world.call("conversations", "create", {
+          projectId: projectIds[0],
+          projectIds,
+          agentIds: [ada.id],
+        });
+      await refused(asked([near.id, far.id]), "project_other_machine");
+      await refused(asked([far.id, near.id]), "project_other_machine");
+      const sentence = await asked([near.id, far.id]).then(
+        () => "",
+        (error: WireError) => error.message,
+      );
+      expect(reads(sentence)).toBe(true);
+      expect(sentence).toContain(far.name);
+      expect(world.conversations()).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
+
   it("forgets a host without touching what was its projects', which come back when it is added again", async () => {
     const { home, world, lab, test, addProject, close } = await yard({}, usual);
     try {

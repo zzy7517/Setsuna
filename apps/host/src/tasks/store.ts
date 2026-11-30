@@ -25,10 +25,26 @@ import type {
 import type { Row, Store } from "../store";
 import { newId } from "../store";
 
+/**
+ * Where a task's runs work in one of its projects: the worktree's directory once a run has made
+ * one, and the branch it is on or will be made on. The first row of a task is the one its
+ * `worktreePath` and `worktreeBranch` say, kept equal.
+ */
+export interface TaskWorkspaceRecord {
+  projectId: string;
+  /** The worktree's directory, once a run has made it; cleared when it is taken away. */
+  path: string | null;
+  /** `setsuna/task-<number>`, or a name of its own; null until made, and in `local`. */
+  branch: string | null;
+}
+
 /** A task as stored: the view, and the description only its own page shows. */
 export interface TaskRecord extends BoardTaskView {
   description: string;
+  /** The first of `workspaces`: where a run's session starts. */
   projectId: string | null;
+  /** Every project it works in, in its order; empty for a task with no project. */
+  workspaces: TaskWorkspaceRecord[];
   workspaceMode: TaskWorkspaceMode;
   /** The branch or commit the worktree starts at, as the proposer named it; null is the checkout's HEAD. */
   baseBranch: string | null;
@@ -55,7 +71,10 @@ export interface NewTask {
   parentId?: string | null | undefined;
   /** Where it is discussed, and, for good, where it came from. */
   conversationId?: string | undefined;
+  /** The first of `projectIds`: where its runs start. */
   projectId?: string | undefined;
+  /** Every project it works in, the first one first; absent is `projectId` alone. */
+  projectIds?: string[] | undefined;
   workspaceMode?: TaskWorkspaceMode | undefined;
   /** More for the `created` entry. */
   origin?: Record<string, unknown> | undefined;
@@ -133,13 +152,30 @@ interface ActivityRow extends Row {
   created_at: number;
 }
 
-const recordOf = (row: TaskRow): TaskRecord => ({
+const recordOf = (
+  row: TaskRow,
+  workspaces: readonly TaskWorkspaceRecord[],
+): TaskRecord => ({
   id: row.id,
   number: row.number,
   title: row.title,
   description: row.description,
   status: row.status as BoardTaskStatus,
   projectId: row.project_id,
+  // A task with a project always has a row for it, written with the task; one that predates them
+  // is read as the project its own column names.
+  workspaces:
+    workspaces.length > 0
+      ? [...workspaces]
+      : row.project_id === null
+        ? []
+        : [
+            {
+              projectId: row.project_id,
+              path: row.worktree_path,
+              branch: row.worktree_branch,
+            },
+          ],
   workspaceMode: row.workspace_mode as TaskWorkspaceMode,
   baseBranch: row.base_branch,
   parentId: row.parent_id,
@@ -237,6 +273,12 @@ export class TaskStore {
     const id = newId();
     const now = Date.now();
     const status = input.status ?? "todo";
+    // The projects it works in, the first first: one row each, and the task's own columns are the
+    // first row's.
+    const projectIds =
+      input.projectIds ??
+      (input.projectId === undefined ? [] : [input.projectId]);
+    const projectId = projectIds[0] ?? null;
     this.#store.transaction(() => {
       this.#store.run(
         `INSERT INTO task
@@ -251,12 +293,20 @@ export class TaskStore {
         input.assigneeAgent ?? null,
         input.conversationId ?? null,
         input.conversationId ?? null,
-        input.projectId ?? null,
+        projectId,
         input.workspaceMode ?? "local",
         input.baseBranch ?? null,
         input.parentId ?? null,
         now,
         now,
+      );
+      projectIds.forEach((one, position) =>
+        this.#store.run(
+          "INSERT INTO task_workspace (task_id, project_id, position) VALUES (?, ?, ?)",
+          id,
+          one,
+          position,
+        ),
       );
       this.#log(
         id,
@@ -272,7 +322,8 @@ export class TaskStore {
 
   get(id: string): TaskRecord | undefined {
     const row = this.#store.get<TaskRow>(`${SELECT_TASK} WHERE t.id = ?`, id);
-    return row === undefined ? undefined : recordOf(row);
+    if (row === undefined) return undefined;
+    return recordOf(row, this.#workspacesOf(id));
   }
 
   /** A task by id or by number: the board says `12`, the wire says an id, and both are one task. */
@@ -284,14 +335,51 @@ export class TaskStore {
       `${SELECT_TASK} WHERE t.number = ?`,
       Number(idOrNumber.replace("#", "")),
     );
-    return row === undefined ? undefined : recordOf(row);
+    if (row === undefined) return undefined;
+    return recordOf(row, this.#workspacesOf(row.id));
   }
 
   /** The board: the task touched last first. */
   list(): TaskRecord[] {
+    // The workspaces of every task in one read: the board is read on every look, and a read for
+    // each task would be a query for each row of the list.
+    const workspaces = this.#workspacesByTask();
     return this.#store
       .all<TaskRow>(`${SELECT_TASK} ORDER BY t.updated_at DESC, t.number DESC`)
-      .map(recordOf);
+      .map((row) => recordOf(row, workspaces.get(row.id) ?? []));
+  }
+
+  /** Every task's workspaces, in their order, from one read. */
+  #workspacesByTask(): Map<string, TaskWorkspaceRecord[]> {
+    const out = new Map<string, TaskWorkspaceRecord[]>();
+    for (const row of this.#store.all<Row>(
+      "SELECT task_id, project_id, path, branch FROM task_workspace ORDER BY task_id, position",
+    )) {
+      const taskId = row.task_id as string;
+      const one: TaskWorkspaceRecord = {
+        projectId: row.project_id as string,
+        path: (row.path as string | null) ?? null,
+        branch: (row.branch as string | null) ?? null,
+      };
+      const known = out.get(taskId);
+      if (known === undefined) out.set(taskId, [one]);
+      else known.push(one);
+    }
+    return out;
+  }
+
+  /** One task's workspaces, in their order. */
+  #workspacesOf(taskId: string): TaskWorkspaceRecord[] {
+    return this.#store
+      .all<Row>(
+        "SELECT project_id, path, branch FROM task_workspace WHERE task_id = ? ORDER BY position",
+        taskId,
+      )
+      .map((row) => ({
+        projectId: row.project_id as string,
+        path: (row.path as string | null) ?? null,
+        branch: (row.branch as string | null) ?? null,
+      }));
   }
 
   /**
@@ -439,36 +527,70 @@ export class TaskStore {
     );
   }
 
-  /** The worktree a run made for the task, which the next run finds. */
-  setWorktree(id: string, path: string, branch: string): void {
-    this.#store.run(
-      "UPDATE task SET worktree_path = ?, worktree_branch = ?, updated_at = ? WHERE id = ?",
-      path,
-      branch,
-      Date.now(),
-      id,
-    );
-  }
-
-  /** The task's worktree is gone (taken away, or never there): its path is nothing now. The branch stays, for a run again. */
-  clearWorktree(id: string): void {
-    this.#store.run(
-      "UPDATE task SET worktree_path = NULL, updated_at = ? WHERE id = ?",
-      Date.now(),
-      id,
-    );
+  /**
+   * The worktree a run made for the task in one of its projects, which the next run finds. The
+   * task's own two columns are the first project's row: both are written here, in one write, so
+   * they cannot say different things.
+   */
+  setWorktree(
+    id: string,
+    projectId: string,
+    path: string,
+    branch: string,
+  ): void {
+    const now = Date.now();
+    this.#store.transaction(() => {
+      this.#store.run(
+        "UPDATE task_workspace SET path = ?, branch = ? WHERE task_id = ? AND project_id = ?",
+        path,
+        branch,
+        id,
+        projectId,
+      );
+      this.#store.run(
+        "UPDATE task SET worktree_path = ?, worktree_branch = ?, updated_at = ? WHERE id = ? AND project_id = ?",
+        path,
+        branch,
+        now,
+        id,
+        projectId,
+      );
+    });
   }
 
   /**
-   * The tasks that are done, cancelled or archived and still have a worktree's path: its removal
-   * was asked for and did not happen (the machine was away, or the worktree was not clean then).
+   * The task's worktree in a project is gone (taken away, or never there): its path is nothing
+   * now. The branch stays, for a run again.
+   */
+  clearWorktree(id: string, projectId: string): void {
+    this.#store.transaction(() => {
+      this.#store.run(
+        "UPDATE task_workspace SET path = NULL WHERE task_id = ? AND project_id = ?",
+        id,
+        projectId,
+      );
+      this.#store.run(
+        "UPDATE task SET worktree_path = NULL, updated_at = ? WHERE id = ? AND project_id = ?",
+        Date.now(),
+        id,
+        projectId,
+      );
+    });
+  }
+
+  /**
+   * The tasks that are done, cancelled or archived and still have a worktree's path somewhere:
+   * its removal was asked for and did not happen (the machine was away, or the worktree was not
+   * clean then).
    */
   withWorktrees(): TaskRecord[] {
+    const workspaces = this.#workspacesByTask();
     return this.#store
       .all<TaskRow>(
-        `${SELECT_TASK} WHERE t.worktree_path IS NOT NULL AND (t.status IN ('done', 'cancelled') OR t.archived_at IS NOT NULL)`,
+        `${SELECT_TASK} WHERE (t.status IN ('done', 'cancelled') OR t.archived_at IS NOT NULL)
+           AND EXISTS (SELECT 1 FROM task_workspace w WHERE w.task_id = t.id AND w.path IS NOT NULL)`,
       )
-      .map(recordOf);
+      .map((row) => recordOf(row, workspaces.get(row.id) ?? []));
   }
 
   /** The newest `status` entry of a task: who moved it last, and why. */

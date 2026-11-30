@@ -2,10 +2,12 @@ import type { BoardTaskView, ProjectView } from "@eta/client-contracts";
 import { mount, Text, View, windowSize } from "nsh";
 import { Tasks } from "../../src/pages/tasks/tasks";
 import { createHost, Host } from "../../src/services/host";
+import { taskProjectsOf } from "../../src/services/bindings";
 
-// The Tasks page over two projects' tasks, one of neither, and one put away: the Project filter
-// keeps one project's tasks; the archive lists every project's, whatever the filter. A button
-// takes the site's tasks off the board, for the filter to keep saying which project is chosen.
+// The Tasks page over two projects' tasks, one of both, one of neither, and one put away: the
+// Project filter keeps one project's tasks, a task of both under each; the archive lists every
+// project's, whatever the filter. A button takes the site's tasks off the board, for the filter
+// to keep saying which project is chosen.
 const now = Date.now();
 
 const projects: ProjectView[] = [
@@ -48,6 +50,7 @@ const task = (
   title: string,
   projectId: string | null,
   status: "todo" | "done" = "todo",
+  projectIds?: string[],
 ): BoardTaskView =>
   ({
     id: `t${number}`,
@@ -55,6 +58,7 @@ const task = (
     title,
     status,
     projectId,
+    projectIds,
     conversationId: null,
     createdBy: { kind: "user" },
     assigneeAgentId: "ada",
@@ -80,6 +84,11 @@ function Fixture() {
             task(1, "Write the notes", "p-notes"),
             task(2, "Tidy the notes", "p-notes", "done"),
             task(3, "Ship the site", "p-site"),
+            // In both projects: under each of them in the filter.
+            task(6, "Both sites' notes", "p-notes", "todo", [
+              "p-notes",
+              "p-site",
+            ]),
             task(4, "Orphan", null),
           ],
           archived: [
@@ -101,7 +110,7 @@ function Fixture() {
           sections: {
             ...target.sections,
             list: (target.sections.list as BoardTaskView[]).filter(
-              (task) => task.projectId !== "p-site",
+              (task) => !taskProjectsOf(task).includes("p-site"),
             ),
           },
         },

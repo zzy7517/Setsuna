@@ -34,16 +34,17 @@ const stewardColumnWidth = 104;
 
 /**
  * The members of a new group (after orca's member picker): the agents of the machine the group's
- * project is on, and no other, each ticked or not; the steward is chosen on a ticked row.
+ * projects are on, and no other, each ticked or not; the steward is chosen on a ticked row. The
+ * projects come first, a line each, so it is plain where the group works and which one of them
+ * the members' sessions start in.
  */
 export function ConversationMembers(props: {
-  /** The agents that can work in this group: those on the project's machine. */
+  /** The agents that can work in this group: those on its projects' machine. */
   agents: AgentView[];
-  /** The project's machine, as places name it. */
+  /** The projects' machine, as places name it. */
   machineId: string | undefined;
-  /** What the group works in: the project's name, and where it is. */
-  projectName: string;
-  projectPath: string;
+  /** What the group works in, in its order: each project's name, and where it is. */
+  projects: readonly { name: string; path: string }[];
   machineName: string;
   /** The group's name, typed here; empty lets the host name it. */
   name: string;
@@ -62,17 +63,33 @@ export function ConversationMembers(props: {
     <>
       <View
         style={{
-          ...row,
-          gap: space[8],
           marginHorizontal: space[16],
           marginTop: space[12],
-          height: props.phone ? space[32] : undefined,
+          gap: space[4],
         }}
       >
-        <Icon name="folder" size={icon.md} />
-        <Label variant="small" lines={1}>
-          {`${props.projectName} · ${props.projectPath} · ${props.machineName}`}
-        </Label>
+        <Each of={props.projects} key={(one) => one.path}>
+          {(one, index) => (
+            <View
+              style={{
+                ...row,
+                gap: space[8],
+                height: props.phone ? space[24] : undefined,
+              }}
+            >
+              <Icon name="folder" size={icon.md} />
+              <Label variant="small" lines={1}>
+                {`${one().name} · ${one().path}`}
+              </Label>
+              {/* The machine is the one they are all on: said once, on the last line. */}
+              <If when={index() === props.projects.length - 1}>
+                <Label variant="caption" tone="muted">
+                  {props.machineName}
+                </Label>
+              </If>
+            </View>
+          )}
+        </Each>
       </View>
       <View
         style={{

@@ -7,6 +7,7 @@ import { localizedText, uiText } from "../i18n";
  */
 export type MachineRefusal =
   | { code: "agent_other_machine"; agentId?: string; machineId?: string }
+  | { code: "project_other_machine"; projectId?: string; machineId?: string }
   | { code: "machine_offline"; machineId?: string }
   | { code: "runtime_not_on_machine"; runtime?: string; machineId?: string }
   | { code: "machine_fixed"; agentId?: string; machineId?: string }
@@ -26,6 +27,12 @@ export function machineRefusal(problem: unknown): MachineRefusal | undefined {
       return {
         code: "agent_other_machine",
         agentId: named("agentId"),
+        machineId: named("machineId"),
+      };
+    case "project_other_machine":
+      return {
+        code: "project_other_machine",
+        projectId: named("projectId"),
         machineId: named("machineId"),
       };
     case "machine_offline":
@@ -69,6 +76,7 @@ export interface RefusalAgent {
 export interface RefusalNames {
   agent?: (id: string) => RefusalAgent | undefined;
   machine?: (id: string) => string | undefined;
+  project?: (id: string) => string | undefined;
 }
 
 /** What the known runtimes are called, for one the machine has not named itself. */
@@ -116,6 +124,15 @@ export function machineRefusalText(
         });
       if (agent) return uiText("refusalAgentElsewhere", { agent: agent.name });
       return uiText("refusalAgentUnknown");
+    }
+    case "project_other_machine": {
+      // The first project of the group is the page's to know: it names it where the group is made.
+      const project = refused.projectId
+        ? names.project?.(refused.projectId)
+        : undefined;
+      return project
+        ? uiText("refusalProjectOnAnotherMachine", { project })
+        : uiText("refusalProjectElsewhere");
     }
     case "machine_offline": {
       const machine = refused.machineId

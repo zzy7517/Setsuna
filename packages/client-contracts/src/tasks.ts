@@ -138,10 +138,17 @@ export interface BoardTaskView {
   /** The conversation it is discussed in, if linked. */
   conversationId: string | null;
   /**
-   * The project it works in. Said on the board's rows too (Setsuna's own), so a page can pick a
-   * project's tasks out of the list; absent from a host that does not say it here.
+   * The project it works in: the first of `projectIds`. Said on the board's rows too (Setsuna's
+   * own), so a page can pick a project's tasks out of the list; absent from a host that does not
+   * say it here.
    */
   projectId?: string | null;
+  /**
+   * Every project it works in, the first one first: one git worktree of its own in each, or the
+   * directory of each. Absent from a host older than this field, and from a task with no project,
+   * which the page reads as the one in `projectId`.
+   */
+  projectIds?: string[];
   /**
    * Where its runs work: the project's directory or a git worktree of it. Absent from a host older
    * than this field, which the page reads as not known.
@@ -290,6 +297,11 @@ export interface TaskWorkspace {
   branch: string | null;
 }
 
+/**
+ * Where a task's runs work in one of its projects: a task with several has one of these for each.
+ */
+export type ProjectWorkspace = { projectId: string } & TaskWorkspace;
+
 /** One attempt of the executor at the task, in the task's session; its transcript is its log. */
 export interface TaskRunView {
   id: string;
@@ -327,7 +339,14 @@ export interface BoardTaskDetail extends BoardTaskView {
   artifacts: TaskArtifactRef[];
   /** The project the executor works in; null when the project is gone (or for a note). */
   projectId: string | null;
+  /** The first of `workspaces`: where a run's session starts. */
   workspace: TaskWorkspace;
+  /**
+   * Where its runs work in each of its projects, in the order of `projectIds` (the first one
+   * first). Absent from a host older than this field, and from a task with no project, which the
+   * page reads as the one in `workspace`.
+   */
+  workspaces?: ProjectWorkspace[];
   /** The conversation the task was proposed in: where the executor posts its result. */
   originConversationId: string | null;
   /** Oldest first. */
@@ -808,6 +827,9 @@ export interface NewTaskArgs {
    * for.
    * Absent is what the host derives when the run starts: the branch of the one unfinished task it
    * waits for in the same project, else HEAD. Only a worktree reads it.
+   * It is the first project's: a task in several projects takes each of the others from that
+   * project's own HEAD (or from what it waits for there), since a branch names something in one
+   * repository.
    */
   base?: string;
 }
@@ -825,6 +847,12 @@ export interface CreateTasksArgs {
    * not read under a parent or in a conversation, whose project is theirs.
    */
   projectId?: string;
+  /**
+   * Some of the conversation's projects to work in, when they come from one and have no parent;
+   * absent is all of them. Each has to be one the conversation works in, or nothing is made.
+   * Not read under a parent, whose projects are theirs.
+   */
+  projectIds?: string[];
   /** `todo` (start once what they wait for is there, the default) or `backlog`. */
   status?: "todo" | "backlog";
 }

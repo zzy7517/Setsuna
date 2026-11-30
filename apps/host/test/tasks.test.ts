@@ -5,6 +5,8 @@
  */
 import type {
   BoardTaskDetail,
+  ConversationResults,
+  ProjectView,
   TaskActivityView,
   TaskBoardSettings,
   TaskDetailSections,
@@ -16,7 +18,7 @@ import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { section, until } from "./client";
-import { CLAUDE, World, registryOf } from "./world";
+import { CLAUDE, World, refused, registryOf } from "./world";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -120,6 +122,27 @@ async function place(world: World, name = "Ada") {
   const { project } = await world.project(dir);
   const conversation = await world.conversation(project.id, [agent.id]);
   return { agent, dir, project, conversation };
+}
+
+/** Two directories on this machine, as projects: `web` and `api`, in that order. */
+async function twoProjects(
+  world: World,
+): Promise<[ProjectView | undefined, ProjectView | undefined]> {
+  const made = await threeProjects(world);
+  return [made[0], made[1]];
+}
+
+/** Three directories on this machine, as projects: `web`, `api` and `other`. */
+async function threeProjects(
+  world: World,
+): Promise<(ProjectView | undefined)[]> {
+  const made: ProjectView[] = [];
+  for (const name of ["web", "api", "other"]) {
+    const dir = join(world.dataDir, name);
+    mkdirSync(dir, { recursive: true });
+    made.push((await world.project(dir)).project);
+  }
+  return made;
 }
 
 /** What the board keeps before the user says: a finished task seven days quiet is put away. */
@@ -469,6 +492,7 @@ describe("the task board", () => {
         conversationId: conversation.id,
         // Said on the board's rows too, so a page can pick a project's tasks out.
         projectId: project.id,
+        projectIds: [project.id],
         workspaceMode: "local",
         runStatus: null,
         runStartedAt: null,
@@ -535,6 +559,15 @@ describe("the task board", () => {
         projectId: project.id,
         originConversationId: conversation.id,
         workspace: { mode: "local", base: null, path: null, branch: null },
+        workspaces: [
+          {
+            projectId: project.id,
+            mode: "local",
+            base: null,
+            path: null,
+            branch: null,
+          },
+        ],
         artifacts: [],
         runs: [],
         children: [],
@@ -1485,6 +1518,161 @@ describe("the task board", () => {
       expect(
         (await set({ archiveAfterDays: null })).settings.archiveAfterDays,
       ).toBeNull();
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("works a task in every project of its group, the first first, and says so on its rows", async () => {
+    const world = await World.start({
+      runtimes: registryOf(CLAUDE),
+      taskRuns: false,
+    });
+    try {
+      const agent = await world.agent("Ada");
+      const [web, api] = await twoProjects(world);
+      const { conversation } = await world.call<ConversationResults["create"]>(
+        "conversations",
+        "create",
+        {
+          projectId: web!.id,
+          projectIds: [web!.id, api!.id],
+          agentIds: [agent.id],
+        },
+      );
+      const made = (
+        await make(world, {
+          conversationId: conversation.id,
+          tasks: [{ title: "Both", assignee: agent.id }],
+        })
+      ).tasks;
+      const [task] = made;
+      // The task copied the group's projects, in the group's order: the first is its own.
+      expect(task).toMatchObject({
+        projectId: web!.id,
+        projectIds: [web!.id, api!.id],
+      });
+      const detail = await page(world, task!.id);
+      expect(detail.projectId).toBe(web!.id);
+      expect(detail.projectIds).toEqual([web!.id, api!.id]);
+      // Its `workspace` is the first project's, as it always was, and each project has its own.
+      expect(detail.workspace).toBeDefined();
+      expect(detail.workspaces).toEqual([
+        expect.objectContaining({
+          projectId: web!.id,
+          path: null,
+          branch: null,
+        }),
+        expect.objectContaining({
+          projectId: api!.id,
+          path: null,
+          branch: null,
+        }),
+      ]);
+      expect(detail.workspaces?.[0]).toMatchObject(detail.workspace!);
+
+      // A subtask works where its parent does, and in the same projects.
+      const [under] = (
+        await make(world, {
+          parent: task!.id,
+          tasks: [{ title: "Under", assignee: agent.id }],
+        })
+      ).tasks;
+      expect(under).toMatchObject({
+        projectId: web!.id,
+        projectIds: [web!.id, api!.id],
+      });
+
+      // A task of a group of one is what it always was: one project, one workspace.
+      const one = await world.conversation(web!.id, [agent.id]);
+      const [single] = (
+        await make(world, {
+          conversationId: one.id,
+          tasks: [{ title: "One", assignee: agent.id }],
+        })
+      ).tasks;
+      expect(single).toMatchObject({
+        projectId: web!.id,
+        projectIds: [web!.id],
+      });
+      expect((await page(world, single!.id)).workspaces).toEqual([
+        expect.objectContaining({ projectId: web!.id }),
+      ]);
+
+      // A note, made before tasks had projects: it works in none, and says nothing of them.
+      world.host.store.run(
+        "INSERT INTO task (id, title, status, created_at, updated_at) VALUES ('note-1', 'A note', 'todo', 0, 0)",
+      );
+      await make(world, {
+        conversationId: one.id,
+        tasks: [{ title: "After the note", assignee: agent.id }],
+      });
+      await until(
+        () => listed(world).some((each) => each.id === "note-1"),
+        "the note on the board",
+      );
+      const note = listed(world).find((each) => each.id === "note-1")!;
+      expect(note.projectId).toBeNull();
+      expect(note.projectIds).toBeUndefined();
+      expect(
+        world.host.store.all(
+          "SELECT project_id FROM task_workspace WHERE task_id = 'note-1'",
+        ),
+      ).toEqual([]);
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("refuses projects a group does not work in, or a list whose first is another", async () => {
+    const world = await World.start({
+      runtimes: registryOf(CLAUDE),
+      taskRuns: false,
+    });
+    try {
+      const agent = await world.agent("Ada");
+      const [web, api, other] = await threeProjects(world);
+      const create = (args: Record<string, unknown>) =>
+        world.call("conversations", "create", {
+          agentIds: [agent.id],
+          ...args,
+        });
+      // A project there is not.
+      await refused(
+        create({ projectId: web!.id, projectIds: [web!.id, "nope"] }),
+        "unknown_project",
+      );
+      // The first of the list has to be the one the call names: an older host reads that one only.
+      await expect(
+        create({ projectId: web!.id, projectIds: [api!.id, web!.id] }),
+      ).rejects.toThrow(/the first of projectIds/);
+      expect(world.conversations()).toEqual([]);
+
+      // A group of two, and a task asked for a project it does not work in.
+      const { conversation } = await create({
+        projectId: web!.id,
+        projectIds: [web!.id, api!.id],
+      }).then((out) => out as ConversationResults["create"]);
+      await expect(
+        make(world, {
+          conversationId: conversation.id,
+          projectIds: [web!.id, other!.id],
+          tasks: [{ title: "Nowhere", assignee: agent.id }],
+        }),
+      ).rejects.toThrow(/does not work in/);
+      expect(listed(world)).toEqual([]);
+      // Some of them is what it asks for: those, and no more.
+      const [partly] = (
+        await make(world, {
+          conversationId: conversation.id,
+          projectIds: [api!.id],
+          tasks: [{ title: "In one of them", assignee: agent.id }],
+        })
+      ).tasks;
+      expect(partly).toMatchObject({
+        projectId: api!.id,
+        projectIds: [api!.id],
+      });
     } finally {
       await world.stop();
     }

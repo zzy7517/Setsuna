@@ -41,6 +41,7 @@ import {
   keptOf,
   type ProjectRecord,
   type Projects,
+  projectOtherMachine,
 } from "./projects";
 import { RUNTIME_UNNAMED, type Offering } from "@setsuna/runtimes";
 import { type SessionRecord, Sessions, type TaskToolServer } from "./sessions";
@@ -309,25 +310,27 @@ export function registerProduct(deps: ProductDeps): Product {
   /* ---------------------------------------------------------------- agents */
 
   /**
-   * Every member of a conversation is to run on the project's machine
+   * Every member of a conversation is to run on the machine of every project it works in
    * (`agent_other_machine`), and a project on an SSH host needs its host linked
    * (`machine_offline`): asked before anything is written. An agent the store is to refuse
    * (`unknown_agent`) is left to it.
    */
   const membersOn = (
-    project: ProjectRecord,
+    projects: readonly ProjectRecord[],
     agentIds: readonly string[],
   ): void => {
     // The agents first, whatever stands: then the host it all is on.
-    for (const agentId of agentIds) {
-      const agent = agents.get(agentId);
-      if (agent === undefined) continue;
-      const machineId = agent.machineId ?? primary.id;
-      if (machineId !== project.machineId)
-        throw agentOtherMachine(agent, machineId);
-    }
-    if (project.machineId !== primary.id)
-      ssh.requireRuntimes(project.machineId);
+    for (const project of projects)
+      for (const agentId of agentIds) {
+        const agent = agents.get(agentId);
+        if (agent === undefined) continue;
+        const machineId = agent.machineId ?? primary.id;
+        if (machineId !== project.machineId)
+          throw agentOtherMachine(agent, machineId);
+      }
+    const machines = new Set(projects.map((project) => project.machineId));
+    for (const machineId of machines)
+      if (machineId !== primary.id) ssh.requireRuntimes(machineId);
   };
 
   offs.push(
@@ -774,16 +777,30 @@ export function registerProduct(deps: ProductDeps): Product {
 
   offs.push(
     op(wire, "conversations", "create", (args) => {
-      const project = projects.require(args.string("projectId"));
-      membersOn(project, args.strings("agentIds"));
+      const projectId = args.string("projectId");
+      // The group's projects, the first first. A client older than this field says the one only.
+      const named = [...new Set(args.strings("projectIds"))];
+      const projectIds = named.length === 0 ? [projectId] : named;
+      if (projectIds[0] !== projectId)
+        throw new TypeError(
+          "conversations.create: projectId is to be the first of projectIds",
+        );
+      const all = projectIds.map((id) => projects.require(id));
+      const [first] = all as [ProjectRecord];
+      // One machine, since one member's session has one directory to start in and a task of the
+      // group makes its worktrees there.
+      for (const one of all.slice(1))
+        if (one.machineId !== first.machineId)
+          throw projectOtherMachine(one, one.machineId);
+      membersOn(all, args.strings("agentIds"));
       const record = engine.conversations.create(
         {
-          projectId: project.id,
+          projectIds,
           agentIds: args.strings("agentIds"),
           stewardId: args.nullableString("stewardId"),
           name: args.optionalString("name"),
         },
-        { project, agentOf },
+        { projects: all, agentOf },
       );
       showConversation(record.id);
       listsMoved();
@@ -807,7 +824,7 @@ export function registerProduct(deps: ProductDeps): Product {
         engine.conversations.require(id).projectId,
       );
       const joining = one === undefined ? args.strings("agentIds") : [one];
-      membersOn(project, joining);
+      membersOn([project], joining);
       engine.conversations.invite(
         id,
         one === undefined ? args.strings("agentIds") : [one],

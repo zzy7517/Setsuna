@@ -38,18 +38,28 @@ import { reviewedOrDone } from "./status";
  *   answer is the board's and the runner's.
  */
 
+/** The worktree a task has in one of the projects it works in. */
+export interface GraphWorkspace {
+  projectId: string;
+  /** The branch it was made on, once one was (`workspace.ts`): the default name, or one of its own. */
+  branch: string | null;
+}
+
 /** What the graph needs of a task. */
 export interface GraphTask {
   id: string;
   number: number;
   title: string;
   status: BoardTaskStatus;
+  /** The first of `workspaces`: where its runs start. */
   projectId: string | null;
   workspaceMode: TaskWorkspaceMode;
   /** The task it is a subtask of. */
   parentId: string | null;
-  /** The branch its worktree was made on, once one was (`workspace.ts`): the default name, or one of its own. */
+  /** The branch its worktree was made on in the first project (`workspace.ts`), if one was. */
   branch?: string | null | undefined;
+  /** Every project it works in, in its order, with the branch of its worktree there. */
+  workspaces?: readonly GraphWorkspace[] | undefined;
 }
 
 /** One edge: `taskId` waits for `dependsOnId`. */
@@ -124,10 +134,22 @@ export function branchNames(number: number, projectId: string): string[] {
   ];
 }
 
-/** The branch a task's worktree is on, or the name it will have when it has none yet. */
+/**
+ * The branch a task's worktree is on in one of its projects, or the name it will have when it has
+ * none yet. No project named is the first one's, which `branch` holds.
+ */
 export const branchKnown = (
-  task: Pick<GraphTask, "number" | "branch">,
-): string => task.branch ?? branchOf(task.number);
+  task: Pick<GraphTask, "number" | "branch"> & {
+    workspaces?: readonly GraphWorkspace[] | undefined;
+  },
+  projectId?: string | null,
+): string => {
+  const there =
+    projectId === undefined || projectId === null
+      ? undefined
+      : (task.workspaces ?? []).find((one) => one.projectId === projectId);
+  return there?.branch ?? task.branch ?? branchOf(task.number);
+};
 
 /** Why a cycle through the tree is one: said whenever subtasks are part of the question. */
 const TREE_HINT =
@@ -371,27 +393,30 @@ export class TaskGraph {
   }
 
   /**
-   * The branch the task's worktree starts at when nobody named one, from what it waits for: only
-   * one dependency, in the same project, a worktree of its own, and no subtasks on either side (a
-   * parent has no branch of its own work). Asked when the worktree is made, not when the task is,
-   * because by then the other task may be done and its branch merged away.
+   * The branch the task's worktree starts at in one of its projects when nobody named one, from
+   * what it waits for: only one dependency, in that project, a worktree of its own there, and no
+   * subtasks on either side (a parent has no branch of its own work). Asked when the worktree is
+   * made, not when the task is, because by then the other task may be done and its branch merged
+   * away. `projectId` left out is the task's first project.
    */
-  derivedBase(id: string): DerivedBase {
+  derivedBase(id: string, projectId?: string | null): DerivedBase {
     const task = this.#tasks.get(id);
     const edges = this.dependenciesOf(id);
     if (task === undefined || edges.length !== 1 || this.hasChildren(id))
       return { kind: "none" };
     const target = this.#tasks.get(edges[0]!.dependsOnId)!;
+    const where = projectId ?? task.projectId;
     if (
-      target.projectId === null ||
-      target.projectId !== task.projectId ||
+      where === null ||
+      where === undefined ||
       target.workspaceMode !== "worktree" ||
+      !(target.workspaces ?? []).some((one) => one.projectId === where) ||
       this.hasChildren(target.id)
     )
       return { kind: "none" };
     return target.status === "done"
       ? { kind: "head", task: target }
-      : { kind: "branch", task: target, branch: branchKnown(target) };
+      : { kind: "branch", task: target, branch: branchKnown(target, where) };
   }
 
   /* ---------------------------------------------------------------- inside */

@@ -53,6 +53,7 @@ export class Views {
     return {
       id: conversation.id,
       projectId: conversation.projectId,
+      projectIds: conversation.projectIds,
       kind: conversation.kind,
       name: conversation.name,
       archived: conversation.archived,
@@ -72,6 +73,7 @@ export class Views {
     return {
       id: conversation.id,
       projectId: conversation.projectId,
+      projectIds: conversation.projectIds,
       kind: conversation.kind,
       name: conversation.name,
       goal: conversation.goal,

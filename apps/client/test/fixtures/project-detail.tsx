@@ -65,6 +65,7 @@ const task = (
   title: string,
   projectId: string | null,
   status: "todo" | "done" | "cancelled" = "todo",
+  projectIds?: string[],
 ): BoardTaskView =>
   ({
     id: `t${number}`,
@@ -72,6 +73,7 @@ const task = (
     title,
     status,
     projectId,
+    ...(projectIds === undefined ? {} : { projectIds }),
     conversationId: null,
     createdBy: { kind: "user" },
     assigneeAgentId: "ada",
@@ -88,6 +90,8 @@ const tasks: BoardTaskView[] = [
   task(4, "Orphan", null),
   // Cancelled: off the board as the host counts it, so off its page's tiles too.
   task(5, "Drop the hero", "p-site", "cancelled"),
+  // A task of two projects: on the board of each, its own project first.
+  task(6, "Both of them", "p-notes", "todo", ["p-notes", "p-site"]),
 ];
 
 /** What the host says of a task opened: its note is what its page shows and its card does not. */
@@ -183,6 +187,16 @@ const talks = (): ConversationSummary[] => {
       name: "Elsewhere",
       participants: [member("ada")],
       preview: "Not this project's",
+    },
+    // A group of two projects: in each project's Groups tab, where it stands one of two.
+    {
+      ...base,
+      id: "c-both",
+      projectId: "p-notes",
+      projectIds: ["p-notes", "p-site"],
+      name: "Both",
+      participants: [member("ada")],
+      preview: "In both projects",
     },
   ];
 };

@@ -1,4 +1,8 @@
-import type { BoardTaskDetail } from "@eta/client-contracts";
+import type {
+  BoardTaskDetail,
+  ProjectWorkspace,
+  TaskWorkspace,
+} from "@eta/client-contracts";
 import type { JSX, TextStyle } from "nsh";
 import type { TaskDetailState } from "./task-detail-state";
 import { MAX_ATTACHMENTS } from "@eta/client-contracts";
@@ -40,6 +44,7 @@ import {
 } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { agentAllowedOnMachine } from "../../services/agent-machine";
+import { workspacesOf } from "../../services/bindings";
 import { relativeTime, useHost } from "../../services/host";
 import { openCommentFiles } from "./comment-files";
 import { ActorName } from "./creator";
@@ -356,6 +361,31 @@ export function TaskReviewActions(props: { state: TaskDetailState }) {
   );
 }
 
+/**
+ * Where a task's runs work, as the page's fields and its rail say it: one line for a task in one
+ * project, as it always was, and a line a project when there are several, each with its name in
+ * front and its own branch (or its own directory, in `local`).
+ */
+function workspaceLines(
+  item: BoardTaskDetail,
+  nameOf: (id: string) => string | undefined,
+): [string, string][] {
+  const places = workspacesOf(item);
+  const value = (one: TaskWorkspace) =>
+    one.mode === "worktree"
+      ? (one.branch ?? uiText("taskOwnWorktree"))
+      : (one.path ?? uiText("taskProjectDirectory"));
+  const label = uiText("workspace");
+  // A task with no project at all (a note) has no place of its own: what the host says of it is
+  // the whole of it, as the page has always read it.
+  if (places.length === 0) return [[label, value(item.workspace)]];
+  if (places.length === 1) return [[label, value(places[0]!)]];
+  return places.map((one, at) => [
+    at === 0 ? label : "",
+    `${nameOf(one.projectId) ?? ""} · ${value(one)}`,
+  ]);
+}
+
 export function TaskFields(detail: {
   item: BoardTaskDetail;
   state: TaskDetailState;
@@ -376,12 +406,10 @@ export function TaskFields(detail: {
             }`
           : "",
       ],
-      [
-        "Workspace",
-        item().workspace.mode === "worktree"
-          ? "Own git worktree"
-          : (item().workspace.path ?? "Project directory"),
-      ],
+      ...workspaceLines(
+        item(),
+        (id) => host.projects().find((one) => one.id === id)?.name,
+      ),
       ["Run", latestExecutorRun(item())?.status ?? ""],
       ["Updated", relativeTime(item().updatedAt)],
     ].filter(([, value]) => value);
@@ -518,11 +546,21 @@ export function TaskRail(detail: {
         </If>
       </RailRow>
       <RailRow label={uiText("workspace")}>
-        <Label variant="small" weight={weight.strong} style={{ flex: 1 }}>
-          {item().workspace.mode === "worktree"
-            ? uiText("taskOwnWorktree")
-            : (item().workspace.path ?? uiText("taskProjectDirectory"))}
-        </Label>
+        <View style={{ flex: 1, gap: space[2] }}>
+          <Each
+            of={workspaceLines(
+              item(),
+              (id) => host.projects().find((one) => one.id === id)?.name,
+            )}
+            key={(one) => one[0] + one[1]}
+          >
+            {(one) => (
+              <Label variant="small" weight={weight.strong}>
+                {one()[1]}
+              </Label>
+            )}
+          </Each>
+        </View>
       </RailRow>
       <RailRow label={uiText("taskRun")}>
         <View style={{ ...row, gap: space[4] }}>
