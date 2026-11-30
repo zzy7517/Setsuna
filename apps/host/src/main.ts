@@ -128,17 +128,6 @@ async function main(): Promise<number> {
     allowOrigins: parsed.allowOrigins,
   });
   const everywhere = parsed.hostname === "0.0.0.0" || parsed.hostname === "::";
-  for (const line of startupLines({
-    version: VERSION,
-    url: host.url,
-    port: host.port,
-    dataDir: host.dataDir,
-    everywhere,
-    webClient: webDir !== undefined,
-    ...(host.token === undefined ? {} : { token: host.token }),
-    ...(host.tokenFile === undefined ? {} : { tokenFile: host.tokenFile }),
-  }))
-    console.log(line);
 
   let stopping: Promise<void> | undefined;
   let askedAt = 0;
@@ -163,10 +152,24 @@ async function main(): Promise<number> {
     );
   };
   // A hang-up is the terminal the host ran in going: a stop the same, since the ssh the host
-  // started would else outlive it (their sessions are their own, `ssh/run.ts`).
+  // started would else outlive it (their sessions are their own, `ssh/run.ts`). Heard from
+  // before the host says it is up: a Ctrl-C at the line that says so would else end it as any
+  // process, with its ssh still there.
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
   process.on("SIGHUP", stop);
+  for (const line of startupLines({
+    version: VERSION,
+    url: host.url,
+    port: host.port,
+    dataDir: host.dataDir,
+    everywhere,
+    webClient: webDir !== undefined,
+    ...(host.token === undefined ? {} : { token: host.token }),
+    ...(host.tokenFile === undefined ? {} : { tokenFile: host.tokenFile }),
+  }))
+    console.log(line);
+
   return 0;
 }
 
