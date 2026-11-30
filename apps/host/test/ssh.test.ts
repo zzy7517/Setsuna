@@ -638,6 +638,62 @@ describe("the user's ssh config", () => {
     }
   });
 
+  it("does not offer at a sync an alias of a host brought from the config and forgotten since; added again by hand, it is a host again", async () => {
+    const { world, add, close } = await yard({ config: CONFIG });
+    try {
+      const first = await world.call<SshHostResults["importConfig"]>(
+        "sshHosts",
+        "importConfig",
+        { aliases: ["nas"] },
+      );
+      expect(first.added).toBe(1);
+      await world.call("sshHosts", "remove", {
+        hostId: first.hosts[0]!.id,
+      });
+      expect(world.sshHosts()).toEqual([]);
+      // The config still names the alias, and it is not listed as one to add; what else the
+      // config names still is.
+      const listed = await world.call<SshHostResults["configHosts"]>(
+        "sshHosts",
+        "configHosts",
+        {},
+      );
+      expect(listed.hosts.map((one) => one.alias)).toEqual([
+        "included",
+        "lab",
+        "concrete-b",
+        "after-match",
+      ]);
+      // Named to an import all the same, it is passed over: nothing is added for it, and the
+      // rest of the import is as it would be.
+      const again = await world.call<SshHostResults["importConfig"]>(
+        "sshHosts",
+        "importConfig",
+        { aliases: ["nas", "included"] },
+      );
+      expect(again).toMatchObject({ added: 1, existed: 0 });
+      expect(again.hosts.map((one) => one.host)).toEqual(["included"]);
+      expect(world.sshHosts()).toHaveLength(1);
+      // Added again by hand, as any host is: the same host, back with it; and the alias is one
+      // added from then on.
+      const back = await add({ host: "nas", port: 2222, username: "lab" });
+      expect(back).toMatchObject({
+        existed: false,
+        host: { id: first.hosts[0]!.id },
+      });
+      const last = await world.call<SshHostResults["configHosts"]>(
+        "sshHosts",
+        "configHosts",
+        {},
+      );
+      expect(last.hosts.find((one) => one.alias === "nas")?.alreadyAdded).toBe(
+        true,
+      );
+    } finally {
+      await close();
+    }
+  });
+
   it("refuses the whole import when an alias is not in the config, before anything is added or asked of ssh", async () => {
     const { world, ssh, close } = await yard({ config: ONE_WAY });
     try {

@@ -1248,12 +1248,29 @@ export class SshHosts {
   }
 
   /**
+   * The aliases of the config that stand for a host the user has forgotten: it was brought from the
+   * config (or named as one of its aliases), and removed since. The config still names it, but a
+   * sync is not to bring back what was removed on purpose; it comes back only when it is added
+   * again by hand, as any host is.
+   */
+  #forgottenAliases(): Set<string> {
+    return new Set(
+      this.#store
+        .all<{ config_host: string }>(
+          "SELECT config_host FROM ssh_host WHERE removed_at IS NOT NULL AND config_host IS NOT NULL",
+        )
+        .map((one) => normalizeSshConfigAlias(one.config_host)),
+    );
+  }
+
+  /**
    * The config's concrete aliases, with what their own blocks say of them, and which are added
    * already: an alias is added when a host is its alias, or when a host there is already is its
    * route, as an import would find it (`routeKey`): two names for one way in are one host, and
    * the picker says so rather than offering to import what would come to nothing. A route that
-   * could not be read is compared by alias alone. Nothing is connected to: `ssh -G` only reads
-   * the config, and is asked only while there is a host to compare a route with.
+   * could not be read is compared by alias alone. An alias of a host forgotten is not listed
+   * (`#forgottenAliases`). Nothing is connected to: `ssh -G` only reads the config, and is asked
+   * only while there is a host to compare a route with.
    */
   async configHosts(): Promise<{
     hosts: SshConfigHostView[];
@@ -1261,10 +1278,11 @@ export class SshHosts {
   }> {
     const path = this.#configPath();
     const seen = new Set<string>();
+    const forgotten = this.#forgottenAliases();
     const entries: SshConfigHost[] = [];
     for (const entry of this.#config()) {
       const key = normalizeSshConfigAlias(entry.host);
-      if (seen.has(key)) continue;
+      if (seen.has(key) || forgotten.has(key)) continue;
       seen.add(key);
       entries.push(entry);
     }
@@ -1342,7 +1360,8 @@ export class SshHosts {
    * that could not be read, or was not read in time, is never the same as another, and its
    * alias is added as the alias says, as every one was. An alias the config does not name
    * refuses the whole call (`unknown_alias`) before anything is added or asked of ssh: one
-   * import is all of it or none.
+   * import is all of it or none. An alias of a host the user forgot is passed over, as nothing to
+   * add (`#forgottenAliases`): a sync brings back no host that was removed on purpose.
    */
   async importConfig(aliases: readonly string[]): Promise<{
     records: SshHostRecord[];
@@ -1368,6 +1387,11 @@ export class SshHosts {
         );
       return entry;
     });
+    // An alias of a host the user forgot is passed over, asked of nothing and added by nothing.
+    const forgotten = this.#forgottenAliases();
+    const kept = entries.filter(
+      (entry) => !forgotten.has(normalizeSshConfigAlias(entry.host)),
+    );
     const existing = this.list();
     /** What became of an alias: a host there is already by it, the first there is. */
     const done = new Map<string, SshHostRecord>();
@@ -1376,11 +1400,11 @@ export class SshHosts {
       if (!done.has(key)) done.set(key, one);
     }
     // Only the aliases no host is already are asked of ssh.
-    const asked = entries.flatMap((entry, at) =>
+    const asked = kept.flatMap((entry, at) =>
       done.has(normalizeSshConfigAlias(entry.host)) ? [] : [at],
     );
     const routes = await this.#routeKeys(
-      asked.map((at) => entries[at]!),
+      asked.map((at) => kept[at]!),
       existing,
     );
     /** The host a route is already, by its key; the first there is. */
@@ -1393,7 +1417,7 @@ export class SshHosts {
     const records: SshHostRecord[] = [];
     let added = 0;
     let existed = 0;
-    for (const [at, entry] of entries.entries()) {
+    for (const [at, entry] of kept.entries()) {
       const key = keyOf.get(at) ?? "";
       const same =
         done.get(normalizeSshConfigAlias(entry.host)) ??
