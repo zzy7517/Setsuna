@@ -1,7 +1,10 @@
 /*
  * Ported from eta (`apps/eta/src/tasks/graph.ts`), 0xfe-project/eta at the commit in VENDORED.md,
  * under the MIT license. Changed: a task's branch is `setsuna/task-<number>` here, where eta's is
- * `eta/task-<number>`; nothing else.
+ * `eta/task-<number>`, with a name of its own when another task of the repository has that one
+ * (`branchNames`), since a repository is shared by every host that lists it and numbers are a
+ * host's own; and a task that builds on another starts at the branch that one's worktree is on,
+ * which may be either name; nothing else.
  */
 import type {
   BoardTaskStatus,
@@ -45,6 +48,8 @@ export interface GraphTask {
   workspaceMode: TaskWorkspaceMode;
   /** The task it is a subtask of. */
   parentId: string | null;
+  /** The branch its worktree was made on, once one was (`workspace.ts`): the default name, or one of its own. */
+  branch?: string | null | undefined;
 }
 
 /** One edge: `taskId` waits for `dependsOnId`. */
@@ -91,8 +96,38 @@ export const nameOf = (task: Pick<GraphTask, "number" | "title">): string =>
 /** What a task's branch is called before the task's number. */
 const BRANCH = "setsuna/task";
 
-/** The branch a task's worktree is made on: named here alone, for the graph, the board, the tools and git (`workspace.ts`). */
+/** The branch a task's worktree is made on when no other task of the repository has the name: named here alone, for the graph, the board, the tools and git (`workspace.ts`). */
 export const branchOf = (number: number): string => `${BRANCH}-${number}`;
+
+/** The task a base names, when it is a task's default branch name as the board stores `#N` (`TaskBoard.#baseOf`); none for any other base. */
+export const taskNumberIn = (base: string): number | undefined => {
+  const mentioned = /^setsuna\/task-(\d+)$/.exec(base.trim());
+  return mentioned === null ? undefined : Number(mentioned[1]);
+};
+
+/** A project's mark in its tasks' branches: the first eight marks of its id, which no project of any host shares, a project's id being made once by the host that lists it. */
+export const projectMark = (projectId: string): string =>
+  projectId.replaceAll("-", "").slice(0, 8);
+
+/**
+ * The names a task's branch may take, the first first. `setsuna/task-<N>` unless another task of
+ * the repository has it: a task of another project or of another host, for numbers are a host's
+ * own and a repository is whoever's. Then `setsuna/task-<N>-<the project's mark>`, and the same
+ * with a count after it. The remote program names them the same way (`apps/remote/src/worktree.ts`).
+ */
+export function branchNames(number: number, projectId: string): string[] {
+  const marked = `${BRANCH}-${number}-${projectMark(projectId)}`;
+  return [
+    branchOf(number),
+    marked,
+    ...Array.from({ length: 8 }, (_value, at) => `${marked}-${at + 2}`),
+  ];
+}
+
+/** The branch a task's worktree is on, or the name it will have when it has none yet. */
+export const branchKnown = (
+  task: Pick<GraphTask, "number" | "branch">,
+): string => task.branch ?? branchOf(task.number);
 
 /** Why a cycle through the tree is one: said whenever subtasks are part of the question. */
 const TREE_HINT =
@@ -356,7 +391,7 @@ export class TaskGraph {
       return { kind: "none" };
     return target.status === "done"
       ? { kind: "head", task: target }
-      : { kind: "branch", task: target, branch: branchOf(target.number) };
+      : { kind: "branch", task: target, branch: branchKnown(target) };
   }
 
   /* ---------------------------------------------------------------- inside */

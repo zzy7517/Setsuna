@@ -270,6 +270,9 @@ export async function makeServices(options: ServiceOptions): Promise<Services> {
               ...(params.base === undefined || params.base === null
                 ? {}
                 : { base: String(params.base) }),
+              ...(params.known === undefined || params.known === null
+                ? {}
+                : { known: String(params.known) }),
             },
             env(),
           );
