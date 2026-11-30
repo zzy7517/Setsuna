@@ -169,6 +169,8 @@ export interface RemoteSessionStatus {
   readonly live: boolean;
   /** A turn under way in it, as the runtime there says (not said by a daemon of an earlier build). */
   readonly running?: boolean;
+  /** Whether it said what no host has read yet: kept on the machine until one does (the same builds say it). */
+  readonly unread?: boolean;
   readonly reason: string | null;
   readonly startedAt?: number;
   readonly ageMs: number;
