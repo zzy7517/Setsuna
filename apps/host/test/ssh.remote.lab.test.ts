@@ -1083,6 +1083,148 @@ describe.skipIf(LAB === undefined)(
       }
     });
 
+    it("names a task's branch with the project's mark on a machine whose repository has the first name taken by another host's task, as a host on a second data directory finds it", async () => {
+      const options = {
+        taskRuns: true,
+        daemonArgs: [
+          "--with-runtimes",
+          `/home/labnvm/${FIXTURES}/scripted-runtime.cjs`,
+        ],
+      };
+      /** The task's worktree on the machine, as the host keeps it. */
+      const madeOf = (s: Awaited<ReturnType<typeof station>>, taskId: string) =>
+        s.world.host.store.get(
+          "SELECT worktree_path, worktree_branch FROM task WHERE id = ?",
+          taskId,
+        ) as { worktree_path: string; worktree_branch: string } | undefined;
+      /** A host on the machine: connected, with an agent on it, its project and a task run to its end. */
+      const runTask = async (
+        s: Awaited<ReturnType<typeof station>>,
+        base?: string,
+        name = "Far",
+      ) => {
+        const { hosts } = await s.call<SshHostResults["importConfig"]>(
+          "importConfig",
+          { aliases: ["labnvm"] },
+        );
+        const host = hosts[0]!;
+        await s.call("connect", { hostId: host.id });
+        await s.standing(host.id, "connected");
+        const far = (
+          await s.world.call<AgentResults["create"]>("agents", "create", {
+            name,
+            runtime: "scripted",
+            machineId: host.machineId,
+          })
+        ).agent;
+        const { project } = await s.world.call<ProjectResults["add"]>(
+          "projects",
+          "add",
+          { machineId: host.machineId, path: "~/repo" },
+        );
+        const made = await s.world.call<TaskResults["create"]>(
+          "tasks",
+          "create",
+          {
+            projectId: project.id,
+            tasks: [
+              {
+                title: "Long",
+                description: "Take your time.",
+                assignee: far.id,
+                ...(base === undefined ? {} : { base }),
+              },
+            ],
+          },
+        );
+        return { host, project, task: made.tasks[0]! };
+      };
+      // The first host: a task on the machine's repository, on the name every host would give it.
+      const first = await station("labnvm", options);
+      let firstWorktree = "";
+      try {
+        first.direct(
+          `p=$(cut -d" " -f1 ~/.setsuna-remote/run/agent-1.pid 2>/dev/null); if [ -n "$p" ]; then kill "$p" 2>/dev/null; sleep 1; fi; rm -rf ~/.setsuna-remote ~/repo`,
+        );
+        prepare(first.direct);
+        first.direct(
+          `mkdir -p ~/repo && cd ~/repo && printf '%s' '{"TICK_MS":150,"COUNT":20}' > .setsuna-script-cli.json && git init --quiet && git add . && git commit --quiet -m First`,
+        );
+        const { task } = await runTask(first);
+        await until(
+          () =>
+            first.world.host.store.value<string>(
+              "SELECT status FROM task_run WHERE task_id = ?",
+              task.id,
+            ) === "completed",
+          "the first host's run to be completed",
+          120_000,
+        );
+        expect(madeOf(first, task.id)).toMatchObject({
+          worktree_branch: "setsuna/task-1",
+        });
+        firstWorktree = madeOf(first, task.id)!.worktree_path;
+      } finally {
+        // The host goes with its directory, as one does that a user starts elsewhere with another
+        // directory: the worktree and the branch stay on the machine.
+        await first.halt();
+      }
+      // The second host, on a directory of its own, lists the same repository on the machine:
+      // its task of the same number finds the name taken, and takes the next of its names.
+      const second = await station("labnvm", options);
+      try {
+        const { host, project, task } = await runTask(second);
+        await until(
+          () =>
+            second.world.host.store.value<string>(
+              "SELECT status FROM task_run WHERE task_id = ?",
+              task.id,
+            ) === "completed",
+          `the second host's run to be completed (it reads ${second.world.host.store.get("SELECT status, error FROM task_run WHERE task_id = ?", task.id) && JSON.stringify(second.world.host.store.get("SELECT status, error FROM task_run WHERE task_id = ?", task.id))})`,
+          120_000,
+        );
+        expect(madeOf(second, task.id)).toEqual({
+          worktree_path: `/home/labnvm/.setsuna-remote/worktrees/${project.id}/task-1`,
+          worktree_branch: `setsuna/task-1-${project.id.replaceAll("-", "").slice(0, 8)}`,
+        });
+        // The first's is in the repository as it was.
+        expect(
+          second.direct(`git -C ~/repo worktree list --porcelain`),
+        ).toContain(`worktree ${firstWorktree}`);
+        expect(
+          second.direct(`git -C ${firstWorktree} status --porcelain`),
+        ).toBe("");
+        // What git said of a worktree that could not be made is in the SSH host's Details, under
+        // a sentence that says which way it went.
+        const refused = await runTask(second, "no-such-branch", "Farther");
+        await until(
+          () =>
+            second.world.host.store.value<string>(
+              "SELECT status FROM task_run WHERE task_id = ?",
+              refused.task.id,
+            ) === "failed",
+          "the run with a base that is not there to fail",
+          60_000,
+        );
+        expect(
+          second.world.host.store.value<string>(
+            "SELECT error FROM task_run WHERE task_id = ?",
+            refused.task.id,
+          ),
+        ).toBe(
+          "The worktree could not be made: what it starts at, no-such-branch, is not in the repository. Git's own words are in the SSH host's Details.",
+        );
+        expect(await second.details(host.id)).toContain(
+          "invalid reference: no-such-branch",
+        );
+        second.direct(
+          `p=$(cut -d" " -f1 ~/.setsuna-remote/run/agent-1.pid 2>/dev/null); if [ -n "$p" ]; then kill "$p" 2>/dev/null; sleep 1; fi; rm -rf ~/.setsuna-remote ~/repo`,
+        );
+      } finally {
+        await second.halt();
+      }
+    });
+
     it("finds a `claude` on the machine's PATH with no runtime of the test's given the daemon, lists it with its models, and runs a conversation and a task on it, as a host started on its own does", async () => {
       const s = await station("lab", { taskRuns: true, loginShell: true });
       /** The newest run of a task, as the host keeps it. */
