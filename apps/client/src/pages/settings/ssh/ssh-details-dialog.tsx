@@ -128,6 +128,10 @@ function SessionRow(props: {
 const where = (cwd: string): string =>
   cwd.length > 40 ? `…/${cwd.slice(cwd.lastIndexOf("/") + 1)}` : cwd;
 
+/** A machine's own name for its system, which it writes lowercase ("linux", "darwin"), as a name. */
+const capitalized = (word: string): string =>
+  word.charAt(0).toUpperCase() + word.slice(1);
+
 /** What the system a host said it has is called, as people name the two usual ones. */
 const systemOf = (os: string | null): string | undefined =>
   os === null
@@ -299,7 +303,7 @@ export function SshDetailsDialog(props: {
             value={
               remote()
                 ? [
-                    remote()!.platform,
+                    capitalized(remote()!.platform),
                     remote()!.arch,
                     remote()!.libc ?? undefined,
                   ]
@@ -343,6 +347,7 @@ export function SshDetailsDialog(props: {
                 )}
                 tone="ghost"
                 size={control.sm}
+                style={{ alignSelf: "flex-start" }}
                 onPress={() => showEnded.set(!showEnded())}
               />
             </If>
