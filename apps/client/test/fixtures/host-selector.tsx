@@ -19,6 +19,8 @@ function Fixture() {
   const layout = (): Layout =>
     width < 600 ? "phone" : width < 1200 ? "tablet" : "desktop";
   const picks = signal<string[]>([]);
+  /** What came of a connection the picker brought up: `settled <host id> <status>`. */
+  const settled = signal<string[]>([]);
   return (
     <Host.Provider value={host}>
       <Screen.Provider value={layout}>
@@ -30,6 +32,16 @@ function Fixture() {
               value.set(machineId);
               picks.update((all) => [...all, String(machineId)]);
             }}
+            // What came of a connection brought up here is written too: up, or given up.
+            onSettled={
+              variant.includes("settled")
+                ? (one) =>
+                    settled.update((all) => [
+                      ...all,
+                      `settled ${one.id} ${one.connection?.status ?? "none"}`,
+                    ])
+                : undefined
+            }
           />
         </View>
       </Screen.Provider>
@@ -37,7 +49,11 @@ function Fixture() {
       <SshPromptDialog phone={layout() === "phone"} />
       <ToastStack phone={() => layout() === "phone"} />
       <Text>
-        {[...calls(), ...picks().map((one) => `pick ${one}`)].join("\n")}
+        {[
+          ...calls(),
+          ...picks().map((one) => `pick ${one}`),
+          ...settled(),
+        ].join("\n")}
       </Text>
     </Host.Provider>
   );

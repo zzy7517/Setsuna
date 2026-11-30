@@ -109,7 +109,8 @@ test("picking this computer, or a host that is up, names it on the trigger and c
 });
 
 test("choosing a host that is not up picks it and brings its connection up on the spot; Connect beside it does the same", async () => {
-  const app = await picker();
+  // With "settled" in the URL the page is told what came of the connection it started.
+  const app = await picker({ urlScheme: "eta://fixture/picker-settled" });
   await openList(app);
   await app.press("label:box");
   await app.waitUntil(() => count(app, "sshHosts.connect") === 1);
@@ -121,9 +122,17 @@ test("choosing a host that is not up picks it and brings its connection up on th
   await app.waitUntil(() => app.texts().includes("box"));
 
   await openList(app);
-  // Up by now: no Connect beside it, and it is the one marked.
+  // Up by now: no Connect beside it, not still being connected, and it is the one marked.
   await app.waitUntil(() => !app.shows("label:box >> label:Connect"));
+  await app.waitUntil(() => !app.shows("label:box >> label:Connecting"));
+  expect(app.texts()).toContain("Connected - SSH");
   expect(String(app.accessibility("label:box")?.checked)).toBe("true");
+  // The page heard that the connection it started is up.
+  expect(
+    app
+      .texts()
+      .some((text) => (text ?? "").includes("settled s-box connected")),
+  ).toBe(true);
 
   await app.press("label:nas >> label:Connect");
   await app.waitUntil(() => count(app, "sshHosts.connect") === 2);

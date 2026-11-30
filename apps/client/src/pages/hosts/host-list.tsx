@@ -73,7 +73,16 @@ export function useHostConnect(onSettled?: (host: SshHostView) => void) {
       return;
     }
     sawItMove = true;
-    if (status === "connected" || status === "reconnecting") return;
+    // Dropped on the way: still the host's to bring back, and still watched here.
+    if (status === "reconnecting") return;
+    if (status === "connected") {
+      // Up: what was started here is done, and the page hears of it (the row stops saying it is
+      // being connected).
+      watched.set(undefined);
+      sawItMove = false;
+      onSettled?.(one!);
+      return;
+    }
     if (status !== "connecting" && status !== "deploying") {
       watched.set(undefined);
       onSettled?.(one!);
