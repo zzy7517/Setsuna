@@ -146,7 +146,15 @@ describe("migrations", () => {
       "0006-ssh-hosts",
       "0007-ssh-connections",
       "0008-remote-agents",
+      "0009-drop-machine-max-active-runs",
     ]);
+    // The per-machine limit on runs is gone: `machine` no longer carries its column.
+    expect(
+      db
+        .prepare("PRAGMA table_info(machine)")
+        .all()
+        .map((row) => (row as { name: string }).name),
+    ).not.toContain("max_active_runs");
     // The three `0003` made that nothing reads are gone, and the three still read are there.
     expect(
       db
