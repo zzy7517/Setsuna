@@ -4,7 +4,7 @@ import type {
   ProjectView,
 } from "@eta/client-contracts";
 import type { Layout } from "../../components";
-import { keymap } from "nsh";
+import { effect, keymap } from "nsh";
 import { signal, View } from "nsh";
 import {
   Button,
@@ -23,6 +23,7 @@ import { control, icon, space, weight } from "../../components/tokens";
 import { localizedText, uiText } from "../../i18n";
 import { agentsOnMachine } from "../../services/agent-machine";
 import { useHost } from "../../services/host";
+import { useLoadState } from "../../services/load-status";
 import { Callout } from "../../ui";
 import {
   type HostChoice,
@@ -32,6 +33,7 @@ import {
 import { HostSelector } from "../hosts/host-selector";
 import { ConnectMachineButton } from "../hosts/machine-link";
 import { AddProjectDialog } from "../projects/add/add-project-dialog";
+import { AgentEditor } from "../settings/agents/editor";
 import { ConversationMembers } from "./conversation-members";
 import {
   machineRefusal,
@@ -62,7 +64,8 @@ interface ProjectRow {
  * project is added on); one not there yet is added on the spot, and ticked. The order they are
  * ticked in is their order: the first is where the members' sessions start. Then the group's name
  * and its members, which are the agents of the machine those projects are on (all of them on one
- * machine), and no other.
+ * machine), and no other. Where that machine has no agent yet, the agent creator opens at once,
+ * as a project is added on the spot: on the machine, and ticked for the group once it is made.
  */
 export function NewGroup(props: {
   layout: Layout;
@@ -70,6 +73,8 @@ export function NewGroup(props: {
   projectId?: string | undefined;
   onClose: () => void;
   onOpen: (id: string) => void;
+  /** To Settings › Model services, which the agent creator may point to; the dialog is the caller's to close. */
+  onModelServices?: () => void;
 }) {
   const host = useHost();
   const c = colors();
@@ -103,6 +108,11 @@ export function NewGroup(props: {
   /** The project row the arrow keys walked to. */
   const active = signal(0);
   const adding = signal(false);
+  /** The agent creator, open; and whether it opened for this arrival at the members. */
+  const addingAgent = signal(false);
+  const askedForAgent = signal(false);
+  /** How the agents stand: the creator opens only once they are here and the machine has none. */
+  const load = useLoadState({ targets: () => ["agents"] });
   const saving = signal(false);
   const failure = signal<string | undefined>(undefined);
   /** The machine the failure was about, when it is one not connected. */
@@ -182,6 +192,15 @@ export function NewGroup(props: {
     if (chosen && now.includes(chosen)) return chosen;
     return now[0];
   };
+  effect(() => {
+    // Come to the members of a machine with no agent, and the agents being all here: the creator
+    // opens at once. Once for an arrival: cancelled, it stays shut until asked for from the list.
+    if (step() !== "members" || askedForAgent() || addingAgent()) return;
+    if (load.shown() !== "empty" || agents().length > 0) return;
+    askedForAgent.set(true);
+    addingAgent.set(true);
+  });
+
   const toggleAgent = (id: string) => {
     const now = members();
     const next = now.includes(id)
@@ -216,6 +235,7 @@ export function NewGroup(props: {
   /** On to the members: the projects ticked are the group's. */
   function next() {
     if (picked().length === 0 || saving()) return;
+    askedForAgent.set(false);
     memberIds.set(undefined);
     steward.set(undefined);
     failure.set(undefined);
@@ -449,6 +469,7 @@ export function NewGroup(props: {
           stewardId={currentSteward()}
           onToggleAgent={toggleAgent}
           onSteward={steward.set}
+          onNewAgent={() => addingAgent.set(true)}
         />
       )}
     </If>
@@ -617,6 +638,22 @@ export function NewGroup(props: {
             adding.set(false);
             // Ticked at once, and the list stays: a group may work in more than one.
             if (!ticked(id)) tick(id);
+          }}
+        />
+      </If>
+      <If when={addingAgent()}>
+        <AgentEditor
+          phone={phone()}
+          tablet={props.layout === "tablet"}
+          // On the machine the group's projects are on: an agent elsewhere cannot work in it.
+          machineId={project()?.machineId || undefined}
+          onClose={() => addingAgent.set(false)}
+          onModelServices={props.onModelServices ?? (() => undefined)}
+          onCreated={(agent) => {
+            addingAgent.set(false);
+            // Ticked for the group, where it is on the machine after all; it was made to be.
+            if (agents().some((one) => one.id === agent.id))
+              memberIds.set([agent.id]);
           }}
         />
       </If>

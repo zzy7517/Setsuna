@@ -171,6 +171,74 @@ test("a project on an SSH host is reached by the host picker, and its agents alo
   await app.waitUntil(() => opened(app) === "c-1");
 });
 
+/** The lab, picked, with a project added on it: as a group on that host begins. */
+async function labWithProject(options: { urlScheme?: string } = {}) {
+  const app = await start(options);
+  await app.press("label:Host");
+  await app.press("label:lab");
+  await app.waitUntil(() => !app.shows("label:lab"));
+  await app.press("label:Add project…");
+  await app.waitFor("label:Browse folder…");
+  await app.press("label:Browse folder…");
+  await app.waitFor("label:proj");
+  await enter(app, "proj");
+  await enter(app, "x");
+  await app.press("label:Select folder");
+  await app.waitFor("text:Ticked: X");
+  return app;
+}
+
+test("where the machine has no agent, the creator opens on coming to the members, on that machine, and the agent it makes is ticked", async () => {
+  const app = await labWithProject({
+    urlScheme: "eta://fixture/group-lab-bare-runtimes-claude",
+  });
+  await app.press("label:Next: Members");
+  // No agent on lab: the creator opens at once, and lab is already where it runs.
+  await app.waitFor("text:Name and model");
+  await app.type("label:Name", "Helper");
+  await app.press("label:Runtime");
+  await app.press("label:Claude Code");
+  await app.press("label:Next");
+  await app.press("label:Create");
+  await app.waitUntil(() => count(app, "agents.create") === 1);
+  expect(args(app, "agents.create")).toMatchObject({
+    name: "Helper",
+    runtime: "claude",
+    machineId: "m-lab",
+  });
+  // Back in the group's dialog, the project still picked, and the agent made is a member.
+  await app.waitFor("label:Helper");
+  expect(app.texts()).toContain("X · ~/proj/x");
+  expect(app.enabled("label:Start")).toBe(true);
+  await app.press("label:Start");
+  await app.waitUntil(() => count(app, "conversations.create") === 1);
+  expect(args(app, "conversations.create")).toMatchObject({
+    projectId: "p-m-lab-x",
+    agentIds: ["a-made-3"],
+    stewardId: "a-made-3",
+  });
+});
+
+test("the creator cancelled, the group's dialog is as it was, and the creator opens again from where the list says so", async () => {
+  const app = await labWithProject({
+    urlScheme: "eta://fixture/group-lab-bare-runtimes-claude",
+  });
+  await app.press("label:Next: Members");
+  await app.waitFor("text:Name and model");
+  await app.press("label:Cancel");
+  // Still the members, with the project picked and nothing to start a group with.
+  await app.waitFor("text:No agents on lab yet.");
+  expect(app.texts()).toContain("X · ~/proj/x");
+  expect(app.enabled("label:Start")).toBe(false);
+  expect(app.shows("text:Name and model")).toBe(false);
+  // It does not open by itself again; the list's button opens it.
+  await app.wait(400);
+  expect(app.shows("text:Name and model")).toBe(false);
+  await app.press("label:New agent…");
+  await app.waitFor("text:Name and model");
+  expect(count(app, "agents.create")).toBe(0);
+});
+
 test("a host that is not up is connected where it is chosen, and its projects are listed once it is", async () => {
   const app = await start();
   await app.press("label:Host");

@@ -3,6 +3,7 @@ import type {
   AgentResults,
   AgentRuntime,
   AgentRuntimeInfo,
+  AgentView,
   MachineView,
   ModelThinking,
   ThinkingLevel,
@@ -37,6 +38,13 @@ export interface AgentEditorProps {
   onRuntimes?: () => void;
   /** Start from a template instead (the template gallery); no button without it. */
   onTemplates?: () => void;
+  /**
+   * The machine a new agent is to run on, chosen before the form opened (where a group's first
+   * project is); changed here as any other choice is. None: this computer.
+   */
+  machineId?: string;
+  /** An agent once it is made, before the form closes: whoever opened the form for one takes it up. */
+  onCreated?: (agent: AgentView) => void;
 }
 
 export function createAgentForm(props: AgentEditorProps) {
@@ -50,7 +58,9 @@ export function createAgentForm(props: AgentEditorProps) {
     saved && !isExternalRuntime(saved.runtime) ? saved.persona : "",
   );
   const plugins = signal(saved?.plugins ?? []);
-  const machineId = signal<string | null>(saved?.machineId ?? null);
+  const machineId = signal<string | null>(
+    props.machineId ?? saved?.machineId ?? null,
+  );
   const thinking = signal<ThinkingLevel | null>(saved?.thinkingLevel ?? null);
   /** The level the last change of model or runtime cleared, because the new one does not take it. */
   const thinkingCleared = signal<ThinkingLevel | undefined>(undefined);
@@ -355,16 +365,26 @@ export function createAgentForm(props: AgentEditorProps) {
         }
       : fields;
     busy.set(true);
+    let made: AgentView | undefined;
     const result = await host.action(() =>
       props.id
         ? host.call<AgentResults["update"]>("agents", "update", {
             agentId: props.id,
             ...patch,
           })
-        : host.call<AgentResults["create"]>("agents", "create", fields),
+        : host
+            .call<AgentResults["create"]>("agents", "create", fields)
+            .then((one) => {
+              made = one.agent;
+              return one;
+            }),
     );
     busy.set(false);
-    if (result) close();
+    if (result) {
+      // Said before the form goes, with the agent in it: what was made is its caller's to take up.
+      if (made !== undefined) props.onCreated?.(made);
+      close();
+    }
   }
   async function remove() {
     if (!canDelete() || !props.id || busy()) return;

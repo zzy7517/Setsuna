@@ -761,6 +761,11 @@ export function Workspace(props: {
             newGroup.set(false);
             newGroupProject.set(undefined);
           }}
+          onModelServices={() => {
+            newGroup.set(false);
+            newGroupProject.set(undefined);
+            showSettings("Model services");
+          }}
         />
       </If>
       <If when={templateGallery() !== undefined}>

@@ -36,7 +36,7 @@ const stewardColumnWidth = 104;
  * The members of a new group (after orca's member picker): the agents of the machine the group's
  * projects are on, and no other, each ticked or not; the steward is chosen on a ticked row. The
  * projects come first, a line each, so it is plain where the group works and which one of them
- * the members' sessions start in.
+ * the members' sessions start in. Where the machine has no agent, the way to make one is here.
  */
 export function ConversationMembers(props: {
   /** The agents that can work in this group: those on its projects' machine. */
@@ -54,6 +54,8 @@ export function ConversationMembers(props: {
   stewardId: string | null | undefined;
   onToggleAgent: (id: string) => void;
   onSteward: (id: string | null) => void;
+  /** Make an agent on that machine: offered where there is none to pick. */
+  onNewAgent: () => void;
 }) {
   const host = useHost();
   const load = useLoadState({ targets: () => ["agents"] });
@@ -216,7 +218,18 @@ export function ConversationMembers(props: {
             retry: load.retry,
             retrying: load.retrying(),
           }}
-          empty={{ title: uiText("ngNoAgents", { name: props.machineName }) }}
+          empty={{
+            title: uiText("ngNoAgents", { name: props.machineName }),
+            // The creator opens by itself on coming to a machine with no agent; cancelled, it is
+            // opened from here.
+            actions: [
+              {
+                label: uiText("ngNewAgent"),
+                icon: "plus",
+                onPress: props.onNewAgent,
+              },
+            ],
+          }}
           style={{ padding: space[16] }}
         />
       </If>

@@ -488,6 +488,7 @@ function MembersHarness() {
           )
         }
         onSteward={stewardId.set}
+        onNewAgent={() => {}}
       />
     </View>
   );

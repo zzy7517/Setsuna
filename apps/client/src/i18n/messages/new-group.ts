@@ -27,10 +27,8 @@ export const newGroupMessages = {
     "没有匹配「{{query}}」的项目。",
   ],
   ngAddProject: ["Add project…", "添加项目…"],
-  ngNoAgents: [
-    "No agents on {{name}} yet. Make one on that machine first.",
-    "{{name}} 上还没有智能体。先在那台机器上建一个。",
-  ],
+  ngNoAgents: ["No agents on {{name}} yet.", "{{name}} 上还没有智能体。"],
+  ngNewAgent: ["New agent…", "新建智能体…"],
   ngWho: ["Who works in this group?", "谁在这个群里工作？"],
   ngName: ["Group name", "群组名称"],
   ngNamePlaceholder: ["Optional", "选填"],

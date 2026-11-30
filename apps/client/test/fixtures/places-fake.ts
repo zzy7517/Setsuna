@@ -244,9 +244,10 @@ const projectAt = (path: string, machineId?: string): ProjectView =>
  * built-in runtime on an SSH host, an agent's machine changed, a runtime the machine has not),
  * "agent-runtimes-none" / "agent-runtimes-odd" / "agent-runtimes-claude" (what the machine
  * says it has: nothing; Claude Code missing and two runtimes of ids the client does not know,
- * one of them the only one that can run; Claude Code and one it does not know). It has an agent
- * on each machine (`Ada` on this computer, `LabClaude` on `lab`, `NasCodex` on `nas`) and keeps
- * the groups made.
+ * one of them the only one that can run; Claude Code and one it does not know),
+ * "lab-bare" (`lab` has no agent, and one made there is kept and told of, as the host does).
+ * It has an agent on each machine (`Ada` on this computer, `LabClaude` on `lab`, `NasCodex` on
+ * `nas`) and keeps the groups made.
  */
 export function placesFakeHost(variant: string) {
   const { host, calls, extra } = sshFakeHost(variant);
@@ -299,7 +300,8 @@ export function placesFakeHost(variant: string) {
     ...(variant.includes("runtime") ? ["agents.runtimes"] : []),
     ...(variant.includes("refuse-eta") ||
     variant.includes("refuse-fixed") ||
-    variant.includes("refuse-unknown-runtime")
+    variant.includes("refuse-unknown-runtime") ||
+    variant.includes("lab-bare")
       ? ["agents.create"]
       : []),
   ];
@@ -342,9 +344,12 @@ export function placesFakeHost(variant: string) {
     createdAt: now,
     updatedAt: now,
   });
+  // "lab-bare": no agent on `lab` until one is made there.
   const agents = [
     agent("a-ada", "Ada", "claude", "m-studio"),
-    agent("a-lab", "LabClaude", "claude", "m-lab"),
+    ...(variant.includes("lab-bare")
+      ? []
+      : [agent("a-lab", "LabClaude", "claude", "m-lab")]),
     agent("a-nas", "NasCodex", "codex", "m-nas"),
     // "agent-opencode": one more on this computer, on a runtime the row is to name by its maker's
     // name, as the others are (Claude Code, Codex), not by its id.
@@ -510,6 +515,24 @@ export function placesFakeHost(variant: string) {
       );
       publish();
       return { cancelled: true } as T;
+    }
+    if (
+      target === "agents" &&
+      action === "create" &&
+      variant.includes("lab-bare")
+    ) {
+      // Made as the host makes one: on the list from here, and given back to whoever asked.
+      log(target, action, args);
+      const made = agent(
+        `a-made-${agents.length + 1}`,
+        String(input.name),
+        input.runtime as AgentView["runtime"],
+        input.machineId ?? "m-studio",
+      );
+      agents.push(made);
+      extra.targets.agents = section(agents);
+      publish();
+      return { agent: made } as T;
     }
     if (
       target === "agents" &&
