@@ -448,7 +448,8 @@ function runTools(
   /**
    * A tool that proposes work: `draft_task` for work that leaves this task, `create_subtask` for
    * work that this task then waits on. Neither makes a task — the user confirms the draft, and the
-   * board makes it as theirs, in the proposer's name (`tasks/index.ts`, `drafts.ts`).
+   * board makes it as theirs, in the proposer's name (`tasks/index.ts`, `drafts.ts`). The row it
+   * writes is a write like the others': only a run that is going leaves one (`requireGoing`).
    */
   const proposal = (subtask: boolean): HostTool => ({
     name: subtask ? "create_subtask" : "draft_task",
@@ -506,6 +507,7 @@ function runTools(
     ),
     handler(input) {
       try {
+        runner.requireGoing(workingRun(), "the draft was not written");
         const archived = archivedNotice.before(who.taskId);
         const title = stringOf(input, "title")?.trim() ?? "";
         if (title === "") throw new Error("a draft needs a title");

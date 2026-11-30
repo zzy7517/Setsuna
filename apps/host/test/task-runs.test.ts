@@ -2591,6 +2591,22 @@ describe("a run that was stopped", () => {
         ["finish_task", { summary: "Too late." }],
         ["comment_task", { body: "One more note." }],
         ["update_task", { title: "Renamed too late" }],
+        [
+          "draft_task",
+          {
+            title: "Drafted too late",
+            goal: "Work the user stopped.",
+            acceptance: "It is not left for the user to confirm.",
+          },
+        ],
+        [
+          "create_subtask",
+          {
+            title: "Split off too late",
+            goal: "Work under the task the user stopped.",
+            acceptance: "It is not left for the user to confirm.",
+          },
+        ],
       ] as const) {
         (said[number] ??= []).push({
           name,
@@ -2647,6 +2663,16 @@ describe("a run that was stopped", () => {
           text: "this run was stopped, so the task was not changed",
           refused: true,
         },
+        {
+          name: "draft_task",
+          text: "this run was stopped, so the draft was not written",
+          refused: true,
+        },
+        {
+          name: "create_subtask",
+          text: "this run was stopped, so the draft was not written",
+          refused: true,
+        },
       ];
       expect(said).toEqual({ 1: late, 2: late });
 
@@ -2671,6 +2697,16 @@ describe("a run that was stopped", () => {
           logOf(world, one.id).filter((entry) => entry.kind === "comment"),
         ).toEqual([]);
       expect(world.timeline(conversation.id)).toEqual([]);
+      // Nor was a draft left in the conversation, for the user to find after the stop. The rows
+      // are read from the store, not from what a client holds.
+      expect(
+        world.host.store
+          .all<{ kind: string }>(
+            "SELECT kind FROM message WHERE conversation_id = ?",
+            conversation.id,
+          )
+          .map((row) => row.kind),
+      ).toEqual([]);
     } finally {
       for (const stop of stops) stop.open();
       await world.stop();
