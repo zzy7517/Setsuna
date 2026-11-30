@@ -213,28 +213,35 @@ export function PhoneTaskList(props: {
                         </View>
                         <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
                           <Label lines={1}>{entry().title}</Label>
-                          <Label
-                            variant="caption"
-                            lines={1}
-                            tone={
-                              entry().status === "blocked"
-                                ? "mutedInk"
-                                : "muted"
-                            }
-                          >
-                            {lead()}
+                          {/* The owner gives way when the line is short; the state, the word that
+                              matters, stays whole (it was cut to "Fo…" after a long owner). */}
+                          <View style={{ ...row, minWidth: 0 }}>
                             <Label
                               variant="caption"
+                              lines={1}
+                              tone={
+                                entry().status === "blocked"
+                                  ? "mutedInk"
+                                  : "muted"
+                              }
+                              style={{ flexShrink: 1, minWidth: 0 }}
+                            >
+                              {lead()}
+                            </Label>
+                            <Label
+                              variant="caption"
+                              lines={1}
                               tone={
                                 stateTone() ??
                                 (entry().status === "blocked"
                                   ? "mutedInk"
                                   : "muted")
                               }
+                              style={{ flexShrink: 0 }}
                             >
                               {state()}
                             </Label>
-                          </Label>
+                          </View>
                         </View>
                         <PhoneRowEnd
                           task={entry()}
