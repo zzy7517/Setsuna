@@ -120,7 +120,7 @@ export const projectsMessages = {
     "Nothing yet. What you write here is told to the agents that take this project's tasks.",
     "还没有内容。这里写的话会告诉接手这个项目任务的智能体。",
   ],
-  /* The same three for a project on an SSH host, where no task starts: said as it is, not as if one did. */
+  /* The same three for a project on an SSH host this host cannot run tasks on: said as it is, not as if one did. */
   projectDescriptionPlaceholderRemote: [
     "Notes on this project, kept with it.",
     "关于这个项目的备注，跟着项目留着。",
@@ -161,8 +161,8 @@ export const projectsMessages = {
   projectGroupsMembers: ["{{count}} agents", "{{count}} 个智能体"],
   projectGroupsNoMessages: ["No messages yet", "还没有消息"],
   projectRemoteNoTasks: [
-    "Tasks can't be started in a project on an SSH host yet.",
-    "SSH 主机上的项目还不能新建任务。",
+    "This host can't start tasks in a project on an SSH host.",
+    "这台主机不能在 SSH 主机上的项目里开始任务。",
   ],
 
   /* The Tasks page's filter */

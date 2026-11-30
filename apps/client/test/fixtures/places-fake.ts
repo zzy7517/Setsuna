@@ -240,7 +240,11 @@ const projectAt = (path: string, machineId?: string): ProjectView =>
  * "refuse-offline" / "refuse-unknown" (`conversations.create` refused by the third phase's codes:
  * an agent on another machine, a machine not connected, one the lists do not know),
  * "refuse-agent-runtime" (`agents.runtimes` refused: the machine is not connected),
- * "refuse-eta" (`agents.create` refused: the built-in runtime on an SSH host). It has an agent
+ * "refuse-eta" / "refuse-fixed" / "refuse-unknown-runtime" (`agents.create` refused: the
+ * built-in runtime on an SSH host, an agent's machine changed, a runtime the machine has not),
+ * "agent-runtimes-none" / "agent-runtimes-odd" / "agent-runtimes-claude" (what the machine
+ * says it has: nothing; Claude Code missing and two runtimes of ids the client does not know,
+ * one of them the only one that can run; Claude Code and one it does not know). It has an agent
  * on each machine (`Ada` on this computer, `LabClaude` on `lab`, `NasCodex` on `nas`) and keeps
  * the groups made.
  */
@@ -285,9 +289,14 @@ export function placesFakeHost(variant: string) {
     "places.cancelClone",
     "places.remember",
     "conversations.create",
-    // Only the creator asks a machine for its runtimes, and only where it is refused.
-    ...(variant.includes("refuse-agent-runtime") ? ["agents.runtimes"] : []),
-    ...(variant.includes("refuse-eta") ? ["agents.create"] : []),
+    // Only the creator asks a machine for its runtimes: where it is refused, or where the URL
+    // says what the machine has.
+    ...(variant.includes("runtime") ? ["agents.runtimes"] : []),
+    ...(variant.includes("refuse-eta") ||
+    variant.includes("refuse-fixed") ||
+    variant.includes("refuse-unknown-runtime")
+      ? ["agents.create"]
+      : []),
   ];
   const sshMachine = (id: string, name: string): MachineView => ({
     ...local,
@@ -495,23 +504,79 @@ export function placesFakeHost(variant: string) {
     if (
       target === "agents" &&
       action === "create" &&
-      variant.includes("refuse-eta")
+      variant.includes("refuse-")
     ) {
       log(target, action, args);
       // The built-in runtime has no directory on an SSH host.
-      throw new WireError("server", "eta cannot run on m-lab", {
-        code: "runtime_not_on_machine",
-        params: { runtime: input.runtime, machineId: input.machineId },
-      });
+      if (variant.includes("refuse-eta"))
+        throw new WireError("server", "eta cannot run on m-lab", {
+          code: "runtime_not_on_machine",
+          params: { runtime: input.runtime, machineId: input.machineId },
+        });
+      if (variant.includes("refuse-fixed"))
+        throw new WireError("server", "an agent's machine does not change", {
+          code: "machine_fixed",
+          params: { agentId: "a-lab", machineId: "m-lab" },
+        });
+      if (variant.includes("refuse-unknown-runtime"))
+        throw new WireError(
+          "server",
+          `that SSH host has no runtime ${input.runtime}`,
+          {
+            code: "unknown_runtime",
+            params: {
+              runtime: input.runtime,
+              ...(input.machineId ? { machineId: input.machineId } : {}),
+            },
+          },
+        );
     }
     if (target === "agents" && action === "runtimes") {
-      // With "refuse-agent-runtime" in the URL, the machine asked is not connected.
-      if (!variant.includes("refuse-agent-runtime")) return {} as T;
       log(target, action, args);
-      throw new WireError("server", "machine not connected", {
-        code: "machine_offline",
-        params: { machineId: input.machineId },
+      // With "refuse-agent-runtime" in the URL, the machine asked is not connected.
+      if (variant.includes("refuse-agent-runtime"))
+        throw new WireError("server", "machine not connected", {
+          code: "machine_offline",
+          params: { machineId: input.machineId },
+        });
+      // What an SSH machine says of itself: only what it has, by ids of its own.
+      const info = (
+        id: string,
+        label: string,
+        status: "available" | "missing",
+      ) => ({
+        id,
+        label,
+        status,
+        models:
+          status === "available"
+            ? [
+                {
+                  id: `${id}-model`,
+                  name: `${label} model`,
+                  default: true,
+                  efforts: [],
+                },
+              ]
+            : [],
       });
+      if (variant.includes("runtimes-none")) return { runtimes: [] } as T;
+      if (variant.includes("runtimes-odd"))
+        return {
+          runtimes: [
+            info("claude", "Claude Code", "missing"),
+            info("kimi", "Kimi", "available"),
+            info("scripted", "Scripted", "available"),
+          ],
+        } as T;
+      if (variant.includes("runtimes-claude"))
+        return {
+          runtimes: [
+            info("claude", "Claude Code", "available"),
+            info("kimi", "Kimi", "available"),
+          ],
+        } as T;
+      return {} as T;
     }
     if (target === "projects" && action === "scanNested") {
       log(target, action, args);

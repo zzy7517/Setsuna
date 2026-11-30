@@ -334,8 +334,11 @@ test("Details list the sessions on the computer: what runs, where, since when, a
     "Ended",
     "/home/lab/monorepo/a",
     "/home/lab/proj/x",
+    // A task's worktree is named by its last part, the task.
+    "…/task-14",
   ])
     expect(shown).toContain(text);
+  expect(shown.includes("c9811988")).toBe(false);
   // The time it started is said, never as a timestamp.
   expect(/started \d/.test(shown)).toBe(true);
   expect(/[0-9]{10,}/.test(shown)).toBe(false);
@@ -385,6 +388,23 @@ test("when ending a session fails, it is said in the dialog and the session stil
       .some((text) => (text ?? "").includes("the session is gone already")),
   ).toBe(true);
   expect(app.texts().filter((text) => text === "Running").length).toBe(2);
+});
+
+test("a session the machine no longer has is said to have ended, and leaves the list", async () => {
+  const app = await details("sessions-gone");
+  await app.waitFor("text:Claude Code");
+  await app.press("label:End >> nth=0");
+  await app.waitUntil(() => count(app, "sshHosts.stopSession") === 1);
+  await app.waitFor("text:That session has ended already.");
+  // Asked for again as the machine has it now: two sessions, one still running.
+  await app.waitUntil(
+    () => app.texts().filter((text) => text === "Running").length === 1,
+  );
+  expect(app.texts().includes("/home/lab/monorepo/a")).toBe(false);
+  expect(count(app, "sshHosts.sessions")).toBe(2);
+  expect(
+    app.texts().some((text) => (text ?? "").includes("no session of that id")),
+  ).toBe(false);
 });
 
 test("a host that is not connected is not asked for the sessions, and the section is not there", async () => {

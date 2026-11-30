@@ -364,3 +364,41 @@ test("on a host without the op, the page has no Groups tab", async () => {
   await opened(app);
   expect(app.shows("label:Groups")).toBe(false);
 });
+
+test("on a host that runs tasks on its SSH hosts too, a remote project's page has New open, and its description is read by its agents", async () => {
+  const app = await open(fixture, {
+    width: 1280,
+    height: 800,
+    locale: "en-US",
+    storage: { runs: "yes" },
+  });
+  await opened(app, "Lab site");
+  // Said of the project: where it is, and that things run there.
+  expect(
+    app
+      .texts()
+      .some((text) =>
+        text.startsWith(
+          "This project is on the SSH host lab: its groups run there",
+        ),
+      ),
+  ).toBe(true);
+  // The description is for the agents that take its tasks, as on this computer.
+  expect(
+    app
+      .texts()
+      .some((text) =>
+        text.startsWith("Nothing yet. What you write here is told"),
+      ),
+  ).toBe(true);
+  expect(app.texts().some((text) => text.includes("can't be started"))).toBe(
+    false,
+  );
+  await app.press("label:Tasks");
+  expect(app.enabled("label:New")).toBe(true);
+  await app.press("label:New");
+  // The task is made in that project, as from a project of this computer: its name and where it is.
+  await app.waitFor("label:Title");
+  await app.waitUntil(() => app.texts().includes("on lab"));
+  expect(app.texts()).toContain("Lab site");
+});

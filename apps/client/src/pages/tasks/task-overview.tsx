@@ -32,6 +32,8 @@ import { control, icon, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useAgentMentions } from "../../services/agent-mentions";
 import { relativeTime, useHost } from "../../services/host";
+import { useSshHosts } from "../../services/ssh-hosts";
+import { MachineLinkNote, machineLinkOf } from "../hosts/machine-link";
 import { TaskActivity } from "./activity";
 import { actorLabel, CreatorChip } from "./creator";
 import {
@@ -69,6 +71,19 @@ function useRunName(state: TaskDetailState) {
 }
 
 /**
+ * The link to the machine of the task's active run, where it is down: what runs there goes on
+ * all the same, and the task says so over its runs.
+ */
+function useRunLink(item: () => BoardTaskDetail) {
+  const sshHosts = useSshHosts();
+  return () =>
+    machineLinkOf(
+      sshHosts(),
+      liveRuns(item()).find((line) => activeTaskRun(line.run))?.run.machineId,
+    );
+}
+
+/**
  * What is going on the task, on the phone's page: one box per run (the executor working, an agent
  * mentioned on the task answering), each opening that run's own log.
  */
@@ -78,6 +93,7 @@ function RunSummary(props: { item: BoardTaskDetail; state: TaskDetailState }) {
   const name = useRunName(props.state);
   const lines = () => liveRuns(props.item);
   const now = runClock(() => lines().some((line) => activeTaskRun(line.run)));
+  const link = useRunLink(() => props.item);
   const caption = (entry: TaskRunView, doing: RunDoing) => {
     const title = runTitle(props.item.runs, entry, name(entry));
     return doing === "delivered"
@@ -88,6 +104,9 @@ function RunSummary(props: { item: BoardTaskDetail; state: TaskDetailState }) {
     <If when={lines().length ? lines() : undefined}>
       {(list) => (
         <View style={{ gap: space[8] }}>
+          <If when={link()}>
+            {(one) => <MachineLinkNote link={one()} what="run" />}
+          </If>
           <Each of={list()} key={(line) => line.run.id}>
             {(line) => (
               <View
@@ -233,12 +252,16 @@ export function RunLine(props: {
   const name = useRunName(props.state);
   const lines = () => liveRuns(props.item);
   const now = runClock(() => lines().some((line) => activeTaskRun(line.run)));
+  const link = useRunLink(() => props.item);
   return (
     <If when={lines().length ? lines() : undefined}>
       {(list) => (
         <View
           style={{ gap: space[4], paddingBottom: props.tablet ? 0 : space[8] }}
         >
+          <If when={link()}>
+            {(one) => <MachineLinkNote link={one()} what="run" />}
+          </If>
           <Each of={list()} key={(line) => line.run.id}>
             {(line) => (
               <View

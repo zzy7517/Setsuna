@@ -179,12 +179,11 @@ test("a runtime that cannot run here is offered after the ones that can", async 
   await app.press("label:Runtime");
   const texts = app.texts();
   // Each group keeps its own order: the ones that can run here (eta's own, then those the
-  // machine answers for), and under them the ones that cannot, each with its reason.
+  // machine answers for), and under them the ones that cannot, each with its reason. What the
+  // machine's answer leaves out it has not: Grok Build and Qwen Code are not installed here.
   expect(texts.slice(texts.lastIndexOf("eta (built-in)"))).toEqual([
     "eta (built-in)",
     "Claude Code",
-    "Grok Build",
-    "Qwen Code",
     "Codex",
     "Not signed in",
     "OpenCode",
@@ -193,6 +192,10 @@ test("a runtime that cannot run here is offered after the ones that can", async 
     "Not installed",
     "Antigravity",
     "Not signed in",
+    "Grok Build",
+    "Not installed",
+    "Qwen Code",
+    "Not installed",
     "Gemini CLI",
     "Probe failed",
   ]);
@@ -214,7 +217,7 @@ test("an agent's own runtime stays in the field and in the menu when it cannot r
   // and readable as the agent's own choice rather than disabled.
   await app.press("label:Runtime");
   const menu = app.texts().slice(app.texts().lastIndexOf("eta (built-in)"));
-  expect(menu.indexOf("Pi")).toBeGreaterThan(menu.indexOf("Qwen Code"));
+  expect(menu.indexOf("Pi")).toBeGreaterThan(menu.indexOf("Claude Code"));
   expect(menu[menu.indexOf("Pi") + 1]).toBe("Not installed");
   // The item is the innermost view called "Pi": the dialog itself carries the agent's name too.
   expect(app.enabled("label:Pi >> nth=2")).toBe(true);

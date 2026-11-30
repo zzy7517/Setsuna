@@ -7,7 +7,7 @@ import { ModelSelect } from "../../../components/model-select";
 import { space } from "../../../components/tokens";
 import { localizedText, uiText } from "../../../i18n";
 import { RuntimeHints } from "../runtimes/runtime-hints";
-import { reasonText, runtimeReason } from "../runtimes/status";
+import { reasonText } from "../runtimes/status";
 import { WarningLine } from "../section";
 
 import { AvatarRow } from "./avatar";
@@ -35,6 +35,9 @@ export function AgentGeneral(props: {
     showRunsOn,
     runtimeLabel,
     runtimeList,
+    runtimeReasonOf,
+    sshMachineName,
+    nothingToRunOn,
     chooseRuntime,
     runtime,
     external,
@@ -164,8 +167,7 @@ export function AgentGeneral(props: {
   }
   /** Why a runtime cannot be picked, in a few words; its own words are under Details. */
   const reasonOf = (id: string) => {
-    const info = installed()?.find((item) => item.id === id);
-    const reason = info && runtimeReason(info);
+    const reason = runtimeReasonOf(id);
     return reason ? uiText(reasonText[reason]) : undefined;
   };
   return (
@@ -216,6 +218,8 @@ export function AgentGeneral(props: {
             chosen={external()}
             probing={probing()}
             error={probeError()}
+            onMachine={sshMachineName()}
+            noneToRun={nothingToRunOn()}
             onRetry={() => void reprobe()}
             onRuntimes={props.onRuntimes}
           />

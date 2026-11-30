@@ -19,7 +19,8 @@ import { createHost, Host } from "../../src/services/host";
 // kept as the workspace keeps it, so the tests see it close when the page is left.
 //
 // Storage `board: "none"` is a host that has no task board; `restore: "fails"` one whose
-// restoration of a project is refused.
+// restoration of a project is refused; `runs: "yes"` one that keeps connections to SSH hosts
+// (the third phase's), with a project on `lab`, where tasks and groups run too.
 const now = Date.now();
 
 const project = (
@@ -186,10 +187,17 @@ const talks = (): ConversationSummary[] => {
   ];
 };
 
+/** A project on the SSH host `lab`, for a host that runs things there (`runs`). */
+const labProject = project("p-lab", "Lab site", "/home/lab/site", {
+  machineId: "m-lab",
+  display: "~/site",
+});
+
 function Fixture(props: {
   board: "yes" | "none";
   restore: "ok" | "fails";
   talks: "yes" | "none";
+  runs: "yes" | "none";
 }) {
   const host = createHost();
   const calls = signal<string[]>([]);
@@ -217,7 +225,7 @@ function Fixture(props: {
       `${target}.${action} ${JSON.stringify(args ?? {})}`,
     ]);
   /** What the host lists now: a change is kept for the next one, as a host would. */
-  let current = projects;
+  let current = props.runs === "yes" ? [...projects, labProject] : projects;
   const list = (entries: ProjectView[]) => {
     current = entries;
     host.state.update((state) => ({
@@ -238,6 +246,7 @@ function Fixture(props: {
       ...(props.talks === "none"
         ? []
         : ["conversations.create", "sshHosts.connect"]),
+      ...(props.runs === "yes" ? ["sshHosts.add", "sshHosts.connect"] : []),
     ],
     targets: {
       ...state.targets,
@@ -252,7 +261,46 @@ function Fixture(props: {
           ],
         },
       },
-      projects: { version: 1, revisions: {}, sections: { list: projects } },
+      projects: { version: 1, revisions: {}, sections: { list: current } },
+      // The SSH host the lab project is on, connected, for a host that keeps connections.
+      ...(props.runs === "yes"
+        ? {
+            sshHosts: {
+              version: 1,
+              revisions: {},
+              sections: {
+                list: [
+                  {
+                    id: "s-lab",
+                    machineId: "m-lab",
+                    name: "lab",
+                    host: "lab",
+                    port: 22,
+                    username: "lab",
+                    identityFile: "",
+                    proxyCommand: "",
+                    jumpHost: "",
+                    configHost: "lab",
+                    source: "manual",
+                    home: "/home/lab",
+                    os: "linux",
+                    lastTest: null,
+                    createdAt: now,
+                    updatedAt: now,
+                    connection: {
+                      status: "connected",
+                      stage: null,
+                      failure: null,
+                      remote: null,
+                      attempts: 0,
+                      at: now,
+                    },
+                  },
+                ],
+              },
+            },
+          }
+        : {}),
       conversations: {
         version: 1,
         revisions: {},
@@ -357,13 +405,16 @@ function Fixture(props: {
 void Storage.getItem("board").then((board) =>
   Storage.getItem("restore").then((restore) =>
     Storage.getItem("talks").then((talks) =>
-      mount(() => (
-        <Fixture
-          board={board === "none" ? "none" : "yes"}
-          restore={restore === "fails" ? "fails" : "ok"}
-          talks={talks === "yes" ? "yes" : "none"}
-        />
-      )),
+      Storage.getItem("runs").then((runs) =>
+        mount(() => (
+          <Fixture
+            board={board === "none" ? "none" : "yes"}
+            restore={restore === "fails" ? "fails" : "ok"}
+            talks={talks === "yes" ? "yes" : "none"}
+            runs={runs === "yes" ? "yes" : "none"}
+          />
+        )),
+      ),
     ),
   ),
 );

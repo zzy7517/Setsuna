@@ -237,6 +237,34 @@ export const commonMessages = {
     "{{runtime}} can't run on that machine. Choose a CLI installed there.",
     "{{runtime}} 不能在那台机器上运行，请选那台机器上安装的 CLI。",
   ],
+  refusalMachineFixed: [
+    "{{agent}} keeps its machine, {{machine}}: its folder, its chats and its sessions are there. Make another agent to run elsewhere.",
+    "{{agent}} 留在 {{machine}} 上：它的目录、对话和会话都在那里。要在别的机器上跑，另建一个智能体。",
+  ],
+  refusalMachineFixedNoMachine: [
+    "{{agent}} keeps its machine: its folder, its chats and its sessions are there. Make another agent to run elsewhere.",
+    "{{agent}} 留在建立它的机器上：它的目录、对话和会话都在那里。要在别的机器上跑，另建一个智能体。",
+  ],
+  refusalMachineFixedUnknown: [
+    "An agent keeps the machine it was made on: its folder, its chats and its sessions are there. Make another agent to run elsewhere.",
+    "智能体留在建立它的机器上：目录、对话和会话都在那里。要在别的机器上跑，另建一个智能体。",
+  ],
+  refusalRuntimeUnknown: [
+    "{{machine}} has no {{runtime}}. Choose one it has.",
+    "{{machine}} 上没有 {{runtime}}，请选它有的。",
+  ],
+  refusalRuntimeUnknownHere: [
+    "This computer has no {{runtime}}. Choose one it has.",
+    "本机没有 {{runtime}}，请选本机有的。",
+  ],
+  refusalRuntimeUnknownNoMachine: [
+    "That machine has no {{runtime}}. Choose one it has.",
+    "那台机器上没有 {{runtime}}，请选它有的。",
+  ],
+  refusalSessionUnknown: [
+    "That session has ended already.",
+    "那个会话已经结束了。",
+  ],
   loadFailedOffline: [
     "Can't reach the host. Nothing is lost; this fills in once it's connected.",
     "连不上主机。内容都还在，连上后会自动补上。",

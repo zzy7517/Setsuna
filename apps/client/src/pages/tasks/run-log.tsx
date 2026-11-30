@@ -10,6 +10,8 @@ import { space } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { follow, useHost } from "../../services/host";
 import { problemText } from "../../services/problem-text";
+import { useSshHosts } from "../../services/ssh-hosts";
+import { MachineLinkNote, machineLinkOf } from "../hosts/machine-link";
 import { MemberRun } from "../chat/run/member-run";
 import { RunPanel } from "../chat/run/run-panel";
 
@@ -163,6 +165,12 @@ export function TaskRunLog(props: {
     host
       .list<MachineView>("machines")
       .find((entry) => entry.id === props.run.machineId)?.name;
+  // A run on an SSH machine goes on while the link to it is down: said over its log.
+  const sshHosts = useSshHosts();
+  const link = () =>
+    activeTaskRun(props.run)
+      ? machineLinkOf(sshHosts(), props.run.machineId)
+      : undefined;
   /** "Run 1 · took 4m 12s · Running · Machine This machine". */
   const meta = () =>
     [
@@ -186,6 +194,9 @@ export function TaskRunLog(props: {
       hideHeader={!phone() && !!props.run.sessionId}
       onClose={props.onClose}
     >
+      <If when={link()}>
+        {(one) => <MachineLinkNote link={one()} what="run" />}
+      </If>
       <If
         when={props.run.sessionId}
         else={

@@ -101,6 +101,23 @@ export const sshMessages = {
   sshSessionStarted: ["started {{time}}", "{{time}} 开始"],
   sshSessionStop: ["End", "结束"],
   sshSessionStopFailed: ["The session was not ended.", "会话没有结束。"],
+  // The link to an SSH machine is down while work goes on there (a disconnect interrupts nothing).
+  linkReconnectingRun: [
+    "The connection to {{machine}} dropped; getting it back. The run goes on there, and its log catches up once it is back.",
+    "到 {{machine}} 的连接断了，正在重连。运行在那台机器上照常进行，连上后日志会补上来。",
+  ],
+  linkDownRun: [
+    "{{machine}} isn't connected. The run goes on there; its log shows once it is.",
+    "{{machine}} 没有连接。运行还在那台机器上进行，连上后才能看到日志。",
+  ],
+  linkReconnectingTalk: [
+    "The connection to {{machine}} dropped; getting it back. Its agents go on working there; what they say arrives once it is back.",
+    "到 {{machine}} 的连接断了，正在重连。那边的智能体照常干活，连上后它们说的话会补上来。",
+  ],
+  linkDownTalk: [
+    "{{machine}} isn't connected. Its agents go on working there; what they say shows once it is.",
+    "{{machine}} 没有连接。那边的智能体还在干活，连上后才能看到它们说的话。",
+  ],
   sshUnknown: ["Not known yet", "还不知道"],
 
   /* The word ssh is waiting for, asked while a connection is made */

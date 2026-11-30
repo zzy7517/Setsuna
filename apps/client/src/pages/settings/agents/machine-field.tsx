@@ -1,4 +1,5 @@
 import type { AgentForm } from "./form";
+import type { JSX } from "nsh";
 import { isExternalRuntime } from "@eta/client-contracts";
 import { View } from "nsh";
 import {
@@ -18,6 +19,13 @@ import { EditorRow } from "./editor-row";
 
 /** A machine to pick: its name and the line under it. */
 const optionRow = 56;
+/** One row of the block: a machine, or following the project (`id` null). */
+interface MachineRow {
+  id: string | null;
+  title: string;
+  detail: string;
+  online: boolean;
+}
 
 export function MachineField(props: { form: AgentForm }) {
   const {
@@ -28,12 +36,14 @@ export function MachineField(props: { form: AgentForm }) {
     stacked,
     selectStyle,
     runtime,
+    saved,
   } = props.form;
   const external = () => isExternalRuntime(runtime());
   const c = colors();
-  // The editor lists the choices as rows (the design's Runs on block); the creator keeps a select.
+  // The editor lists where the agent runs as rows (the design's Runs on block); the creator
+  // keeps a select.
   if (!creating) {
-    const items = () => [
+    const items = (): MachineRow[] => [
       ...(external()
         ? []
         : [
@@ -63,7 +73,7 @@ export function MachineField(props: { form: AgentForm }) {
         online: item.status === "online",
       })),
     ];
-    return (
+    const block = (rows: JSX.Element, note?: JSX.Element) => (
       <View role="radiogroup" accessibilityLabel={uiText("runsOn")}>
         <View
           style={{
@@ -76,63 +86,84 @@ export function MachineField(props: { form: AgentForm }) {
         >
           <Label weight={weight.strong}>{uiText("runsOn")}</Label>
         </View>
-        <Each of={items()} key={(item) => item.id ?? "project"}>
-          {(item) => {
-            const picked = () => machineId() === item().id;
-            return (
-              <CheckControl
-                role="radio"
-                label={item().title}
-                checked={picked()}
-                onChange={() => machineId.set(item().id)}
-                size={icon.md}
-                style={{
-                  ...row,
-                  minHeight: optionRow,
-                  paddingHorizontal: space[24],
-                  gap: space[16],
-                  borderBottomWidth: 1,
-                  borderColor: c().border,
-                  cursor: "pointer",
-                }}
-              >
-                <View style={{ ...grow, gap: space[2] }}>
-                  <Label weight={weight.regular} lines={1}>
-                    {item().title}
-                  </Label>
-                  <View style={{ ...row, gap: space[4] }}>
-                    <If when={item().id}>
-                      <StatusDot
-                        color={item().online ? c().green : c().strong}
-                      />
-                    </If>
-                    <Label variant="small" tone="muted">
-                      {item().detail}
-                    </Label>
-                  </View>
-                </View>
-              </CheckControl>
-            );
-          }}
-        </Each>
-        <If when={!phoneEditor() && machineId() === null}>
-          <View
-            style={{
-              paddingHorizontal: space[16],
-              paddingVertical: space[8],
-              borderBottomWidth: 1,
-              borderColor: c().border,
-            }}
-          >
-            <Label variant="small" tone="muted">
-              {localizedText(
-                "Runtimes are listed from the primary for now, and may differ if the project is on another machine.",
-                "运行时目前按主机器列出，项目在其他机器上时可能不同。",
-              )}
-            </Label>
-          </View>
+        {rows}
+        <If when={note}>
+          {(text) => (
+            <View
+              style={{
+                paddingHorizontal: space[16],
+                paddingVertical: space[8],
+                borderBottomWidth: 1,
+                borderColor: c().border,
+              }}
+            >
+              <Label variant="small" tone="muted">
+                {text()}
+              </Label>
+            </View>
+          )}
         </If>
       </View>
+    );
+    const rowOf = (item: MachineRow, change?: () => void) => (
+      <CheckControl
+        role="radio"
+        label={item.title}
+        checked={change ? machineId() === item.id : true}
+        disabled={change === undefined}
+        onChange={change ?? (() => {})}
+        size={icon.md}
+        style={{
+          ...row,
+          minHeight: optionRow,
+          paddingHorizontal: space[24],
+          gap: space[16],
+          borderBottomWidth: 1,
+          borderColor: c().border,
+          ...(change ? { cursor: "pointer" } : {}),
+        }}
+      >
+        <View style={{ ...grow, gap: space[2] }}>
+          <Label weight={weight.regular} lines={1}>
+            {item.title}
+          </Label>
+          <View style={{ ...row, gap: space[4] }}>
+            <If when={item.id}>
+              <StatusDot color={item.online ? c().green : c().strong} />
+            </If>
+            <Label variant="small" tone="muted">
+              {item.detail}
+            </Label>
+          </View>
+        </View>
+      </CheckControl>
+    );
+    // A saved external agent that says no machine is not as the host makes them: it may be
+    // pinned, to this computer, where the host counts it anyway.
+    if (external() && saved && !saved.machineId)
+      return block(
+        <Each of={items()} key={(item) => item.id}>
+          {(item) => rowOf(item(), () => machineId.set(item().id))}
+        </Each>,
+      );
+    // An agent keeps the machine it was made on: its folder, its chats and its sessions are
+    // there, and the host refuses a change (`machine_fixed`). Where it runs is said, not chosen;
+    // another machine means another agent.
+    const kept = () =>
+      items().find((item) => item.id === machineId()) ??
+      (machineId()
+        ? {
+            id: machineId()!,
+            title: localizedText("Unavailable machine", "机器不可用"),
+            detail: localizedText("Not connected", "未连接"),
+            online: false,
+          }
+        : items().find((item) => item.id === null));
+    return block(
+      <If when={kept()}>{(item) => rowOf(item())}</If>,
+      <Label variant="small" tone="muted">
+        {uiText("machineFixedNote")}
+      </Label>,
     );
   }
   return (
