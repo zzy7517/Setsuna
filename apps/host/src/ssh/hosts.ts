@@ -52,6 +52,8 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
+  readdirSync,
+  rmSync,
   statSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -78,13 +80,21 @@ import {
   parseSshGOutput,
   type SshConfigHost,
 } from "./config";
-import { type LinkDeps, Links, TIMINGS, type Timings } from "./connection";
+import {
+  type LinkDeps,
+  Links,
+  MASTER,
+  TIMINGS,
+  type Timings,
+} from "./connection";
 import { SshRefused, UNREADABLE } from "./failure";
 import { KnownHosts } from "./knownhosts";
 import {
   CONFIG_MS,
   configArgs,
   CONNECTION_FAILED,
+  EXIT_MS,
+  exitArgs,
   failureOfRun,
   type HostKeys,
   remoteCommand,
@@ -153,6 +163,16 @@ export type SshHostsOptions = SshOptions & {
   /** The remote program on the machines (`ssh/deploy.ts`); left out, it is built from this checkout and brought as pinned. */
   remote?: RemoteHostOptions | undefined;
 };
+
+/**
+ * The hosts of this process whose ssh is still the process's to take down: should the process end
+ * without a stop (an exit taken elsewhere, a failure), each is halted at `exit`, for their masters
+ * are in sessions of their own and would outlive it.
+ */
+const LIVING = new Set<SshHosts>();
+process.once("exit", () => {
+  for (const one of LIVING) one.halt();
+});
 
 /** The most a name may be long. */
 const MAX_LABEL = 200;
@@ -259,6 +279,7 @@ export class SshHosts {
     this.#store = store;
     this.#wire = options.wire;
     this.#options = options;
+    LIVING.add(this);
     this.#warn = options.warn;
     this.#now = options.now ?? Date.now;
     this.#socketDir = join(options.dataDir, "ssh");
@@ -760,7 +781,7 @@ export class SshHosts {
     }
   }
 
-  /** A task's worktree on the machine, made by the rules the host applies here (`tasks/workspace.ts`): `worktree.create`, `worktree.remove` or `worktree.list`, as the program takes them. */
+  /** A task's worktree on the machine, made by the rules the host applies here (`tasks/workspace.ts`): `worktree.create`, `worktree.remove` or `worktree.list`, as the program takes them. A refusal comes as the program's sentence, with what it said of it (`said`) apart, as `detail`. */
   async worktree(
     machineId: string,
     method: "worktree.create" | "worktree.remove" | "worktree.list",
@@ -770,12 +791,24 @@ export class SshHosts {
     try {
       return await program.request(method, params);
     } catch (error) {
-      if (error instanceof RemoteRefusal && error.remoteCode === -32005)
+      if (error instanceof RemoteRefusal && error.remoteCode === -32005) {
+        // What the program said apart from its sentence (git's words of a worktree, `apps/remote`).
+        const data = error.data as { said?: unknown } | undefined;
         throw new Refusal("other", error.message, {
-          detail: JSON.stringify(error.data ?? {}).slice(0, 300),
+          detail:
+            typeof data?.said === "string"
+              ? data.said.slice(0, 2_000)
+              : JSON.stringify(error.data ?? {}).slice(0, 300),
         });
+      }
       throw this.#unreached(error);
     }
+  }
+
+  /** A line for the Details of the SSH host a machine is, as the host's own dealings write there (`tasks/runner.ts`: what git said of a worktree). A machine no host is is nothing to write of. */
+  noteMachine(machineId: string, line: string): void {
+    const record = this.byMachine(machineId);
+    if (record !== undefined) this.#note(record, line);
   }
 
   /**
@@ -2132,9 +2165,24 @@ export class SshHosts {
     this.#kept.set(record.id, kept);
   }
 
+  /**
+   * The host is going, by a stop or by its end (`exit`): every connection is taken down now,
+   * its master with it, and nothing more runs for one. Nothing is saved: the store may be closed.
+   */
+  halt(): void {
+    this.#links.halt();
+    this.#endAsked();
+  }
+
   /** Every connection is taken down, and what was asked of the user is ended: the host is stopping. */
   dispose(): void {
     this.#links.dispose();
+    this.#endAsked();
+    LIVING.delete(this);
+  }
+
+  /** What was asked of the user for a word is ended without one. */
+  #endAsked(): void {
     const shown = this.#shown;
     if (shown !== null) {
       this.#shown = null;
@@ -2142,6 +2190,46 @@ export class SshHosts {
       shown.word.answer(null);
     }
     this.#queue.length = 0;
+  }
+
+  /**
+   * The ssh a host that went without a stop left (killed, or gone with the terminal it ran in) is
+   * taken away before anything connects: every master is asked to go over the socket it left
+   * under the data directory (`run.ts`, `exitArgs`), and that socket goes, as does the channel a
+   * word was asked through (`askpass.ts`). The directory is one host's, so what listens there
+   * belongs to none that is living, and a socket left where the next connection's goes is in its
+   * way. Only a directory that is there is looked at: none is made for this.
+   */
+  async clearMasters(): Promise<void> {
+    let names: string[];
+    try {
+      names = readdirSync(this.#socketDir);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      const path = join(this.#socketDir, name);
+      if (!name.startsWith(MASTER)) {
+        if (/^ask-.*\.sock$/.test(name)) this.#remove(path);
+        continue;
+      }
+      // Asked to go over its socket: one that is not there says so, and goes anyway.
+      await runSsh(
+        this.#program(),
+        exitArgs(path, this.#options),
+        EXIT_MS,
+      ).catch(() => undefined);
+      this.#remove(path);
+    }
+  }
+
+  /** A socket a host that went left; one that will not go is left as it was, in its way as before. */
+  #remove(path: string): void {
+    try {
+      rmSync(path, { force: true });
+    } catch {
+      // Said of by the next connection, which finds it there.
+    }
   }
 
   /* ---------------------------------------------------------------- the wire */

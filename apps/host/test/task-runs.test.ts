@@ -550,6 +550,12 @@ const NO_REPOSITORY =
   "The project is not a git repository, so its tasks can only run in local mode.";
 const GIT_REFUSED =
   "Git did not do what the worktree needed. Its own words are in the host's log.";
+/** What the worktree starts at is not in the repository: said so, naming it. */
+const NO_BASE = (base: string) =>
+  `The worktree could not be made: what it starts at, ${base}, is not in the repository. Git's own words are in the host's log.`;
+/** A branch another worktree has: said so, naming it. */
+const BRANCH_TAKEN = (branch: string) =>
+  `The branch ${branch} is checked out in another worktree of the repository, so this task's could not be made on it. Git's own words are in the host's log.`;
 
 /** Why a run could not start on its runtime, as the timeline reads it. */
 const NOT_INSTALLED = "Claude Code is not installed on this machine";
@@ -1581,6 +1587,104 @@ describe("the worktree", () => {
       await world.stop();
     }
   });
+
+  it("takes the next of its names when another task of the repository has the first, is found again on it, and is built on under that name", async () => {
+    const ada = model(async (turn, tools) => {
+      const number = numberOf(turn.input);
+      const cwd = turn.options.cwd!;
+      // Once: a run again finds the work committed.
+      if (number === 1 && !existsSync(join(cwd, "on-task.txt"))) {
+        writeFileSync(join(cwd, "on-task.txt"), "on the task's branch\n");
+        git(cwd, "add", ".");
+        git(cwd, "commit", "--quiet", "-m", "On task");
+      }
+      await finishes(`Done: ${number}.`)(turn, tools);
+    });
+    const { world, repo, task, project } = await yard({
+      runtimes: [claude(ada.turn)],
+    });
+    try {
+      // Another project's task of the same number, as another host's is (a repository is shared
+      // by every project and host that lists it, and numbers are a host's own): its worktree is
+      // in the repository, on the name that would be this task's.
+      const other = join(
+        world.dataDir,
+        "another-host",
+        "worktrees",
+        "another-project",
+      );
+      mkdirSync(other, { recursive: true });
+      git(repo, "worktree", "add", "-b", "setsuna/task-1", other);
+      const first = await task({ title: "First" });
+      // The second builds on the first, named before the first ran: by its number.
+      const second = await task({
+        title: "Second",
+        dependsOn: [{ task: "#1" }],
+      });
+      await page(world, first.id);
+      await page(world, second.id);
+      expect(heldTask(world, second.id)!.workspace.base).toBe("setsuna/task-1");
+      // The name with the project's mark in it; the worktree where it always is.
+      const marked = `setsuna/task-1-${project.id.replaceAll("-", "").slice(0, 8)}`;
+      const path = join(world.dataDir, "worktrees", project.id, "task-1");
+      await runIs(world, first.id, "completed");
+      expect(heldTask(world, first.id)!.workspace).toEqual({
+        mode: "worktree",
+        base: null,
+        path,
+        branch: marked,
+      });
+      expect(git(path, "log", "--oneline", "-1")).toMatch(/On task$/);
+      // The other's is left as it was.
+      expect(git(other, "status", "--porcelain")).toBe("");
+      // The second began where the first worked, under the name the first took; its own is the
+      // name nobody has.
+      await runIs(world, second.id, "completed");
+      expect(heldTask(world, second.id)!.workspace.branch).toBe(
+        "setsuna/task-2",
+      );
+      expect(
+        git(runOf(world, second.id)!.workspace!, "rev-parse", "HEAD"),
+      ).toBe(git(repo, "rev-parse", marked));
+      expect(
+        worktrees(repo)
+          .map((one) => one.branch)
+          .sort(),
+      ).toEqual(["main", "setsuna/task-1", marked, "setsuna/task-2"]);
+      // Asked again, it is the same worktree on the same branch.
+      await world.call<TaskResults["rerun"]>("tasks", "rerun", {
+        taskId: first.id,
+      });
+      await runIs(world, first.id, "completed");
+      expect(heldTask(world, first.id)!.workspace.branch).toBe(marked);
+      // The worktree gone with the task's finishing, and the task back: made again on its branch,
+      // with what it holds, and on no other name.
+      await world.call("tasks", "update", {
+        taskId: first.id,
+        status: "done",
+      });
+      await until(
+        () => !worktrees(repo).some((one) => one.branch === marked),
+        "the worktree to be taken away",
+      );
+      await world.call("tasks", "update", { taskId: first.id, status: "todo" });
+      await world.call<TaskResults["rerun"]>("tasks", "rerun", {
+        taskId: first.id,
+      });
+      await runIs(world, first.id, "completed");
+      expect(heldTask(world, first.id)!.workspace.branch).toBe(marked);
+      expect(git(path, "log", "--oneline", "-1")).toMatch(/On task$/);
+      // (`+` is a branch a worktree is on.)
+      expect(
+        git(repo, "branch", "--list", "setsuna/task-1-*").replace(
+          /^[*+]?\s*/gm,
+          "",
+        ),
+      ).toBe(marked);
+    } finally {
+      await world.stop();
+    }
+  }, 60_000);
 
   it("starts where the task says, or where the task it waits for works, or at the project's HEAD", async () => {
     const ada = model(async (turn, tools) => {
@@ -2865,7 +2969,7 @@ describe("a worktree that could not be made", () => {
       const done = await runIs(world, first.id, "completed");
       expect(await runIs(world, named.id, "failed")).toMatchObject({
         sessionId: null,
-        error: GIT_REFUSED,
+        error: NO_BASE("no-such-branch"),
       });
       expect(world.logs.join("\n")).toMatch(
         /the worktree could not be made: fatal: invalid reference: no-such-branch/,

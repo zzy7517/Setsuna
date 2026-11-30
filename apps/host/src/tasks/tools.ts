@@ -258,7 +258,7 @@ function readingTool(deps: TaskToolDeps): HostTool {
         const timeline = board.activity(detail.id).map(entry).join("\n");
         const where =
           detail.workspace.mode === "worktree"
-            ? `a git worktree${detail.workspace.path === null ? "" : ` at ${detail.workspace.path}`} on branch ${branchOf(detail.number)}`
+            ? `a git worktree${detail.workspace.path === null ? "" : ` at ${detail.workspace.path}`} on branch ${detail.workspace.branch ?? branchOf(detail.number)}`
             : "the project directory";
         const runs = detail.runs
           .map(

@@ -119,8 +119,11 @@ const KEPT: ReadonlySet<SshConnectionStatus> = new Set([
   "error",
 ]);
 
-/** The prefix of a kept master's socket, before the one commands share for a moment (`controlSocket`). */
-const MASTER = "m-";
+/**
+ * The name a kept connection's master gives its socket (`run.ts`, `controlSocket`): tells the
+ * masters' sockets from the ones commands share for a moment.
+ */
+export const MASTER = "m-";
 
 /** What a connection's keeper needs of the host (`hosts.ts`). */
 export interface LinkDeps {
@@ -521,10 +524,19 @@ export class Link {
     this.#wake();
   }
 
-  /** The host is stopping: the connection is taken down, nothing more runs for it, and what is kept of it says how it stood. */
-  resting(): void {
+  /**
+   * The host is going, by a stop or by its end: the connection is taken down now and nothing more
+   * runs for it. Its master is in a session of its own (`ssh/run.ts`), so nothing else would take
+   * it down; it goes here, whatever the host does after, and before any of it. Nothing is saved.
+   */
+  halt(): void {
     this.#resting = true;
     this.forget();
+  }
+
+  /** The host is stopping: the connection is taken down (`halt`), and what is kept of it says how it stood. */
+  resting(): void {
+    this.halt();
     if (KEPT.has(this.status)) {
       this.#save();
       return;
@@ -928,7 +940,12 @@ export class Links {
     this.deps.store.run("DELETE FROM ssh_connection WHERE host_id = ?", hostId);
   }
 
-  /** The host is stopping: every connection is taken down. */
+  /** The host is going: every connection is taken down now, its master with it, and nothing is started again. */
+  halt(): void {
+    for (const link of this.#links.values()) link.halt();
+  }
+
+  /** The host is stopping: every connection is taken down, and what is kept of them says how they stood. */
   dispose(): void {
     for (const link of this.#links.values()) link.resting();
   }

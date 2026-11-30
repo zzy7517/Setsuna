@@ -81,6 +81,8 @@ export const CONFIG_MS = 5_000;
 export const RESOLVE_MS = 10_000;
 /** How long asking the master whether it is up has. */
 export const CHECK_MS = 5_000;
+/** How long a master has to go when asked to over its socket. */
+export const EXIT_MS = 5_000;
 /** The most a command may say, on each of its streams, before it is stopped. */
 const MAX_STDOUT = 1024 * 1024;
 const MAX_STDERR = 64 * 1024;
@@ -284,6 +286,23 @@ export function checkArgs(
     "check",
     "--",
     route.host,
+  ];
+}
+
+/**
+ * `ssh -S <socket> -O exit <name>`: asks the master on the socket to go, connecting to nothing.
+ * The name is no machine's: a control command goes to the socket alone, and ssh wants a
+ * destination all the same.
+ */
+export function exitArgs(socket: string, options: SshOptions): string[] {
+  return [
+    ...(options.args ?? []),
+    "-S",
+    socket,
+    "-O",
+    "exit",
+    "--",
+    "localhost",
   ];
 }
 

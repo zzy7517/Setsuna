@@ -13,9 +13,17 @@ import type {
   SshCredentialPrompt,
   SshHostResults,
 } from "@eta/client-contracts";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { type ChildProcess, spawn } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { sortQuestion } from "../src/ssh/askpass";
 import { LADDER, TIMINGS } from "../src/ssh/connection";
 import {
@@ -28,6 +36,7 @@ import {
 } from "../src/ssh/failure";
 import { reads } from "./sentence";
 import { escapeRegExp, FAILURES, FENCE, SHORT, usual, yard } from "./sshyard";
+import { tsxChild } from "./tsx";
 import { refused, until, type World } from "./world";
 
 const sleep = (ms: number): Promise<void> =>
@@ -41,6 +50,23 @@ const socketOf = (args: readonly string[]): string =>
   args
     .find((one) => one.startsWith("ControlPath="))!
     .slice("ControlPath=".length);
+
+/** The host of `child-host.ts` a test started, to be ended should the test not (a timeout leaves its promise pending). */
+let childToEnd: ChildProcess | undefined;
+afterEach(() => {
+  childToEnd?.kill("SIGKILL");
+  childToEnd = undefined;
+});
+
+/** Whether a process is there still. */
+const living = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 /** The whole of the short ladder, after which nothing more is tried. */
 const LADDER_MS = SHORT.ladder.reduce((sum, one) => sum + one, 0);
@@ -921,4 +947,142 @@ describe("keeping the connection", () => {
       rmSync(yarded.dir, { recursive: true, force: true });
     }
   });
+
+  it("takes its masters down at once when it stops, before anything else it does; and the ones a host that went without a stop left, when it starts again on the directory", async () => {
+    const yarded = await yard({}, usual);
+    const { world, lab, connect, standing, ssh, close } = yarded;
+    let next: World | undefined;
+    try {
+      const { host } = await lab();
+      await connect(host.id);
+      await standing(host.id, "connected");
+      const socket = socketOf(ssh.masters()[0]!);
+      const pid = Number(readFileSync(socket, "utf8"));
+      expect(ssh.masterUp(socket)).toBe(true);
+      // The host stops: the master is gone before the stop's first wait, not after its runs and
+      // replies: nothing that follows needs a connection, and a master outlives the host.
+      const stopping = world.halt();
+      expect(ssh.masterUp(socket)).toBe(false);
+      expect(existsSync(socket)).toBe(false);
+      await stopping;
+      // (It is this process's child: gone, and reaped a moment after.)
+      await until(() => !living(pid), "the master to be gone");
+      // A host that went without a stop (killed, or gone with its terminal): its master is in a
+      // session of its own and is there still, with its socket. One is put in its place.
+      const stale = join(own(world), `m-${"0".repeat(16)}`);
+      const orphan = spawn(
+        ssh.program,
+        [
+          "-F",
+          join(ssh.configDir, "config"),
+          `ControlPath=${stale}`,
+          "-N",
+          "lab",
+        ],
+        { detached: true, stdio: "ignore" },
+      );
+      orphan.unref();
+      await until(() => existsSync(stale), "the stale master's socket");
+      const stalePid = Number(readFileSync(stale, "utf8"));
+      expect(living(stalePid)).toBe(true);
+      // And the channel a word was asked through by a host that went: nobody is at it. The host's
+      // own `known_hosts` is not of that kind: it stays.
+      const asked = join(own(world), `ask-${"0".repeat(16)}.sock`);
+      writeFileSync(asked, "");
+      const known = join(own(world), "known_hosts");
+      expect(existsSync(known)).toBe(true);
+      // Started again on the directory: before anything connects, the stale master is asked to go
+      // over its socket, and the socket is taken away; then the kept connection is brought up.
+      next = await yarded.again();
+      await until(() => !living(stalePid), "the stale master to be gone");
+      expect(existsSync(stale)).toBe(false);
+      expect(existsSync(asked)).toBe(false);
+      expect(existsSync(known)).toBe(true);
+      expect(
+        ssh
+          .checks()
+          .some(
+            (args) =>
+              args.includes(stale) &&
+              args.includes("-O") &&
+              args.includes("exit"),
+          ),
+      ).toBe(true);
+      await until(
+        () =>
+          next!.sshHosts().find((one) => one.id === host.id)?.connection
+            ?.status === "connected",
+        "the kept connection to be connected again",
+      );
+    } finally {
+      await close();
+    }
+  });
+
+  it("takes away the masters of a host that was killed when the next starts on its directory, before it connects", async () => {
+    const yarded = await yard({}, usual);
+    const { world, starting, labHost, ssh, close } = yarded;
+    let next: World | undefined;
+    let child: ChildProcess | undefined;
+    try {
+      // The directory is one host's: the yard's own host makes way for one in a process of its
+      // own (`child-host.ts`), started with what the yard's is.
+      const dataDir = world.dataDir;
+      await world.halt();
+      const facts = join(yarded.dir, "child.json");
+      writeFileSync(
+        facts,
+        JSON.stringify({ dataDir, ssh: starting.ssh, labHost }),
+      );
+      // tsx's hooks, in a process of our own (`./tsx`): the pid is the host's.
+      child = tsxChild(join(import.meta.dirname, "child-host.ts"), [facts]);
+      childToEnd = child;
+      // It says on its output when the lab is connected.
+      let said = "";
+      child.stdout!.on(
+        "data",
+        (chunk: Buffer) => (said += chunk.toString("utf8")),
+      );
+      child.stderr!.on(
+        "data",
+        (chunk: Buffer) => (said += chunk.toString("utf8")),
+      );
+      await until(
+        () => said.startsWith("connected"),
+        `the child host to connect (${said.slice(0, 300)})`,
+        150_000,
+      );
+      const masters = ssh.masters().map(socketOf);
+      expect(masters.length).toBeGreaterThan(0);
+      const pids = masters.map((socket) =>
+        Number(readFileSync(socket, "utf8")),
+      );
+      // Killed, as a crash or a kill -9: no stop runs, and the ssh it started is in sessions of
+      // its own: the masters are there still, with their sockets.
+      const gone = new Promise<void>((resolve) =>
+        child!.once("close", () => resolve()),
+      );
+      process.kill(child.pid!, "SIGKILL");
+      await gone;
+      expect(pids.every(living)).toBe(true);
+      expect(masters.every((socket) => existsSync(socket))).toBe(true);
+      // The next host on the directory asks them to go before it connects, and takes their
+      // sockets away: none of them is left, and none holds a socket there.
+      next = await yarded.again();
+      await until(
+        () => pids.every((pid) => !living(pid)),
+        "the killed host's masters to be gone",
+      );
+      for (const socket of masters) expect(existsSync(socket)).toBe(false);
+      const held = readdirSync(own(world))
+        .filter((name) => name.startsWith("m-"))
+        .map((socket) =>
+          Number(readFileSync(join(own(world), socket), "utf8")),
+        );
+      expect(held.filter((pid) => pids.includes(pid))).toEqual([]);
+    } finally {
+      child?.kill("SIGKILL");
+      await close();
+    }
+  }, 240_000);
 });

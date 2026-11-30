@@ -228,6 +228,7 @@ export interface TasksDeps {
         | "onChange"
         | "onStopSession"
         | "worktree"
+        | "noteMachine"
         | "probe"
       >
     | undefined;
@@ -311,6 +312,7 @@ export class Tasks {
               onChange: (handler) => ssh.onChange(handler),
               worktree: (machineId, method, params) =>
                 ssh.worktree(machineId, method, params),
+              note: (machineId, line) => ssh.noteMachine(machineId, line),
             },
           }),
       ...(deps.toolsFor === undefined ? {} : { tools: deps.toolsFor }),

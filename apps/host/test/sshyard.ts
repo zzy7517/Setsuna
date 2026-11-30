@@ -211,8 +211,18 @@ const main = async () => {
     return;
   }
   if (args.includes("-O")) {
-    // Whether the master is up: it is while its socket is.
-    if (existsSync(control) && p.checkFails !== true) process.stdout.write("Master running (pid=1)\\n");
+    if (after("-O") === "exit") {
+      // The master is asked to go over its socket, as a host asks one a host before it left: it goes,
+      // and its socket with it. One that is not there says so, as the real one does.
+      if (!existsSync(control)) { process.stderr.write(noSocket); process.exitCode = 255; }
+      else {
+        try { process.kill(Number(readFileSync(control, "utf8")), "SIGTERM"); } catch {}
+        unlinkSync(control);
+        process.stdout.write("Exit request sent.\\n");
+      }
+    }
+    // Whether the master is up ('check'): it is while its socket is.
+    else if (existsSync(control) && p.checkFails !== true) process.stdout.write("Master running (pid=1)\\n");
     else { process.stderr.write(noSocket); process.exitCode = 255; }
   } else if (args.includes("-N")) {
     // The master of a kept connection: up after what it is told to do first, and up until its
@@ -572,6 +582,10 @@ export async function yard(
     ssh,
     world,
     again,
+    /** What every host of the yard is started with, a data directory aside (`child-host.ts`). */
+    starting,
+    /** The lab as `sshHosts.add` takes it. */
+    labHost: { host: "lab", port: 2222, username: "lab" },
     userHome,
     add,
     lab,

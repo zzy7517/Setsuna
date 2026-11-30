@@ -36,7 +36,13 @@ import type { Conversations } from "../conversations/store";
 import type { Store } from "../store";
 import { TASK_STATUSES } from "@eta/client-contracts";
 import { assigneeScopeFor, resolveAssignee } from "./assignee";
-import { branchOf, nameOf, TaskGraph } from "./graph";
+import {
+  branchOf,
+  branchKnown,
+  nameOf,
+  taskNumberIn,
+  TaskGraph,
+} from "./graph";
 import type { GraphEdge, GraphTask } from "./graph";
 import { viewOf as runViewOf, type TaskRunStore } from "./runs";
 import { finished, workable } from "./status";
@@ -161,6 +167,7 @@ const graphTaskOf = (task: TaskRecord): GraphTask => ({
   projectId: task.projectId,
   workspaceMode: task.workspaceMode,
   parentId: task.parentId,
+  branch: task.worktreeBranch,
 });
 
 /** Another task, as one names it. */
@@ -320,7 +327,10 @@ export class TaskBoard {
    * a run's error, where a derived base came from.
    */
   baseFor(task: TaskRecord): { base: string | null; why?: string } {
-    if (task.baseBranch !== null) return { base: task.baseBranch };
+    // A base that names a task (`#N`, kept as that task's default branch name) is the branch that
+    // task's worktree is on now: it may have taken another of its names since the base was written.
+    if (task.baseBranch !== null)
+      return { base: this.#branchNow(task.baseBranch) };
     const derived = this.graph().derivedBase(task.id);
     if (derived.kind !== "branch") return { base: null };
     return {
@@ -1037,17 +1047,27 @@ export class TaskBoard {
     );
   }
 
+  /** A base that is a task's default branch name: that task's branch when its worktree was made on another of its names. */
+  #branchNow(base: string): string {
+    const number = taskNumberIn(base);
+    const named = number === undefined ? undefined : this.find(String(number));
+    if (number === undefined || named === undefined) return base;
+    return branchKnown({ number, branch: named.worktreeBranch });
+  }
+
   /**
-   * A base a task names, resolved: `#N` is that task's `setsuna/task-<N>` branch, so one task can
-   * build on another. A branch or commit is kept as written. An empty base is none at all (null),
-   * so where the worktree starts is derived, as for a task that names none (eta keeps the empty
-   * string, which is neither). One git would take for an option of its own is refused.
+   * A base a task names, resolved: `#N` is that task's branch (`setsuna/task-<N>`, or the name
+   * its worktree took when that one was another task's), so one task can build on another. A
+   * branch or commit is kept as written. An empty base is none at all (null), so where the
+   * worktree starts is derived, as for a task that names none (eta keeps the empty string, which
+   * is neither). One git would take for an option of its own is refused.
    */
   #baseOf(base: string): string | null {
     const trimmed = base.trim();
     if (trimmed === "") return null;
     const mentioned = /^#?(\d+)$/.exec(trimmed);
-    if (mentioned !== null) return branchOf(Number(mentioned[1]));
+    if (mentioned !== null)
+      return this.#branchNow(branchOf(Number(mentioned[1])));
     if (trimmed.startsWith("-"))
       throw new Error(
         "a base is a branch, a commit or a task's number (#N), not an option of git",

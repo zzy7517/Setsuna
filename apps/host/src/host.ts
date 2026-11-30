@@ -222,6 +222,12 @@ export async function startHost(options: HostOptions): Promise<Host> {
     warn,
     taskTools: (agentId, taskId) => taskTools.serve(agentId, taskId),
   });
+  // A session ended from an SSH host's page has its turn stopped first, as a Stop does, so that
+  // the session's going does not end it as failed (the board is told of the same for a run).
+  ssh.onStopSession((nativeId) => sessions.stopOnMachine(nativeId));
+  // The ssh a host that went without a stop left is taken away first (its masters are in sessions
+  // of their own, and outlive it), before anything is connected over a socket of theirs.
+  await ssh.clearMasters();
   // The connections the host that stopped was asked to keep up are brought up again now, before
   // the board looks at what it left going: a run that went on on a machine is taken up as the
   // machine is linked (`tasks/runner.ts`).
@@ -291,8 +297,12 @@ export async function startHost(options: HostOptions): Promise<Host> {
     ssh,
     clients: () => pipe.clients,
     async stop(): Promise<void> {
-      // Runs and replies first, so each keeps what it said and none is left going when the port
-      // closes; then the port, so nobody is left waiting on it.
+      // The ssh first, and now: its masters are in sessions of their own (`ssh/run.ts`) and
+      // nothing after this asks a machine anything (a run on one goes on there, `tasks/runner.ts`),
+      // so however this process ends before the rest is done, they are down (`ssh/hosts.ts` takes
+      // them at `exit` too). Then the runs and the replies, so each keeps what it said and none
+      // is left going when the port closes; then the port, so nobody is left waiting on it.
+      ssh.halt();
       await product.tasks
         .detach()
         .catch((error: unknown) => warn(`[host] ${String(error)}`));

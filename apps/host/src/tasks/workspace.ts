@@ -2,8 +2,10 @@
  * Ported from eta (`apps/eta/src/tasks/workspace.ts`), 0xfe-project/eta at the commit in
  * VENDORED.md, under the MIT license. Changed: not one shell script over a machine's transport but
  * git run in a child process here (`execFile`), since this host has the one machine the task's
- * project is on; the branch is `setsuna/task-<number>`, where eta's is `eta/task-<number>`; the
- * choice between the two modes (`workspaceChooser`) is `Tasks.workspaceFor` (`index.ts`); and
+ * project is on; the branch is `setsuna/task-<number>`, where eta's is `eta/task-<number>`, or
+ * the next of the task's names when another task of the repository has that one (`graph.ts`,
+ * `branchNames`); the choice between the two modes (`workspaceChooser`) is
+ * `Tasks.workspaceFor` (`index.ts`); and
  * what a failure says is a sentence for a task's timeline (`WorktreeFailure`), where eta's is a
  * line for its shell: the project's path and git's own words are for the host's log, since a page
  * shows a failure only when it is a sentence (the client's `services/problem-text.ts`). A git
@@ -15,7 +17,10 @@
  *
  * A task in `worktree` mode works in a git worktree of the project's repository, on the branch
  * `setsuna/task-<number>`, which starts at the commit the project's checkout is on unless the task
- * names another. The worktree lives outside the project's directory, in the host's own data
+ * names another; when another task of the repository has that branch (the repository is shared by
+ * every host and project that lists it, and numbers are a host's own), the task's branch is the
+ * next of its names, with the project's mark in it. The worktree lives outside the project's
+ * directory, in the host's own data
  * (`<data dir>/worktrees/<project id>/task-<number>`): the project's `git status` stays clean, the
  * path is a function of the task (so a rerun finds its way back to the same files), and it stays
  * while the task is open, since it holds the work that is being reviewed; a finished, archived or
@@ -26,7 +31,7 @@ import { execFile } from "node:child_process";
 import { mkdir, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
-import { branchOf } from "./graph";
+import { branchNames, branchOf } from "./graph";
 
 const run = promisify(execFile);
 
@@ -55,6 +60,46 @@ const NO_GIT =
 /** A git that answered, and not with what was asked of it. */
 const GIT_REFUSED =
   "Git did not do what the worktree needed. Its own words are in the host's log.";
+
+/** Where a page reads git's words of a worktree that was not made: after a sentence that says what went wrong. */
+const WORDS = "Git's own words are in the host's log.";
+
+/** Every name the task's branch could take is another worktree's. */
+const NAMES_TAKEN = (branch: string): string =>
+  `Every name this task's branch could take is taken by other worktrees of the repository, ${branch} with them. ${WORDS}`;
+
+/** What git says of a branch that is checked out in another worktree. */
+const TAKEN = /is already used by worktree at/;
+
+/** What git says of a base that is not in the repository. */
+const NO_BASE =
+  /not a valid object name|unknown revision|invalid reference|not a tree|bad revision|unknown commit/;
+
+/**
+ * Why git would not add the worktree, in a sentence for the timeline that says which of the
+ * ways it went: the branch is another worktree's; what the worktree starts at is not there; or
+ * anything else. Git's own words stay for the log and the Details.
+ */
+function refusedBy(
+  error: unknown,
+  made: { branch: string; base: string | undefined },
+): WorktreeFailure {
+  const failure = failedBy(
+    error,
+    `could not make the worktree (worktree add ${made.branch})`,
+  );
+  if (TAKEN.test(failure.said))
+    return new WorktreeFailure(
+      `The branch ${made.branch} is checked out in another worktree of the repository, so this task's could not be made on it. ${WORDS}`,
+      failure.said,
+    );
+  if (made.base !== undefined && NO_BASE.test(failure.said))
+    return new WorktreeFailure(
+      `The worktree could not be made: what it starts at, ${made.base}, is not in the repository. ${WORDS}`,
+      failure.said,
+    );
+  return failure;
+}
 
 /** What a failure of git says: its own last words, or that it could not be asked at all. */
 function failedBy(error: unknown, what: string): WorktreeFailure {
@@ -108,14 +153,30 @@ export async function prepareWorktree(
     root: string;
     /**
      * The branch or commit the worktree starts at, as the task named it (`#N` already resolved to
-     * `setsuna/task-<N>`). Absent is the project checkout's HEAD, which is where a worktree has
+     * that task's branch). Absent is the project checkout's HEAD, which is where a worktree has
      * always started.
      */
     base?: string | null | undefined;
+    /**
+     * The branch an earlier run of this task made its worktree on, when its worktree is gone
+     * (finished work, and the task brought back): it is made again on it. Absent, the task's
+     * first run: the branch is the first of its names that no other task has.
+     */
+    known?: string | null | undefined;
   },
 ): Promise<Worktree> {
-  const branch = branchOf(input.number);
   const base = input.base?.trim();
+  const known = input.known?.trim() || undefined;
+  const cwd = (prefix: string): string =>
+    prefix === ""
+      ? join(input.root, "worktrees", input.projectId, `task-${input.number}`)
+      : join(
+          input.root,
+          "worktrees",
+          input.projectId,
+          `task-${input.number}`,
+          prefix,
+        );
   const ask = (args: string[], cwd = input.projectPath) =>
     run(git, ["-C", cwd, ...args], { timeout: TIMEOUT_MS }).catch(
       (error: unknown) => {
@@ -162,8 +223,27 @@ export async function prepareWorktree(
     input.projectId,
     `task-${input.number}`,
   );
-  if (!(await isDirectory(path))) {
-    await mkdir(dirname(path), { recursive: true });
+  // Made by an earlier run and still there: it is used as it is, on whatever branch it was made
+  // (the first of the task's names, or one with the project's mark), which is read of it.
+  if (await isDirectory(path)) {
+    const on = await ask(["rev-parse", "--abbrev-ref", "HEAD"], path)
+      .then((out) => out.stdout.trim())
+      .catch(() => "");
+    return {
+      path,
+      cwd: cwd(prefix),
+      branch:
+        on === "" || on === "HEAD" ? (known ?? branchOf(input.number)) : on,
+    };
+  }
+  await mkdir(dirname(path), { recursive: true });
+  // The task's own branch when it had one, else its names in order; a name another task has (the
+  // branch is there, and not this task's) is left to it. The path comes before the base only
+  // once the branch is new: `git worktree add -b <branch> <path> <base>`; for a branch that
+  // exists, the path is the whole of it.
+  const names =
+    known === undefined ? branchNames(input.number, input.projectId) : [known];
+  for (const branch of names) {
     const exists = await ask([
       "show-ref",
       "--verify",
@@ -173,24 +253,34 @@ export async function prepareWorktree(
       () => true,
       () => false,
     );
-    // The path comes before the base only once the branch is new: `git worktree add -b <branch>
-    // <path> <base>`. For a branch that exists, the path is the whole of it.
-    if (exists) await ask(["worktree", "add", path, branch]);
-    else
-      await ask([
-        "worktree",
-        "add",
-        "-b",
-        branch,
-        path,
-        ...(base === undefined || base === "" ? [] : [base]),
-      ]);
+    if (exists && branch !== known) continue;
+    // Asked directly, so that git's own words come as they are to the sentence made of them.
+    await run(
+      git,
+      [
+        "-C",
+        input.projectPath,
+        ...(exists
+          ? ["worktree", "add", path, branch]
+          : [
+              "worktree",
+              "add",
+              "-b",
+              branch,
+              path,
+              ...(base === undefined || base === "" ? [] : [base]),
+            ]),
+      ],
+      { timeout: TIMEOUT_MS },
+    ).catch((error: unknown) => {
+      throw refusedBy(error, { branch, base });
+    });
+    return { path, cwd: cwd(prefix), branch };
   }
-  return {
-    path,
-    cwd: prefix === "" ? path : join(path, prefix),
-    branch,
-  };
+  throw new WorktreeFailure(
+    NAMES_TAKEN(names[0]!),
+    `every name of the task's branch is taken: ${names.join(", ")}`,
+  );
 }
 
 /**

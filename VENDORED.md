@@ -229,7 +229,10 @@ the questions an executor may ask the user, the steps block, usage by run, and a
   dropped again by `0005-unused-indexes.sql`; `0003` itself is left as applied.
 - `src/tasks/status.ts` ← `apps/eta/src/tasks/status.ts`, as it is.
 - `src/tasks/graph.ts` ← `apps/eta/src/tasks/graph.ts`; a task's branch is
-  `setsuna/task-<number>`, where eta's is `eta/task-<number>`.
+  `setsuna/task-<number>`, where eta's is `eta/task-<number>`, or, when another task of the
+  repository has that name, `setsuna/task-<number>-<the project's mark>` (`branchNames`: a
+  repository is shared by every host and project that lists it, and numbers are a host's own);
+  a task that builds on another starts at the branch that one's worktree is on, whichever it is.
 - `src/tasks/store.ts` ← `apps/eta/src/tasks/store.ts`: the rows go through this host's `Store`
   (`store.ts`), not bun:sqlite; Captain's columns are gone; and what only a task card reads
   (`lastComment`) and writes (`annotate`) went with the cards.
@@ -258,8 +261,11 @@ the questions an executor may ask the user, the steps block, usage by run, and a
 - `src/tasks/workspace.ts` ← `apps/eta/src/tasks/workspace.ts` (`prepareWorktree`,
   `removeWorktree`): not one shell script over a machine's transport but git run in a child
   process here (`execFile`, with the git the host was given), since this host has the one machine
-  the project is on; the branch is `setsuna/task-<number>`, named in one place (`graph.ts`); and
-  a failure is a sentence for a task's timeline (`WorktreeFailure`), where eta's is a line for its
+  the project is on; the branch is `setsuna/task-<number>`, or the next of the task's names when
+  another task of the repository has that one, named in one place (`graph.ts`); a worktree found
+  again is reported on whatever branch it is on, and one whose task had a branch is made again on
+  it; and a failure is a sentence for a task's timeline (`WorktreeFailure`), saying which way it
+  went (a branch another worktree has, a base that is not there, anything else), where eta's is a line for its
   shell: the project's path and git's own words go to the host's log, and a git that is not there
   is said to be that (eta's one sentence, of a project that is no repository, is for both).
 - `src/tasks/runner.ts` ← `apps/eta/src/tasks/runner.ts`. The rules are eta's: the queue and its
@@ -275,13 +281,15 @@ the questions an executor may ask the user, the steps block, usage by run, and a
   checkout, without the files the project ignores); and what is left out is what its header
   lists — the hooks around a run, usage by run, files with a comment, the failures of several
   machines, and the watch on a session's activity, which eta's Captain reads and nothing here
-  does. Four more of Setsuna's own, each in the header too: every sentence a run ends with is one
-  a page shows (the client's rule), with git's and the runtime's words in the host's log; a run
+  does. Five more of Setsuna's own, each in the header too: every sentence a run ends with is one
+  a page shows (the client's rule), with git's and the runtime's words in the host's log, and on
+  an SSH machine in that host's Details too; a run
   that is going when its task is made done, cancelled or archived ends with that on the timeline
   ("The task is cancelled."), where eta writes "Stopped by the user." of each; what a run's tools
   say after the run was stopped is not written, though its last turn is still going for a moment
-  (eta takes a late `finish_task`); and `detach` waits no longer than a grace, as the engine's
-  shutdown does.
+  (eta takes a late `finish_task`); `detach` waits no longer than a grace, as the engine's
+  shutdown does; and a finished task's worktree, whose removal was asked while its machine was
+  away, is asked for again as the machine is linked (eta's one machine is never away).
 - `src/tasks/tools.ts` ← `apps/eta/src/tasks/tools.ts` (the executor's `runTools`, a mentioned
   agent's `mentionedTools`, and the reading they share) and `packages/eta-runtime-kit/src/
   host-tools.ts`. The words a model reads are eta's. Changed: a tool is an oar host tool, served
@@ -692,9 +700,11 @@ is ended. (`apps/host/src/ssh/deploy.ts` asks a login shell for Node the same wa
   `ack` before it acts on the frame; the reply to a control is written after the records the
   control produced; a control asked twice under one operation id is answered once;
 - a task's worktree (`src/worktree.ts`) is made by the rules the host applies at home
-  (`tasks/workspace.ts`, after orca): branch `setsuna/task-<N>`, under the program's root, found
-  again by its path on a rerun, removed only when clean; no `base` is the checkout's HEAD, as
-  it is at home;
+  (`tasks/workspace.ts`, after orca): branch `setsuna/task-<N>`, or the next of the task's names
+  with the project's mark when another task of the repository has that one (`known` is the task's
+  own branch, made again on), under the program's root, found again by its path on a rerun, removed
+  only when clean; no `base` is the checkout's HEAD, as it is at home; git's words of a refusal
+  go to the host, for the SSH host's Details;
 - the places of the machine are answered by `@eta/places` and the repositories by
   `@setsuna/reposcan`, the same code the host answers with here; git runs in a child process
   there, with no variable of the host's environment that names another repository and nothing

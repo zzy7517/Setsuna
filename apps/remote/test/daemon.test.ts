@@ -685,6 +685,57 @@ describe("the daemon", { timeout: 90_000 }, () => {
         path: first.path,
       }),
     ).toEqual({ result: "absent" });
+    // The branch of the first stays (it holds the work): another project's task of the same
+    // number is made on the next of its names, with the project's mark in it, and the first's
+    // is left alone. Asked again, it is the same one; asked again with its branch named, once
+    // its worktree is gone, it is made on that branch again.
+    const other = await client.ask<{
+      path: string;
+      branch: string;
+      created: boolean;
+    }>("worktree.create", {
+      projectPath: project,
+      projectId: "p2",
+      number: 7,
+    });
+    expect(other).toMatchObject({ branch: "setsuna/task-7-p2", created: true });
+    expect(other.path).toBe(join(one.paths.root, "worktrees", "p2", "task-7"));
+    expect(
+      await client.ask("worktree.create", {
+        projectPath: project,
+        projectId: "p2",
+        number: 7,
+        known: other.branch,
+      }),
+    ).toMatchObject({ path: other.path, branch: other.branch, created: false });
+    expect(
+      await client.ask("worktree.remove", {
+        projectPath: project,
+        path: other.path,
+      }),
+    ).toEqual({ result: "removed" });
+    expect(
+      await client.ask("worktree.create", {
+        projectPath: project,
+        projectId: "p2",
+        number: 7,
+        known: other.branch,
+      }),
+    ).toMatchObject({ path: other.path, branch: other.branch, created: true });
+    // What a worktree starts at and the repository has not: said so, naming it, with git's words apart.
+    const refused = await client.refuse("worktree.create", {
+      projectPath: project,
+      projectId: "p3",
+      number: 7,
+      base: "no-such-branch",
+    });
+    expect(refused.code).toBe(ErrorCode.runtime_error);
+    expect(refused.message).toBe(
+      "The worktree could not be made: what it starts at, no-such-branch, is not in the repository. Git's own words are in the SSH host's Details.",
+    );
+    expect(String((refused.data as { said?: string })?.said)).toMatch(
+      /invalid reference: no-such-branch/,
+    );
     const nowhere = await client.refuse("worktree.create", {
       projectPath: join(one.dir, "nowhere"),
       projectId: "p",
