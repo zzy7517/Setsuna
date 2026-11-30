@@ -123,6 +123,8 @@ export function TaskDraftDetail(props: {
     Boolean(title().trim()) &&
     !description.tooLong() &&
     !busy() &&
+    // A host that cannot decide a draft has nothing to confirm it with.
+    host.can("tasks.confirmDraft") &&
     host.state().status === "open";
   async function confirm() {
     if (!canConfirm()) return;

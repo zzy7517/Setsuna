@@ -30,7 +30,12 @@ const draft: MessageView = {
 
 function Fixture() {
   const host = createHost();
-  host.state.update((s) => ({ ...s, status: "open" }));
+  host.state.update((s) => ({
+    ...s,
+    status: "open",
+    // A host that writes drafts is one that can decide them: the row's buttons say so.
+    ops: [...s.ops, "tasks.confirmDraft", "tasks.discardDraft"],
+  }));
   const sample = { ...draft };
   const scenario = UrlScheme.url();
   if (scenario === "eta://fixture/rich")
