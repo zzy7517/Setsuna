@@ -1,0 +1,26 @@
+{
+  "name": "@setsuna/runtimes",
+  "type": "module",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The runtimes a process offers: oar's, less the ones this build cannot run, plus Cursor CLI.",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "test": "vitest --run --passWithNoTests",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@botiverse/oar": "0.136.0",
+    "@eta/client-contracts": "*"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.19",
+    "typescript": "5.9.3",
+    "vitest": "4.1.9"
+  }
+}

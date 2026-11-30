@@ -1,0 +1,143 @@
+/*
+ * What a process offers, and how the two builds differ: one rule (pi), one vocabulary (the client's
+ * ids), and a sentence for everything that is not on the list.
+ */
+import type { Runtime } from "@botiverse/oar";
+import { describe, expect, it } from "vitest";
+import { RUNTIME_UNNAMED, offered } from "../src/offer";
+
+/** A runtime of a test's: a brand a page knows, and a probe that says whether it is installed. */
+function runtime(
+  id: string,
+  options: { brand?: string; installed?: boolean } = {},
+): Runtime {
+  return {
+    id,
+    brand: { name: options.brand ?? id, icon: null },
+    execution: "process",
+    installation: async () =>
+      options.installed === false
+        ? { kind: "not_found" as const }
+        : {
+            kind: "available" as const,
+            via: "executable" as const,
+            command: id,
+          },
+  } as unknown as Runtime;
+}
+
+describe("what a process offers", () => {
+  it("offers oar's runtimes and Cursor CLI, in the order a page draws them", () => {
+    const host = offered();
+    expect([...host.seats.keys()]).toEqual([
+      "claude",
+      "codex",
+      "opencode",
+      "pi",
+      "antigravity",
+      "grok",
+      "qwen",
+      "cursor",
+    ]);
+    expect(host.seats.get("cursor")?.label).toBe("Cursor CLI");
+  });
+
+  // The one rule the two builds differ by, and the sentence a refusal gives for it.
+  it("withholds pi from the remote build, and says why", async () => {
+    const host = offered();
+    expect(host.seats.has("pi")).toBe(true);
+    expect(host.withheld.has("pi")).toBe(false);
+
+    const remote = offered({ build: "remote" });
+    expect(remote.seats.has("pi")).toBe(false);
+    expect(remote.withheld.get("pi")).toEqual({
+      why: "not in this build",
+      say: "pi is not in this build of the remote program",
+    });
+    expect(remote.registry.get("pi")).toBeUndefined();
+  });
+
+  // oar lists runtimes no page can draw; they are not offered, and are not silently gone either.
+  it("withholds the runtimes no client can draw, and says so", () => {
+    const host = offered();
+    expect(host.seats.has("kimi")).toBe(false);
+    expect(host.registry.get("kimi")).toBeDefined();
+    expect(host.withheld.get("kimi")).toEqual({
+      why: "no client can draw it",
+      say: "kimi is on this machine, but no client can draw it",
+    });
+  });
+
+  it("answers for a registry handed in, as a test's scripted one", () => {
+    const mine = runtime("claude");
+    const scripted = offered({
+      registry: {
+        get: (id) => (id === "claude" ? mine : undefined),
+        list: () => [mine],
+      },
+    });
+    expect([...scripted.seats.keys()]).toEqual(["claude"]);
+    expect(scripted.seats.get("claude")?.runtime).toBe(mine);
+    // A brand that only repeats the id names nothing, so the row falls back to "its runtime".
+    expect(scripted.seats.get("claude")?.label).toBe(RUNTIME_UNNAMED);
+  });
+
+  it("offers a user's own agent under the name it was given, after the built ones", () => {
+    const withAgent = offered({
+      extra: [runtime("acp.mine", { brand: "My Agent" })],
+    });
+    expect([...withAgent.seats.keys()].at(-1)).toBe("acp.mine");
+    expect(withAgent.seats.get("acp.mine")?.label).toBe("My Agent");
+  });
+
+  it("refuses two runtimes under one id at start, not at the first session", () => {
+    expect(() => offered({ extra: [runtime("cursor")] })).toThrow(
+      /duplicate runtime id: cursor/,
+    );
+  });
+
+  // A page draws every id it knows, so a registry holding one runtime still fills the list: the
+  // rest are rows it shows as not installed, not rows that vanish.
+  it("draws a row for every id a page knows, and keeps them until asked again", async () => {
+    let asked = 0;
+    const counted = runtime("claude");
+    const countedProbe = counted as unknown as {
+      installation: () => Promise<unknown>;
+    };
+    const probe = countedProbe.installation;
+    countedProbe.installation = () => {
+      asked += 1;
+      return probe();
+    };
+    let clock = 1_000;
+    const host = offered({
+      registry: {
+        get: (id) => (id === "claude" ? counted : undefined),
+        list: () => [counted],
+      },
+      now: () => clock,
+    });
+    const first = await host.rows();
+    expect(first.map((row) => [row.id, row.status])).toEqual([
+      ["claude", "available"],
+      ["codex", "missing"],
+      ["opencode", "missing"],
+      ["pi", "missing"],
+      ["antigravity", "missing"],
+      ["grok", "missing"],
+      ["qwen", "missing"],
+      ["cursor", "missing"],
+    ]);
+    expect(first.at(0)).toEqual({
+      id: "claude",
+      label: "claude",
+      status: "available",
+      models: [],
+    });
+    clock += 1_000;
+    await host.rows();
+    expect(asked).toBe(1);
+    await host.rows(true);
+    expect(asked).toBe(2);
+  });
+});
