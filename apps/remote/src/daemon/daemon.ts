@@ -40,7 +40,12 @@ import { createConnection, createServer, type Socket } from "node:net";
 import { basename } from "node:path";
 import * as oar from "@botiverse/oar";
 import * as kernel from "@botiverse/oar/kernel";
-import type { ControlOutcome, Session, SessionOptions } from "@botiverse/oar";
+import type {
+  ControlOutcome,
+  RawEvent,
+  Session,
+  SessionOptions,
+} from "@botiverse/oar";
 import type { MachinePlaceOp } from "@eta/client-contracts";
 import type { ProjectFilesOp } from "../project-files";
 import {
@@ -64,7 +69,7 @@ import {
   type RefusalShape,
 } from "./errors";
 import { PERMISSIONS } from "./permissions";
-import { Ring } from "./records";
+import { leftOut, Ring } from "./records";
 import { makeServices, type Services } from "./services";
 import { Writer } from "./writer";
 
@@ -379,6 +384,31 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
 
   /* ---------------------------------------------------------------- per-client pump and replies */
 
+  /** A record to a host as the frame that says it; one too large for a frame goes as one left out. */
+  const frameOf = (sessionId: string, record: RawEvent): Buffer => {
+    const frame = (kept: RawEvent): Buffer =>
+      encodeJson(
+        {
+          jsonrpc: "2.0",
+          method: "session.record",
+          params: { sessionId, seq: kept.seq, record: kept },
+        },
+        nextId(),
+        0,
+      );
+    try {
+      return frame(record);
+    } catch {
+      // The ring takes no such record now; one kept before it did is passed on as left out, and
+      // the pump goes on with what follows it, where before it stopped there for good.
+      log("session", "a record too large for the connection was left out", {
+        sessionId,
+        seq: record.seq,
+      });
+      return frame(leftOut(record, 0));
+    }
+  };
+
   const pump = (client: Client): void => {
     if (client.closed) return;
     for (;;) {
@@ -414,17 +444,7 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
         }
         const record = entry.ring.next(sent);
         if (record === undefined) continue;
-        client.writer.write(
-          encodeJson(
-            {
-              jsonrpc: "2.0",
-              method: "session.record",
-              params: { sessionId, seq: record.seq, record },
-            },
-            nextId(),
-            0,
-          ),
-        );
+        client.writer.write(frameOf(sessionId, record));
         client.attached.set(sessionId, record.seq);
         client.sentRecords += 1;
         progress = true;
@@ -679,7 +699,24 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
       throw new Refused(shaped.code, shaped.message, shaped.data);
     }
     const initial = session.records();
-    const ring = new Ring(retainBytes);
+    // A record too large for the connection (a picture the agent read, a tool's whole output) is
+    // left out in the ring; the host is told as it happens, and reads it of the record in its place.
+    const ring = new Ring(retainBytes, (seq, bytes, record) => {
+      log("session", "a record too large for the connection was left out", {
+        sessionId: session.id,
+        seq,
+        bytes,
+        kind: record.kind,
+      });
+      for (const client of hostClients())
+        if (client.attached.has(session.id))
+          notify(client, "session.record_left_out", {
+            sessionId: session.id,
+            seq,
+            bytes,
+            kind: record.kind,
+          });
+    });
     for (const record of initial) ring.push(record);
     const entry: Entry = {
       sessionId: session.id,

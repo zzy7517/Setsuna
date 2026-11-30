@@ -381,6 +381,116 @@ describe("the daemon", { timeout: 90_000 }, () => {
     );
   });
 
+  it("leaves out a record too large for a frame of the connection, says so, and goes on with what follows it", async () => {
+    const one = await daemon();
+    const client = await Client.open(one.paths.socket);
+    const started = await client.ask<{ sessionId: string; lastSeq: number }>(
+      "session.start",
+      sessionStart(one, "task-1", {
+        SETSUNA_SCRIPT_TICK_MS: "10",
+        SETSUNA_SCRIPT_COUNT: "4",
+        // The second piece alone makes a record over 4 MiB (said twice in it: the frame and
+        // its event): as a picture read, or a tool's whole output, does.
+        SETSUNA_SCRIPT_BIG_BYTES: String(3 * 1024 * 1024),
+      }),
+    );
+    const { sessionId } = started;
+    expect(
+      await client.ask("session.control", {
+        sessionId,
+        op: "prompt",
+        args: { input: "say a lot" },
+      }),
+    ).toMatchObject({ kind: "accepted" });
+    // The turn ends well and what follows the big record comes, where before the pump threw
+    // at it and nothing after it on the connection was ever sent.
+    await until(
+      () =>
+        eventsOf(client, sessionId).some(
+          (event) => event.kind === "turn_ended",
+        ),
+      "the turn to end",
+      20_000,
+    );
+    const events = eventsOf(client, sessionId);
+    // The three other pieces; the big one's text went with it.
+    expect(events.filter((event) => event.kind === "text_delta")).toHaveLength(
+      3,
+    );
+    expect(events.find((event) => event.kind === "turn_ended")).toMatchObject({
+      outcome: { kind: "completed" },
+    });
+    // The record's place is kept — seq has no hole in it — and the one in it says it was left out.
+    const own = client.records.filter((one) => one.sessionId === sessionId);
+    expect(own.map((one) => one.seq)).toEqual(own.map((_one, at) => at));
+    const body = (record: Record<string, unknown>) =>
+      record.body as {
+        type: string;
+        events: unknown[];
+        native: Record<string, unknown>;
+      };
+    const left = own.filter(
+      (one) => body(one.record).type === "setsuna/record-left-out",
+    );
+    expect(left).toHaveLength(1);
+    expect(body(left[0]!.record)).toMatchObject({
+      type: "setsuna/record-left-out",
+      events: [],
+      native: {
+        leftOut: "too-large",
+        kind: "frame",
+        type: "scripted/text",
+        bytes: expect.any(Number),
+      },
+    });
+    expect(
+      (body(left[0]!.record).native.bytes as number) > 4 * 1024 * 1024,
+    ).toBe(true);
+    // The host is told as it happens, and the daemon keeps it in its log.
+    expect(client.notes).toContainEqual(
+      expect.objectContaining({
+        method: "session.record_left_out",
+        params: expect.objectContaining({
+          sessionId,
+          seq: left[0]!.seq,
+          kind: "frame",
+        }),
+      }),
+    );
+    expect(one.log()).toContain(
+      "a record too large for the connection was left out",
+    );
+    // A session opened after it is served as ever.
+    const next = await client.ask<{ sessionId: string }>(
+      "session.start",
+      sessionStart(one, "task-2", {
+        SETSUNA_SCRIPT_TICK_MS: "10",
+        SETSUNA_SCRIPT_COUNT: "2",
+      }),
+    );
+    expect(
+      await client.ask("session.control", {
+        sessionId: next.sessionId,
+        op: "prompt",
+        args: { input: "say it again" },
+      }),
+    ).toMatchObject({ kind: "accepted" });
+    await until(
+      () =>
+        eventsOf(client, next.sessionId).some(
+          (event) => event.kind === "turn_ended",
+        ),
+      "the next turn to end",
+      20_000,
+    );
+    expect(
+      eventsOf(client, next.sessionId).filter(
+        (event) => event.kind === "text_delta",
+      ),
+    ).toHaveLength(2);
+    client.end();
+  });
+
   it("answers the places of its machine as the host's own are answered", async () => {
     const one = await daemon();
     const client = await Client.open(one.paths.socket);

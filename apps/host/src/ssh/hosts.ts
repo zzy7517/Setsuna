@@ -318,6 +318,12 @@ export class SshHosts {
         const record = this.get(hostId);
         if (record !== undefined)
           this.runtimes(record.machineId).joinedBy(program);
+        // What the client says for the Details is kept with the host's own lines: among them, that
+        // a record too large for the connection was left out on the machine.
+        if (record !== undefined)
+          program.on("host.note", (params) =>
+            this.#note(record, String(params.line)),
+          );
         for (const method of [
           "session.record",
           "session.closed",

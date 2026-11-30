@@ -188,6 +188,18 @@ export class RemoteProgram {
         session.reason = String(params.reason ?? "closed");
       }
     });
+    // Said in the Details: the record is nowhere on this side (a picture the agent read, a tool's
+    // whole output), and the record in its place says only that it was left out.
+    this.on("session.record_left_out", (params) => {
+      const bytes = Number(params.bytes);
+      this.#note(
+        `a record of a session there (${String(params.kind)}) was too large to come over the connection${
+          Number.isFinite(bytes) && bytes > 0
+            ? ` (${(bytes / 1048576).toFixed(1)} MiB)`
+            : ""
+        }: it was left out on the machine`,
+      );
+    });
     this.on("session.gap", (params) => {
       // What the host asks for is no longer kept: it is detached, and attaches again from what is.
       const sessionId = String(params.sessionId);

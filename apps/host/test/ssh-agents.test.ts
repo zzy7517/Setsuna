@@ -157,11 +157,18 @@ const standing = (
     `the connection to be ${status}`,
   );
 
-/** Make the scripted CLI's turns long, from a file in the repository the worktree checks out. */
-const longTurns = (repo: string, count: number): void => {
+/**
+ * Make the scripted CLI's turns long, from a file in the repository the worktree checks out (so
+ * `more`, the CLI's other knobs, reach a run in a worktree as well).
+ */
+const longTurns = (
+  repo: string,
+  count: number,
+  more: Record<string, unknown> = {},
+): void => {
   writeFileSync(
     join(repo, ".setsuna-script-cli.json"),
-    JSON.stringify({ TICK_MS: 150, COUNT: count }),
+    JSON.stringify({ TICK_MS: 150, COUNT: count, ...more }),
   );
   for (const args of [
     ["add", "."],
@@ -409,6 +416,57 @@ describe("agents and tasks on an SSH machine", { timeout: 180_000 }, () => {
       ).toEqual([{ path: null }, { path: null }]);
     } finally {
       await close();
+    }
+  });
+
+  it("is told of a record too large to come over the connection: it is left out there, the run goes on to its end, and the page has the rest", async () => {
+    const lab = await yard({ runs: true }, usual);
+    const { world, addProject } = lab;
+    try {
+      // The CLI's second piece alone makes a record over 4 MiB.
+      longTurns(join(lab.home, "repo"), 4, { BIG_BYTES: 3 * 1024 * 1024 });
+      const { host } = await lab.lab();
+      await lab.connect(host.id);
+      await lab.standing(host.id, "connected");
+      const { project } = await addProject(host.machineId, "~/repo");
+      const far = await farAgent(world, host.machineId);
+      const made = await world.call<TaskResults["create"]>("tasks", "create", {
+        projectId: project.id,
+        tasks: [{ title: "Big", description: "Say a lot.", assignee: far.id }],
+      });
+      const task = made.tasks[0]!;
+      await until(
+        () => runOf(world, task.id)?.session_id != null,
+        "the run's session",
+      );
+      const sessionId = runOf(world, task.id)!.session_id!;
+      await world.follow(`sessions.${sessionId}`);
+      // Where before, nothing after that record ever came: the run went on "working" with no
+      // end and no word, and the machine's stream stayed stuck.
+      const run = await runIs(world, task.id, "completed");
+      expect(run).toMatchObject({ error: null, reported: 1 });
+      await until(
+        () => pieces(world, sessionId).length >= 3,
+        "the turn's other pieces on the page",
+        20_000,
+      );
+      expect(pieces(world, sessionId)).toEqual([1, 3, 4]);
+      expect(textOf(world, sessionId)).not.toContain("xxxxxxxxxx");
+      await until(
+        () =>
+          world.host.store.value<string>(
+            "SELECT status FROM task WHERE id = ?",
+            task.id,
+          ) === "in_review",
+        "the task to be in review",
+      );
+      // Said in the Details of the host; and the record in its place was taken as any record is.
+      const log = (await lab.details(host.id)).log;
+      expect(log).toContain("was too large to come over the connection");
+      expect(log).not.toContain("a handler of session.record threw");
+      await lab.disconnect(host.id);
+    } finally {
+      await lab.close();
     }
   });
 

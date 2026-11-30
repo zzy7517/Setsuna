@@ -22,6 +22,8 @@
  *   SETSUNA_SCRIPT_TICK_MS   ms between pieces in a turn (default 300)
  *   SETSUNA_SCRIPT_COUNT     pieces a turn (default 8)
  *   SETSUNA_SCRIPT_TOOL      "call": every turn calls the first MCP server's first tool
+ *   SETSUNA_SCRIPT_BIG_BYTES with it, the second piece of a turn is a piece of text of so many
+ *                            bytes: a record as large as a picture read or a tool's whole output
  *   SETSUNA_SCRIPT_SIGNAL_LOG  a file: the signals it receives are written there
  *   SETSUNA_SCRIPT_LOG       a file: its own trace of what it heard
  *
@@ -47,6 +49,7 @@ const knob = (name, fallback) =>
 const tick = Number(knob("TICK_MS", 300));
 const count = Number(knob("COUNT", 8));
 const toolMode = knob("TOOL", "none");
+const bigBytes = Number(knob("BIG_BYTES", 0));
 const signalLog = env.SETSUNA_SCRIPT_SIGNAL_LOG;
 const traceFile = env.SETSUNA_SCRIPT_LOG;
 const log = (line) => {
@@ -130,7 +133,9 @@ async function runTurn(input, inputId) {
     index += 1;
     say({
       n: "text",
-      text: `${input.split(" ").slice(0, 3).join(" ")} piece ${index}/${count} `,
+      text: `${input.split(" ").slice(0, 3).join(" ")} piece ${index}/${count} ${
+        index === 2 && bigBytes > 0 ? "x".repeat(bigBytes) : ""
+      }`,
       messageId,
     });
     while (steers.length > 0 && !aborted) {
