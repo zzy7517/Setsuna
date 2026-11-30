@@ -161,6 +161,9 @@ test("InviteAgents disables cross-machine external agents with Only on <machine>
   expect(app.enabled("label:PrimaryClaude")).toBe(true);
   expect(app.enabled("label:DaemonAcp")).toBe(false);
   expect(app.texts()).toContain("Only on gpu-box");
+  // A runtime is named as its maker does, as the agent form names it, not by its id.
+  expect(app.texts()).toContain("Claude Code");
+  expect(app.texts().includes("claude")).toBe(false);
 });
 
 test("NewTask excludes cross-machine external agents from Executor choices", async () => {

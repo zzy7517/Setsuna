@@ -43,6 +43,7 @@ import {
   agentAllowedOnMachine,
   onlyOnMachineNote,
 } from "../../services/agent-machine";
+import { runtimeName } from "../../services/machine-refusal";
 import { useHost } from "../../services/host";
 import { useLoadState } from "../../services/load-status";
 
@@ -335,10 +336,7 @@ export function InviteAgents(props: {
                     {agent().name}
                   </Label>
                   <Label variant="caption" tone="muted">
-                    {note() ??
-                      (agent().runtime === "eta"
-                        ? uiText("etaBuiltIn")
-                        : agent().runtime)}
+                    {note() ?? runtimeName(agent().runtime || "eta")}
                   </Label>
                 </CheckControl>
               );

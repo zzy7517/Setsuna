@@ -20,8 +20,9 @@ import {
   space,
   weight,
 } from "../../components/tokens";
-import { localizedText, uiText } from "../../i18n";
+import { uiText } from "../../i18n";
 import { onlyOnMachineNote } from "../../services/agent-machine";
+import { runtimeName } from "../../services/machine-refusal";
 import { useHost } from "../../services/host";
 import { useLoadState } from "../../services/load-status";
 
@@ -156,14 +157,7 @@ export function ConversationMembers(props: {
                   {agent().name}
                 </Label>
                 <Label variant="caption" tone="muted">
-                  {note() ??
-                    (agent().runtime === "claude"
-                      ? "Claude Code"
-                      : agent().runtime === "codex"
-                        ? "Codex"
-                        : agent().runtime === "eta" || !agent().runtime
-                          ? localizedText("eta (built-in)", "eta（内置）")
-                          : agent().runtime)}
+                  {note() ?? runtimeName(agent().runtime || "eta")}
                 </Label>
               </CheckControl>
               {/* The steward is chosen on its own row; pressed again, the

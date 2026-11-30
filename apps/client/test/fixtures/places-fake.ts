@@ -341,6 +341,11 @@ export function placesFakeHost(variant: string) {
     agent("a-ada", "Ada", "claude", "m-studio"),
     agent("a-lab", "LabClaude", "claude", "m-lab"),
     agent("a-nas", "NasCodex", "codex", "m-nas"),
+    // "agent-opencode": one more on this computer, on a runtime the row is to name by its maker's
+    // name, as the others are (Claude Code, Codex), not by its id.
+    ...(variant.includes("agent-opencode")
+      ? [agent("a-op", "Opie", "opencode", "m-studio")]
+      : []),
   ];
   const conversations = signal<ConversationSummary[]>([]);
   extra.targets.agents = section(agents);

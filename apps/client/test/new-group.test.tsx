@@ -177,6 +177,15 @@ test("the third phase's refusals are said with the names the lists have: the age
   expect(unknown.texts().some((text) => text.includes("m-nope"))).toBe(false);
 });
 
+test("a member's row names its runtime as the agent form does, not by its id", async () => {
+  const app = await start({ urlScheme: "eta://fixture/agent-opencode" });
+  await app.press("label:Alpha");
+  await app.waitFor("label:Ada");
+  for (const name of ["Claude Code", "OpenCode"])
+    expect(app.texts()).toContain(name);
+  expect(app.texts().includes("opencode")).toBe(false);
+});
+
 test("a machine not connected, having refused the Start, is connected from the failure itself", async () => {
   const app = await refusedBy("eta://fixture/refuse-offline-lab-down");
   await app.waitUntil(() =>
