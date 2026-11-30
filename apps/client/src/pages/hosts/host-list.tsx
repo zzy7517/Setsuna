@@ -185,7 +185,8 @@ export function HostList(props: {
             <Label variant="small" lines={1}>
               {uiText("sshHostAddRemote")}
             </Label>
-            <Label variant="caption" tone="muted" lines={1}>
+            {/* Two lines: the menu is narrow, and this says what the way is and what it gives. */}
+            <Label variant="caption" tone="muted" lines={2}>
               {`${uiText("sshHostAddSsh")} · ${uiText("sshHostAddSshDetail")}`}
             </Label>
           </View>
