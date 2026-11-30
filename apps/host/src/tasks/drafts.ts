@@ -41,16 +41,27 @@ interface DraftTask {
 
 export class TaskDrafts {
   readonly #timeline: DraftTimeline;
+  /**
+   * Said with the conversation's id when a proposal is written: it moved, as it does when
+   * anything else is said in it, and its readers are told at once (`product.ts`, `moved`).
+   */
+  readonly #moved: (conversationId: string) => void;
 
-  constructor(timeline: DraftTimeline) {
+  constructor(
+    timeline: DraftTimeline,
+    moved: (conversationId: string) => void,
+  ) {
     this.#timeline = timeline;
+    this.#moved = moved;
   }
 
   /**
-   * Write what an agent proposes at the end of its conversation's timeline. The proposer is the
-   * row's author, so the page says who is asking, and `traceTask` is the task the proposer works
-   * on, for the reader's benefit: it is not the new task's parent (that is `parentId`, when the
-   * proposal is a subtask's).
+   * Write what an agent proposes at the end of its conversation's timeline, and tell the
+   * conversation's readers now: a draft waits for the user, and the run that wrote it may go on
+   * for long after, with nothing else to bring the row to them. The proposer is the row's author,
+   * so the page says who is asking, and `traceTask` is the task the proposer works on, for the
+   * reader's benefit: it is not the new task's parent (that is `parentId`, when the proposal is a
+   * subtask's).
    */
   propose(input: {
     conversationId: string;
@@ -65,7 +76,7 @@ export class TaskDrafts {
         ? {}
         : { turnMessageId: input.turnMessageId }),
     };
-    return this.#timeline.append({
+    const row = this.#timeline.append({
       conversationId: input.conversationId,
       kind: "task_draft",
       author: "agent",
@@ -73,6 +84,8 @@ export class TaskDrafts {
       text: data.title,
       data: data as unknown as Record<string, unknown>,
     });
+    this.#moved(row.conversationId);
+    return row;
   }
 
   /**

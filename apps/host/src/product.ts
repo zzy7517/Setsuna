@@ -214,8 +214,11 @@ export function registerProduct(deps: ProductDeps): Product {
     agents,
     projects,
     conversations: engine.conversations,
-    // A draft an agent proposes is a row of the conversation's timeline (`tasks/drafts.ts`).
-    drafts: new TaskDrafts(engine.timeline),
+    // A draft an agent proposes is a row of the conversation's timeline (`tasks/drafts.ts`), and
+    // moves the conversation as any row does: its readers are told as it is written.
+    drafts: new TaskDrafts(engine.timeline, (conversationId) =>
+      moved([conversationId]),
+    ),
     settings: new Settings(store),
     sessions,
     runtimes: {

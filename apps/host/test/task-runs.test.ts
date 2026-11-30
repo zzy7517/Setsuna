@@ -2267,6 +2267,67 @@ describe("the host's tools", () => {
     }
   }, 20_000);
 
+  it("tells a conversation's readers of a draft as it is written, while the run goes on", async () => {
+    const drafted = latch();
+    const finishing = latch();
+    const ada = model(async (turn, tools) => {
+      turn.say("Working.");
+      await served(tools).call("draft_task", {
+        title: "Wave",
+        goal: "Say hello and wave, in hello.txt.",
+        acceptance: "hello.txt says hello, and the agent waved.",
+      });
+      drafted.open();
+      // The run goes on: nothing else moves the conversation until the test lets it finish.
+      await waitFor(turn, finishing.wait);
+      await served(tools).call("finish_task", { summary: "Proposed one." });
+    });
+    const { world, agent, conversation, task } = await yard({
+      runtimes: [claude(ada.turn)],
+    });
+    try {
+      const target = `conversations.${conversation.id}`;
+      world.client.wire.subscribe(target);
+      await until(
+        () => section(world.client, target, "timeline") !== undefined,
+        "the conversation to be followed",
+      );
+      const made = await task({ title: "Greet", description: "Say hello." });
+      await page(world, made.id);
+      await runIs(world, made.id, "running");
+      await drafted.wait;
+
+      // The row reaches a reader of the conversation while the run is still in its turn. A draft
+      // waits for the user, and a run can go on for long after writing one.
+      await until(
+        () =>
+          world
+            .timeline(conversation.id)
+            .some((row) => row.kind === "task_draft"),
+        "the draft to reach the conversation's readers",
+      );
+      expect(runOf(world, made.id)?.status).toBe("running");
+      const rows = world.timeline(conversation.id);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        kind: "task_draft",
+        author: "agent",
+        agentId: agent.id,
+      });
+      expect(rows[0]!.data.title).toBe("Wave");
+      // The list of conversations says so too: one row there that its reader has not seen.
+      expect(
+        world.conversations().find((one) => one.id === conversation.id),
+      ).toMatchObject({ lastSeq: rows[0]!.seq, unread: 1 });
+
+      finishing.open();
+      await runIs(world, made.id, "completed");
+    } finally {
+      finishing.open();
+      await world.stop();
+    }
+  }, 20_000);
+
   it("wake an agent the user mentions in a session of its own, and carry its answer to the executor", async () => {
     const ada = model(async (turn, tools) => {
       turn.say("Working.");
