@@ -86,6 +86,7 @@ export const projectsMessages = {
   projectAddedAlready: ["{{name}} was added already", "已经添加过 {{name}}"],
   projectAdded: ["Added {{name}}", "已添加 {{name}}"],
 
+
   /* What a refusal says, by its code (the host's own words are English) */
   projectNameRequired: ["The project needs a name.", "项目需要一个名称。"],
   projectNameInvalid: [
@@ -189,6 +190,7 @@ export const projectsMessages = {
   ],
   projectNewGroup: ["New group", "新建群组"],
   projectGroupsMembers: ["{{count}} agents", "{{count}} 个智能体"],
+  projectGroupsMembersOne: ["1 agent", "1 个智能体"],
   projectGroupsNoMessages: ["No messages yet", "还没有消息"],
   projectRemoteNoTasks: [
     "This host can't start tasks in a project on an SSH host.",

@@ -257,6 +257,22 @@ test("a folder with repositories in it offers them to import apart; all are chos
   await app.waitUntil(() => added(app) === "p-local-a");
 });
 
+test("one repository imported apart is said in the singular", async () => {
+  const app = await browse();
+  await enter(app, "work");
+  await enter(app, "monorepo");
+  await app.press("label:Select folder");
+  await app.waitFor("text:Import repositories from folder");
+  await app.press("label:Select all");
+  await app.press("label:a");
+  expect(app.texts()).toContain("1 of 3 selected");
+  await app.press("label:Import separately");
+  await app.waitUntil(() => count(app, "projects.add") === 1);
+  await app.waitFor("id:toast");
+  expect(app.texts()).toContain("Added 1 project");
+  expect(app.texts()).not.toContain("Added 1 projects");
+});
+
 test("with none chosen, the folder itself can be opened as it is; and a folder that is no repository asks first", async () => {
   const app = await browse();
   await enter(app, "work");

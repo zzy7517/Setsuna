@@ -812,10 +812,12 @@ function NestedStep(props: {
           }}
         >
           <Label variant="small" tone="mutedInk">
-            {uiText("apNestedFound", {
-              count: props.repositories.length,
-              path: props.folder.display,
-            })}
+            {uiText(
+              props.repositories.length === 1
+                ? "apNestedFoundOne"
+                : "apNestedFound",
+              { count: props.repositories.length, path: props.folder.display },
+            )}
           </Label>
           <View style={{ borderWidth: 1, borderColor: c().border }}>
             <View

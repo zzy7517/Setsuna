@@ -1,12 +1,15 @@
 export const sshMessages = {
   /* The pane: its actions, its count and its two groups */
   sshSyncConfig: ["Sync ~/.ssh/config", "同步 ~/.ssh/config"],
+  /* A count of one reads in the singular (`…One`); Chinese reads the same either way. */
   sshSynced: ["Synced {{count}} hosts", "已同步 {{count}} 台主机"],
+  sshSyncedOne: ["Synced 1 host", "已同步 1 台主机"],
   sshAlreadyInSync: [
     "~/.ssh/config is already in sync",
     "~/.ssh/config 已是同步的",
   ],
   sshHostsCount: ["{{count}} hosts", "{{count}} 台主机"],
+  sshHostsCountOne: ["1 host", "1 台主机"],
   sshFilterHosts: ["Filter hosts", "筛选主机"],
   sshNoHostsMatch: ["No hosts match.", "没有匹配的主机。"],
   sshFromConfigGroup: ["From ~/.ssh/config", "来自 ~/.ssh/config"],
@@ -271,6 +274,10 @@ export const sshMessages = {
   sshHostsImported: [
     "{{count}} hosts imported from ~/.ssh/config",
     "已从 ~/.ssh/config 导入 {{count}} 台主机",
+  ],
+  sshHostsImportedOne: [
+    "1 host imported from ~/.ssh/config",
+    "已从 ~/.ssh/config 导入 1 台主机",
   ],
   sshHostAdded: ["{{name}} added", "已添加 {{name}}"],
   sshHostAddedAlready: ["{{name}} was added already", "{{name}} 之前就添加过"],

@@ -151,6 +151,10 @@ export const addProjectMessages = {
     "Found {{count}} repositories in {{path}}.",
     "在 {{path}} 里找到 {{count}} 个仓库。",
   ],
+  apNestedFoundOne: [
+    "Found 1 repository in {{path}}.",
+    "在 {{path}} 里找到 1 个仓库。",
+  ],
   apSelectAll: ["Select all", "全选"],
   apSelectedCount: [
     "{{chosen}} of {{count}} selected",
@@ -162,6 +166,7 @@ export const addProjectMessages = {
   ],
   apImportSeparately: ["Import separately", "分别导入"],
   apImported: ["Added {{count}} projects", "已添加 {{count}} 个项目"],
+  apImportedOne: ["Added 1 project", "已添加 1 个项目"],
 
   /* What came of it, as a toast says */
   apAdded: ["Project added", "已添加项目"],

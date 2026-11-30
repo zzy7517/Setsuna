@@ -813,9 +813,12 @@ function ProjectGroups(props: {
                 </Label>
               </View>
               <Label variant="caption" tone="muted" lines={1}>
-                {uiText("projectGroupsMembers", {
-                  count: one().participants.length,
-                })}
+                {uiText(
+                  one().participants.length === 1
+                    ? "projectGroupsMembersOne"
+                    : "projectGroupsMembers",
+                  { count: one().participants.length },
+                )}
               </Label>
             </View>
           )}

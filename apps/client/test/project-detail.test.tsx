@@ -354,6 +354,9 @@ test("on a host that makes groups, the page has a Groups tab: this project's gro
   expect(app.shows("label:Elsewhere")).toBe(false);
   expect(app.texts()).toContain("Ship it Friday");
   expect(app.texts()).toContain("2 agents");
+  // One member of a group reads in the singular.
+  expect(app.texts()).toContain("1 agent");
+  expect(app.texts()).not.toContain("1 agents");
   expect(app.texts()).toContain("No messages yet");
   await app.press("label:Planners");
   await app.waitUntil(() =>

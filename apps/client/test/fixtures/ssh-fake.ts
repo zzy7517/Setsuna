@@ -334,8 +334,9 @@ const opsOf = (variant: string) =>
  * - "phase2": the host of the second phase, which reaches its hosts for a command at a time
  *   (no `connect`): the rows fall back to the last test;
  * - "plain": a host without the section's op at all, as eta's host is;
- * - "empty": no host; "many": more than a count can list; "slow": a test takes a moment to
- *   read; "in-sync": every alias of the config is added already.
+ * - "empty": no host; "single": one host; "many": more than a count can list; "slow": a test
+ *   takes a moment to read; "in-sync": every alias of the config is added already; "one-new":
+ *   one alias of the config (`pi`) is not added yet.
  *
  * Every call is logged to `calls`, one line each (`target.action {json}`), as the host was
  * given it.
@@ -410,14 +411,16 @@ export function sshFakeHost(variant: string): {
   let hosts = (
     variant.includes("empty")
       ? []
-      : variant.includes("many")
-        ? Array.from({ length: 12 }, (_, at) => ({
-            ...box,
-            id: `s-${at}`,
-            machineId: `m-${at}`,
-            name: `box-${at + 1}`,
-          }))
-        : [lab, build, edge, relay, nas, old, broken, vault, box]
+      : variant.includes("single")
+        ? [lab]
+        : variant.includes("many")
+          ? Array.from({ length: 12 }, (_, at) => ({
+              ...box,
+              id: `s-${at}`,
+              machineId: `m-${at}`,
+              name: `box-${at + 1}`,
+            }))
+          : [lab, build, edge, relay, nas, old, broken, vault, box]
   ).map(
     phase2
       ? strip
@@ -549,7 +552,9 @@ export function sshFakeHost(variant: string): {
       return {
         hosts: variant.includes("in-sync")
           ? configHosts.map((one) => ({ ...one, alreadyAdded: true }))
-          : configHosts,
+          : variant.includes("one-new")
+            ? configHosts.filter((one) => one.alias !== "edge")
+            : configHosts,
         configPath: "/home/dev/.ssh/config",
       } as T;
     if (target === "sshHosts" && action === "resolveConfigHost")

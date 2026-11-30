@@ -554,7 +554,9 @@ export function SshHostsPane(props: { phone: boolean; onBack: () => void }) {
     syncing.set(false);
     if (result !== undefined)
       showToast({
-        title: uiText("sshSynced", { count: result.added }),
+        title: uiText(result.added === 1 ? "sshSyncedOne" : "sshSynced", {
+          count: result.added,
+        }),
         tone: "green",
       });
   }
@@ -605,7 +607,10 @@ export function SshHostsPane(props: { phone: boolean; onBack: () => void }) {
         title={text("sshHosts")}
         count={
           hosts().length > 0 && hosts().length < filterFrom
-            ? uiText("sshHostsCount", { count: hosts().length })
+            ? uiText(
+                hosts().length === 1 ? "sshHostsCountOne" : "sshHostsCount",
+                { count: hosts().length },
+              )
             : undefined
         }
         description={uiText("sshHostsHint")}

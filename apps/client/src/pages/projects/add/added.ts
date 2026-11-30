@@ -36,7 +36,10 @@ export function toastAdded(
 
 /** Several added at once (a folder's repositories): one toast, not one for each. */
 export function toastAddedMany(count: number) {
-  showToast({ title: uiText("apImported", { count }), tone: "green" });
+  showToast({
+    title: uiText(count === 1 ? "apImportedOne" : "apImported", { count }),
+    tone: "green",
+  });
 }
 
 /**

@@ -664,6 +664,35 @@ test("Add all brings in every alias not added yet from the page", async () => {
   expect(app.texts()).toContain("2 hosts imported from ~/.ssh/config");
 });
 
+test("one is said in the singular: a host counted, one synced, one imported", async () => {
+  const single = await pane({
+    urlScheme: "eta://fixture/single",
+    ready: "text:lab",
+  });
+  expect(single.texts()).toContain("1 host");
+  expect(single.texts()).not.toContain("1 hosts");
+
+  const synced = await pane({ urlScheme: "eta://fixture/one-new" });
+  await synced.press("label:Sync ~/.ssh/config");
+  await synced.waitUntil(() => count(synced, "sshHosts.importConfig") === 1);
+  expect(args(synced, "sshHosts.importConfig")).toEqual({ aliases: ["pi"] });
+  await synced.waitFor("id:toast");
+  expect(synced.texts()).toContain("Synced 1 host");
+  expect(synced.texts()).not.toContain("Synced 1 hosts");
+
+  const imported = await pane({ urlScheme: "eta://fixture/one-new" });
+  await imported.press("label:Add host");
+  await imported.waitFor("label:Host or alias");
+  await imported.press("label:Fill from ~/.ssh/config…");
+  await imported.waitFor("label:Add all (1)");
+  await imported.press("label:Add all (1)");
+  await imported.waitUntil(
+    () => count(imported, "sshHosts.importConfig") === 1,
+  );
+  await imported.waitFor("id:toast");
+  expect(imported.texts()).toContain("1 host imported from ~/.ssh/config");
+});
+
 test("with nothing new in the config, Sync says so and adds nothing", async () => {
   const app = await pane({ urlScheme: "eta://fixture/in-sync" });
   await app.press("label:Sync ~/.ssh/config");

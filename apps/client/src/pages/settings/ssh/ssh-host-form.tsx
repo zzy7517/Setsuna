@@ -169,7 +169,10 @@ export function SshHostForm(props: {
       );
       if (result !== undefined) {
         showToast({
-          title: uiText("sshHostsImported", { count: result.added }),
+          title: uiText(
+            result.added === 1 ? "sshHostsImportedOne" : "sshHostsImported",
+            { count: result.added },
+          ),
           tone: "green",
         });
         props.onClose();
