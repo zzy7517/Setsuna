@@ -50,7 +50,8 @@ const infoEmpty = { paddingHorizontal: space[16] };
 export function PhoneConversationInfo(props: {
   id: string;
   name: string;
-  project?: string;
+  /** Where the group works: one line a project, in its order. */
+  projects: string[];
   members: MemberView[];
   onClose: () => void;
   onInspect: (value: { id: string; session: string }) => void;
@@ -103,11 +104,13 @@ export function PhoneConversationInfo(props: {
             <Label weight={weight.strong} lines={1}>
               {props.name}
             </Label>
-            <If when={props.project}>
-              <Label variant="caption" tone="muted" lines={1}>
-                {props.project}
-              </Label>
-            </If>
+            <Each of={props.projects} key={(one) => one}>
+              {(one) => (
+                <Label variant="caption" tone="muted" lines={1}>
+                  {one()}
+                </Label>
+              )}
+            </Each>
           </View>
           <CloseButton
             size={control.lg}

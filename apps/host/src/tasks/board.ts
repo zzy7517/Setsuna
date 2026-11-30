@@ -27,6 +27,7 @@ import type {
   TaskActivityView,
   TaskActor,
   TaskArchivedFilter,
+  TaskBaseBranch,
   TaskDependencyView,
   TaskRefView,
   TaskWaitView,
@@ -93,11 +94,13 @@ export interface TaskRuns {
   start: (taskId: string) => void;
   /** The task is done or cancelled: its runs stop. */
   stop: (taskId: string, why: string) => void;
-  /** The task is finished, archived or deleted: its worktree, if it has one, can go. */
+  /**
+   * The task is finished, archived or deleted: the worktrees it has, in any of its projects, can
+   * go.
+   */
   release: (task: {
     id: string;
-    projectId: string | null;
-    worktreePath: string | null;
+    workspaces: readonly { projectId: string; path: string | null }[];
   }) => void;
   /** Whether a run of the task is starting or going. */
   active: (taskId: string) => boolean;
@@ -169,6 +172,10 @@ const graphTaskOf = (task: TaskRecord): GraphTask => ({
   workspaceMode: task.workspaceMode,
   parentId: task.parentId,
   branch: task.worktreeBranch,
+  workspaces: task.workspaces.map((one) => ({
+    projectId: one.projectId,
+    branch: one.branch,
+  })),
 });
 
 /** Another task, as one names it. */
@@ -241,6 +248,9 @@ const viewOf = (task: TaskRecord, graph: TaskGraph): BoardTaskView => ({
   // Said here too (Setsuna's own), so a page can pick a project's tasks out of the list without
   // opening each one.
   projectId: task.projectId,
+  ...(task.workspaces.length === 0
+    ? {}
+    : { projectIds: task.workspaces.map((one) => one.projectId) }),
   workspaceMode: task.workspaceMode,
   runStatus: task.runStatus,
   runStartedAt: task.runStartedAt,
@@ -323,16 +333,25 @@ export class TaskBoard {
   }
 
   /**
-   * Where a task's worktree starts: the base it was given, or else what its one dependency makes
-   * it (`TaskGraph.derivedBase`), worked out now and not when the task was made. `why` says, for
-   * a run's error, where a derived base came from.
+   * Where a task's worktree starts in one of its projects: the base it was given, or else what its
+   * one dependency makes it (`TaskGraph.derivedBase`), worked out now and not when the task was
+   * made. `why` says, for a run's error, where a derived base came from. `projectId` left out is
+   * the task's first project; the base a task was given is that one's alone, since a branch names
+   * something in one repository.
    */
-  baseFor(task: TaskRecord): { base: string | null; why?: string } {
+  baseFor(
+    task: TaskRecord,
+    projectId: string | null = task.projectId,
+  ): { base: string | null; why?: string } {
     // A base that names a task (`#N`, kept as that task's default branch name) is the branch that
     // task's worktree is on now: it may have taken another of its names since the base was written.
-    if (task.baseBranch !== null)
+    if (
+      projectId !== null &&
+      projectId === task.projectId &&
+      task.baseBranch !== null
+    )
       return { base: this.#branchNow(task.baseBranch) };
-    const derived = this.graph().derivedBase(task.id);
+    const derived = this.graph().derivedBase(task.id, projectId);
     if (derived.kind !== "branch") return { base: null };
     return {
       base: derived.branch,
@@ -368,6 +387,58 @@ export class TaskBoard {
   /* ---------------------------------------------------------------- changes */
 
   /**
+   * The projects a task of a call works in, the first first, and where it starts: its parent's,
+   * for a subtask works where its parent does; else the conversation's, all of them or the ones
+   * the call picked out of those; else the one the call names (a task made from a project's page).
+   * Asked by the caller to check the executors and the machines before anything is written, and by
+   * `make`, so the rule is written once.
+   */
+  whereTheyWork(input: {
+    parent?: string | undefined;
+    conversationId?: string | undefined;
+    /** The project the call names, for a task with no parent and no conversation. */
+    projectId?: string | undefined;
+    /** Some of the conversation's projects to work in; read only when there is no parent. */
+    projectIds?: readonly string[] | undefined;
+  }): { projectId: string; projectIds: string[] } {
+    const parent =
+      input.parent === undefined || input.parent.trim() === ""
+        ? undefined
+        : this.#named(input.parent);
+    if (parent !== undefined && parent.workspaces.length > 0)
+      return {
+        projectId: parent.workspaces[0]!.projectId,
+        projectIds: parent.workspaces.map((one) => one.projectId),
+      };
+    const conversationId =
+      this.#conversation(input.conversationId) ??
+      parent?.conversationId ??
+      parent?.originConversationId ??
+      undefined;
+    const conversation =
+      conversationId === undefined
+        ? undefined
+        : this.#deps.conversations.get(conversationId);
+    if (conversation !== undefined) {
+      const bound = conversation.projectIds;
+      const asked = [...new Set(input.projectIds ?? [])];
+      if (asked.length === 0)
+        return { projectId: bound[0]!, projectIds: [...bound] };
+      for (const id of asked)
+        if (!bound.includes(id))
+          throw new Error(
+            `this conversation does not work in ${id}: a task works in the projects of its conversation`,
+          );
+      return { projectId: asked[0]!, projectIds: asked };
+    }
+    if (input.projectId === undefined)
+      throw new Error(
+        "a task needs a project to work in: give it a parent, or a conversation in a project",
+      );
+    return { projectId: input.projectId, projectIds: [input.projectId] };
+  }
+
+  /**
    * The user makes tasks from the page: one, or several at once (a piece of work split into
    * subtasks). Pressing "Create" in the form is the user's confirmation, so nothing else may come
    * this way.
@@ -389,6 +460,8 @@ export class TaskBoard {
       conversationId?: string | undefined;
       /** The project they work in when there is no parent and no conversation. */
       projectId?: string | undefined;
+      /** Some of the conversation's projects to work in, when there is no parent; absent is all. */
+      projectIds?: readonly string[] | undefined;
       /** Start once what they wait for is there, or keep them in the backlog. */
       status?: string | undefined;
       /** Where they work; absent is the parent's, else what `workspaceFor` chose for the conversation or the project. */
@@ -420,15 +493,12 @@ export class TaskBoard {
       parent?.conversationId ??
       parent?.originConversationId ??
       undefined;
-    const projectId =
-      parent?.projectId ??
-      (conversationId === undefined
-        ? input.projectId
-        : this.#deps.conversations.get(conversationId)?.projectId);
-    if (projectId === undefined || projectId === null)
-      throw new Error(
-        "a task needs a project to work in: give it a parent, or a conversation in a project",
-      );
+    const { projectId, projectIds } = this.whereTheyWork({
+      parent: input.parent,
+      conversationId: input.conversationId,
+      projectId: input.projectId,
+      projectIds: input.projectIds,
+    });
     const workspace = input.workspace ?? parent?.workspaceMode ?? "local";
     const scope = assigneeScopeFor(conversationId, this.#deps.conversations);
     // Everything named is checked before anything is written.
@@ -443,7 +513,9 @@ export class TaskBoard {
       );
       if (assigneeAgent === undefined)
         throw new Error(`task ${index + 1} needs an executor`);
-      this.#deps.executorFits?.(assigneeAgent, projectId);
+      // Whoever works in a project is to run on its machine: asked of every project it works in.
+      for (const one of projectIds)
+        this.#deps.executorFits?.(assigneeAgent, one);
       for (const at of [
         ...(entry.after ?? []),
         ...(entry.under === undefined ? [] : [entry.under]),
@@ -479,6 +551,7 @@ export class TaskBoard {
             : { createdByAgent: input.madeBy }),
           conversationId,
           projectId,
+          projectIds,
           workspaceMode: workspace,
           baseBranch: entry.base,
         }),
@@ -847,9 +920,14 @@ export class TaskBoard {
     });
   }
 
-  /** The worktree a run made for the task. */
-  setWorktree(id: string, path: string, branch: string): void {
-    this.#deps.tasks.setWorktree(id, path, branch);
+  /** The worktree a run made for the task in one of its projects. */
+  setWorktree(
+    id: string,
+    projectId: string,
+    path: string,
+    branch: string,
+  ): void {
+    this.#deps.tasks.setWorktree(id, projectId, path, branch);
     this.#commit(id, "changed", () => undefined);
   }
 
@@ -1377,9 +1455,16 @@ export class TaskBoard {
       baseBranch,
       worktreePath,
       worktreeBranch,
+      workspaces,
       originConversationId,
     } = task;
     const graph = this.graph();
+    // Each project's base is worked out as a run of it would find it; the first one's is what the
+    // task was given, as its own `workspace` has always said.
+    const baseIn = (at: string): TaskBaseBranch =>
+      at === projectId && baseBranch !== null
+        ? baseBranch
+        : this.baseFor(task, at).base;
     return {
       ...viewOf(task, graph),
       description,
@@ -1391,6 +1476,17 @@ export class TaskBoard {
         path: worktreePath,
         branch: worktreeBranch,
       },
+      ...(workspaces.length === 0
+        ? {}
+        : {
+            workspaces: workspaces.map((one) => ({
+              projectId: one.projectId,
+              mode: workspaceMode,
+              base: baseIn(one.projectId),
+              path: one.path,
+              branch: one.branch,
+            })),
+          }),
       artifacts: [],
       runs: this.#deps.runs.ofTask(task.id).map(runViewOf),
       dependents: graph

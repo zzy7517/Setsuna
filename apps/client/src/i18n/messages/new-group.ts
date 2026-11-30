@@ -1,11 +1,21 @@
-/** The new group dialog (a group belongs to a project): its two steps and what each says. */
+/** The new group dialog (a group works in one project or several): its two steps and what each says. */
 export const newGroupMessages = {
   ngTitle: ["New group", "新建群组"],
-  ngProjectStep: ["Project", "项目"],
+  ngProjectStep: ["Projects", "项目"],
   ngPickProject: [
-    "A group belongs to one project: pick the one its agents work in.",
-    "群组属于一个项目：选一个，智能体在它的目录里干活。",
+    "Pick the projects this group works in. Agents' sessions start in the first one.",
+    "选这个群组干活的项目，可以多选。智能体的会话从第一个里起步。",
   ],
+  ngPicked: ["Ticked: {{projects}}", "已选：{{projects}}"],
+  ngFirstIsHome: [
+    "{{project}} is the first: the members' sessions start there.",
+    "{{project}} 是第一个：成员的会话从那里起步。",
+  ],
+  ngNothingPicked: [
+    "Tick a project to go on. Tick more than one, and the order is where each one stands.",
+    "勾选一个项目才能继续。勾多个时，先后就是它们的顺序。",
+  ],
+  ngTicked: ["{{count}} ticked", "已选 {{count}} 个"],
   ngFilter: ["Filter projects", "筛选项目"],
   ngFilterPlaceholder: ["Type to filter…", "输入以筛选…"],
   ngNoProjects: [
@@ -28,7 +38,7 @@ export const newGroupMessages = {
   ngLastStep: ["Last step", "最后一步"],
   ngNextMembers: ["Next: Members", "下一步：成员"],
   ngHint: [
-    "↑↓ to move · Enter to choose · Esc to go back",
-    "↑↓ 移动 · Enter 选择 · Esc 返回",
+    "↑↓ to move · Enter to tick · Esc to go back",
+    "↑↓ 移动 · Enter 勾选 · Esc 返回",
   ],
 };

@@ -129,6 +129,71 @@ describe("migrations", () => {
     }
   });
 
+  it("give what was made before them a row each, equal to the columns they keep", () => {
+    const db = openDatabase(":memory:");
+    const all = loadMigrations(
+      fileURLToPath(new URL("../src/migrations/", import.meta.url)),
+    );
+    // A data directory as it was before groups had several projects: its conversation and its
+    // task are what those migrations of theirs made.
+    const before = all.slice(
+      0,
+      all.findIndex((one) => one.id === "0010-multi-project-groups"),
+    );
+    applyMigrations(db, before);
+    db.prepare(
+      "INSERT INTO machine (id, kind, name, created_at) VALUES ('m1', 'primary', 'here', 0)",
+    ).run();
+    for (const id of ["p1", "p2"])
+      db.prepare(
+        "INSERT INTO project (id, machine_id, path, name, created_at, updated_at) VALUES (?, 'm1', ?, ?, 0, 0)",
+      ).run(id, `/repos/${id}`, id);
+    db.prepare(
+      "INSERT INTO conversation (id, project_id, kind, name, created_at, updated_at) VALUES ('c1', 'p1', 'group', 'A group', 0, 0)",
+    ).run();
+    db.prepare(
+      "INSERT INTO task (id, title, status, project_id, workspace_mode, worktree_path, worktree_branch, created_at, updated_at) VALUES ('t1', 'A task', 'todo', 'p1', 'worktree', '/data/worktrees/p1/task-1', 'setsuna/task-1', 0, 0)",
+    ).run();
+    // A note: a task with no project has nothing to work in, then as now.
+    db.prepare(
+      "INSERT INTO task (id, title, status, created_at, updated_at) VALUES ('t2', 'A note', 'todo', 0, 0)",
+    ).run();
+
+    expect(applyMigrations(db, all)).toEqual(["0010-multi-project-groups"]);
+    // The group works in the one project its own column names, the first of its rows.
+    expect(
+      db
+        .prepare(
+          "SELECT conversation_id, project_id, position FROM conversation_project",
+        )
+        .all(),
+    ).toEqual([{ conversation_id: "c1", project_id: "p1", position: 0 }]);
+    // The task's worktree is its first row's, path and branch alike; the note has none.
+    expect(
+      db
+        .prepare(
+          "SELECT task_id, project_id, position, path, branch FROM task_workspace ORDER BY task_id",
+        )
+        .all(),
+    ).toEqual([
+      {
+        task_id: "t1",
+        project_id: "p1",
+        position: 0,
+        path: "/data/worktrees/p1/task-1",
+        branch: "setsuna/task-1",
+      },
+    ]);
+    // A conversation's links go with it, and a project's too.
+    expect(
+      db.prepare("DELETE FROM project WHERE id = 'p2'").run().changes,
+    ).toBe(1);
+    expect(
+      db.prepare("SELECT COUNT(*) AS n FROM task_workspace").get(),
+    ).toEqual({ n: 1 });
+    expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+  });
+
   it("the host's own, bring up a schema whose foreign keys all point somewhere", () => {
     const db = openDatabase(":memory:");
     const applied = applyMigrations(
@@ -147,6 +212,7 @@ describe("migrations", () => {
       "0007-ssh-connections",
       "0008-remote-agents",
       "0009-drop-machine-max-active-runs",
+      "0010-multi-project-groups",
     ]);
     // The per-machine limit on runs is gone: `machine` no longer carries its column.
     expect(

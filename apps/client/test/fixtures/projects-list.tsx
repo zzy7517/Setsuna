@@ -81,7 +81,25 @@ function Fixture() {
       },
     },
   }));
-  host.call = async <T,>() => undefined as T;
+  /** What the page asked the host for, a line each, and what it lists now. */
+  const calls = signal<string[]>([]);
+  let current = projects;
+  host.call = async <T,>(target: string, action: string, args?: unknown) => {
+    calls.update((lines) => [
+      ...lines,
+      `${target}.${action} ${JSON.stringify(args ?? {})}`,
+    ]);
+    const input = (args ?? {}) as Record<string, unknown>;
+    if (target === "projects" && action === "update") {
+      const id = input.projectId as string;
+      if (typeof input.archived === "boolean")
+        current = current.map((one) =>
+          one.id === id ? { ...one, archived: input.archived as boolean } : one,
+        );
+      list(current);
+    }
+    return undefined as T;
+  };
   const layout = () =>
     windowSize().width < 600
       ? "phone"
@@ -95,6 +113,7 @@ function Fixture() {
         <Button label="List all" onPress={() => list(projects)} />
       </View>
       <Text>{`Create task in: ${created()}`}</Text>
+      <Text>{`Calls: ${calls().join("\n")}`}</Text>
       <View style={{ flex: 1 }}>
         <Projects
           layout={layout()}

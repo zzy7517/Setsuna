@@ -11,7 +11,6 @@ import {
   colors,
   dialogWidth,
   Field,
-  focusRing,
   grow,
   Icon,
   Label,
@@ -19,6 +18,7 @@ import {
   row,
   SmoothScroll,
 } from "../../components";
+import { CheckControl } from "../../components/check-control";
 import { control, icon, space, weight } from "../../components/tokens";
 import { localizedText, uiText } from "../../i18n";
 import { agentsOnMachine } from "../../services/agent-machine";
@@ -57,11 +57,12 @@ interface ProjectRow {
 }
 
 /**
- * New group (after orca's new-conversation flow turned around): a group belongs to one project,
- * so the project is picked first, on the host picked above the list (this computer, or an SSH
- * host, as a project is added on); one not there yet is added on the spot, and the group is made
- * in it. Then the group's name and its members, which are the agents of the machine the project
- * is on, and no other.
+ * New group (after orca's new-conversation flow turned around): a group works in one project or
+ * several, ticked first, on the host picked above the list (this computer, or an SSH host, as a
+ * project is added on); one not there yet is added on the spot, and ticked. The order they are
+ * ticked in is their order: the first is where the members' sessions start. Then the group's name
+ * and its members, which are the agents of the machine those projects are on (all of them on one
+ * machine), and no other.
  */
 export function NewGroup(props: {
   layout: Layout;
@@ -76,9 +77,17 @@ export function NewGroup(props: {
   const step = signal<"project" | "members">(
     props.projectId === undefined ? "project" : "members",
   );
-  /** The project picked, by id. */
-  const pickedId = signal<string | undefined>(props.projectId);
-  const project = () => host.projects().find((one) => one.id === pickedId());
+  /** The projects ticked, by id, in the order they were ticked: the first is the group's own. */
+  const pickedIds = signal<string[]>(
+    props.projectId === undefined ? [] : [props.projectId],
+  );
+  /** The projects ticked, in that order; one whose project left the list drops out. */
+  const picked = () =>
+    pickedIds()
+      .map((id) => host.projects().find((one) => one.id === id))
+      .filter((one): one is ProjectView => one !== undefined);
+  /** The first ticked: the machine the members are on, and where their sessions start. */
+  const project = () => picked()[0];
   /** The host chosen, as the picker names it (this computer by the primary machine's id). */
   const choices = useHostChoices();
   const value = signal<string | undefined>(
@@ -134,6 +143,25 @@ export function NewGroup(props: {
         one.project.display.toLowerCase().includes(words),
     );
   };
+  /** Whether a project is ticked already. */
+  const ticked = (id: string) => pickedIds().includes(id);
+  /** The ticked projects' names, in their order: what the line above the list says. */
+  const pickedNames = () =>
+    picked()
+      .map((one) => one.name)
+      .join(", ");
+  /**
+   * Ticking a project adds it last, so the order ticked in is the order the group keeps; ticking
+   * it again takes it out.
+   */
+  const tick = (id: string) => {
+    pickedIds.set(
+      ticked(id)
+        ? pickedIds().filter((one) => one !== id)
+        : [...pickedIds(), id],
+    );
+    failure.set(undefined);
+  };
   const agents = () => {
     const one = project();
     if (!one) return [];
@@ -178,21 +206,24 @@ export function NewGroup(props: {
   function previous() {
     if (saving()) return;
     failure.set(undefined);
-    if (step() === "members" && props.projectId === undefined) {
+    // Back from the members is the projects again, with what was ticked still ticked.
+    if (step() === "members") {
       step.set("project");
       return;
     }
     props.onClose();
   }
-  function choose(id: string) {
-    pickedId.set(id);
+  /** On to the members: the projects ticked are the group's. */
+  function next() {
+    if (picked().length === 0 || saving()) return;
     memberIds.set(undefined);
     steward.set(undefined);
     failure.set(undefined);
     step.set("members");
   }
   async function start() {
-    const one = project();
+    const all = picked();
+    const one = all[0];
     if (!one || members().length === 0 || saving()) return;
     saving.set(true);
     failure.set(undefined);
@@ -202,6 +233,8 @@ export function NewGroup(props: {
         "create",
         {
           projectId: one.id,
+          // The first is the one an older host reads; all of them are the group's.
+          projectIds: all.map((each) => each.id),
           ...(name().trim() ? { name: name().trim() } : {}),
           agentIds: members(),
           stewardId: currentSteward(),
@@ -223,7 +256,7 @@ export function NewGroup(props: {
     }
   }
 
-  // The arrow keys walk the projects of the first step; Enter picks the one walked to.
+  // The arrow keys walk the projects of the first step; Enter ticks or unticks the one walked to.
   keymap.bind(
     {
       down: () => {
@@ -237,7 +270,7 @@ export function NewGroup(props: {
       enter: () => {
         if (step() !== "project" || adding()) return;
         const one = visible()[active()];
-        if (one) choose(one.project.id);
+        if (one) tick(one.project.id);
       },
     },
     { when: "notEditing" },
@@ -263,6 +296,11 @@ export function NewGroup(props: {
           value={value()}
           onChange={(machine) => {
             value.set(machine);
+            // A group's projects are all on one machine, so another host is another set of them.
+            pickedIds.set([]);
+            memberIds.set(undefined);
+            steward.set(undefined);
+            failure.set(undefined);
             filter.set("");
             shownFilter.set("");
             active.set(0);
@@ -276,6 +314,30 @@ export function NewGroup(props: {
       >
         {uiText("ngPickProject")}
       </Label>
+      <If when={picked().length > 0}>
+        <View
+          style={{
+            paddingHorizontal: space[16],
+            gap: space[2],
+          }}
+        >
+          <Label variant="small" lines={2}>
+            {uiText("ngPicked", { projects: pickedNames() })}
+          </Label>
+          <Label variant="caption" tone="muted" lines={2}>
+            {uiText("ngFirstIsHome", { project: project()?.name ?? "" })}
+          </Label>
+        </View>
+      </If>
+      <If when={picked().length === 0}>
+        <Label
+          variant="caption"
+          tone="muted"
+          style={{ paddingHorizontal: space[16] }}
+        >
+          {uiText("ngNothingPicked")}
+        </Label>
+      </If>
       <View
         style={{
           marginHorizontal: space[16],
@@ -322,14 +384,17 @@ export function NewGroup(props: {
           {(one, index) => {
             const entry = () => one();
             const at = () => active() === indexOf(entry());
+            const on = () => ticked(entry().project.id);
             return (
-              <View
-                role="button"
-                accessibilityLabel={entry().project.name}
-                accessibilityDescription={entry().project.display}
-                onPress={() => choose(entry().project.id)}
+              <CheckControl
+                label={entry().project.name}
+                checked={on()}
+                onChange={() => tick(entry().project.id)}
                 hoverStyle={{ backgroundColor: c().selected }}
-                focusVisibleStyle={focusRing(c(), "inset")}
+                size={icon.md}
+                indicatorStyle={{
+                  borderColor: on() ? c().ink : c().strong,
+                }}
                 style={{
                   ...row,
                   alignItems: "center",
@@ -351,8 +416,13 @@ export function NewGroup(props: {
                     {entry().project.display}
                   </Label>
                 </View>
-                <Icon name="right" size={icon.sm} tone="faint" />
-              </View>
+                {/* Where it stands in the order ticked: the first is where sessions start. */}
+                <If when={on()}>
+                  <Label variant="caption" tone="muted">
+                    {String(pickedIds().indexOf(entry().project.id) + 1)}
+                  </Label>
+                </If>
+              </CheckControl>
             );
           }}
         </Each>
@@ -365,8 +435,10 @@ export function NewGroup(props: {
         <ConversationMembers
           agents={agents()}
           machineId={one().machineId}
-          projectName={one().name}
-          projectPath={one().display}
+          projects={picked().map((each) => ({
+            name: each.name,
+            path: each.display,
+          }))}
           machineName={machineName(
             one().machineId === primaryId() ? undefined : one().machineId,
           )}
@@ -425,7 +497,7 @@ export function NewGroup(props: {
           </View>
           <Label variant="small" tone="muted">
             {step() === "project"
-              ? uiText("ngNextMembers")
+              ? uiText("ngTicked", { count: picked().length })
               : uiText("ngLastStep")}
           </Label>
           <View style={{ ...row, gap: space[4] }}>
@@ -511,6 +583,16 @@ export function NewGroup(props: {
             />
           </If>
           <View style={grow} />
+          <If when={step() === "project"}>
+            <Button
+              label={uiText("ngNextMembers")}
+              tone="primary"
+              size={phone() ? control.touch : control.sm}
+              // A group works in a project at least.
+              disabled={picked().length === 0}
+              onPress={next}
+            />
+          </If>
           <If when={step() === "members"}>
             <Button
               label={localizedText("Start", "开始")}
@@ -533,7 +615,8 @@ export function NewGroup(props: {
           onClose={() => adding.set(false)}
           onAdded={(id) => {
             adding.set(false);
-            choose(id);
+            // Ticked at once, and the list stays: a group may work in more than one.
+            if (!ticked(id)) tick(id);
           }}
         />
       </If>

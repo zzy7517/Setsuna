@@ -214,7 +214,13 @@ export interface MemberView {
 /** One row of the conversation list. */
 export interface ConversationSummary {
   id: string;
+  /** The first of `projectIds`: where its members' sessions start. */
   projectId: string;
+  /**
+   * Every project the group works in, the first one first: its own order, as it was made. Absent
+   * from a host older than this field, which the page reads as the one in `projectId`.
+   */
+  projectIds?: string[];
   kind: ConversationKind;
   name: string;
   archived: boolean;
@@ -239,7 +245,10 @@ export interface ConversationSummary {
 /** The conversation's own facts (the `info` section). */
 export interface ConversationInfo {
   id: string;
+  /** The first of `projectIds`: where its members' sessions start. */
   projectId: string;
+  /** Every project the group works in, as `ConversationSummary.projectIds` says. */
+  projectIds?: string[];
   kind: ConversationKind;
   name: string;
   goal: string;
@@ -399,7 +408,7 @@ export type AgentAction = (typeof AGENT_ACTIONS)[number];
 
 /**
  * What can answer for an agent. `eta` is eta's own loop on eta's models; the others are agent
- * runtimes installed on the machine (Claude Code, Codex, OpenCode, Pi, Antigravity, Grok Build, Qwen Code, Cursor CLI), each
+ * runtimes installed on the machine (Claude Code, Codex, OpenCode, Pi, Antigravity, Grok Build, Qwen Code, Cursor CLI, Mistral Vibe), each
  * with its own tools, context and models, that the agent's sessions hand their runs to.
  */
 export const AGENT_RUNTIMES = [
@@ -412,6 +421,7 @@ export const AGENT_RUNTIMES = [
   "grok",
   "qwen",
   "cursor",
+  "vibe",
 ] as const;
 /** The built-in runtimes: eta's own loop and the ones reached through oar. */
 export type BuiltinAgentRuntime = (typeof AGENT_RUNTIMES)[number];
@@ -534,6 +544,10 @@ export interface AgentFields {
  *   project's machine is the page's to know, as the page names the project. A task works in a
  *   worktree of its project, on the project's machine, so whoever is to work in a project is to
  *   run there. The built-in `"eta"` runtime has no directory on an SSH host, and is never on one.
+ * - `project_other_machine` (`{ projectId, machineId }`): the project is on another machine than
+ *   the group's first project. `machineId` is the machine that project is on. A group's projects
+ *   are all on one machine, since one of its members' sessions has one directory to start in and a
+ *   task of the group makes one worktree per project on that machine.
  * - `machine_offline` (`{ machineId }`): an SSH host was asked something of (making an agent
  *   there, what it has installed, a message, a task) and it is not connected, or the remote
  *   program is not running on it.
@@ -1348,9 +1362,19 @@ export interface ConversationArgs {
    * A group needs at least one member. `stewardId` has to be one of them, or null for none; left
    * out, it is the first member. Every member is to run on the project's machine
    * (`agent_other_machine`), and a project on an SSH host needs that host up (`machine_offline`).
+   * The group's projects are all on one machine (`project_other_machine`).
    */
   create: {
+    /** The first of `projectIds`: where its members' sessions start. */
     projectId: string;
+    /**
+     * Every project the group works in, `projectId` first: the order is the group's own, and the
+     * first is the one whose directory a member's session starts in. Left out, the group works in
+     * `projectId` alone (which is what a host older than this field reads). Each has to be a
+     * project there is (`unknown_project`) on the same machine as the first
+     * (`project_other_machine`), and `projectId` is to be the first of them.
+     */
+    projectIds?: string[];
     name?: string;
     agentIds?: string[];
     stewardId?: string | null;

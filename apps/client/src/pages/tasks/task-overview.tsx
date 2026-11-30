@@ -47,7 +47,7 @@ import {
   TaskLink,
 } from "./dependencies";
 import { createDescription, DescriptionBox } from "./description-box";
-import { runLine, taskMoment, taskWhen } from "./facts";
+import { runLine, taskMoment, taskWhen, workspaceText } from "./facts";
 import {
   activeTaskRun,
   liveRuns,
@@ -619,11 +619,7 @@ export function TaskOverview(props: {
       executor()
         ? uiText("taskExecutorName", { name: executor()!.name })
         : undefined,
-      parent()
-        ? undefined
-        : item().workspace.mode === "worktree"
-          ? uiText("taskOwnWorktree")
-          : uiText("taskProjectDirectory"),
+      parent() ? undefined : workspaceText(item()),
     ]
       .filter(Boolean)
       .join(" · ");

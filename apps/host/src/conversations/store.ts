@@ -30,7 +30,10 @@ export const RESTART_TEXT = "The host restarted before this reply finished.";
 
 export interface ConversationRecord {
   id: string;
+  /** The first of `projectIds`: where its members' sessions start. */
   projectId: string;
+  /** Every project it works in, the first one first; always at least one. */
+  projectIds: string[];
   kind: "group" | "captain";
   name: string;
   goal: string;
@@ -73,10 +76,17 @@ export const IN_FLIGHT: readonly MessageStatus[] = [
 
 const IN_FLIGHT_SQL = "('queued', 'working', 'waiting_for_input', 'stopping')";
 
-function conversationOf(row: Row): ConversationRecord {
+function conversationOf(
+  row: Row,
+  projectIds: readonly string[],
+): ConversationRecord {
+  const first = row.project_id as string;
   return {
     id: row.id as string,
-    projectId: row.project_id as string,
+    projectId: first,
+    // A conversation always works in one project at least; one written before the links were kept
+    // has no row, and is the one its own column names.
+    projectIds: projectIds.length === 0 ? [first] : [...projectIds],
     kind: row.kind as ConversationRecord["kind"],
     name: row.name as string,
     goal: row.goal as string,
@@ -122,7 +132,8 @@ function messageOfRow(row: Row): MessageRecord {
 }
 
 export interface NewConversation {
-  projectId: string;
+  /** Every project it works in, the first one first; at least one. */
+  projectIds: readonly string[];
   agentIds: readonly string[];
   /** One of `agentIds`, or null for none; left out, the first of them. */
   stewardId?: string | null | undefined;
@@ -148,7 +159,15 @@ export class Conversations {
       `SELECT ${CONVERSATION_COLUMNS} FROM conversation WHERE id = ?`,
       id,
     );
-    return row === undefined ? undefined : conversationOf(row);
+    if (row === undefined) return undefined;
+    const links = this.#store.all<Row>(
+      "SELECT project_id FROM conversation_project WHERE conversation_id = ? ORDER BY position",
+      id,
+    );
+    return conversationOf(
+      row,
+      links.map((link) => link.project_id as string),
+    );
   }
 
   /** A conversation; a refusal names what was asked for. */
@@ -162,22 +181,46 @@ export class Conversations {
   }
 
   list(): ConversationRecord[] {
+    // The links of every conversation in one read: `list` is asked often, and a read for each
+    // conversation would be a query for each row of the list.
+    const links = this.#projectsOf();
     return this.#store
       .all<Row>(
         `SELECT ${CONVERSATION_COLUMNS} FROM conversation ORDER BY created_at`,
       )
-      .map(conversationOf);
+      .map((row) => conversationOf(row, links.get(row.id as string) ?? []));
   }
 
-  /** Make a conversation in a project. `agentOf` says whether an agent is there to be a member. */
+  /** Every conversation's projects, in their order, from one read. */
+  #projectsOf(): Map<string, string[]> {
+    const out = new Map<string, string[]>();
+    for (const link of this.#store.all<Row>(
+      "SELECT conversation_id, project_id FROM conversation_project ORDER BY conversation_id, position",
+    )) {
+      const id = link.conversation_id as string;
+      const projectId = link.project_id as string;
+      const known = out.get(id);
+      if (known === undefined) out.set(id, [projectId]);
+      else known.push(projectId);
+    }
+    return out;
+  }
+
+  /**
+   * Make a conversation in a project, or in several at once. `agentOf` says whether an agent is
+   * there to be a member. The projects are kept in the order given: the first is the one a
+   * member's session starts in, and the one the conversation's own column names.
+   */
   create(
     input: NewConversation,
     deps: {
-      project: ProjectRecord;
+      projects: readonly ProjectRecord[];
       agentOf: (agentId: string) => AgentSnapshot | undefined;
     },
   ): ConversationRecord {
-    const project = deps.project;
+    const [project, ...others] = deps.projects;
+    if (project === undefined)
+      throw new Error("a conversation works in a project at least");
     const known = [...new Set(input.agentIds)];
     for (const id of known)
       if (deps.agentOf(id) === undefined)
@@ -214,6 +257,7 @@ export class Conversations {
     const record: ConversationRecord = {
       id: newId(),
       projectId: project.id,
+      projectIds: [project.id, ...others.map((one) => one.id)],
       kind: "group",
       name,
       goal: "",
@@ -236,6 +280,14 @@ export class Conversations {
         record.updatedAt,
       );
       for (const agentId of known) this.#insertMember(record.id, agentId, now);
+      record.projectIds.forEach((projectId, position) =>
+        this.#store.run(
+          "INSERT INTO conversation_project (conversation_id, project_id, position) VALUES (?, ?, ?)",
+          record.id,
+          projectId,
+          position,
+        ),
+      );
     });
     return record;
   }

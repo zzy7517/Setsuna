@@ -7,6 +7,7 @@ import type {
   InteractionView,
   MemberView,
   MessageView,
+  ProjectView,
   TimelineSection,
 } from "@eta/client-contracts";
 import type { ViewRef } from "nsh";
@@ -43,6 +44,7 @@ import {
 import { uiText, useText } from "../../i18n";
 import { CaptainFace } from "../../navigation/captain";
 import { RailButton } from "../../navigation/rail-controls";
+import { projectsOf } from "../../services/bindings";
 import { follow, useHost } from "../../services/host";
 import { useFeatures } from "../../services/features";
 import { useSshHosts } from "../../services/ssh-hosts";
@@ -145,6 +147,11 @@ export function Conversation(props: {
     host
       .projects()
       .find((item) => item.id === (info()?.projectId ?? summary()?.projectId));
+  /** Every project the group works in, in its order: the one it says, or all of them. */
+  const projects = () =>
+    projectsOf(info() ?? summary() ?? { projectId: "", projectIds: [] })
+      .map((id) => host.projects().find((item) => item.id === id))
+      .filter((one): one is ProjectView => one !== undefined);
   const stewardId = () => (info() ? info()!.stewardId : summary()?.stewardId);
   const timeline = () => host.section<TimelineSection>(target(), "timeline");
   const approvals = () =>
@@ -856,7 +863,7 @@ export function Conversation(props: {
             <PhoneConversationInfo
               id={props.id}
               name={title()}
-              project={project()?.display ?? project()?.path}
+              projects={projects().map((one) => one.display ?? one.path)}
               members={members()}
               onClose={closeDrawer}
               onInspect={member.set}

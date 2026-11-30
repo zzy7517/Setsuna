@@ -1,6 +1,25 @@
 import type { BoardTaskView } from "@eta/client-contracts";
 import { uiText } from "../../i18n";
+import { taskProjectsOf } from "../../services/bindings";
 import { clock, type createHost } from "../../services/host";
+
+/**
+ * Where a task's runs work, in a line: the one worktree or directory, as a page has always said
+ * it, and how many projects it has one in when it works in several.
+ */
+export function workspaceText(
+  task: Pick<BoardTaskView, "projectId" | "projectIds" | "workspaceMode"> & {
+    workspace?: { mode: string } | undefined;
+  },
+): string {
+  const mode = task.workspaceMode ?? task.workspace?.mode;
+  const projects = taskProjectsOf(task).length;
+  if (mode === "worktree")
+    return projects > 1
+      ? uiText("taskOwnWorktrees", { count: projects })
+      : uiText("taskOwnWorktree");
+  return uiText("taskProjectDirectory");
+}
 
 /** When a task last moved, said in full: "6 minutes ago", or the day (11-17) once a day has passed or it is over. */
 export function taskTime(task: BoardTaskView) {

@@ -348,23 +348,25 @@ export class Tasks {
   }
 
   /**
-   * Where a task made in a conversation works when its call did not say: a worktree for a project
-   * that is a git repository, the directory itself for one that is not (eta's `workspaceChooser`
-   * asked for nothing). A machine that cannot be asked (there is no git here, where eta's is away)
-   * does not keep a task from being made: the worktree is chosen, and a run would say what is
-   * wrong.
+   * Where a task works when its call did not say: a worktree when every one of its projects is a
+   * git repository, the directories themselves as soon as one is not (eta's `workspaceChooser`
+   * asked for nothing). A machine that cannot be asked (there is no git here, where eta's is
+   * away) does not keep a task from being made: the worktree is chosen, and a run would say what
+   * is wrong.
    *
-   * The worktree itself is made by a run, when one starts.
+   * The worktrees themselves are made by a run, when one starts, one a project.
    */
-  async workspaceFor(conversationId: string): Promise<TaskWorkspaceMode> {
-    const conversation = this.#deps.conversations.get(conversationId);
-    const project =
-      conversation === undefined
-        ? undefined
-        : this.#deps.projects.get(conversation.projectId);
-    if (project === undefined)
-      throw new Error("this conversation's project is gone");
-    return await this.workspaceIn(project);
+  async workspaceFor(
+    projectIds: readonly string[],
+  ): Promise<TaskWorkspaceMode> {
+    const projects = projectIds.map((id) => this.#deps.projects.get(id));
+    if (projects.length === 0)
+      throw new Error("a task works in a project at least");
+    if (projects.some((project) => project === undefined))
+      throw new Error("a project this task works in is gone");
+    for (const project of projects)
+      if ((await this.workspaceIn(project!)) === "local") return "local";
+    return "worktree";
   }
 
   /**
@@ -401,10 +403,14 @@ export class Tasks {
    * Every executor of a batch runs on the project's machine: asked of the page's call before
    * the project's host is (so an agent of another machine's is refused as that, whatever stands).
    */
-  #executorsOn(tasks: readonly NewTaskInput[], projectId: string | null): void {
+  #executorsOn(
+    tasks: readonly NewTaskInput[],
+    projectIds: readonly string[],
+  ): void {
     for (const entry of tasks) {
       const agentId = resolveAssignee(entry.assignee, this.#deps.agents);
-      if (agentId !== undefined) this.#agentOn(agentId, projectId);
+      if (agentId === undefined) continue;
+      for (const projectId of projectIds) this.#agentOn(agentId, projectId);
     }
   }
 
@@ -554,39 +560,34 @@ export class Tasks {
             throw new Refusal("unknown_project", `no project is ${named}`, {
               id: named,
             });
-          // A task works where the project it works in is, and its executor is to run on that
-          // machine (`runner.ts`, `#executorOn`): on an SSH host's project, that host is to be
-          // linked. The project is the one `board.make` works in, taken in its order: the
-          // parent's, else the conversation's, else the one named (which is read when there is
-          // neither).
-          const parentId =
-            parent === undefined
-              ? undefined
-              : this.board.find(parent)?.projectId;
-          const conversationProject =
-            conversationId === undefined
-              ? undefined
-              : this.#deps.conversations.get(conversationId)?.projectId;
-          const where = this.#deps.projects.get(
-            parentId ?? conversationProject ?? project?.id ?? "",
-          );
-          this.#executorsOn(tasks, where?.id ?? null);
-          this.#onThisMachine(where);
+          // Where they work, and so whose machine their executors are to run on (`#executorOn`):
+          // the parent's projects, else the conversation's (all of them, or the ones the call
+          // picked out of those), else the one named. On an SSH host's project, that host is to be
+          // linked.
+          const places = board.whereTheyWork({
+            parent,
+            conversationId,
+            projectId: named,
+            projectIds: args.strings("projectIds"),
+          });
+          this.#executorsOn(tasks, places.projectIds);
+          for (const id of places.projectIds)
+            this.#onThisMachine(this.#deps.projects.get(id));
           const owns =
             project !== undefined &&
             parent === undefined &&
             conversationId === undefined;
-          // With no parent to take it from, the conversation's project, else the one named, says
-          // whether there is a repository to work in. What the call asks for is kept as said, as
-          // in eta: only an agent's proposal is refused a worktree where there is no repository.
+          // With no parent to take it from, the projects they work in say whether there is a
+          // repository to work in. What the call asks for is kept as said, as in eta: only an
+          // agent's proposal is refused a worktree where there is no repository.
           const workspace =
             asked ??
             (parent !== undefined
               ? undefined
               : conversationId !== undefined
-                ? await this.workspaceFor(conversationId)
+                ? await this.workspaceFor(places.projectIds)
                 : owns
-                  ? await this.workspaceIn(project)
+                  ? await this.workspaceFor(places.projectIds)
                   : undefined);
           return {
             tasks: board.make(
@@ -595,6 +596,9 @@ export class Tasks {
                 parent,
                 conversationId,
                 ...(owns ? { projectId: project.id } : {}),
+                ...(conversationId === undefined
+                  ? {}
+                  : { projectIds: places.projectIds }),
                 status: args.optionalString("status"),
                 workspace,
               },
@@ -823,7 +827,10 @@ export class Tasks {
             throw new TypeError(
               "tasks.workspaceFor needs a parent or a conversationId",
             );
-          return { mode: await this.workspaceFor(conversationId) };
+          const conversation = this.#deps.conversations.get(conversationId);
+          if (conversation === undefined)
+            throw new Error("this conversation is gone");
+          return { mode: await this.workspaceFor(conversation.projectIds) };
         },
       ),
     ];

@@ -16,7 +16,7 @@ import { useHost } from "../../services/host";
 import { TaskActivity } from "./activity";
 import { actorLabel, CreatorChip } from "./creator";
 import { NeighbourStrip, Prerequisites, Subtasks } from "./dependencies";
-import { taskMoment } from "./facts";
+import { taskMoment, workspaceText } from "./facts";
 import { activeTaskRun, latestExecutorRun } from "./run-log";
 import { Segmented } from "./segmented";
 import { statusName, TaskGlyph, tones } from "./status";
@@ -228,10 +228,7 @@ function Properties(props: { item: BoardTaskDetail; state: TaskDetailState }) {
   const executor = () =>
     host.agent(item().assigneeAgentId ?? item().createdBy.agentId)?.name ??
     uiText("unassigned");
-  const workspace = () =>
-    item().workspace.mode === "worktree"
-      ? uiText("taskOwnWorktree")
-      : uiText("taskProjectDirectory");
+  const workspace = () => workspaceText(item());
   const group = () => host.conversation(item().originConversationId)?.name;
   const belongsTo = () => {
     const entry = item().ancestors?.at(-1);

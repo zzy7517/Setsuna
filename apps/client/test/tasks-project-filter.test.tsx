@@ -77,6 +77,25 @@ test("the filter keeps saying which project is chosen when its last task leaves 
   await app.waitFor("text:Write the notes");
 });
 
+test("a task of several projects is under each of them", async () => {
+  const app = await open(fixture, {
+    width: 1280,
+    height: 800,
+    locale: "en-US",
+  });
+  await app.waitFor("text:Write the notes");
+  await app.press("label:Project: All projects");
+  await app.waitFor("label:Notes");
+  await app.press("label:Notes");
+  await app.waitFor("label:Project: Notes");
+  expect(app.shows("text:Both sites' notes")).toBe(true);
+  // The other of its projects keeps it too.
+  await app.press("label:Project: Notes");
+  await app.press("label:Site");
+  await app.waitFor("label:Project: Site");
+  expect(app.shows("text:Both sites' notes")).toBe(true);
+});
+
 test("the filter says it in Chinese", async () => {
   const app = await open(fixture, {
     width: 1280,

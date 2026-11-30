@@ -27,6 +27,88 @@ import {
   runtimeOf,
 } from "./world";
 
+describe("a group of several projects", () => {
+  it("says which projects it works in, and tells its members where each of them is", async () => {
+    const told: string[] = [];
+    const world = await World.start({
+      runtimes: registryOf(
+        runtimeOf("claude", (turn) => {
+          told.push(turn.input);
+          turn.say("Both are here.");
+        }),
+      ),
+    });
+    try {
+      const ada = await world.agent("Ada");
+      for (const name of ["web", "api"])
+        mkdirSync(join(world.dataDir, name), { recursive: true });
+      const web = (await world.project(join(world.dataDir, "web"))).project;
+      const api = (await world.project(join(world.dataDir, "api"))).project;
+      const { conversation } = await world.call<ConversationResults["create"]>(
+        "conversations",
+        "create",
+        { projectId: web.id, projectIds: [web.id, api.id], agentIds: [ada.id] },
+      );
+      world.client.wire.subscribe(`conversations.${conversation.id}`);
+      // The first project is the one its members' sessions start in; the rest follow it.
+      expect(conversation).toMatchObject({
+        projectId: web.id,
+        projectIds: [web.id, api.id],
+        name: web.name,
+        stewardId: ada.id,
+      });
+      await until(
+        () =>
+          section<{ projectIds?: string[] }>(
+            world.client,
+            `conversations.${conversation.id}`,
+            "info",
+          )?.projectIds?.length === 2,
+        "the conversation's own facts",
+      );
+      expect(
+        section<{ projectIds?: string[] }>(
+          world.client,
+          `conversations.${conversation.id}`,
+          "info",
+        ),
+      ).toMatchObject({ projectId: web.id, projectIds: [web.id, api.id] });
+      expect(
+        world.conversations().find((one) => one.id === conversation.id)
+          ?.projectIds,
+      ).toEqual([web.id, api.id]);
+
+      const { replies } = await world.send({
+        conversationId: conversation.id,
+        text: "Where are they?",
+      });
+      await world.settled(conversation.id, replies[0]!.id, "done");
+      // What it is told of them comes first: which they are, and where each is.
+      expect(told[0]).toContain(
+        "[projects in this conversation: 2. Your session starts in the first; the others are reached by their paths.]",
+      );
+      expect(told[0]).toContain(`- web — ${web.path}`);
+      expect(told[0]).toContain(`- api — ${api.path}`);
+
+      // A group of one says nothing of projects: its session starts where the work is.
+      const one = await world.chat("Bob", "claude");
+      const second = await world.send({
+        conversationId: one.conversation.id,
+        text: "Where is it?",
+      });
+      expect(second.replies).toHaveLength(1);
+      await world.settled(one.conversation.id, second.replies[0]!.id, "done");
+      expect(told[1]).not.toContain("projects in this conversation");
+      expect(
+        world.conversations().find((each) => each.id === one.conversation.id)
+          ?.projectIds,
+      ).toEqual([one.project.project.id]);
+    } finally {
+      await world.stop();
+    }
+  });
+});
+
 describe("what the host offers", () => {
   it("says hello with what it has, and only that", async () => {
     const world = await World.start({ runtimes: registryOf(CLAUDE) });
@@ -136,6 +218,7 @@ describe("what the host offers", () => {
         grok: ["missing", "grok"],
         qwen: ["missing", "qwen"],
         cursor: ["missing", "cursor"],
+        vibe: ["missing", "vibe"],
       });
 
       // An unknown call is an error naming it, not a hang.

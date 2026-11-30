@@ -13,6 +13,7 @@ import type {
   AgentView,
   BoardTaskDetail,
   BoardTaskView,
+  ConversationResults,
   ConversationSummary,
   ProjectResults,
   ProjectView,
@@ -3436,5 +3437,406 @@ describe("how a run says it ended", () => {
       "The worktree could not be made: /data/worktrees/p/task-400 is not a git repository",
     ])
       expect(reads(sentence), sentence).toBe(false);
+  });
+});
+/* ---------------------------------------------------------------- a task in several projects */
+
+interface Pair {
+  world: World;
+  /** The group's projects, the first first. */
+  web: ProjectView;
+  api: ProjectView;
+  agent: AgentView;
+  conversation: ConversationSummary;
+  /** A task for the agent, in the group, in the projects the call adds to it. */
+  task(
+    fields: Record<string, unknown>,
+    args?: Record<string, unknown>,
+  ): Promise<BoardTaskDetail>;
+}
+
+/**
+ * A host, two directories on it as projects, an agent, and the group that works in both: `web`
+ * first, `api` second. Each is a repository of its own unless the api is asked to be plain.
+ */
+async function pair(options: {
+  runtimes: readonly Runtime[];
+  /** The second project's directory is no repository. */
+  plainApi?: boolean;
+}): Promise<Pair> {
+  const world = await World.start({
+    runtimes: registryOf(...options.runtimes),
+  });
+  const webDir = join(world.dataDir, "web");
+  const apiDir = join(world.dataDir, "api");
+  repository(webDir);
+  if (options.plainApi === true) mkdirSync(apiDir, { recursive: true });
+  else repository(apiDir);
+  const agent = await world.agent("Ada");
+  const web = (await world.project(webDir)).project;
+  const api = (await world.project(apiDir)).project;
+  const { conversation } = await world.call<ConversationResults["create"]>(
+    "conversations",
+    "create",
+    {
+      projectId: web.id,
+      projectIds: [web.id, api.id],
+      agentIds: [agent.id],
+    },
+  );
+  world.client.wire.subscribe(`conversations.${conversation.id}`);
+  const task = async (
+    fields: Record<string, unknown>,
+    args: Record<string, unknown> = {},
+  ) =>
+    (
+      await world.call<TaskResults["create"]>("tasks", "create", {
+        conversationId: conversation.id,
+        tasks: [{ assignee: agent.id, ...fields }],
+        ...args,
+      })
+    ).tasks[0]!;
+  return { world, web, api, agent, conversation, task };
+}
+
+/** Where a task's worktree in one of its projects is, as the host keeps it. */
+const pathOf = (world: World, taskId: string, projectId: string) =>
+  world.host.store.value<string | null>(
+    "SELECT path FROM task_workspace WHERE task_id = ? AND project_id = ?",
+    taskId,
+    projectId,
+  );
+
+/** What a run in several projects is told of where it works, as a model reads it. */
+function several(
+  where: readonly { name: string; cwd: string; branch: string | null }[],
+): string {
+  const first = where[0]!;
+  const each =
+    first.branch === null
+      ? "each in a directory of its own"
+      : "each in a git worktree of its own";
+  const lines = where.map(
+    (one) => `- ${one.name} — ${workingIn(one.cwd, one.branch)}`,
+  );
+  return `## Where you work\n\nThis task works in ${where.length} projects, ${each}. Your session starts in the first; go into the others by these paths.\n\n${lines.join("\n")}`;
+}
+
+describe("a task in several projects", { timeout: 30_000 }, () => {
+  it("makes a worktree in each of them, and its session starts in the first", async () => {
+    const looked = latch();
+    const ada = model(async (turn, tools) => {
+      await holdsUntil(turn, looked);
+      await finishes("Did both.")(turn, tools);
+    });
+    const { world, web, api, task } = await pair({
+      runtimes: [claude(ada.turn)],
+    });
+    try {
+      const made = await task({ title: "Both", description: "In both." });
+      await page(world, made.id);
+      const run = await runIs(world, made.id, "running");
+
+      const webAt = join(world.dataDir, "worktrees", web.id, "task-1");
+      const apiAt = join(world.dataDir, "worktrees", api.id, "task-1");
+      // One worktree in each repository, on the same branch name, each in its own directory.
+      expect(worktrees(web.path)).toEqual([
+        { path: web.path, branch: "main" },
+        { path: webAt, branch: "setsuna/task-1" },
+      ]);
+      expect(worktrees(api.path)).toEqual([
+        { path: api.path, branch: "main" },
+        { path: apiAt, branch: "setsuna/task-1" },
+      ]);
+      // The session is the first project's, and the run says nothing else of the others.
+      expect(run.workspace).toBe(webAt);
+      expect(ada.told[0]!.cwd).toBe(webAt);
+      expect(ada.told[0]!.input).toContain(
+        several([
+          { name: web.name, cwd: webAt, branch: "setsuna/task-1" },
+          { name: api.name, cwd: apiAt, branch: "setsuna/task-1" },
+        ]),
+      );
+      // Each project's worktree is on the task, in the group's order.
+      const detail = heldTask(world, made.id)!;
+      expect(detail.projectIds).toEqual([web.id, api.id]);
+      expect(detail.workspaces).toEqual([
+        {
+          projectId: web.id,
+          mode: "worktree",
+          base: null,
+          path: webAt,
+          branch: "setsuna/task-1",
+        },
+        {
+          projectId: api.id,
+          mode: "worktree",
+          base: null,
+          path: apiAt,
+          branch: "setsuna/task-1",
+        },
+      ]);
+      // The task's own columns are the first project's, kept equal.
+      expect(detail.workspace).toEqual({
+        mode: "worktree",
+        base: null,
+        path: webAt,
+        branch: "setsuna/task-1",
+      });
+
+      // Done and clean: both worktrees go, and both paths with them.
+      looked.open();
+      await runIs(world, made.id, "completed");
+      await world.call("tasks", "update", { taskId: made.id, status: "done" });
+      await until(
+        () =>
+          worktrees(web.path).length === 1 && worktrees(api.path).length === 1,
+        "both worktrees to be taken away",
+      );
+      // Both paths are cleared with the worktrees, and both branches stay with the task.
+      await until(
+        () => pathOf(world, made.id, web.id) === null,
+        "the first path to be cleared",
+      );
+      await until(
+        () => pathOf(world, made.id, api.id) === null,
+        "the second path to be cleared",
+      );
+      expect(existsSync(webAt)).toBe(false);
+      expect(existsSync(apiAt)).toBe(false);
+      expect(
+        heldTask(world, made.id)!.workspaces!.map((one) => one.branch),
+      ).toEqual(["setsuna/task-1", "setsuna/task-1"]);
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("works in the directories themselves when one of the projects is no repository", async () => {
+    const ada = model(finishes("Done."));
+    const { world, web, api, task } = await pair({
+      runtimes: [claude(ada.turn)],
+      plainApi: true,
+    });
+    try {
+      const made = await task({ title: "One of them plain" });
+      expect(made.workspaceMode).toBe("local");
+      await page(world, made.id);
+      const run = await runIs(world, made.id, "completed");
+      // No worktree anywhere: the session is the first project's own directory.
+      expect(run.workspace).toBe(web.path);
+      expect(worktrees(web.path)).toEqual([{ path: web.path, branch: "main" }]);
+      expect(ada.told[0]!.input).toContain(
+        several([
+          { name: web.name, cwd: web.path, branch: null },
+          { name: api.name, cwd: api.path, branch: null },
+        ]),
+      );
+      expect(
+        heldTask(world, made.id)!.workspaces!.map((one) => one.path),
+      ).toEqual([null, null]);
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("takes away the one that is clean, and keeps the one with work left in it", async () => {
+    const ada = model(finishes("Done."));
+    const { world, web, api, task } = await pair({
+      runtimes: [claude(ada.turn)],
+    });
+    try {
+      const made = await task({ title: "Both" });
+      await page(world, made.id);
+      await runIs(world, made.id, "completed");
+      const webAt = join(world.dataDir, "worktrees", web.id, "task-1");
+      const apiAt = join(world.dataDir, "worktrees", api.id, "task-1");
+      // What the user left in the second project's worktree, and did not commit.
+      writeFileSync(join(apiAt, "wip.txt"), "wip\n");
+
+      await world.call("tasks", "update", { taskId: made.id, status: "done" });
+      await until(
+        () => !existsSync(webAt),
+        "the clean worktree to be taken away",
+      );
+      // The other stays, with what was left in it, and its path stays with the task.
+      expect(existsSync(apiAt)).toBe(true);
+      expect(git(apiAt, "status", "--porcelain")).toBe("?? wip.txt");
+      await until(
+        () => pathOf(world, made.id, web.id) === null,
+        "the clean worktree's path to be cleared",
+      );
+      expect(pathOf(world, made.id, api.id)).toBe(apiAt);
+      expect(
+        world.host.store.value<string | null>(
+          "SELECT worktree_path FROM task WHERE id = ?",
+          made.id,
+        ),
+      ).toBeNull();
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("starts each project's worktree where that project's own work starts", async () => {
+    const ada = model(finishes("Done."));
+    const { world, web, api, agent, conversation } = await pair({
+      runtimes: [claude(ada.turn)],
+    });
+    try {
+      // A branch of the api already has the task's first name: its worktree there takes the name
+      // with the project's mark, and its web worktree keeps the plain one.
+      git(api.path, "branch", "setsuna/task-1");
+      const made = async (args: Record<string, unknown>) =>
+        (
+          await world.call<TaskResults["create"]>("tasks", "create", {
+            tasks: [{ title: "Builds on it", assignee: agent.id }],
+            ...args,
+          })
+        ).tasks[0]!;
+      const first = await made({ conversationId: conversation.id });
+      await page(world, first.id);
+      await runIs(world, first.id, "completed");
+      const marked = `setsuna/task-1-${api.id.replaceAll("-", "").slice(0, 8)}`;
+      const branches = (id: string) =>
+        heldTask(world, id)!.workspaces!.map((one) => one.branch);
+      expect(branches(first.id)).toEqual(["setsuna/task-1", marked]);
+
+      // One waiting for it starts at its branch in each of the two: the name each worktree is on.
+      const second = await made({
+        conversationId: conversation.id,
+        tasks: [
+          {
+            title: "Second",
+            assignee: agent.id,
+            dependsOn: [{ task: `#${first.number}` }],
+          },
+        ],
+      });
+      await page(world, second.id);
+      await runIs(world, second.id, "completed");
+      expect(
+        heldTask(world, second.id)!.workspaces!.map((one) => one.base),
+      ).toEqual(["setsuna/task-1", marked]);
+
+      // One whose dependency works in the first project alone starts there from its branch, and
+      // in the other project from that project's own HEAD.
+      const onlyWeb = await world.conversation(web.id, [agent.id]);
+      const third = await made({
+        conversationId: onlyWeb.id,
+        tasks: [
+          {
+            title: "In the first alone",
+            assignee: agent.id,
+            dependsOn: [{ task: `#${first.number}` }],
+          },
+        ],
+      });
+      await page(world, third.id);
+      await runIs(world, third.id, "completed");
+      const fourth = await made({
+        conversationId: conversation.id,
+        tasks: [
+          {
+            title: "After it",
+            assignee: agent.id,
+            dependsOn: [{ task: `#${third.number}` }],
+          },
+        ],
+      });
+      await page(world, fourth.id);
+      await runIs(world, fourth.id, "completed");
+      expect(
+        heldTask(world, fourth.id)!.workspaces!.map((one) => one.base),
+      ).toEqual([expect.stringMatching(/^setsuna\/task-3/), null]);
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("fails the run when a project of the task is gone, and keeps what it made elsewhere", async () => {
+    const ada = model(finishes("Done."));
+    const { world, web, api, task } = await pair({
+      runtimes: [claude(ada.turn)],
+    });
+    try {
+      const made = await task({ title: "Both" });
+      await page(world, made.id);
+      await runIs(world, made.id, "completed");
+      const webAt = join(world.dataDir, "worktrees", web.id, "task-1");
+      const apiAt = join(world.dataDir, "worktrees", api.id, "task-1");
+      // The run is over and its worktrees are the user's to review: nothing is taken away yet.
+      expect(existsSync(webAt)).toBe(true);
+      expect(existsSync(apiAt)).toBe(true);
+
+      // The api's directory goes: a run again cannot make its worktree, and says whose it is.
+      rmSync(api.path, { recursive: true, force: true });
+      await world.call("tasks", "rerun", { taskId: made.id });
+      const run = await runIs(world, made.id, "failed");
+      expect(run.error).toBe(
+        `${api.name}: The project's directory is not there, so the task's worktree could not be made.`,
+      );
+      expect(reads(run.error!)).toBe(true);
+      // What the first run made in the first project is still there, and is used as it is.
+      expect(existsSync(webAt)).toBe(true);
+      expect(worktrees(web.path)).toEqual([
+        { path: web.path, branch: "main" },
+        { path: webAt, branch: "setsuna/task-1" },
+      ]);
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("names the second worktree of one repository apart, and makes both", async () => {
+    // Two projects that are two directories of one repository: the first worktree made has the
+    // task's branch, and the second takes the name with the project's mark.
+    const ada = model(finishes("Done."));
+    const world = await World.start({ runtimes: registryOf(claude(ada.turn)) });
+    try {
+      const webDir = join(world.dataDir, "web");
+      repository(webDir);
+      const apiDir = join(world.dataDir, "api");
+      git(webDir, "worktree", "add", "--quiet", "-b", "api-side", apiDir);
+      const agent = await world.agent("Ada");
+      const web = (await world.project(webDir)).project;
+      const api = (await world.project(apiDir)).project;
+      const { conversation } = await world.call<ConversationResults["create"]>(
+        "conversations",
+        "create",
+        {
+          projectId: web.id,
+          projectIds: [web.id, api.id],
+          agentIds: [agent.id],
+        },
+      );
+      const made = (
+        await world.call<TaskResults["create"]>("tasks", "create", {
+          conversationId: conversation.id,
+          tasks: [{ title: "One repository", assignee: agent.id }],
+        })
+      ).tasks[0]!;
+      await page(world, made.id);
+      const run = await runIs(world, made.id, "completed");
+      expect(run.error).toBeNull();
+      const marked = `setsuna/task-1-${api.id.replaceAll("-", "").slice(0, 8)}`;
+      expect(
+        heldTask(world, made.id)!.workspaces!.map((one) => one.branch),
+      ).toEqual(["setsuna/task-1", marked]);
+      expect(
+        worktrees(webDir)
+          .map((one) => one.path)
+          .sort(),
+      ).toEqual(
+        [
+          webDir,
+          apiDir,
+          join(world.dataDir, "worktrees", web.id, "task-1"),
+          join(world.dataDir, "worktrees", api.id, "task-1"),
+        ].sort(),
+      );
+    } finally {
+      await world.stop();
+    }
   });
 });
