@@ -422,7 +422,7 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
 
   it("takes a daemon that nothing answers on for one left behind, and starts the program anew", async () => {
     const lab = await yard({}, usual);
-    let stranger: ReturnType<typeof spawn> | undefined;
+    let outsider: ReturnType<typeof spawn> | undefined;
     try {
       const { host } = await lab.lab();
       await lab.connect(host.id);
@@ -432,7 +432,8 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
       // the connection, which comes back by its ladder, asks anything of the machine.
       const run = join(lab.home, ".setsuna-remote", "run");
       const pidFile = join(run, "agent-1.pid");
-      stranger = spawn("sleep", ["300"], { stdio: "ignore" });
+      const stranger = spawn("sleep", ["300"], { stdio: "ignore" });
+      outsider = stranger;
       const daemon = Number(readFileSync(pidFile, "utf8").split(" ")[0]!);
       process.kill(daemon, "SIGKILL");
       writeFileSync(pidFile, `${stranger.pid} 1 ${built().sha256}\n`);
@@ -456,7 +457,7 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
       expect(named()).not.toBe(daemon);
       await lab.disconnect(host.id);
     } finally {
-      stranger?.kill("SIGKILL");
+      outsider?.kill("SIGKILL");
       await lab.close();
     }
   });
