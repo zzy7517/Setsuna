@@ -27,7 +27,7 @@ function runtime(
 }
 
 describe("what a process offers", () => {
-  it("offers oar's runtimes and Cursor CLI, in the order a page draws them", () => {
+  it("offers oar's runtimes, Cursor CLI and Mistral Vibe, in the order a page draws them", () => {
     const host = offered();
     expect([...host.seats.keys()]).toEqual([
       "claude",
@@ -38,8 +38,10 @@ describe("what a process offers", () => {
       "grok",
       "qwen",
       "cursor",
+      "vibe",
     ]);
     expect(host.seats.get("cursor")?.label).toBe("Cursor CLI");
+    expect(host.seats.get("vibe")?.label).toBe("Mistral Vibe");
   });
 
   // The one rule the two builds differ by, and the sentence a refusal gives for it.
@@ -127,6 +129,7 @@ describe("what a process offers", () => {
       ["grok", "missing"],
       ["qwen", "missing"],
       ["cursor", "missing"],
+      ["vibe", "missing"],
     ]);
     expect(first.at(0)).toEqual({
       id: "claude",
