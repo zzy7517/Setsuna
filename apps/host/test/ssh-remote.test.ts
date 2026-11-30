@@ -156,6 +156,11 @@ const saysOf = (home: string, lines: string[]): string =>
  * a version manager does, under the home (`nvm`). The fake `ssh` is given the tools as the PATH of
  * every command and one of the shells as its `SHELL` (`sshyard.ts`, `plan`); without the shell,
  * the probe would read this computer's own profiles through `/bin/sh -l`.
+ *
+ * The shell is as the machine's own would be: its body stands for what a version manager adds to
+ * the files only an *interactive* shell reads (`~/.bashrc`, `~/.zshrc`), so it is run when the
+ * probe asks with `-i`, and is not when it asks with `-l` alone; the flags may come in one word
+ * (`-ilc`), as the probe writes them.
  */
 function machineWithoutNode() {
   const fixture = mkdtempSync(join(tmpdir(), "setsuna-node-fixture-"));
@@ -198,10 +203,21 @@ function machineWithoutNode() {
     );
   const shell = (name: string, body: string): string => {
     const path = join(fixture, name);
-    // A login shell of the machine's: `-l` is what it is asked as, and it is no more than a shell.
     writeFileSync(
       path,
-      `#!/bin/sh\n[ "$1" = "-l" ] && shift\n${body}exec /bin/sh "$@"\n`,
+      [
+        "#!/bin/sh",
+        // Asked as the machine's login shell, interactive or not: `-l -c …`, `-ilc …`. Only the
+        // interactive one reads the files the body stands for.
+        'case "$1" in',
+        '  -l) shift; exec /bin/sh "$@" ;;',
+        "  -il|-li) shift; interactive=-i ;;",
+        '  -ilc|-lic) interactive=-i; set -- -c "$2" ;;',
+        '  *) printf "the login shell was asked as %s\\n" "$1" >&2; exit 2 ;;',
+        "esac",
+        `${body}exec /bin/sh $interactive "$@"`,
+        "",
+      ].join("\n"),
       { mode: 0o755 },
     );
     return path;
@@ -1024,7 +1040,9 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
 
   it("finds the Node of the login shell's PATH when the command's has none, and runs the program on it", async () => {
     const m = machineWithoutNode();
-    // As a version manager leaves it: under the home, and on the PATH of the login shell only.
+    // As a version manager leaves it: under the home, and on the PATH of an interactive login
+    // shell only (where the manager adds itself). That shell says a line as it starts, as one
+    // whose files print a banner does: the probe passes over it.
     const lab = await yard({}, (home) => {
       usual(home);
       m.nodeAt(join(home, ".nvm", "bin"));
@@ -1036,7 +1054,7 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
         path: m.tools,
         shell: m.shell(
           "login-sh-nvm",
-          'PATH="$HOME/.nvm/bin:$PATH"\nexport PATH\n',
+          'printf "%s\\n" "Welcome to the machine"\nPATH="$HOME/.nvm/bin:$PATH"\nexport PATH\n',
         ),
       });
       await lab.connect(host.id);

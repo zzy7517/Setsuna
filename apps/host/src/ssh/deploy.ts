@@ -256,11 +256,18 @@ export class Deployer {
     `for f in "$r/versions"/* "$r/runtimes"/*; do [ -f "$f" ] || continue; n="$(basename "$f")"; if command -v sha256sum >/dev/null 2>&1; then printf 'file=%s %s\\n' "$n" "$(sha256sum "$f" | cut -d" " -f1)"; else printf 'file=%s size:%s\\n' "$n" "$(wc -c < "$f")"; fi; done`,
   ];
 
-  /** The login shell's Node, asked of the shell the user logs in to: a script of its own, run only when the command's Node will not do. */
+  /**
+   * The login shell's Node, asked of the shell the user logs in to: a script of its own, run only
+   * when the command's Node will not do. It is asked as an *interactive* login shell (`-il`), as the
+   * remote program asks it (`apps/remote/src/login-env.ts`): a version manager adds itself to the
+   * files only that shell reads (`~/.bashrc` after its line for shells that are not interactive,
+   * `~/.zshrc`), so a login shell that is not interactive does not have its Node. What such a
+   * shell prints as it starts is passed over, to a mark of the probe's own.
+   */
   static readonly LOGIN_PROBE: readonly string[] = [
     `printf '%s\\n' ${shellQuote("@@setsuna@@")}`,
     `s="\${SHELL:-}"; [ -x "$s" ] || s=/bin/sh`,
-    `"$s" -l -c ${shellQuote("command -v node 2>/dev/null; node --version 2>/dev/null")} 2>/dev/null | { read -r n; read -r v; printf 'login-node=%s\\nlogin-nodeversion=%s\\n' "$n" "$v"; }`,
+    `"$s" -ilc ${shellQuote('printf "%s\\n" @@setsuna-node@@; command -v node 2>/dev/null; node --version 2>/dev/null')} 2>/dev/null | { while IFS= read -r line; do [ "$line" = "@@setsuna-node@@" ] && break; done; read -r n; read -r v; printf 'login-node=%s\\nlogin-nodeversion=%s\\n' "$n" "$v"; }`,
   ];
 
   /** The machine as the probe's lines say of it. */
