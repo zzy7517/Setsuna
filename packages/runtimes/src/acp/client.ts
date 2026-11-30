@@ -62,6 +62,9 @@ export interface AcpAgentOptions {
   readonly args?: readonly string[];
 }
 
+/** What a JSON-RPC message is answered under: ours are numbers, an agent's may be a string. */
+type JsonRpcId = number | string;
+
 interface Pending {
   readonly method: string;
   readonly resolve: (value: unknown) => void;
@@ -71,7 +74,7 @@ interface Pending {
 
 export class AcpAgent {
   #child: ChildProcess;
-  #pending = new Map<number, Pending>();
+  #pending = new Map<JsonRpcId, Pending>();
   #next = 1;
   #stderr: string[] = [];
   #stderrBytes = 0;
@@ -141,6 +144,9 @@ export class AcpAgent {
               this.#pending.delete(id);
               reject(new AcpError(method, 0, `${method} timed out`));
             }, timeoutMs);
+      // A hundred-second wait on an agent that may never answer is not a reason to keep the
+      // host's loop alive after everything else is done.
+      timer?.unref();
       this.#pending.set(id, { method, resolve, reject, timer });
       this.#write({ jsonrpc: "2.0", id, method, params });
     });
@@ -224,7 +230,10 @@ export class AcpAgent {
     }
     const message = asObject(parsed);
     if (message === undefined) return;
-    const id = number(message.id);
+    const id =
+      typeof message.id === "number" || typeof message.id === "string"
+        ? (message.id as JsonRpcId)
+        : undefined;
     const method =
       typeof message.method === "string" ? message.method : undefined;
     const params = asObject(message.params) ?? {};
@@ -259,7 +268,7 @@ export class AcpAgent {
   }
 
   async #answer(
-    id: number,
+    id: JsonRpcId,
     method: string,
     params: Record<string, unknown>,
   ): Promise<void> {

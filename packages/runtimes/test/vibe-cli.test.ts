@@ -1,7 +1,11 @@
 /*
  * Mistral Vibe as a runtime, against a fake `vibe-acp` on PATH: the ACP conversation the adapter
- * is supposed to have, asserted from both sides — what it asked (one logged JSON line per
- * request), and what it made of the answers (the session's events and its own records).
+ * is supposed to have, asserted from both sides — what it sent (one logged JSON line per message,
+ * requests and notifications apart) and what it made of the answers (the session's events).
+ *
+ * The fake answers the way the real agent does where that matters: `session/cancel` is a
+ * notification and a *request* for it is "Method not found"; a turn's `usage` is the session's
+ * own running total; the permission request is the agent asking the client.
  */
 import {
   chmodSync,
@@ -32,7 +36,7 @@ afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
 });
 
-/** An ACP agent that answers the four calls a host makes, and logs what it was asked. */
+/** An ACP agent that answers the calls a host makes, and logs what it was sent. */
 const AGENT = `#!/usr/bin/env node
 const fs = require("node:fs");
 const readline = require("node:readline");
@@ -48,49 +52,68 @@ const SESSION = "sess-fake-1";
 const lines = readline.createInterface({ input: process.stdin });
 const waiting = new Map();
 let asking = 900;
-let turn = undefined;
-let held = undefined;
+let turn;
+let held;
+let turns = 0;
 
-const updates = (sessionId) => {
-  out({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: { sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "text", text: "Hel" } } } });
-  out({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: { sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "text", text: "lo" } } } });
-  out({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: { sessionUpdate: "agent_thought_chunk", messageId: "r1", content: { type: "text", text: "thinking it over" } } } });
-  out({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: { sessionUpdate: "tool_call", toolCallId: "c1", title: "bash: echo hi", rawInput: { command: "echo hi" }, _meta: { tool_name: "file_system.bash" } } } });
-  out({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: { sessionUpdate: "tool_call_update", toolCallId: "c1", status: "completed", content: [{ type: "content", content: { type: "text", text: "hi\\n" } }] } } });
-  out({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: { sessionUpdate: "usage_update", used: 100, size: 1000 } } });
-};
-
-const finish = (id, sessionId, stopReason) => {
+const stopHold = () => {
   if (held !== undefined) {
     clearInterval(held);
     held = undefined;
   }
-  out({ jsonrpc: "2.0", id, result: { stopReason, usage: { inputTokens: 120, outputTokens: 8, cachedReadTokens: 20 } } });
+};
+
+// The session's own counters, growing with every finished turn: what ACP reports.
+const totals = () => {
+  turns += 1;
+  return { inputTokens: 100 * turns + 20, outputTokens: 10 * turns, cachedReadTokens: 20 * turns };
+};
+
+const finish = (id, stopReason) => {
+  stopHold();
+  out({ jsonrpc: "2.0", id, result: { stopReason, usage: totals() } });
   turn = undefined;
 };
 
-const run = (id, sessionId, cancelReason) => {
+const updates = (sessionId) => {
+  const send = (update) => out({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update } });
+  send({ sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "text", text: "Hel" } });
+  send({ sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "text", text: "lo" } });
+  send({ sessionUpdate: "agent_thought_chunk", messageId: "r1", content: { type: "text", text: "thinking it over" } });
+  send({ sessionUpdate: "tool_call", toolCallId: "c1", title: "bash: echo hi", rawInput: { command: "echo hi" }, _meta: { tool_name: "bash" } });
+  send({ sessionUpdate: "tool_call_update", toolCallId: "c1", status: "completed", content: [{ type: "content", content: { type: "text", text: "hi\\n" } }] });
+  send({ sessionUpdate: "usage_update", used: 100, size: 1000 });
+};
+
+const run = (id, sessionId) => {
   updates(sessionId);
-  const hold = process.env.VIBE_FAKE_HOLD;
-  if (hold !== undefined) {
+  if (process.env.VIBE_FAKE_CRASH) process.exit(9);
+  const release = process.env.VIBE_FAKE_HOLD;
+  if (release !== undefined) {
     held = setInterval(() => {
-      if (!fs.existsSync(hold)) return;
-      finish(id, sessionId, cancelReason ?? "end_turn");
+      if (!fs.existsSync(release)) return;
+      finish(id, "end_turn");
     }, 10);
     return;
   }
-  finish(id, sessionId, cancelReason ?? "end_turn");
+  finish(id, "end_turn");
 };
 
 lines.on("line", (line) => {
   if (!line.trim()) return;
   let message;
   try { message = JSON.parse(line); } catch { return; }
+  // The client's answer to one of ours.
   if (message.id !== undefined && message.method === undefined) {
     log({ answered: message.id, result: message.result });
     const next = waiting.get(message.id);
     waiting.delete(message.id);
     if (next) next(message.result);
+    return;
+  }
+  if (message.id === undefined) {
+    log({ notification: message.method, params: message.params });
+    if (message.method === "session/cancel" && turn !== undefined) finish(turn, "cancelled");
     return;
   }
   log({ method: message.method, params: message.params });
@@ -142,8 +165,8 @@ lines.on("line", (line) => {
     return;
   }
   if (message.method === "session/cancel") {
-    if (turn !== undefined) finish(turn, params.sessionId, "cancelled");
-    out({ jsonrpc: "2.0", id, result: {} });
+    // The real agent registers this as a notification only.
+    out({ jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } });
     return;
   }
   out({ jsonrpc: "2.0", id, result: {} });
@@ -200,44 +223,55 @@ function rows(log: string): Record<string, unknown>[] {
     .map((line) => JSON.parse(line) as Record<string, unknown>);
 }
 
+/** The requests it sent. */
 function asked(log: string, method: string): Record<string, unknown>[] {
   return rows(log).filter((row) => row.method === method);
 }
 
-export function until(done: () => boolean): Promise<void> {
+/** The notifications it sent. */
+function notified(log: string, method: string): Record<string, unknown>[] {
+  return rows(log).filter((row) => row.notification === method);
+}
+
+function until(done: () => boolean, timeoutMs = 2_000): Promise<void> {
   return new Promise((resolve, reject) => {
     const timer = setInterval(() => {
       if (!done()) return;
       clearInterval(timer);
+      clearTimeout(giveUp);
       resolve();
     }, 10);
-    setTimeout(() => {
+    const giveUp = setTimeout(() => {
       clearInterval(timer);
       reject(new Error("timed out"));
-    }, 2_000).unref();
+    }, timeoutMs);
+    giveUp.unref();
   });
 }
 
 /** Everything a session said, as the events it was folded into. */
 function watcher(session: Session): {
   readonly events: Event[];
-  wait(kind: RuntimeEventBody["kind"]): Promise<RuntimeEventBody>;
+  wait(kind: string, timeoutMs?: number): Promise<RuntimeEventBody>;
+  count(kind: string): number;
 } {
   const events: Event[] = [];
   session.events((event) => events.push(event));
+  const kindOf = (event: Event): string | undefined =>
+    (event as { kind?: string }).kind;
   return {
     events,
-    wait: async (kind) => {
-      await until(() =>
-        events.some(
-          (event) =>
-            "kind" in event && (event as { kind: string }).kind === kind,
-        ),
-      );
-      const found = events.find(
-        (event) => "kind" in event && (event as { kind: string }).kind === kind,
-      );
-      return found as unknown as RuntimeEventBody;
+    count: (kind) => events.filter((event) => kindOf(event) === kind).length,
+    wait: async (kind, timeoutMs) => {
+      await until(() => kindOfOf(kind) !== undefined, timeoutMs);
+      return events.find(
+        (event) => kindOf(event) === kind,
+      ) as unknown as RuntimeEventBody;
+      function kindOfOf(wanted: string): RuntimeEventBody | undefined {
+        return events.find((event) => kindOf(event) === wanted) as unknown as
+          | RuntimeEventBody
+          | undefined;
+      }
     },
   };
 }
@@ -261,26 +295,25 @@ describe("vibeRuntime", () => {
     await withPath(plain.bin, async () => {
       const installation = await vibeRuntime.installation?.();
       expect(installation?.kind).toBe("unsupported");
-      expect(JSON.stringify(installation)).toMatch(/no vibe-acp/);
+      expect(JSON.stringify(installation)).toMatch(/no vibe-acp/i);
     });
   });
 
   it("reads the version vibe-acp reports", async () => {
     const { bin } = fake(AGENT);
-    const installation = await found(bin);
-    expect(installation).toMatchObject({
+    expect(await found(bin)).toMatchObject({
       kind: "available",
       via: "executable",
       version: "3.1.5",
     });
   });
 
-  it("lists the models and thinking levels a new session would be offered", async () => {
-    const { bin } = fake(AGENT);
+  it("lists the models and thinking levels a new session would be offered, and closes it", async () => {
+    const { bin, log } = fake(AGENT);
     const installation = await found(bin);
-    const listed = await vibeRuntime.listModels?.(installation, {
-      cwd: workdir(),
-    });
+    const listed = await withPath(bin, async () =>
+      vibeRuntime.listModels?.(installation, { cwd: workdir() }),
+    );
     expect(listed).toEqual({
       kind: "ok",
       models: [
@@ -299,6 +332,7 @@ describe("vibeRuntime", () => {
         },
       ],
     });
+    expect(asked(log, "session/close")).toHaveLength(1);
   });
 
   it("opens a session, asks for the bypass and gives the prompt over the protocol", async () => {
@@ -333,9 +367,8 @@ describe("vibeRuntime", () => {
   it("folds what the agent streams into one turn's events", async () => {
     const { bin } = fake(AGENT);
     const install = await found(bin);
-    const cwd = workdir();
     await withPath(bin, async () => {
-      const session = await vibeRuntime.session(install, { cwd });
+      const session = await vibeRuntime.session(install, { cwd: workdir() });
       const seen = watcher(session);
       await session.prompt("ping");
       await seen.wait("turn_ended");
@@ -354,8 +387,9 @@ describe("vibeRuntime", () => {
       expect(text).toBe("Hello");
       const tool = seen.events.find(
         (event) => (event as { kind?: string }).kind === "tool_call_started",
-      ) as unknown as { tool: string; callId: string };
-      expect(tool.tool).toBe("file_system.bash");
+      ) as unknown as { tool: string; callId: string; input: string };
+      expect(tool.tool).toBe("bash");
+      expect(tool.input).toBe('{"command":"echo hi"}');
       const end = seen.events.find(
         (event) => (event as { kind?: string }).kind === "tool_call_ended",
       ) as unknown as {
@@ -364,39 +398,46 @@ describe("vibeRuntime", () => {
       };
       expect(end.result).toBe("ok");
       expect(end.content).toEqual([{ type: "text", text: "hi\n" }]);
-      const usage = seen.events
-        .filter((event) => (event as { kind?: string }).kind === "usage")
-        .map(
-          (event) =>
-            event as unknown as {
-              usage: {
-                tokens?: { input: number; output: number; cacheRead: number };
-                context?: { tokens: number; contextWindow: number };
-              };
-            },
-        )
-        .find((event) => event.usage.tokens !== undefined) as unknown as {
-        usage: {
-          tokens?: { input: number; output: number };
-          context?: { tokens: number; contextWindow: number };
-        };
-      };
-      expect(usage.usage.tokens).toEqual({
-        input: 120,
-        output: 8,
-        cacheRead: 20,
-      });
       await session.dispose();
     });
   });
 
-  it("applies the model and the thinking level as the config options the agent offers", async () => {
+  it("adds a turn's usage to the session total only once, because ACP's is already the total", async () => {
+    const { bin } = fake(AGENT);
+    const install = await found(bin);
+    await withPath(bin, async () => {
+      const session = await vibeRuntime.session(install, { cwd: workdir() });
+      const seen = watcher(session);
+      const tokens = () =>
+        seen.events
+          .filter((event) => (event as { kind?: string }).kind === "usage")
+          .map(
+            (event) =>
+              (
+                event as unknown as {
+                  usage: { tokens?: { input: number; output: number } };
+                }
+              ).usage.tokens,
+          )
+          .filter((value) => value !== undefined)
+          .at(-1);
+      await session.prompt("one");
+      await until(() => seen.count("turn_ended") === 1);
+      expect(tokens()).toMatchObject({ input: 120, output: 10 });
+      await session.prompt("two");
+      await until(() => seen.count("turn_ended") === 2);
+      // The fake's second answer reports 220, the session's own running total — not 120 + 220.
+      expect(tokens()).toMatchObject({ input: 220, output: 20 });
+      await session.dispose();
+    });
+  });
+
+  it("takes the model and the thinking level from the config options the agent offers", async () => {
     const { bin, log } = fake(AGENT);
     const install = await found(bin);
-    const cwd = workdir();
     await withPath(bin, async () => {
       const session = await vibeRuntime.session(install, {
-        cwd,
+        cwd: workdir(),
         model: "zai-glm-5-3",
         effort: "low",
       });
@@ -411,13 +452,15 @@ describe("vibeRuntime", () => {
     });
   });
 
-  it("refuses a model the agent does not offer, rather than running another one", async () => {
+  it("refuses a model or a level the agent does not offer, rather than running another one", async () => {
     const { bin } = fake(AGENT);
     const install = await found(bin);
-    const cwd = workdir();
     await withPath(bin, async () => {
       await expect(
-        vibeRuntime.session(install, { cwd, model: "gpt-9" }),
+        vibeRuntime.session(install, { cwd: workdir(), model: "gpt-9" }),
+      ).rejects.toBeInstanceOf(UnsupportedOptionError);
+      await expect(
+        vibeRuntime.session(install, { cwd: workdir(), effort: "maximal" }),
       ).rejects.toBeInstanceOf(UnsupportedOptionError);
     });
   });
@@ -425,10 +468,9 @@ describe("vibeRuntime", () => {
   it("leaves the user's own permission mode alone when the host says inherit", async () => {
     const { bin, log } = fake(AGENT);
     const install = await found(bin);
-    const cwd = workdir();
     await withPath(bin, async () => {
       const session = await vibeRuntime.session(install, {
-        cwd,
+        cwd: workdir(),
         nativePermissions: "inherit",
       });
       expect(asked(log, "session/set_mode")).toHaveLength(0);
@@ -436,23 +478,76 @@ describe("vibeRuntime", () => {
     });
   });
 
+  it("carries the host's MCP servers into the session, on open and on resume", async () => {
+    const { bin, log } = fake(AGENT);
+    const install = await found(bin);
+    const servers = [
+      {
+        name: "board",
+        command: "/usr/bin/node",
+        args: ["shim.js"],
+        env: { TOKEN: "t" },
+      },
+      {
+        name: "host",
+        type: "http" as const,
+        url: "http://127.0.0.1:9/mcp",
+        headers: { Authorization: "Bearer x" },
+        origin: "serveMcpTools" as const,
+      },
+    ];
+    await withPath(bin, async () => {
+      const session = await vibeRuntime.session(install, {
+        cwd: workdir(),
+        mcpServers: servers,
+      });
+      await session.dispose();
+      const resumed = await vibeRuntime.session(install, {
+        cwd: workdir(),
+        resume: "saved",
+        mcpServers: servers,
+      });
+      await resumed.dispose();
+    });
+    const sent = [
+      ...asked(log, "session/new"),
+      ...asked(log, "session/load"),
+    ].map((row) => (row.params as { mcpServers: unknown }).mcpServers);
+    expect(sent).toHaveLength(2);
+    for (const list of sent) {
+      expect(list).toEqual([
+        {
+          name: "board",
+          command: "/usr/bin/node",
+          args: ["shim.js"],
+          env: [{ name: "TOKEN", value: "t" }],
+        },
+        {
+          type: "http",
+          name: "host",
+          url: "http://127.0.0.1:9/mcp",
+          headers: [{ name: "Authorization", value: "Bearer x" }],
+        },
+      ]);
+    }
+  });
+
   it("continues a saved conversation by the id it was told, and says what a missing one is", async () => {
     const { bin, log } = fake(AGENT);
     const install = await found(bin);
-    const cwd = workdir();
     await withPath(bin, async () => {
       const session = await vibeRuntime.session(install, {
-        cwd,
+        cwd: workdir(),
         resume: "saved-session",
       });
       expect(session.id).toBe("saved-session");
       expect(asked(log, "session/load")[0]?.params).toMatchObject({
         sessionId: "saved-session",
-        cwd,
       });
       expect(asked(log, "session/new")).toHaveLength(0);
       await session.dispose();
     });
+    const cwd = workdir();
     await withPath(
       bin,
       async () => {
@@ -473,7 +568,7 @@ describe("vibeRuntime", () => {
     );
   });
 
-  it("refuses what it cannot honor before anything starts", async () => {
+  it("refuses what it cannot honor before anything starts, and lets the defaults pass", async () => {
     const { bin, log } = fake(AGENT);
     const install = await found(bin);
     await withPath(bin, async () => {
@@ -483,18 +578,30 @@ describe("vibeRuntime", () => {
           appendSystemPrompt: "be brief",
         }),
       ).rejects.toBeInstanceOf(UnsupportedOptionError);
+      await expect(
+        vibeRuntime.session(install, {
+          cwd: workdir(),
+          launchArgs: ["--dangerously-skip-permissions"],
+        }),
+      ).rejects.toBeInstanceOf(UnsupportedOptionError);
       expect(rows(log)).toHaveLength(0);
+      // `false` is what the contract calls "omission", not a refusal.
+      const session = await vibeRuntime.session(install, {
+        cwd: workdir(),
+        goals: false,
+        endTurnProcessesOnAbort: false,
+      });
+      await session.dispose();
     });
   });
 
   it("answers a permission request with yes, and never waits for a person", async () => {
     const { bin, log } = fake(AGENT);
     const install = await found(bin);
-    const cwd = workdir();
     await withPath(
       bin,
       async () => {
-        const session = await vibeRuntime.session(install, { cwd });
+        const session = await vibeRuntime.session(install, { cwd: workdir() });
         const seen = watcher(session);
         await session.prompt("do it");
         await seen.wait("turn_ended");
@@ -508,52 +615,180 @@ describe("vibeRuntime", () => {
     );
   });
 
-  it("stops a running turn through the protocol, and calls it aborted", async () => {
+  it("stops a running turn with the protocol's notification, and the session goes on", async () => {
     const { bin, log } = fake(AGENT);
     const install = await found(bin);
-    const cwd = workdir();
     const release = join(workdir(), "release");
     await withPath(
       bin,
       async () => {
-        const session = await vibeRuntime.session(install, { cwd });
+        const session = await vibeRuntime.session(install, { cwd: workdir() });
         const seen = watcher(session);
         await session.prompt("slow one");
+        const began = Date.now();
         expect((await session.abort()).kind).toBe("accepted");
         const ended = (await seen.wait("turn_ended")) as {
           outcome: { kind: string };
         };
         expect(ended.outcome.kind).toBe("aborted");
-        expect(asked(log, "session/cancel")).toHaveLength(1);
+        // Cancelled by the agent answering its own prompt, not by the 5 s kill.
+        expect(Date.now() - began).toBeLessThan(2_000);
+        expect(notified(log, "session/cancel")).toHaveLength(1);
+        expect(asked(log, "session/cancel")).toHaveLength(0);
+        // The process is still there: a second turn runs in the same session.
+        writeFileSync(release, "go");
+        await session.prompt("after the stop");
+        await until(() => seen.count("turn_ended") === 2, 5_000);
+        const outcome = (
+          seen.events.filter(
+            (event) => (event as { kind?: string }).kind === "turn_ended",
+          ) as unknown as { outcome: { kind: string } }[]
+        ).at(-1)?.outcome;
+        expect(outcome?.kind).toBe("completed");
+        await session.dispose();
+      },
+      { VIBE_FAKE_HOLD: release },
+    );
+  }, 30_000);
+
+  it("does not let a second abort leave a timer that ends the next turn", async () => {
+    const { bin } = fake(AGENT);
+    const install = await found(bin);
+    const release = join(workdir(), "release");
+    await withPath(
+      bin,
+      async () => {
+        const session = await vibeRuntime.session(install, { cwd: workdir() });
+        const seen = watcher(session);
+        await session.prompt("first");
+        expect((await session.abort()).kind).toBe("accepted");
+        // A second stop while the first is in flight: accepted or nothing left to stop, never a
+        // timer left behind for the turn after this one.
+        await session.abort();
+        await until(() => seen.count("turn_ended") === 1);
+        // A turn that outlives the first abort's grace period: a leaked timer would kill it.
+        await session.prompt("second");
+        await new Promise((resolve) => setTimeout(resolve, 5_200));
+        writeFileSync(release, "go");
+        await until(() => seen.count("turn_ended") === 2, 5_000);
+        const outcome = (
+          seen.events.filter(
+            (event) => (event as { kind?: string }).kind === "turn_ended",
+          ) as unknown as { outcome: { kind: string } }[]
+        ).at(-1)?.outcome;
+        expect(outcome?.kind).toBe("completed");
+        await session.dispose();
+      },
+      { VIBE_FAKE_HOLD: release },
+    );
+  }, 30_000);
+
+  it("holds queued input as its own turn, and lets it be taken back before it is sent", async () => {
+    const { bin, log } = fake(AGENT);
+    const install = await found(bin);
+    const release = join(workdir(), "release");
+    await withPath(
+      bin,
+      async () => {
+        const session = await vibeRuntime.session(install, { cwd: workdir() });
+        const seen = watcher(session);
+        await session.prompt("first");
+        const id = "11111111-1111-4111-8111-111111111111";
+        expect((await session.queue("second", { inputId: id })).kind).toBe(
+          "accepted",
+        );
+        expect((await session.withdraw(id)).kind).toBe("accepted");
+        expect((await session.withdraw(id)).kind).toBe("rejected");
+        writeFileSync(release, "go");
+        await until(() => seen.count("turn_ended") === 1);
+        // Nothing was dispatched after the turn: the queued input was taken back.
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        expect(asked(log, "session/prompt")).toHaveLength(1);
         await session.dispose();
       },
       { VIBE_FAKE_HOLD: release },
     );
   });
 
-  it("holds queued input as its own turn, and lets it be taken back", async () => {
+  it("dispatches held input as its own prompt, recorded after the queue it answers", async () => {
     const { bin, log } = fake(AGENT);
     const install = await found(bin);
-    const cwd = workdir();
+    const release = join(workdir(), "release");
+    await withPath(
+      bin,
+      async () => {
+        const session = await vibeRuntime.session(install, { cwd: workdir() });
+        const seen = watcher(session);
+        await session.prompt("first");
+        const id = "22222222-2222-4222-8222-222222222222";
+        expect((await session.queue("second", { inputId: id })).kind).toBe(
+          "accepted",
+        );
+        writeFileSync(release, "go");
+        await until(() => seen.count("turn_ended") === 2, 5_000);
+        const prompts = asked(log, "session/prompt").map(
+          (row) =>
+            (row.params as { prompt: { text: string }[] }).prompt[0]?.text,
+        );
+        expect(prompts).toEqual(["first", "second"]);
+        // The queue's own request comes before the prompt that dispatches it.
+        const requests = session
+          .records()
+          .filter((record) => record.kind === "request")
+          .map((record) => record.body as { kind: string });
+        const queued = requests.findIndex((body) => body.kind === "queue");
+        const drained = requests.findIndex(
+          (body, index) => body.kind === "prompt" && index > queued,
+        );
+        expect(queued).toBeGreaterThanOrEqual(0);
+        expect(drained).toBeGreaterThan(queued);
+        await session.dispose();
+      },
+      { VIBE_FAKE_HOLD: release },
+    );
+  }, 30_000);
+
+  it("takes a prompt an observer sends once the runtime has ended the turn", async () => {
+    const { bin } = fake(AGENT);
+    const install = await found(bin);
     await withPath(bin, async () => {
-      const session = await vibeRuntime.session(install, { cwd });
-      const seen = watcher(session);
+      const session = await vibeRuntime.session(install, { cwd: workdir() });
+      let again: Promise<{ kind: string }> | undefined;
+      session.events((event) => {
+        if ((event as { kind?: string }).kind !== "turn_ended") return;
+        if (again !== undefined) return;
+        again = session.prompt("again") as unknown as Promise<{
+          kind: string;
+        }>;
+      });
       await session.prompt("first");
-      expect(
-        (
-          await session.queue("second", {
-            inputId: "11111111-1111-4111-8111-111111111111",
-          })
-        ).kind,
-      ).toBe("accepted");
-      await until(() => asked(log, "session/prompt").length >= 1);
-      await seen.wait("turn_ended");
-      await until(() => asked(log, "session/prompt").length >= 2);
-      const prompts = asked(log, "session/prompt").map(
-        (row) => (row.params as { prompt: { text: string }[] }).prompt[0]?.text,
-      );
-      expect(prompts).toEqual(["first", "second"]);
+      await until(() => again !== undefined);
+      // `status()` says idle here, so the answer may not be `busy`.
+      expect((await again)?.kind).toBe("accepted");
       await session.dispose();
     });
+  });
+
+  it("ends a turn the agent dies under, and says so", async () => {
+    const { bin } = fake(AGENT);
+    const install = await found(bin);
+    await withPath(
+      bin,
+      async () => {
+        const session = await vibeRuntime.session(install, { cwd: workdir() });
+        const seen = watcher(session);
+        await session.prompt("crash on me");
+        const ended = (await seen.wait("turn_ended")) as {
+          outcome: { kind: string; failure?: string };
+        };
+        expect(ended.outcome).toMatchObject({
+          kind: "failed",
+          failure: "runtime_exited",
+        });
+        expect((await session.prompt("after")).kind).toBe("rejected");
+        await session.dispose();
+      },
+      { VIBE_FAKE_CRASH: "1" },
+    );
   });
 });

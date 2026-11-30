@@ -58,7 +58,6 @@ const INIT_MS = 20_000;
 const OPEN_MS = 60_000;
 const MODELS_MS = 45_000;
 const CLOSE_MS = 5_000;
-const CANCEL_MS = 5_000;
 /** How long a cancelled turn may take to end before the process is made to stop. */
 const ABORT_GRACE_MS = 5_000;
 
@@ -77,6 +76,7 @@ const REFUSED = {
   goals: "Mistral Vibe has no goal channel",
   fork: "its ACP fork is not the host's fork",
   additionalDirectories: "Mistral Vibe sessions use one workspace",
+  launchArgs: "Mistral Vibe's argv is fixed by this runtime",
   disallowedTools: "Mistral Vibe cannot disable individual tools",
   userQuestions: "Mistral Vibe has no host question channel",
   userConfiguration: "Mistral Vibe sessions keep the user's own configuration",
@@ -201,7 +201,16 @@ async function openSession(
       throw new Error(`${COMMAND} opened no session`);
     }
     await applyOptions(agent, id, options, optionsOf(answer));
-    return startSession({ id, command, cwd, agent, context });
+    return startSession({
+      id,
+      command,
+      cwd,
+      agent,
+      context,
+      ...(options.retainedBytes === undefined
+        ? {}
+        : { retainedBytes: options.retainedBytes }),
+    });
   } catch (error) {
     await agent.close();
     throw error;
@@ -285,8 +294,9 @@ function startSession(ready: {
   cwd: string;
   agent: AcpAgent;
   context: SessionOpenContext | undefined;
+  retainedBytes?: number;
 }): Session {
-  const kernel = createSessionKernel(ready.id);
+  const kernel = createSessionKernel(ready.id, undefined, ready.retainedBytes);
   if (ready.context !== undefined) kernel.opened(ready.context);
   const live = new Live(kernel, ready);
   return sealSession(live.adapter());
@@ -298,8 +308,8 @@ class Live {
   #ended = false;
   #aborted = false;
   #disposed = false;
+  #generation = 0;
   #held: Held[] = [];
-  #accepting: Promise<unknown> | undefined;
   #grace: NodeJS.Timeout | undefined;
   #spent = { input: 0, output: 0, cacheRead: 0 };
   #context: { tokens: number; window: number } | undefined;
@@ -343,35 +353,7 @@ class Live {
           },
           () => this.#begin(input, options?.images),
         ),
-      queue: (input, options) =>
-        this.kernel.control(
-          {
-            kind: "queue",
-            input,
-            ...(options?.inputId === undefined
-              ? {}
-              : { inputId: options.inputId }),
-          },
-          () => {
-            if ((options?.images?.length ?? 0) > 0) {
-              return {
-                kind: "rejected",
-                code: "unsupported",
-                reason: "Mistral Vibe takes no images from this host yet",
-              };
-            }
-            this.#held.push({
-              input,
-              ...(options?.inputId === undefined
-                ? {}
-                : { inputId: options.inputId }),
-            });
-            // After this response: the prompt a drain records must come behind the queue it
-            // answers, or the stream would read the other way round.
-            if (!this.#turn) queueMicrotask(() => this.#drain());
-            return { kind: "accepted", queued: "adapter" };
-          },
-        ),
+      queue: (input, options) => this.#queued(input, options),
       withdraw: (inputId) =>
         this.kernel.control({ kind: "withdraw", inputId }, () =>
           withdrawHeld(this.#held, inputId),
@@ -386,11 +368,15 @@ class Live {
             };
           }
           this.#aborted = true;
-          // The protocol's own stop first; a turn that will not take it is a process to end.
-          void this.ready.agent
-            .request("session/cancel", { sessionId: this.ready.id }, CANCEL_MS)
-            .catch(() => undefined);
+          // The protocol's own stop is a notification (`session/cancel` has no answer to wait
+          // for), and the turn ends by answering its `session/prompt` with `cancelled`. A turn
+          // that will not take it is a process to end — once, and only for this turn.
+          this.ready.agent.notify("session/cancel", {
+            sessionId: this.ready.id,
+          });
+          this.#clearGrace();
           this.#grace = setTimeout(() => {
+            this.#grace = undefined;
             if (this.#turn) this.ready.agent.kill();
           }, ABORT_GRACE_MS);
           this.#grace.unref();
@@ -433,7 +419,8 @@ class Live {
     this.#turn = true;
     this.#ended = false;
     this.#aborted = false;
-    this.#accepting = this.ready.agent
+    const generation = ++this.#generation;
+    void this.ready.agent
       .request("session/prompt", {
         sessionId: this.ready.id,
         prompt: [{ type: "text", text: input }],
@@ -443,12 +430,56 @@ class Live {
         (error) => this.#failed(error),
       )
       .finally(() => {
+        // A prompt a `turn_ended` observer started has its own generation: this turn's cleanup
+        // must not end that one or drain the queue under it.
+        if (generation !== this.#generation) return;
         this.#turn = false;
-        this.#accepting = undefined;
         this.#clearGrace();
         if (!this.#disposed) this.#drain();
       });
     return { kind: "accepted" };
+  }
+
+  /**
+   * A queue request, and a drain behind the answer it was given: the prompt a drain records must
+   * come after the queue it answers, or the stream would read the other way round.
+   */
+  #queued(
+    input: string,
+    options: Parameters<AdapterSession["queue"]>[1],
+  ): ReturnType<AdapterSession["queue"]> {
+    return this.kernel
+      .control(
+        {
+          kind: "queue",
+          input,
+          ...(options?.inputId === undefined
+            ? {}
+            : { inputId: options.inputId }),
+        },
+        () => {
+          if ((options?.images?.length ?? 0) > 0) {
+            return {
+              kind: "rejected",
+              code: "unsupported",
+              reason: "Mistral Vibe takes no images from this host yet",
+            };
+          }
+          this.#held.push({
+            input,
+            ...(options?.inputId === undefined
+              ? {}
+              : { inputId: options.inputId }),
+          });
+          return { kind: "accepted", queued: "adapter" };
+        },
+      )
+      .then((answer) => {
+        if (answer.response.body.kind === "accepted" && !this.#turn) {
+          void this.#drain();
+        }
+        return answer;
+      });
   }
 
   /**
@@ -537,13 +568,21 @@ class Live {
   #finish(outcome: TurnOutcome): void {
     if (this.#ended) return;
     this.#ended = true;
+    // The runtime has said the turn is over, so `status()` says idle from here on: a prompt an
+    // observer of this event sends must not be told `busy`.
+    this.#turn = false;
+    this.#clearGrace();
     this.#emit(
       { type: "turn_ended", outcome },
       { kind: "turn_ended", outcome },
     );
   }
 
-  /** Token totals, counted from this session's opening as oar counts them. */
+  /**
+   * Token totals, counted from this session's opening as oar counts them. ACP already reports
+   * them that way — its `usage` is the session's own counters, not this turn's — so each answer
+   * replaces the totals rather than adding a turn's worth to them.
+   */
   #noteUsage(answer: Record<string, unknown>): void {
     const usage = asObject(answer.usage);
     if (usage === undefined) return;
@@ -551,9 +590,9 @@ class Live {
     const output = number(usage.outputTokens);
     if (input === undefined && output === undefined) return;
     this.#spent = {
-      input: this.#spent.input + (input ?? 0),
-      output: this.#spent.output + (output ?? 0),
-      cacheRead: this.#spent.cacheRead + (number(usage.cachedReadTokens) ?? 0),
+      input: input ?? this.#spent.input,
+      output: output ?? this.#spent.output,
+      cacheRead: number(usage.cachedReadTokens) ?? this.#spent.cacheRead,
     };
     this.#emit(
       { type: "usage", usage },
@@ -701,7 +740,7 @@ class Live {
     this.#clearGrace();
     if (this.#turn) {
       this.#finish(
-        this.#aborted
+        this.#aborted || this.#disposed
           ? { kind: "aborted" }
           : {
               kind: "failed",
@@ -723,11 +762,7 @@ class Live {
   }
 
   #emit(native: Record<string, unknown>, ...events: RuntimeEventBody[]): void {
-    const type =
-      native.type === "turn_ended" || native.type === "usage"
-        ? String(native.type)
-        : String(native.type ?? "acp");
-    this.kernel.frame({ type, native, events });
+    this.kernel.frame({ type: String(native.type ?? "acp"), native, events });
   }
 }
 
@@ -860,7 +895,9 @@ function openFailure(error: unknown, resume: string | undefined): unknown {
 function refuse(options: SessionOptions): void {
   for (const key of Object.keys(REFUSED) as RefusedKey[]) {
     const value = options[key];
-    if (value === undefined) continue;
+    // `goals: false` and `endTurnProcessesOnAbort: false` are documented as "omission or false
+    // preserves native behavior", so they are the default, not a refusal.
+    if (value === undefined || value === false) continue;
     if (Array.isArray(value) && value.length === 0) continue;
     throw new UnsupportedOptionError(key, REFUSED[key]);
   }
@@ -891,10 +928,8 @@ async function close(
 
 function findCommand(env: NodeJS.ProcessEnv, name: string): string | undefined {
   const path = env.PATH ?? "";
-  const names =
-    process.platform === "win32"
-      ? [`${name}.cmd`, `${name}.exe`, name]
-      : [name];
+  // A `.cmd` shim would need a shell to run; the ACP entry point ships as an executable.
+  const names = process.platform === "win32" ? [`${name}.exe`, name] : [name];
   for (const dir of path.split(delimiter)) {
     if (dir === "") continue;
     for (const candidate of names) {
