@@ -116,6 +116,9 @@ export function ActionMenu(props: {
       trigger={
         <View
           {...picker}
+          // A button by name on a phone too, where the popover's own wrapper around the trigger
+          // carries no name of the trigger's (an icon-only "more" had none at all).
+          role="button"
           accessibilityLabel={props.label}
           accessibilityState={{ disabled: props.disabled }}
           hitSlop={touchScreen ? 7 : undefined}

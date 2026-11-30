@@ -40,3 +40,19 @@ test("in Chinese", async () => {
   await app.press("label:新建");
   await app.waitFor("text:made 1");
 });
+test("on a phone the project page's menu is named", async () => {
+  for (const [locale, label] of [
+    ["en-US", "Project actions"],
+    ["zh-CN", "项目操作"],
+  ] as const) {
+    const app = await open("./fixtures/project-detail.tsx", {
+      width: 390,
+      height: 844,
+      locale,
+    });
+    await app.waitFor("text:Notes");
+    await app.press("label:Notes");
+    // The "…" of the page's header is a button by name, as its menu's items are.
+    expect(app.shows(`label:${label}`)).toBe(true);
+  }
+});
