@@ -105,7 +105,6 @@ const gpu: MachineView = {
   fingerprint: "sha256:gpu",
   home: "/home/dev",
   os: "linux",
-  maxActiveRuns: 2,
   createdAt: start,
   lastSeenAt: start,
   version: "0.8.9",

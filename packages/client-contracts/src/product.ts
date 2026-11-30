@@ -87,8 +87,6 @@ export interface MachineView {
   /** The machine's home directory, when it has said. */
   home: string | null;
   os: string | null;
-  /** How many task runs the machine works on at once; the rest wait in the queue. */
-  maxActiveRuns: number;
   createdAt: number;
   lastSeenAt: number | null;
   /** The daemon's build as it last said; null for the primary and before a daemon reports. */
@@ -606,7 +604,6 @@ export const MACHINE_ACTIONS = [
   "approve",
   "removePreview",
   "remove",
-  "setMaxActiveRuns",
   "upgrade",
   "discover",
   "install",
@@ -654,8 +651,6 @@ export interface MachineArgs {
   removePreview: { machineId: string };
   /** Permanently remove a daemon machine and all projects, conversations, places and pinned agents on it. */
   remove: { machineId: string };
-  /** How many task runs the machine works on at once, 1 to 20; runs already going go on. */
-  setMaxActiveRuns: { machineId: string; maxActiveRuns: number };
   /**
    * Replace a connected daemon with the build this primary carries, now. Daemons are replaced when
    * they connect anyway; this is the retry, after a failure was fixed.
@@ -710,7 +705,6 @@ export interface MachineResults {
   approve: { machine: MachineView };
   removePreview: MachineRemovePreview;
   remove: MachineRemoveResult;
-  setMaxActiveRuns: { machine: MachineView };
   upgrade: { machine: MachineView };
   /** `available` is false without Tailscale on this host (`reason` says what is missing). */
   discover: {

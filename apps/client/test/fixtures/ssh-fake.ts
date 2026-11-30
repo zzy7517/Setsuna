@@ -28,7 +28,6 @@ const studio: MachineView = {
   fingerprint: null,
   home: "/home/dev",
   os: "linux",
-  maxActiveRuns: 2,
   createdAt: now,
   lastSeenAt: now,
   version: null,

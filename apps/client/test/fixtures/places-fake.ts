@@ -258,7 +258,6 @@ export function placesFakeHost(variant: string) {
     fingerprint: null,
     home: LOCAL,
     os: "linux",
-    maxActiveRuns: 2,
     createdAt: now,
     lastSeenAt: now,
     version: null,

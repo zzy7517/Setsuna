@@ -17,13 +17,12 @@ export interface MachineRecord {
   fingerprint: string | null;
   home: string | null;
   os: string | null;
-  maxActiveRuns: number;
   createdAt: number;
   lastSeenAt: number | null;
 }
 
 const COLUMNS =
-  "id, kind, name, status, fingerprint, home, os, max_active_runs AS max_active_runs, created_at, last_seen_at";
+  "id, kind, name, status, fingerprint, home, os, created_at, last_seen_at";
 
 function recordOf(row: Row): MachineRecord {
   return {
@@ -34,7 +33,6 @@ function recordOf(row: Row): MachineRecord {
     fingerprint: (row.fingerprint as string | null) ?? null,
     home: (row.home as string | null) ?? null,
     os: (row.os as string | null) ?? null,
-    maxActiveRuns: Number(row.max_active_runs),
     createdAt: Number(row.created_at),
     lastSeenAt: row.last_seen_at === null ? null : Number(row.last_seen_at),
   };
@@ -66,12 +64,11 @@ export class Machines {
         fingerprint: null,
         home: homedir(),
         os: process.platform,
-        maxActiveRuns: 2,
         createdAt: Date.now(),
         lastSeenAt: Date.now(),
       };
       store.run(
-        "INSERT INTO machine (id, kind, name, status, fingerprint, home, os, max_active_runs, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO machine (id, kind, name, status, fingerprint, home, os, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         record.id,
         record.kind,
         record.name,
@@ -79,7 +76,6 @@ export class Machines {
         record.fingerprint,
         record.home,
         record.os,
-        record.maxActiveRuns,
         record.createdAt,
         record.lastSeenAt,
       );
@@ -117,7 +113,6 @@ export class Machines {
       fingerprint: record.fingerprint,
       home: record.home,
       os: record.os,
-      maxActiveRuns: record.maxActiveRuns,
       createdAt: record.createdAt,
       lastSeenAt: record.lastSeenAt,
       // What only a daemon reports; the primary has neither a build it was brought to nor an install.

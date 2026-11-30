@@ -54,51 +54,6 @@ export function RenameMachine(props: {
   );
 }
 
-export function MachineRunsLimit(props: {
-  item: MachineView;
-  phone: boolean;
-  onClose: () => void;
-}) {
-  const host = useHost();
-  const limit = signal(String(props.item.maxActiveRuns));
-  const busy = signal(false);
-  const valid = () =>
-    /^(?:[1-9]|1\d|20)$/.test(limit().trim()) &&
-    Number(limit().trim()) !== props.item.maxActiveRuns;
-  async function save() {
-    if (busy() || !valid()) return;
-    busy.set(true);
-    const result = await host.action(() =>
-      host.call("machines", "setMaxActiveRuns", {
-        machineId: props.item.id,
-        maxActiveRuns: Number(limit().trim()),
-      }),
-    );
-    busy.set(false);
-    if (result !== undefined) props.onClose();
-  }
-  return (
-    <FieldDialog
-      title={uiText("machineRunsTitle", { name: props.item.name })}
-      label={uiText("maximumTaskRuns")}
-      value={limit()}
-      phone={props.phone}
-      busy={busy()}
-      valid={valid()}
-      description={
-        <If when={props.phone}>
-          <Label variant="small" tone="muted">
-            {uiText("machineRunsField")}
-          </Label>
-        </If>
-      }
-      onChange={limit.set}
-      onSave={() => void save()}
-      onClose={props.onClose}
-    />
-  );
-}
-
 /** Permanently removing a machine previews every affected agent, project, chat, and active run first. */
 export function RemoveMachine(props: {
   item: MachineView;

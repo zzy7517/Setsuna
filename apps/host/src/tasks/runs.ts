@@ -216,16 +216,6 @@ export class TaskRunStore {
       .map(recordOf);
   }
 
-  /** How many runs are starting or going on a machine: the slots it has used. */
-  activeOn(machineId: string): number {
-    return Number(
-      this.#store.value(
-        "SELECT COUNT(*) FROM task_run WHERE machine_id = ? AND status IN ('starting', 'running')",
-        machineId,
-      ),
-    );
-  }
-
   /** Whether this lane of the task has a run starting or going, other than this one. */
   busy(run: Pick<RunRecord, "id" | "taskId" | "agentId">): boolean {
     return (

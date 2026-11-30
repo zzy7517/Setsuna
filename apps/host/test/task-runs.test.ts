@@ -903,7 +903,7 @@ describe("a task's run", () => {
     }
   });
 
-  it("keeps what was said on a task whose run waits for a slot, and tells the run when it starts", async () => {
+  it("keeps what was said on a task whose run waits for its dependency, and tells the run when it starts", async () => {
     const gates = [latch(), latch()];
     const ada = model(async (turn, tools) => {
       const number = numberOf(turn.input);
@@ -917,14 +917,18 @@ describe("a task's run", () => {
       const made = [
         await task({ title: "Hold one", description: "One." }),
         await task({ title: "Hold two", description: "Two." }),
-        await task({ title: "After", description: "Three." }),
+        await task({
+          title: "After",
+          description: "Three.",
+          dependsOn: [{ task: "#1" }],
+        }),
       ];
       for (const one of made) await page(world, one.id);
       await runIs(world, made[0]!.id, "running");
       await runIs(world, made[1]!.id, "running");
       await until(
-        () => runOf(world, made[2]!.id)?.queueReason === "machine_full",
-        "the third run to wait for a slot",
+        () => runOf(world, made[2]!.id)?.queueReason === "waiting_deps",
+        "the third run to wait for the first task",
       );
       expect(await taskIs(world, made[2]!.id, "todo")).toMatchObject({
         runStatus: "queued",
@@ -950,7 +954,7 @@ describe("a task's run", () => {
       gates[1]!.open();
       await runIs(world, made[1]!.id, "completed");
       await runIs(world, made[2]!.id, "completed");
-      expect(tasksTold(ada)).toEqual([1, 2, 3]);
+      expect(tasksTold(ada).toSorted()).toEqual([1, 2, 3]);
     } finally {
       gates[0]!.open();
       gates[1]!.open();
@@ -1096,14 +1100,14 @@ describe("what a run does not change", () => {
       const made = [
         await task({ title: "One" }),
         await task({ title: "Two" }),
-        await task({ title: "Three" }),
+        await task({ title: "Three", dependsOn: [{ task: "#1" }] }),
       ];
       for (const one of made) await page(world, one.id);
       await runIs(world, made[0]!.id, "running");
       await runIs(world, made[1]!.id, "running");
       const waiting = runOf(world, made[2]!.id)!;
       await until(
-        () => runOf(world, made[2]!.id)?.queueReason === "machine_full",
+        () => runOf(world, made[2]!.id)?.queueReason === "waiting_deps",
         "the third run to wait",
       );
       await world.call("tasks", "interrupt", {
@@ -1118,7 +1122,7 @@ describe("what a run does not change", () => {
       expect(await taskIs(world, made[2]!.id, "todo")).toMatchObject({
         runStatus: "interrupted",
       });
-      expect(tasksTold(ada)).toEqual([1, 2]);
+      expect(tasksTold(ada).toSorted()).toEqual([1, 2]);
     } finally {
       await world.stop();
     }
@@ -1266,7 +1270,7 @@ describe("the queue", () => {
     }
   });
 
-  it("runs two at a time on the machine, and queues the rest until a run ends", async () => {
+  it("starts every run at once, however many are already going", async () => {
     const gates = [latch(), latch(), latch()];
     const ada = model(async (turn, tools) => {
       const number = numberOf(turn.input);
@@ -1281,28 +1285,16 @@ describe("the queue", () => {
         await task({ title: "Three" }),
       ];
       for (const one of made) await page(world, one.id);
-      await runIs(world, made[0]!.id, "running");
-      await runIs(world, made[1]!.id, "running");
-      await until(
-        () => runOf(world, made[2]!.id)?.queueReason === "machine_full",
-        "the third run to wait for the machine",
-      );
-      // Until it truly starts, the third task is where it was made.
-      expect(await taskIs(world, made[2]!.id, "todo")).toMatchObject({
-        runStatus: "queued",
-      });
-      expect(tasksTold(ada)).toEqual([1, 2]);
+      // No run waits for another: all three are going together.
+      for (const one of made) await runIs(world, one.id, "running");
+      expect(tasksTold(ada).toSorted()).toEqual([1, 2, 3]);
+      for (const one of made) {
+        expect(await taskIs(world, one.id, "in_progress")).toMatchObject({
+          runStatus: "running",
+        });
+      }
 
-      gates[0]!.open();
-      await runIs(world, made[0]!.id, "completed");
-      await runIs(world, made[2]!.id, "running");
-      expect(await taskIs(world, made[2]!.id, "in_progress")).toMatchObject({
-        runStatus: "running",
-      });
-      expect(tasksTold(ada)).toEqual([1, 2, 3]);
-
-      gates[1]!.open();
-      gates[2]!.open();
+      for (const gate of gates) gate.open();
       for (const one of made) await runIs(world, one.id, "completed");
     } finally {
       for (const gate of gates) gate.open();
@@ -1454,26 +1446,26 @@ describe("the queue", () => {
   });
 
   it("ends the runs a restart left going, as failures that say so, and starts the ones that waited", async () => {
-    const gates = [latch(), latch()];
+    const gate = latch();
     const ada = model(async (turn, tools) => {
       const number = numberOf(turn.input);
-      if (number < 3) await holdsUntil(turn, gates[number - 1]!);
+      if (number === 1) await holdsUntil(turn, gate);
       await finishes(`Done: ${number}.`)(turn, tools);
     });
     const runtimes = [claude(ada.turn)];
     const before = await yard({ runtimes });
     try {
-      const made = [
-        await before.task({ title: "Hold one" }),
-        await before.task({ title: "Hold two" }),
-        await before.task({ title: "After" }),
-      ];
-      for (const one of made) await page(before.world, one.id);
-      await runIs(before.world, made[0]!.id, "running");
-      await runIs(before.world, made[1]!.id, "running");
+      const held = await before.task({ title: "Hold" });
+      const waiting = await before.task({
+        title: "After",
+        dependsOn: [{ task: "#1" }],
+      });
+      await page(before.world, held.id);
+      await page(before.world, waiting.id);
+      await runIs(before.world, held.id, "running");
       await until(
-        () => runOf(before.world, made[2]!.id)?.queueReason === "machine_full",
-        "the third run to wait for the machine",
+        () => runOf(before.world, waiting.id)?.queueReason === "waiting_deps",
+        "the second run to wait for the first task",
       );
 
       // The process under it goes: its client is cut off, and nothing of it is settled.
@@ -1484,36 +1476,49 @@ describe("the queue", () => {
         name: "Bob",
       });
       try {
-        for (const one of made) await page(after.world, one.id);
-        for (const one of made.slice(0, 2)) {
-          expect(await runIs(after.world, one.id, "failed")).toMatchObject({
-            error: REMEMBERED,
-          });
-          expect(logOf(after.world, one.id)).toContainEqual(
-            expect.objectContaining({
-              kind: "run_failed",
-              body: REMEMBERED,
-            }),
-          );
-          expect(
-            await taskIs(after.world, one.id, "in_progress"),
-          ).toMatchObject({
-            runStatus: "failed",
-          });
-          expect(runsOf(after.world, one.id)).toHaveLength(1);
-        }
-        // What waited for the machine starts on the new host.
-        expect(
-          await runIs(after.world, made[2]!.id, "completed"),
-        ).toMatchObject({
-          error: null,
+        await page(after.world, held.id);
+        await page(after.world, waiting.id);
+        expect(await runIs(after.world, held.id, "failed")).toMatchObject({
+          error: REMEMBERED,
         });
-        expect(tasksTold(ada)).toEqual([1, 2, 3]);
+        expect(logOf(after.world, held.id)).toContainEqual(
+          expect.objectContaining({
+            kind: "run_failed",
+            body: REMEMBERED,
+          }),
+        );
+        expect(await taskIs(after.world, held.id, "in_progress")).toMatchObject(
+          {
+            runStatus: "failed",
+          },
+        );
+        expect(runsOf(after.world, held.id)).toHaveLength(1);
+        // The run that waited is still there, waiting for what its task waits for.
+        await until(
+          () => runOf(after.world, waiting.id)?.queueReason === "waiting_deps",
+          "the waiting run to still wait on the new host",
+        );
+
+        // The waited-for task finishing resolves it: the waiting run starts on the new host.
+        gate.open();
+        await after.world.call("tasks", "rerun", { taskId: held.id });
+        await runIs(after.world, held.id, "completed", 1);
+        expect(await runIs(after.world, waiting.id, "completed")).toMatchObject(
+          {
+            error: null,
+          },
+        );
+        // The old run's reminder ("stopped without finish_task") is a turn too, but about no task.
+        expect(
+          tasksTold(ada)
+            .filter((number) => !Number.isNaN(number))
+            .toSorted(),
+        ).toEqual([1, 1, 2]);
       } finally {
         await after.world.halt();
       }
     } finally {
-      for (const gate of gates) gate.open();
+      gate.open();
       await before.world.halt();
       rmSync(before.world.dataDir, { recursive: true, force: true });
     }
@@ -1855,11 +1860,7 @@ describe("stopping", () => {
       for (const one of [cancelled, away, done]) await page(world, one.id);
       await runIs(world, cancelled.id, "running");
       await runIs(world, away.id, "running");
-      // The third waits for the machine, which the two before fill.
-      await until(
-        () => runOf(world, done.id)?.queueReason === "machine_full",
-        "the third run to wait for the machine",
-      );
+      await runIs(world, done.id, "running");
 
       // Archiving under a run is refused unless the call says to stop it.
       await expect(
@@ -1887,13 +1888,12 @@ describe("stopping", () => {
         runStatus: "interrupted",
       });
 
-      // With the machine to itself again, the third runs; done stops a run too.
-      await runIs(world, done.id, "running");
+      // Done stops a run that is going too.
       await world.call("tasks", "update", { taskId: done.id, status: "done" });
       expect(await runIs(world, done.id, "interrupted")).toMatchObject({
         error: "The task is done.",
       });
-      expect(tasksTold(ada)).toEqual([1, 2, 3]);
+      expect(tasksTold(ada).toSorted()).toEqual([1, 2, 3]);
     } finally {
       await world.stop();
     }
@@ -3141,12 +3141,15 @@ describe("deleting a task", () => {
         await task({ title: "Hold one" }),
         await task({ title: "Hold two" }),
       ];
-      const waiting = await task({ title: "Waiting" });
+      const waiting = await task({
+        title: "Waiting",
+        dependsOn: [{ task: "#1" }],
+      });
       for (const one of [...held, waiting]) await page(world, one.id);
       for (const one of held) await runIs(world, one.id, "running");
       await until(
-        () => runOf(world, waiting.id)?.queueReason === "machine_full",
-        "the third run to wait for the machine",
+        () => runOf(world, waiting.id)?.queueReason === "waiting_deps",
+        "the third run to wait for the first task",
       );
 
       // A run that is going keeps its task from being deleted.
@@ -3172,8 +3175,8 @@ describe("deleting a task", () => {
 
       for (const gate of gates) gate.open();
       for (const one of held) await runIs(world, one.id, "completed");
-      // Nothing of the deleted task started once the machine was free.
-      expect(tasksTold(ada)).toEqual([1, 2]);
+      // Nothing of the deleted task started once what it waited for resolved.
+      expect(tasksTold(ada).toSorted()).toEqual([1, 2]);
 
       // A task whose run has ended goes too, and its session with it: the runtime process still
       // open for it is let go at once, and clients stop following it.

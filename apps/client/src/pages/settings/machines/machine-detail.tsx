@@ -23,7 +23,7 @@ import { problemText } from "../../../services/problem-text";
 import { TaskGlyph } from "../../tasks/status";
 import { EntityRow, leadingBoxWidth, SectionHeader } from "../section";
 import { SettingRow } from "../setting-row";
-import { MachineRunsLimit, RemoveMachine } from "./machine-dialogs";
+import { RemoveMachine } from "./machine-dialogs";
 import { useMachineUpdate } from "./machine-update";
 import { machineStatus } from "./machines";
 
@@ -39,7 +39,6 @@ export function MachineDetail(props: {
   const host = useHost();
   const c = colors();
   const fingerprint = signal("");
-  const editing = signal(false);
   const removing = signal(false);
   const busy = signal(false);
   const machineUpdate = useMachineUpdate(() => props.item);
@@ -62,8 +61,6 @@ export function MachineDetail(props: {
             (run.status === "starting" || run.status === "running"),
         ),
     );
-  const runsAtOnce = () => `${active().length} / ${props.item.maxActiveRuns}`;
-  const editLimit = () => editing.set(true);
   /** "#12 · Bo · 8m": the task, who runs it here, and for how long. */
   const runMeta = (task: BoardTaskView) => {
     const run = host
@@ -184,32 +181,6 @@ export function MachineDetail(props: {
                   </If>
                 )}
               </Each>
-              <If
-                when={props.phone}
-                else={
-                  <View style={rowStyle()}>
-                    <Label style={{ flex: 1 }}>
-                      {uiText("taskRunsAtOnce")}
-                    </Label>
-                    <Button
-                      label={runsAtOnce()}
-                      tone="ghost"
-                      end="right"
-                      onPress={editLimit}
-                    />
-                  </View>
-                }
-              >
-                <View
-                  role="button"
-                  accessibilityLabel={uiText("taskRunsAtOnce")}
-                  onPress={editLimit}
-                  style={{ ...rowStyle(), cursor: "pointer" }}
-                >
-                  <Label style={{ flex: 1 }}>{uiText("taskRunsAtOnce")}</Label>
-                  <Label variant="small">{runsAtOnce()}</Label>
-                </View>
-              </If>
               <If
                 when={props.phone}
                 else={
@@ -368,13 +339,6 @@ export function MachineDetail(props: {
             />
           </If>
         </View>
-      </If>
-      <If when={editing()}>
-        <MachineRunsLimit
-          item={props.item}
-          phone={props.phone}
-          onClose={() => editing.set(false)}
-        />
       </If>
       <If when={removing()}>
         <RemoveMachine

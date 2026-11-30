@@ -27,11 +27,7 @@ import { problemText } from "../../../services/problem-text";
 import { emptyStyle, SectionHeader } from "../section";
 import { AddMachine } from "./add-machine";
 import { MachineDetail, machineSystem } from "./machine-detail";
-import {
-  MachineRunsLimit,
-  RemoveMachine,
-  RenameMachine,
-} from "./machine-dialogs";
+import { RemoveMachine, RenameMachine } from "./machine-dialogs";
 import { useMachineUpdate } from "./machine-update";
 import { PhonePairing } from "./phone-pairing";
 
@@ -53,7 +49,7 @@ function MachineRow(props: {
 }) {
   const host = useHost();
   const c = colors();
-  const dialog = signal<"" | "menu" | "rename" | "runs" | "remove">("");
+  const dialog = signal<"" | "menu" | "rename" | "remove">("");
   const machineUpdate = useMachineUpdate(() => props.item);
   const updating = machineUpdate.pressed;
   const update = machineUpdate.start;
@@ -72,7 +68,6 @@ function MachineRow(props: {
         }),
       machineSystem(props.item.os) ?? props.item.platform,
       props.item.home,
-      uiText("machineCapacity", { count: props.item.maxActiveRuns }),
     ]
       .filter(Boolean)
       .join(" · ");
@@ -120,7 +115,6 @@ function MachineRow(props: {
           label: uiText("machineMenuRename"),
           run: () => dialog.set("rename"),
         },
-        { label: uiText("machineMenuRuns"), run: () => dialog.set("runs") },
         updatable() && {
           label: uiText("machineMenuUpdate"),
           disabled: updating(),
@@ -201,10 +195,6 @@ function MachineRow(props: {
                     onSelect={() => dialog.set("rename")}
                   />
                 </If>
-                <ActionItem
-                  label={uiText("machineMenuRuns")}
-                  onSelect={() => dialog.set("runs")}
-                />
                 <If when={updatable()}>
                   <ActionItem
                     label={uiText("machineMenuUpdate")}
@@ -315,13 +305,6 @@ function MachineRow(props: {
       </If>
       <If when={dialog() === "rename"}>
         <RenameMachine
-          item={props.item}
-          phone={props.phone}
-          onClose={() => dialog.set("")}
-        />
-      </If>
-      <If when={dialog() === "runs"}>
-        <MachineRunsLimit
           item={props.item}
           phone={props.phone}
           onClose={() => dialog.set("")}
