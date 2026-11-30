@@ -114,12 +114,19 @@ function SessionRow(props: {
           })}
         </Label>
         <Label variant="caption" mono tone="muted" lines={1}>
-          {props.item.cwd}
+          {where(props.item.cwd)}
         </Label>
       </View>
     </View>
   );
 }
+
+/**
+ * Where a session works, as people tell sessions apart by it: a task's worktree is a long path
+ * whose last part is the task; that last part is what is shown of it.
+ */
+const where = (cwd: string): string =>
+  cwd.length > 40 ? `…/${cwd.slice(cwd.lastIndexOf("/") + 1)}` : cwd;
 
 /** What the system a host said it has is called, as people name the two usual ones. */
 const systemOf = (os: string | null): string | undefined =>

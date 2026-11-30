@@ -375,6 +375,15 @@ export function sshFakeHost(variant: string): {
             live: false,
             startedAt: now - 26 * 3_600_000,
           },
+          // A task's worktree: a long path, told apart by its last part.
+          {
+            sessionId: "rs-4",
+            hostId: "s-lab",
+            runtimeId: "claude",
+            cwd: "/home/lab/.setsuna-remote/worktrees/c9811988-3b18-47db-926f-875baed6de10/task-14",
+            live: false,
+            startedAt: now - 2 * 60_000,
+          },
         ],
   );
   const log = (target: string, action: string, args: unknown) =>

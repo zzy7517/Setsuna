@@ -334,8 +334,11 @@ test("Details list the sessions on the computer: what runs, where, since when, a
     "Ended",
     "/home/lab/monorepo/a",
     "/home/lab/proj/x",
+    // A task's worktree is named by its last part, the task.
+    "…/task-14",
   ])
     expect(shown).toContain(text);
+  expect(shown.includes("c9811988")).toBe(false);
   // The time it started is said, never as a timestamp.
   expect(/started \d/.test(shown)).toBe(true);
   expect(/[0-9]{10,}/.test(shown)).toBe(false);
