@@ -469,9 +469,11 @@ export async function yard(
    * Another host, started where the first kept everything (the first is to be halted first, with
    * `World.halt`, which leaves the directory): a start after a stop.
    */
+  const worlds: World[] = [world];
   const again = async (): Promise<World> => {
     const next = await World.start({ ...starting, dataDir: world.dataDir });
     await next.follow("sshHosts");
+    worlds.push(next);
     return next;
   };
   const add = (args: Record<string, unknown>) =>
@@ -525,6 +527,14 @@ export async function yard(
   /** The remote program put on the "host" by a connection, if a test left it running: ended, as a daemon ends. */
   const stopDaemon = async (): Promise<void> => {
     const pidFile = join(home, ".setsuna-remote", "run", "agent-1.pid");
+    // Nothing was ever put there: no daemon to stop. Something was, and no pid file is there
+    // yet: a daemon the host was starting as the test ended writes one a moment after it is up.
+    if (!existsSync(join(home, ".setsuna-remote"))) return;
+    for (
+      const end = Date.now() + 3_000;
+      !existsSync(pidFile) && Date.now() < end;
+    )
+      await new Promise((resolve) => setTimeout(resolve, 20));
     if (!existsSync(pidFile)) return;
     const pid = Number(readFileSync(pidFile, "utf8").split(" ")[0]);
     try {
@@ -550,7 +560,9 @@ export async function yard(
     }
   };
   const close = async () => {
-    await world.stop();
+    // Every host started here, the one a test moved to with `again` too: its connection to the
+    // "host" would else outlive the test.
+    for (const one of worlds) await one.stop();
     await stopDaemon();
     rmSync(dir, { recursive: true, force: true });
   };

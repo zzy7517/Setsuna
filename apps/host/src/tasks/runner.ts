@@ -306,6 +306,8 @@ export interface TaskRunnerDeps {
     get(id: string): Runtime | undefined;
     /** What a runtime is called in a sentence ("Claude Code", "Codex"), as the machine it runs on says of it. */
     label(id: string, machineId?: string | null): string;
+    /** The machine an agent runs on, as a failed run's sentence names it when it is not this one (`sessions/failure.ts`). */
+    elsewhere?(machineId?: string | null): string | null;
   };
   /** The git program the worktrees are made with. */
   git: string;
@@ -1567,7 +1569,11 @@ export class TaskRunner implements TaskRuns {
           agent.runtime,
           agent.machineId,
         );
-        const explained = explain(outcome.end, runtime);
+        const explained = explain(
+          outcome.end,
+          runtime,
+          this.#deps.runtimes.elsewhere?.(agent.machineId) ?? null,
+        );
         this.#deps.warn(
           `[tasks] run ${run.id} of task ${task.id} failed: ${explained.detail}`,
         );

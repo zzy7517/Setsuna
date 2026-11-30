@@ -12,7 +12,7 @@
  * on a machine that has none (`ssh.remote.lab.test.ts`).
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type {
   AgentResults,
@@ -516,6 +516,139 @@ describe("agents and tasks on an SSH machine", { timeout: 180_000 }, () => {
       expect(here.label("claude")).toBe("Claude Code");
       expect(here.label("codex")).toBe("its runtime");
       expect(here.label("no-such")).toBe("its runtime");
+    } finally {
+      await close();
+    }
+  });
+
+  it("loses nothing of a turn being written when the host stops under it, each time it stops, and folds what the runtime says after the run is over", async () => {
+    const lab = await yard({ runs: true }, usual);
+    const { addProject, close } = lab;
+    let world: World = lab.world;
+    try {
+      // The lab's fake `claude` (`apps/remote/test/fixtures/fake-claude.mjs`), on the "host's" PATH
+      // as on the lab's: each of its pieces is a message of its own, so a stop lands between two
+      // rows the host wrote, with one being written. A turn of 60 pieces, 150 ms apart.
+      const bin = join(lab.dir, "bin");
+      mkdirSync(bin);
+      writeFileSync(
+        join(bin, "claude"),
+        `#!/bin/sh\nexec "${process.execPath}" "${join(
+          import.meta.dirname,
+          "..",
+          "..",
+          "remote",
+          "test",
+          "fixtures",
+          "fake-claude.mjs",
+        )}" "$@"\n`,
+        { mode: 0o755 },
+      );
+      lab.ssh.plan({ path: `${bin}:${process.env.PATH}` });
+      longTurns(join(lab.home, "repo"), 60);
+      const { host } = await lab.lab();
+      await lab.connect(host.id);
+      await lab.standing(host.id, "connected");
+      const { project } = await addProject(host.machineId, "~/repo");
+      const far = (
+        await world.call<AgentResults["create"]>("agents", "create", {
+          name: "Far",
+          runtime: "claude",
+          machineId: host.machineId,
+        })
+      ).agent;
+      const made = await world.call<TaskResults["create"]>("tasks", "create", {
+        projectId: project.id,
+        tasks: [
+          {
+            title: "Long",
+            description: "Take your time.",
+            assignee: far.id,
+          },
+        ],
+      });
+      const task = made.tasks[0]!;
+      await until(
+        () => runOf(world, task.id)?.session_id != null,
+        "the run's session",
+      );
+      const sessionId = runOf(world, task.id)!.session_id!;
+      await world.follow(`sessions.${sessionId}`);
+      // The host stops under the run four times, a few pieces apart, and starts again on the same
+      // directory each time: the connection comes back, and the run is taken up where the
+      // transcript stands.
+      for (const at of [4, 14, 24, 34]) {
+        await until(
+          () => pieces(world, sessionId).length >= at,
+          `piece ${at}`,
+          30_000,
+        );
+        expect(runOf(world, task.id)?.status).toBe("running");
+        await world.halt();
+        world = await lab.again();
+        await standing(world, host.id, "connected");
+        await world.follow(`sessions.${sessionId}`);
+      }
+      const run = await runIs(world, task.id, "completed");
+      expect(run).toMatchObject({
+        error: null,
+        reported: 1,
+        session_id: sessionId,
+      });
+      /** What the store holds of the session: the pieces it says, in the order they were written. */
+      const saidPieces = (): number[] =>
+        world.host.store
+          .all<{ message: string }>(
+            "SELECT message FROM session_entry WHERE session_id = ? ORDER BY seq",
+            sessionId,
+          )
+          .map((row) => JSON.parse(row.message) as { content?: unknown })
+          .flatMap((row) =>
+            Array.isArray(row.content)
+              ? row.content.map((block) =>
+                  (block as { type: string; text?: string }).type === "text"
+                    ? ((block as { text?: string }).text ?? "")
+                    : "",
+                )
+              : [],
+          )
+          .join("")
+          .match(/piece (\d+)\/60/g)
+          ?.map((one) => Number(one.slice(6, -3))) ?? [];
+      await until(
+        () => saidPieces().length === 60,
+        `every piece in the store (it holds ${saidPieces().length})`,
+        30_000,
+      );
+      expect(saidPieces()).toEqual(
+        Array.from({ length: 60 }, (_value, at) => at + 1),
+      );
+      // The task is in review as soon as the runtime called finish_task, before its turn is over;
+      // what it says after that is folded all the same, to the turn's end.
+      await until(
+        () =>
+          world.host.store.value<string>(
+            "SELECT status FROM task WHERE id = ?",
+            task.id,
+          ) === "in_review",
+        "the task to be in review",
+      );
+      await until(
+        () =>
+          world.host.store
+            .all<{ message: string }>(
+              "SELECT message FROM session_entry WHERE session_id = ? ORDER BY seq",
+              sessionId,
+            )
+            .some((row) => row.message.includes("The tool said:")),
+        "what the runtime said after the call, in the store",
+        30_000,
+      );
+      await until(
+        () => world.core(sessionId)?.running === false,
+        "the turn to be over on the page",
+        10_000,
+      );
     } finally {
       await close();
     }

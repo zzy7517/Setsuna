@@ -123,6 +123,8 @@ export interface EngineDeps {
   warn: (message: string) => void;
   /** What a runtime is called in a sentence (a failed reply names it), as the machine it runs on says of it. */
   label: (runtimeId: string, machineId?: string | null) => string;
+  /** The machine an agent runs on, as a failed reply's sentence names it when it is not this one (`sessions/failure.ts`). */
+  elsewhere?: ((machineId?: string | null) => string | null) | undefined;
   /** The conversations whose lists or timelines moved. */
   changed: (conversationIds: readonly string[]) => void;
   /** How long a closing host waits for the replies it stopped to end. */
@@ -154,6 +156,7 @@ export class Engine {
   readonly #sessions: Sessions;
   readonly #warn: (message: string) => void;
   readonly #label: (runtimeId: string, machineId?: string | null) => string;
+  readonly #elsewhere: (machineId?: string | null) => string | null;
   readonly #changed: (conversationIds: readonly string[]) => void;
   readonly #stopGraceMs: number;
   readonly #machines:
@@ -174,6 +177,7 @@ export class Engine {
     this.#sessions = deps.sessions;
     this.#warn = deps.warn;
     this.#label = deps.label;
+    this.#elsewhere = deps.elsewhere ?? (() => null);
     this.#changed = deps.changed;
     this.#stopGraceMs = deps.stopGraceMs ?? 8_000;
     this.#machines = deps.machines;
@@ -601,7 +605,11 @@ export class Engine {
       // The row says why in a sentence a person reads; what the runtime said itself goes to
       // the log and the row's data (`sessions/failure.ts`).
       const runtime = this.#label(agent.runtime, agent.machineId);
-      const said = explain(outcome.end, runtime);
+      const said = explain(
+        outcome.end,
+        runtime,
+        this.#elsewhere(agent.machineId),
+      );
       this.#warn(
         `[conversations] ${agent.name} on ${agent.runtime} failed: ${said.detail}`,
       );

@@ -44,6 +44,7 @@ import {
 } from "./projects";
 import type { Runtimes } from "./runtimes";
 import { type SessionRecord, Sessions, type TaskToolServer } from "./sessions";
+import { machineInSentence } from "./sessions/failure";
 import { Settings } from "./settings";
 import type { SshHosts } from "./ssh/hosts";
 import { messageOf, newId, type Store } from "./store";
@@ -165,6 +166,16 @@ export function registerProduct(deps: ProductDeps): Product {
     machineId != null && ssh.byMachine(machineId) !== undefined
       ? ssh.runtimes(machineId).label(id)
       : runtimes.label(id);
+  /**
+   * The machine an agent runs on, as a sentence names it when it is not this one: the SSH host's
+   * own name, or "that machine" when the name would not read in a sentence (a page shows a
+   * sentence only when it reads as one: `test/sentence.ts`). Null for this machine.
+   */
+  const machineNamed = (machineId?: string | null): string | null => {
+    const record = machineId == null ? undefined : ssh.byMachine(machineId);
+    if (record === undefined) return null;
+    return machineInSentence(record.label);
+  };
   const engine = new EngineClass({
     store,
     agents,
@@ -172,6 +183,7 @@ export function registerProduct(deps: ProductDeps): Product {
     sessions,
     warn: deps.warn,
     label: labelOf,
+    elsewhere: machineNamed,
     changed: moved,
     machines: {
       primaryId: primary.id,
@@ -202,7 +214,11 @@ export function registerProduct(deps: ProductDeps): Product {
     conversations: engine.conversations,
     settings: new Settings(store),
     sessions,
-    runtimes: { get: (id) => runtimes.get(id), label: labelOf },
+    runtimes: {
+      get: (id) => runtimes.get(id),
+      label: labelOf,
+      elsewhere: machineNamed,
+    },
     primary,
     warn: deps.warn,
     ...(deps.git === undefined ? {} : { git: deps.git }),

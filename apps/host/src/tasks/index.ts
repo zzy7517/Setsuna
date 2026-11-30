@@ -210,6 +210,7 @@ export interface TasksDeps {
   /** What a runtime is, by id: what a run's session is opened on, and what it is called in a sentence. */
   runtimes: Pick<Runtimes, "get"> & {
     label(id: string, machineId?: string | null): string;
+    elsewhere?(machineId?: string | null): string | null;
   };
   /** This machine, the primary: where a run of a project on it works, and how many at once. */
   primary: MachineRecord;
