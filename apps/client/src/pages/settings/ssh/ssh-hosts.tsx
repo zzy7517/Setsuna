@@ -416,8 +416,9 @@ export function SshHostRow(props: {
 }
 
 /**
- * Forgetting a host: what leaves with it, said before it does, and how many projects left
- * once it has (the count is the host's, known only then).
+ * Forgetting a host: what it comes to, said before it does — nothing is removed on the computer,
+ * the sessions there go on, the projects leave and the groups and tasks stay — and how many
+ * projects left once it has (the count is the host's, known only then).
  */
 export function RemoveSshHost(props: {
   item: SshHostView;
@@ -455,7 +456,13 @@ export function RemoveSshHost(props: {
   return (
     <ConfirmDialog
       title={uiText("sshRemoveTitle")}
-      description={uiText("sshRemoveDescription", { name: props.item.name })}
+      description={
+        uiText("sshRemoveDescription", { name: props.item.name }) +
+        // A host that is connected has a connection, which is closed; one that is not has none.
+        (props.item.connection?.status === "connected"
+          ? ` ${uiText("sshRemoveCloses")}`
+          : "")
+      }
       confirmLabel={uiText("sshRemoveDots")}
       tone="danger"
       phone={props.phone}

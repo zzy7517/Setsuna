@@ -287,10 +287,14 @@ export const sshMessages = {
     "只使用密钥和 ssh agent，不会使用密码。主机的密钥必须已经在你的 known_hosts 里受信任；还没有的话，先在终端里 ssh 一次。",
   ],
   sshRemoveTitle: ["Forget this SSH host?", "移除这台 SSH 主机？"],
+  /* What the host does on a removal (`SshHosts.remove`): the connection is taken down, nothing
+   * is asked of the computer, no project, group or task is deleted. */
   sshRemoveDescription: [
-    "{{name}} is forgotten. Nothing on the computer is touched, and its projects leave the list; they come back if you add the host again.",
-    "只是忘掉 {{name}}，远端的文件不会动。它的项目会从列表里消失；重新添加这台主机后它们会回来。",
+    "{{name}} is forgotten. Nothing on the computer is removed, and the sessions running there go on. Its projects leave the list; the groups and tasks on them are kept, and the projects come back if you add the host again.",
+    "只是忘掉 {{name}}。远端的文件不会动，上面正在跑的会话照常进行。它的项目会从列表里消失，项目上的群组和任务都留着；重新添加这台主机后项目会回来。",
   ],
+  /* Said too while the host is connected: its connection is the one thing closed here. */
+  sshRemoveCloses: ["The connection to it is closed.", "并断开和它的连接。"],
   sshHostForgotten: ["Forgot {{name}}", "已忘掉 {{name}}"],
   /* How many projects left the list with a forgotten host: one, or more than one. */
   sshRemoveProject: [

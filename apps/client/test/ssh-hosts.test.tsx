@@ -489,6 +489,15 @@ test("Remove asks first, then forgets the host; how many projects left with it i
   await menu(app, "nas");
   await app.press("label:Remove…");
   await app.waitFor("text:Forget this SSH host?");
+  // What comes of it is said first; a host that is not connected has no connection to close.
+  expect(app.texts()).toContain(
+    "nas is forgotten. Nothing on the computer is removed, and the sessions running there go on. Its projects leave the list; the groups and tasks on them are kept, and the projects come back if you add the host again.",
+  );
+  expect(
+    app
+      .texts()
+      .some((text) => text.includes("The connection to it is closed.")),
+  ).toBe(false);
   await app.press("label:Cancel");
   await app.waitUntil(() => !app.texts().includes("Forget this SSH host?"));
   expect(app.texts()).toContain("admin@nas.local:2222");
@@ -506,6 +515,18 @@ test("Remove asks first, then forgets the host; how many projects left with it i
   expect(app.texts()).toContain(
     "Its 1 project left the list; it comes back if you add the host again.",
   );
+
+  // A host that is connected: that its connection is closed is said too.
+  await menu(app, "lab");
+  await app.press("label:Remove…");
+  await app.waitFor("text:Forget this SSH host?");
+  expect(
+    app
+      .texts()
+      .some((text) => text.includes("The connection to it is closed.")),
+  ).toBe(true);
+  await app.press("label:Cancel");
+  await app.waitUntil(() => !app.texts().includes("Forget this SSH host?"));
 });
 
 test("Sync ~/.ssh/config brings in every alias not added yet; with nothing new it says so", async () => {
