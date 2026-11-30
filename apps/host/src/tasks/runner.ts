@@ -251,7 +251,7 @@ export interface TaskRunnerDeps {
   tasks: Pick<TaskStore, "find" | "get" | "withWorktrees" | "clearWorktree">;
   runs: TaskRunStore;
   agents: { get(agentId: string): AgentSnapshot | undefined };
-  /** This machine, the primary: where a run of a project on it works, and how many at once. */
+  /** This machine, the primary: where a run of a project on it works. */
   machine: () => MachineRecord;
   /** The projects tasks work in: their paths, and what the user wrote about them for the agents. */
   projects: {
@@ -728,8 +728,8 @@ export class TaskRunner implements TaskRuns {
     // Nobody is reading it now. Leave it with the lane and let the queue decide who reads it: the
     // run already waiting there, or one this comment has to ask for. For the executor that is a
     // continuation, not a restart: the task's session holds what it did, and the comment usually
-    // reads as an answer to it. It waits its turn like any run (a full machine) and the comment
-    // waits with it. `pump` is where a parked comment turns into a run.
+    // reads as an answer to it. It waits its turn like any run and the comment waits with it.
+    // `pump` is where a parked comment turns into a run.
     this.#park(lane, said);
     this.pump();
   }

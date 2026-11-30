@@ -4,8 +4,8 @@
 -- (a session is a row of this host's, not a file kept under a key) and `usage_counted` (no usage is
 -- counted by run).
 --
--- The row is the queue: a `queued` run waits for a free slot on its machine and for the task's
--- previous run of its lane to end. `session_id` is the session the run works in, which is also its
+-- The row is the queue: a `queued` run waits for the task's previous run of its lane to end.
+-- `session_id` is the session the run works in, which is also its
 -- log: the transcript is the session's. No foreign key on it: a session deleted with its agent
 -- leaves the run saying where it worked.
 --
@@ -23,7 +23,8 @@ CREATE TABLE task_run (
     status IN ('queued', 'starting', 'running', 'completed', 'failed', 'interrupted')
   ),
   -- Why a queued run waits, in the order the runner asks: is its machine there, is its lane free,
-  -- is what its task waits for resolved, is there a slot.
+  -- is what its task waits for resolved. ('machine_full' stays in the CHECK: databases migrated
+  -- before the per-machine limit was dropped may still hold it.)
   queue_reason TEXT CHECK (
     queue_reason IN ('machine_offline', 'task_busy', 'waiting_deps', 'machine_full')
   ),

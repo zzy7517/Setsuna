@@ -550,7 +550,7 @@ export class SshHosts {
 
   machineView(record: SshHostRecord): MachineView {
     const machine = this.#store.get<Row>(
-      "SELECT name, fingerprint, home, os, max_active_runs, created_at, last_seen_at FROM machine WHERE id = ?",
+      "SELECT name, fingerprint, home, os, created_at, last_seen_at FROM machine WHERE id = ?",
       record.machineId,
     );
     const program = this.#joined(record);
@@ -564,7 +564,6 @@ export class SshHosts {
       fingerprint: (machine?.fingerprint as string | null | undefined) ?? null,
       home: (machine?.home as string | null | undefined) ?? null,
       os: (machine?.os as string | null | undefined) ?? null,
-      maxActiveRuns: Number(machine?.max_active_runs ?? 1),
       createdAt: Number(machine?.created_at ?? record.createdAt),
       lastSeenAt:
         machine === undefined || machine.last_seen_at === null
@@ -1016,7 +1015,7 @@ export class SshHosts {
     };
     this.#store.transaction(() => {
       this.#store.run(
-        "INSERT INTO machine (id, kind, name, status, fingerprint, home, os, max_active_runs, created_at, last_seen_at) VALUES (?, 'ssh', ?, 'offline', NULL, NULL, NULL, 1, ?, NULL)",
+        "INSERT INTO machine (id, kind, name, status, fingerprint, home, os, created_at, last_seen_at) VALUES (?, 'ssh', ?, 'offline', NULL, NULL, NULL, ?, NULL)",
         machineId,
         nameOf(record),
         now,

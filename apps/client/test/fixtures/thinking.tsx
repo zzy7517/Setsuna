@@ -28,7 +28,6 @@ const machines: MachineView[] = [
     fingerprint: null,
     home: null,
     os: "linux",
-    maxActiveRuns: 2,
     createdAt: now,
     lastSeenAt: now,
     version: null,

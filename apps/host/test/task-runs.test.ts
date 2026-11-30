@@ -954,7 +954,7 @@ describe("a task's run", () => {
       gates[1]!.open();
       await runIs(world, made[1]!.id, "completed");
       await runIs(world, made[2]!.id, "completed");
-      expect(tasksTold(ada)).toEqual([1, 2, 3]);
+      expect(tasksTold(ada).toSorted()).toEqual([1, 2, 3]);
     } finally {
       gates[0]!.open();
       gates[1]!.open();
@@ -1122,7 +1122,7 @@ describe("what a run does not change", () => {
       expect(await taskIs(world, made[2]!.id, "todo")).toMatchObject({
         runStatus: "interrupted",
       });
-      expect(tasksTold(ada)).toEqual([1, 2]);
+      expect(tasksTold(ada).toSorted()).toEqual([1, 2]);
     } finally {
       await world.stop();
     }
@@ -1893,7 +1893,7 @@ describe("stopping", () => {
       expect(await runIs(world, done.id, "interrupted")).toMatchObject({
         error: "The task is done.",
       });
-      expect(tasksTold(ada)).toEqual([1, 2, 3]);
+      expect(tasksTold(ada).toSorted()).toEqual([1, 2, 3]);
     } finally {
       await world.stop();
     }
@@ -3176,7 +3176,7 @@ describe("deleting a task", () => {
       for (const gate of gates) gate.open();
       for (const one of held) await runIs(world, one.id, "completed");
       // Nothing of the deleted task started once what it waited for resolved.
-      expect(tasksTold(ada)).toEqual([1, 2]);
+      expect(tasksTold(ada).toSorted()).toEqual([1, 2]);
 
       // A task whose run has ended goes too, and its session with it: the runtime process still
       // open for it is let go at once, and clients stop following it.

@@ -212,7 +212,7 @@ export interface TasksDeps {
     label(id: string, machineId?: string | null): string;
     elsewhere?(machineId?: string | null): string | null;
   };
-  /** This machine, the primary: where a run of a project on it works, and how many at once. */
+  /** This machine, the primary: where a run of a project on it works. */
   primary: MachineRecord;
   /**
    * The SSH hosts, whose projects tasks work in too: asked whether a project's host is linked,
