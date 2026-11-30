@@ -29,8 +29,15 @@
  * `resolve`, `dir`) are replaced at build time by functions the banner defines from
  * `__filename`.
  */
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import process from "node:process";
@@ -111,6 +118,32 @@ const defines = (licenses) => ({
   __REMOTE_VERSION__: JSON.stringify(appPackage.version),
   __LICENSES__: JSON.stringify(licenses),
 });
+/**
+ * A file of the build is written beside its name and moved into it when it is whole. The tests
+ * build in every worker of a run at once, and a daemon is started from the program's file, or
+ * the host reads the file to send it, while another worker's build has it open: half-written it
+ * says another hash of itself, and empty it is no program at all. What is left beside a name
+ * when the build fails is taken away on the way out.
+ */
+const parts = new Set();
+const partOf = (path) => {
+  const part = `${path}.${process.pid}.${randomBytes(4).toString("hex")}.part`;
+  parts.add(part);
+  return part;
+};
+const whole = (part, path) => {
+  renameSync(part, path);
+  parts.delete(part);
+};
+const writeWhole = (path, text) => {
+  const part = partOf(path);
+  writeFileSync(part, text);
+  whole(part, path);
+};
+process.on("exit", () => {
+  for (const part of parts) rmSync(part, { force: true });
+});
+
 /** One file of the build: everything the entry reaches, in CommonJS, with the import.meta shims. */
 const bundle = (entry, out, bannerText, licenses) =>
   esbuild.build({
@@ -209,8 +242,9 @@ async function licensesOf(result) {
   return notices;
 }
 
-// First without the notices, to learn what is bundled; then with them in the file.
-let result = await bundle("main.ts", outfile, banner, "");
+// First without the notices, to learn what is bundled; then with them in the file. Only the
+// second is the program's file: the first is gone when the build ends.
+let result = await bundle("main.ts", partOf(outfile), banner, "");
 const notices = await licensesOf(result);
 const licenseText = [
   `setsuna-remote ${appPackage.version}: the notices of everything bundled in this file.`,
@@ -222,8 +256,12 @@ const licenseText = [
     "",
   ]),
 ].join("\n");
-result = await bundle("main.ts", outfile, banner, licenseText);
-await bundle("relay-main.ts", relayOutfile, relayBanner, "");
+const program = partOf(outfile);
+result = await bundle("main.ts", program, banner, licenseText);
+whole(program, outfile);
+const relay = partOf(relayOutfile);
+await bundle("relay-main.ts", relay, relayBanner, "");
+whole(relay, relayOutfile);
 
 const bytes = readFileSync(outfile);
 const sha256 = createHash("sha256").update(bytes).digest("hex");
@@ -268,7 +306,7 @@ const meta = {
     ),
   ],
 };
-writeFileSync(
+writeWhole(
   join(dist, "setsuna-remote.meta.json"),
   `${JSON.stringify(meta, null, 2)}\n`,
 );
