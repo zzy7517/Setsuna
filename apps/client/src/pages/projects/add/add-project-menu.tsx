@@ -268,9 +268,7 @@ export function AddProjectMenu(props: {
           </Popover>
         }
       >
-        <View style={{ minWidth: 0, alignSelf: "flex-start" }}>
-          {trigger()}
-        </View>
+        <View style={{ minWidth: 0, alignSelf: "center" }}>{trigger()}</View>
         <Sheet
           side="bottom"
           open={open()}

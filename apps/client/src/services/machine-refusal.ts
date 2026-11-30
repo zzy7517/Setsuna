@@ -89,6 +89,7 @@ const runtimeLabels: Record<string, string> = {
   grok: "Grok Build",
   qwen: "Qwen Code",
   cursor: "Cursor CLI",
+  vibe: "Mistral Vibe",
 };
 
 /** A runtime's name: eta's own as the interface calls it, a known CLI as its maker does. */

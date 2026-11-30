@@ -6,7 +6,7 @@ type App = Awaited<ReturnType<typeof open>>;
 const opened = async (app: App, name = "Notes") => {
   await app.waitFor("text:Notes");
   await app.press(`label:${name}`);
-  await app.waitFor("text:Tasks by status");
+  await app.waitFor("text:Properties");
 };
 /** The calls so far, each its own line as the fixture writes them. */
 const calls = (app: App) => app.texts().flatMap((text) => text.split("\n"));
@@ -109,29 +109,33 @@ for (const [width, height] of [
         .find((text) => text.startsWith("Opened task: "))
         ?.slice(13);
     await opened(app);
-    await app.press("label:Tasks");
+    if (width === 390) await app.press("label:Tasks");
     await app.press(card("Write the notes"));
     await app.waitFor(note);
     expect(openedTask()).toBe("t1");
 
-    // Back to the Overview: the task goes with the tab, and does not come back with it.
-    await app.press("label:Overview");
-    await app.waitUntil(() => !app.shows(note));
-    expect(openedTask()).toBe("");
-    await app.press("label:Tasks");
-    await app.waitFor("text:Write the notes");
-    expect(app.shows(note)).toBe(false);
+    // Back to the Overview, on a phone, where the rail is a tab of its own: the task goes with
+    // the tab, and does not come back with it. A computer has the rail beside the tasks, so it
+    // leaves by the page's back instead, below.
+    if (width === 390) {
+      await app.press("label:Overview");
+      await app.waitUntil(() => !app.shows(note));
+      expect(openedTask()).toBe("");
+      await app.press("label:Tasks");
+      await app.waitFor("text:Write the notes");
+      expect(app.shows(note)).toBe(false);
+    }
 
     // Open again, and off the page by the header's back: closed, and the next project's board
-    // stands without it.
-    await app.press(card("Write the notes"));
+    // stands without it. On a computer the task is still open, beside the rail.
+    if (width === 390) await app.press(card("Write the notes"));
     await app.waitFor(note);
     await app.press(pageBack());
     await app.waitFor("label:Add project");
     expect(openedTask()).toBe("");
     await app.press("label:Site");
-    await app.waitFor("text:Tasks by status");
-    await app.press("label:Tasks");
+    await app.waitFor("text:Properties");
+    if (width === 390) await app.press("label:Tasks");
     await app.waitFor("text:Ship the site");
     expect(app.shows(note)).toBe(false);
     expect(app.shows("text:Write the notes")).toBe(false);
@@ -139,8 +143,8 @@ for (const [width, height] of [
     // In again: the board shows, not the task that was open in it before.
     await app.press(pageBack());
     await app.press("label:Notes");
-    await app.waitFor("text:Tasks by status");
-    await app.press("label:Tasks");
+    await app.waitFor("text:Properties");
+    if (width === 390) await app.press("label:Tasks");
     await app.waitFor("text:Write the notes");
     expect(app.shows(note)).toBe(false);
   });
@@ -159,7 +163,6 @@ test("a project put away with its task open leaves no task open in the list", as
       .find((text) => text.startsWith("Opened task: "))
       ?.slice(13);
   await opened(app, "Site");
-  await app.press("label:Tasks");
   await app.press("label:Ship the site");
   await app.waitFor(note);
   await app.press("label:Project actions");
@@ -171,6 +174,7 @@ test("a project put away with its task open leaves no task open in the list", as
   expect(openedTask()).toBe("");
   expect(app.shows(note)).toBe(false);
   // Back in the project (from the put away), it is the board that shows, not the task.
+  await app.press("label:Projects");
   await app.press("label:Archived");
   await app.waitFor("text:Site");
   await app.press("label:Site");
@@ -178,7 +182,6 @@ test("a project put away with its task open leaves no task open in the list", as
     "text:This project was removed. Restore it to see it in the list again.",
   );
   expect(app.shows(note)).toBe(false);
-  await app.press("label:Tasks");
   await app.waitFor("text:Ship the site");
   expect(app.shows(note)).toBe(false);
 });
@@ -227,7 +230,9 @@ test("a host with no task board shows no count of tasks and no tab for them", as
   await app.waitFor("text:Notes");
   await app.press("label:Notes");
   await app.waitFor("text:Description");
-  expect(app.shows("text:Tasks by status")).toBe(false);
+  expect(app.shows("text:Progress")).toBe(false);
+  // And what stands in its place stands once: one section head, one box to write in.
+  expect(app.count("label:Description")).toBe(2);
   expect(app.shows("label:See the tasks")).toBe(false);
   expect(app.shows("label:Backlog 0")).toBe(false);
   expect(app.shows("label:Tasks")).toBe(false);
@@ -256,7 +261,7 @@ for (const [width, height] of [
     );
     await app.press("label:Cancel");
     await app.waitUntil(() => !app.shows("text:Remove this project?"));
-    expect(app.shows("text:Tasks by status")).toBe(true);
+    expect(app.shows("text:Properties")).toBe(true);
 
     await app.press("label:Project actions");
     await app.press("label:Rename");
@@ -279,9 +284,11 @@ for (const [width, height] of [
     );
     await app.waitFor("label:Add project");
     // It is of the put away now: not among the active, there among the archived.
+    await app.press("label:Projects");
     await app.press("label:Active");
     await app.waitFor("text:Site");
     expect(app.shows("text:Notebook")).toBe(false);
+    await app.press("label:Projects");
     await app.press("label:Archived");
     await app.waitFor("text:Notebook");
     await app.press("label:Notebook");
@@ -298,6 +305,7 @@ for (const [width, height] of [
     await app.press("label:Back");
     await app.waitFor("label:Add project");
     expect(app.shows("text:Notebook")).toBe(false);
+    await app.press("label:Projects");
     await app.press("label:All");
     await app.waitFor("text:Notebook");
     expect(app.shows("text:Site")).toBe(true);
@@ -312,10 +320,11 @@ test("the page says it in Chinese", async () => {
   });
   await app.waitFor("text:Notes");
   await app.press("label:Notes");
-  await app.waitFor("text:各状态的任务数");
+  await app.waitFor("text:进度");
   for (const text of [
-    "概述",
-    "任务",
+    "进度",
+    "属性",
+    "资源",
     "描述",
     "这个项目的任务开始时，智能体会读到这段话。",
     "Git 仓库",
@@ -369,8 +378,7 @@ test("a task and a group that work in two projects are on each project's page", 
   await app.waitFor("text:Both of them");
   await app.press("label:Back");
   await app.waitFor("text:Notes");
-  await app.press("label:Site");
-  await app.waitFor("text:Tasks by status");
+  await opened(app, "Site");
   await app.press("label:Tasks");
   await app.waitFor("text:Both of them");
   // The group of both is listed under each of them.
@@ -378,8 +386,7 @@ test("a task and a group that work in two projects are on each project's page", 
   await app.waitFor("label:Both");
   await app.press("label:Back");
   await app.waitFor("text:Notes");
-  await app.press("label:Notes");
-  await app.waitFor("text:Tasks by status");
+  await opened(app);
   await app.press("label:Groups");
   await app.waitFor("label:Both");
 });
@@ -423,13 +430,13 @@ test("on a host that runs tasks on its SSH hosts too, a remote project's page ha
   expect(app.texts().some((text) => text.includes("can't be started"))).toBe(
     false,
   );
-  await app.press("label:Tasks");
   expect(app.enabled("label:New")).toBe(true);
   await app.press("label:New");
-  // The task is made in that project, as from a project of this computer: its name and where it is.
+  // The task is made in that project, as from a project of this computer: its name, and the
+  // machine the rail names for it.
   await app.waitFor("label:Title");
-  await app.waitUntil(() => app.texts().includes("on lab"));
   expect(app.texts()).toContain("Lab site");
+  expect(app.shows("text:lab")).toBe(true);
 });
 
 test("while the link to the project's host is down, its page says what is there goes on, and offers the way to connect it", async () => {

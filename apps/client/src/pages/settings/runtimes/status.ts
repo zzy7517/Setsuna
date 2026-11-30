@@ -45,6 +45,7 @@ export const LOGIN_COMMANDS: Partial<Record<string, string>> = {
   antigravity: "agy acp --login",
   grok: "grok login",
   cursor: "cursor-agent login",
+  vibe: "vibe --setup",
 };
 
 /**

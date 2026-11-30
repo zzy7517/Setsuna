@@ -724,11 +724,29 @@ is ended. (`apps/host/src/ssh/deploy.ts` asks a login shell for Node the same wa
 
 Not vendored, and no line of its code is here: multica is under the Multica License, which is not
 Apache-2.0, so code taken from it could not be published under this repository's licence. What the
-Projects page takes from it is the look of a projects page: a list with a scope and a search, each
-row with its progress and its count; and a project's page with what the agents are told of it,
-beside its tasks. Where the page differs from multica is Setsuna's own choice, not its design:
-multica searches titles only, here names and paths too; multica's scopes are four (all, active,
-closed, archived) and sorted by a column of the user's choice, here three (all, active, archived —
-a project here is only put away or not), the one that changed last always first; multica draws
-progress as a ring, here it is a thin bar. The page is Setsuna's own code, over eta's components
-and the host's own ops.
+Projects page takes from it is the look of a projects page:
+
+- **the list**: one 40px row to a project, one meaning to a column (name, path, kind, tasks, last
+  activity), its count drawn as a count of what is done; a group band over rows that share a
+  value; a scope that is the page's own title, opened as a menu with the count of each scope;
+  filter and display menus, and the sort, as icons at the right of the one header row;
+- **the board**: a column to a value, a card to a project — the name, a thin bar of its tasks,
+  and what it is — on a muted column with a bordered card;
+- **a project's page**: the rail beside the tasks, its sections folded one at a time (progress,
+  description, properties, resources), and the project's own name as its menu;
+- **the visual layer**: the page as the brightest ground on a quieter frame, a tinted neutral in
+  place of pure grey, one more step of small type (11/13 in place of 10/12), a corner on what
+  floats (cards, board columns and cards, menus, bands, the box of an input, pills) and a square
+  corner on what does not (rows, column heads, buttons). Its numbers — the radius ladder
+  4/6/8/12, the small-type steps, the card shadow — are the values of its
+  `packages/ui/styles/tokens.css`, taken as design values and drawn again in this repository's
+  own tokens.
+
+Where the page differs from multica is Setsuna's own choice, not its design: multica searches
+titles only, here names and paths too; multica's scopes are four (all, active, closed, archived),
+here three (all, active, archived — a project here is only put away or not); multica has a status,
+a priority and a lead to sort and column by, a project here has none (it is a directory on a
+machine), so the board's columns are the machine, how far its tasks are, or its kind, and a list's
+bands the same three; multica draws progress as a ring, here a thin bar; multica sets a due date
+and a start date, here a project has neither. The page is Setsuna's own code, over eta's
+components and the host's own ops.

@@ -2,8 +2,10 @@ import type { ProjectView } from "@eta/client-contracts";
 import type { JSX, Signal, ViewStyle } from "nsh";
 import type { Layout } from "../../components";
 import type { EmptyAction } from "../../components/empty-state";
-import { computed, effect, signal, View } from "nsh";
+import { computed, effect, Scroll, signal, View } from "nsh";
 import {
+  ActionItem,
+  ActionMenu,
   Button,
   colors,
   Field,
@@ -23,19 +25,29 @@ import {
   control,
   icon,
   opacity,
+  radius,
+  shadow,
   space,
   weight,
 } from "../../components/tokens";
+import { CheckControl } from "../../components/check-control";
+import { showToast } from "../../components/toast";
 import { uiText, useText } from "../../i18n";
 import { follow, relativeTime, useHost } from "../../services/host";
 import { useLoadState } from "../../services/load-status";
 import { sshHostOf, useSshHosts } from "../../services/ssh-hosts";
-import { Segmented } from "../tasks/segmented";
 import { AddProjectDialog } from "./add/add-project-dialog";
+import { projectFailure } from "./project-failure";
 import { AddProjectMenu } from "./add/add-project-menu";
 import { ProjectDetail } from "./project-detail";
 
 type Scope = "all" | "active" | "archived";
+/** What the list is sorted by, and the way it runs. */
+type SortField = "name" | "activity";
+/** What its rows are gathered under; `none` is one list. */
+type GroupField = "none" | "kind" | "machine" | "progress";
+/** How the projects are drawn: one to a line, or a card to a column. */
+type ViewMode = "list" | "board";
 
 /**
  * What a project is to the list: its tasks and its last change. A host that says nothing of
@@ -48,41 +60,42 @@ const activityOf = (project: ProjectView) =>
 /** What kind of directory it is, as the list says it. */
 const kindOf = (project: ProjectView) =>
   project.git === true ? uiText("projectKindGit") : uiText("projectKindFolder");
+const isGit = (project: ProjectView) => project.git === true;
+/** How far its tasks are: not started, under way, or all of them done. */
+const progressOf = (project: ProjectView) => {
+  const total = totalOf(project);
+  if (total === 0) return "none" as const;
+  return doneOf(project) >= total ? ("done" as const) : ("started" as const);
+};
 
 /**
- * The SSH host a project is on, as the list says it (`on lab`); nothing for one on this machine.
- * The hosts are `sshHosts.list`, which a host without SSH hosts never sends.
+ * The list's one column template: the head and every row are drawn into it, slot for slot, so a
+ * head stands over its own column. The name takes what is left; a tablet has not the width for a
+ * path of its own, so it goes under the name there.
  */
-function OnHost(props: { project: ProjectView }) {
-  const sshHosts = useSshHosts();
-  const where = () => sshHostOf(sshHosts(), props.project.machineId);
-  return (
-    <If when={where()}>
-      {(host) => (
-        <Label
-          variant="caption"
-          tone="muted"
-          lines={1}
-          style={{ flexShrink: 0 }}
-        >
-          {uiText("projectOnHost", { name: host().name })}
-        </Label>
-      )}
-    </If>
-  );
-}
-
-/** The list's columns off a phone: the name has what is left of the width. */
 const column = {
-  path: "28%",
-  type: { desktop: 112, tablet: 96 },
-  tasks: { desktop: 168, tablet: 136 },
-  activity: { desktop: 120, tablet: 96 },
+  check: space[16],
+  icon: icon.lg,
+  path: { desktop: 200, tablet: 0 },
+  type: { desktop: 104, tablet: 88 },
+  tasks: { desktop: 136, tablet: 112 },
+  activity: { desktop: 96, tablet: 80 },
+  menu: space[24],
 } as const;
-/** A row: one line on a computer, two on a tablet (the path under the name), three on a phone. */
-const rowHeight = { desktop: 44, tablet: 56, phone: 64 } as const;
+/** A row: one line on a computer, two on a tablet, three on a phone. */
+const rowHeight = { desktop: 40, tablet: 48, phone: 64 } as const;
 /** The header's search box on a computer. */
 const searchWidth = 200;
+/** A board's column, its card's padding and the bar that says how far a project is. */
+const boardColumnWidth = 264;
+const boardCardPadding = 12;
+const progressBarHeight = 4;
+/** The bar that gathers the ticked rows, and the pad a list keeps under its last row while that
+ * bar is there (its height, its 16 from the edge, and nothing less): a row is never under it. */
+const batchBarHeight = space[40];
+const listBottomRoom = space[48] + space[8];
+/** A group's band: as tall as a section's own head. */
+const groupHeight = 40;
 
 /**
  * Projects: the list, a project's page over it, and the ways of adding one. Which of the two is
@@ -169,16 +182,28 @@ export function Projects(props: {
   );
 }
 
-/** The scope choices, as the segmented control takes them. */
-const scopes = () => [
-  { value: "all" as Scope, label: uiText("projectScopeAll") },
-  { value: "active" as Scope, label: uiText("projectScopeActive") },
-  { value: "archived" as Scope, label: uiText("projectScopeArchived") },
-];
+/** The scope choices, as the title's menu takes them. */
+const scopes = () => ["all", "active", "archived"] as const;
+const scopeLabel = (scope: Scope) =>
+  uiText(
+    scope === "all"
+      ? "projectScopeAll"
+      : scope === "active"
+        ? "projectScopeActive"
+        : "projectScopeArchived",
+  );
+
+/** A group of rows: the value they share, as the band says it, and how many there are. */
+interface Group {
+  key: string;
+  label: string;
+  items: ProjectView[];
+}
 
 /**
  * The projects as a page lists them: an agent's own directory is one, but not a project of the
- * user's. Searched by name and path, in the scope chosen, the one that changed last first.
+ * user's. Searched by name and path, in the scope chosen, then sorted, filtered and gathered as
+ * the toolbar has it, and drawn either as rows or as a board.
  */
 export function ProjectList(props: {
   layout: Layout;
@@ -196,35 +221,156 @@ export function ProjectList(props: {
   const type = textFaces();
   const phone = () => props.layout === "phone";
   const tablet = () => props.layout === "tablet";
+  const desk = () => (tablet() ? "tablet" : "desktop");
   follow(() => "projects");
   const load = useLoadState({ targets: () => ["projects"] });
+  const sshHosts = useSshHosts();
   const { query, scope } = props.list;
   /** A phone's search box is shown while it is looked for. */
   const searching = signal(false);
+  /** The toolbar's choices: they are this page's while it is open. */
+  const view = signal<ViewMode>("list");
+  const sort = signal<SortField>("activity");
+  const newestFirst = signal(true);
+  const group = signal<GroupField>("none");
+  /** What is left out: a kind of directory, a machine — empty is nothing left out. */
+  const withoutKinds = signal<string[]>([]);
+  const withoutMachines = signal<string[]>([]);
+  /** The projects ticked for what the batch bar does to them. */
+  const selected = signal<string[]>([]);
+  const machineName = (machineId: string) =>
+    sshHostOf(sshHosts(), machineId)?.name;
   const all = () => host.projects().filter((entry) => entry.kind === "project");
+  const scoped = computed(() =>
+    all().filter(
+      (entry) =>
+        scope() === "all" || (scope() === "archived") === entry.archived,
+    ),
+  );
+  const filtered = computed(() =>
+    scoped()
+      .filter(
+        (entry) =>
+          withoutKinds().length === 0 ||
+          !withoutKinds().includes(isGit(entry) ? "git" : "folder"),
+      )
+      .filter(
+        (entry) =>
+          withoutMachines().length === 0 ||
+          !withoutMachines().includes(entry.machineId),
+      ),
+  );
   const listed = computed(() => {
     const words = query().trim().toLowerCase();
-    return all()
-      .filter(
-        (entry) =>
-          scope() === "all" || (scope() === "archived") === entry.archived,
-      )
-      .filter(
-        (entry) =>
-          words === "" ||
-          entry.name.toLowerCase().includes(words) ||
-          entry.path.toLowerCase().includes(words) ||
-          entry.display.toLowerCase().includes(words),
-      )
-      .sort((a, b) => activityOf(b) - activityOf(a));
+    const found = filtered().filter(
+      (entry) =>
+        words === "" ||
+        entry.name.toLowerCase().includes(words) ||
+        entry.path.toLowerCase().includes(words) ||
+        entry.display.toLowerCase().includes(words),
+    );
+    const direction = newestFirst() ? -1 : 1;
+    return found.sort((a, b) =>
+      sort() === "name"
+        ? direction * a.name.localeCompare(b.name)
+        : direction * (activityOf(a) - activityOf(b)),
+    );
   });
-  /** Clear what hid every project: the search, the scope, or both. */
+  /** What the rows are gathered under: the grouping. A board has none of its own — columns are
+   * its shape — so an ungrouped board gathers them by machine, which every project has. */
+  const groupField = (): GroupField =>
+    view() === "board" && group() === "none" ? "machine" : group();
+  const groups = computed<Group[]>(() => {
+    const field = groupField();
+    const items = listed();
+    if (field === "none") return [];
+    const byKey = new Map<string, Group>();
+    const add = (key: string, label: string, project: ProjectView) => {
+      const one = byKey.get(key) ?? { key, label, items: [] };
+      one.items.push(project);
+      byKey.set(key, one);
+    };
+    for (const project of items) {
+      if (field === "kind")
+        add(
+          isGit(project) ? "git" : "folder",
+          isGit(project)
+            ? uiText("projectsFilterKindGit")
+            : uiText("projectsFilterKindFolder"),
+          project,
+        );
+      else if (field === "machine")
+        add(
+          project.machineId,
+          machineName(project.machineId) ?? uiText("projectThisMachine"),
+          project,
+        );
+      else if (field === "progress") {
+        const state = progressOf(project);
+        add(
+          state,
+          uiText(
+            state === "none"
+              ? "projectsGroupNoTasks"
+              : state === "started"
+                ? "projectsGroupInProgress"
+                : "projectsGroupDone",
+          ),
+          project,
+        );
+      }
+    }
+    // The board keeps a column for a value with no card, so a group may be empty there; a list
+    // shows only the ones that have rows.
+    return view() === "board" ? boardGroups(field, byKey) : [...byKey.values()];
+  });
+  /** The board's columns: every value of the field, in its own order, and the empty ones too. */
+  const boardGroups = (field: GroupField, byKey: Map<string, Group>) => {
+    if (field === "kind")
+      return [
+        { key: "git", label: uiText("projectsFilterKindGit") },
+        { key: "folder", label: uiText("projectsFilterKindFolder") },
+      ].map(({ key, label }) => byKey.get(key) ?? { key, label, items: [] });
+    if (field === "progress")
+      return [
+        { key: "none", label: uiText("projectsGroupNoTasks") },
+        { key: "started", label: uiText("projectsGroupInProgress") },
+        { key: "done", label: uiText("projectsGroupDone") },
+      ].map(({ key, label }) => byKey.get(key) ?? { key, label, items: [] });
+    // This machine's column leads, and stands only when something of it is here.
+    const here = byKey.get(localMachine());
+    const rest = [...byKey.values()].filter(
+      (one) => one.key !== localMachine(),
+    );
+    return here ? [here, ...rest] : rest;
+  };
+  /**
+   * What this machine is called in the grouping: the id a project on it carries. A list with a
+   * project on another machine and none here has no such id to name, so the group is the one the
+   * host calls its own — `machineId` of the projects that no SSH host claims.
+   */
+  const localMachine = () => {
+    const one = all().find((entry) => !machineName(entry.machineId));
+    return one?.machineId ?? "";
+  };
+  const anyFilter = () =>
+    withoutKinds().length > 0 || withoutMachines().length > 0;
+  /** Clear what hid every project: the search, the scope, the filters, or all of them. */
   const noMatchActions = (): EmptyAction[] =>
     [
       query().trim()
         ? {
             label: uiText("projectsClearSearch"),
             onPress: () => query.set(""),
+          }
+        : undefined,
+      anyFilter()
+        ? {
+            label: uiText("projectsFilterClear"),
+            onPress: () => {
+              withoutKinds.set([]);
+              withoutMachines.set([]);
+            },
           }
         : undefined,
       scope() !== "all"
@@ -234,19 +380,127 @@ export function ProjectList(props: {
           }
         : undefined,
     ].filter((action) => action !== undefined);
+  const toggleIn = (target: Signal<string[]>, value: string) =>
+    target.set(
+      target().includes(value)
+        ? target().filter((one) => one !== value)
+        : [...target(), value],
+    );
+  const selectedProjects = () =>
+    all().filter((entry) => selected().includes(entry.id));
+  const toggleSelected = (id: string) => toggleIn(selected, id);
+  /** Put a project away, or bring it back; a refusal is said, and the row stays where it was. */
+  async function archiveOne(id: string, archived: boolean) {
+    try {
+      await host.call("projects", "update", { projectId: id, archived });
+    } catch (problem) {
+      const why = projectFailure(problem);
+      showToast({ title: why.text, body: why.detail, tone: "red" });
+    }
+  }
+  /** The same for every ticked project: what went through leaves the tick, what was refused stays
+   * ticked, so the bar can be tried again. */
+  async function archiveSelected(archived: boolean) {
+    const ids = selected();
+    for (const id of ids) {
+      const before = all().find((entry) => entry.id === id)?.archived;
+      await archiveOne(id, archived);
+      const after = all().find((entry) => entry.id === id)?.archived;
+      if (before !== after)
+        selected.set(selected().filter((one) => one !== id));
+    }
+  }
   return (
     <View style={{ ...grow, backgroundColor: c().canvas }}>
       <Header
         title={text("projects")}
-        count={listed().length}
+        titleSlot={
+          <ActionMenu
+            label={uiText("projectsScopeMenu")}
+            value={scopeLabel(scope())}
+            valueTone="ink"
+            truncateValue
+            triggerStyle={{
+              borderWidth: 0,
+              height: space[32],
+              paddingHorizontal: space[8],
+              marginLeft: -space[8],
+              gap: space[4],
+            }}
+          >
+            <Each of={scopes()} key={(one) => one}>
+              {(one) => (
+                <ActionItem
+                  label={scopeLabel(one())}
+                  detail={String(
+                    all().filter(
+                      (entry) =>
+                        one() === "all" ||
+                        (one() === "archived") === entry.archived,
+                    ).length,
+                  )}
+                  checked={scope() === one()}
+                  onSelect={() => scope.set(one())}
+                />
+              )}
+            </Each>
+          </ActionMenu>
+        }
         layout={props.layout}
         inset={tablet() ? space[16] : undefined}
         end={phone() ? space[8] : space[12]}
+        background="canvas"
+        titleWeight={weight.regular}
       >
-        <View style={{ flex: 1 }} />
+        <ActionMenu
+          label={uiText("projectsFilterMenu")}
+          iconSize={icon.md}
+          triggerStyle={{
+            width: control.lg,
+            paddingHorizontal: 0,
+            ...(anyFilter()
+              ? {
+                  borderWidth: 1,
+                  borderColor: c().blue,
+                  backgroundColor: c().blueFill,
+                }
+              : {}),
+          }}
+          triggerHoverStyle={{ backgroundColor: c().selected }}
+        >
+          <ActionItem
+            label={uiText("projectsFilterKindGit")}
+            checked={!withoutKinds().includes("git")}
+            onSelect={() => toggleIn(withoutKinds, "git")}
+          />
+          <ActionItem
+            label={uiText("projectsFilterKindFolder")}
+            checked={!withoutKinds().includes("folder")}
+            onSelect={() => toggleIn(withoutKinds, "folder")}
+          />
+          <Each of={[...sshHosts()]} key={(one) => one.id}>
+            {(one) => (
+              <ActionItem
+                label={one().name}
+                checked={!withoutMachines().includes(one().machineId)}
+                onSelect={() => toggleIn(withoutMachines, one().machineId)}
+              />
+            )}
+          </Each>
+          <If when={anyFilter()}>
+            <ActionItem
+              label={uiText("projectsFilterClear")}
+              onSelect={() => {
+                withoutKinds.set([]);
+                withoutMachines.set([]);
+              }}
+            />
+          </If>
+        </ActionMenu>
         <If when={phone()}>
           <Button
-            label={uiText("projectsSearch")}
+            label={text("search")}
+            tooltip={uiText("projectsSearch")}
             icon="search"
             iconOnly
             tone="ghost"
@@ -258,26 +512,19 @@ export function ProjectList(props: {
               if (!searching()) query.set("");
             }}
           />
-          <AddProjectMenu
-            layout={props.layout}
-            iconOnly
-            tone="ghost"
-            size={control.touch}
-            iconSize={icon.md}
-            trigger={{}}
-            onAdded={props.onAdded}
-          />
         </If>
         <If when={!phone()}>
           <View
             style={{
               ...row,
               width: tablet() ? searchWidth * 0.75 : searchWidth,
-              height: control.sm,
+              height: control.lg,
               paddingHorizontal: space[8],
               gap: space[8],
-              marginRight: space[8],
               flexShrink: 0,
+              borderWidth: 1,
+              borderColor: c().strong,
+              borderRadius: radius.md,
             }}
           >
             <Icon name="search" size={icon.sm} tone="muted" />
@@ -303,29 +550,97 @@ export function ProjectList(props: {
                 accessibilityLabel={uiText("projectsClearSearch")}
                 onPress={() => query.set("")}
                 hoverStyle={{ backgroundColor: c().selected }}
+                focusVisibleStyle={focusRing(c(), "inset")}
                 style={{
-                  width: space[20],
-                  height: space[20],
+                  width: space[16],
+                  height: space[16],
                   alignItems: "center",
                   justifyContent: "center",
                   cursor: "pointer",
+                  borderRadius: radius.pill,
                 }}
               >
-                <Icon name="close" size={icon.sm} />
+                <Icon name="close" size={icon.sm} tone="muted" />
               </View>
             </If>
           </View>
-          <Segmented options={scopes()} value={scope()} onChange={scope.set} />
-          <AddProjectMenu
-            layout={props.layout}
-            iconOnly={tablet()}
-            tone="primary"
-            trigger={{ marginLeft: space[8] }}
-            onAdded={props.onAdded}
-          />
         </If>
+        <View style={{ flex: 1 }} />
+        <ActionMenu
+          label={uiText("projectsViewMenu")}
+          iconSize={icon.md}
+          triggerStyle={{ width: control.lg, paddingHorizontal: 0 }}
+          triggerHoverStyle={{ backgroundColor: c().selected }}
+        >
+          <ActionItem
+            label={uiText("projectsViewList")}
+            checked={view() === "list"}
+            onSelect={() => view.set("list")}
+          />
+          <ActionItem
+            label={uiText("projectsViewBoard")}
+            checked={view() === "board"}
+            onSelect={() => view.set("board")}
+          />
+          <If when={view() === "list"}>
+            <ActionItem
+              label={uiText("projectsGroupNone")}
+              checked={group() === "none"}
+              onSelect={() => group.set("none")}
+            />
+          </If>
+          <ActionItem
+            label={uiText("projectsGroupKind")}
+            checked={groupField() === "kind"}
+            onSelect={() => group.set("kind")}
+          />
+          <ActionItem
+            label={uiText("projectsGroupMachine")}
+            checked={groupField() === "machine"}
+            onSelect={() => group.set("machine")}
+          />
+          <ActionItem
+            label={uiText("projectsGroupProgress")}
+            checked={groupField() === "progress"}
+            onSelect={() => group.set("progress")}
+          />
+        </ActionMenu>
+        <ActionMenu
+          label={uiText("projectsSortMenu")}
+          iconSize={icon.md}
+          triggerStyle={{ width: control.lg, paddingHorizontal: 0 }}
+          triggerHoverStyle={{ backgroundColor: c().selected }}
+        >
+          <ActionItem
+            label={uiText("projectsSortName")}
+            checked={sort() === "name"}
+            onSelect={() => sort.set("name")}
+          />
+          <ActionItem
+            label={uiText("projectsSortActivity")}
+            checked={sort() === "activity"}
+            onSelect={() => sort.set("activity")}
+          />
+          <ActionItem
+            label={uiText(
+              newestFirst()
+                ? "projectsSortDescending"
+                : "projectsSortAscending",
+            )}
+            onSelect={() => newestFirst.set(!newestFirst())}
+          />
+        </ActionMenu>
+        <AddProjectMenu
+          layout={props.layout}
+          iconOnly
+          tone="primary"
+          size={phone() ? control.touch : undefined}
+          iconSize={phone() ? icon.md : undefined}
+          trigger={{ marginLeft: space[4] }}
+          onAdded={props.onAdded}
+        />
       </Header>
-      <If when={phone()}>
+      <If when={phone() && searching()}>
         <View
           style={{
             flexShrink: 0,
@@ -334,20 +649,18 @@ export function ProjectList(props: {
             gap: space[8],
             borderBottomWidth: 1,
             borderColor: c().border,
+            backgroundColor: c().canvas,
           }}
         >
-          <Segmented options={scopes()} value={scope()} onChange={scope.set} />
-          <If when={searching()}>
-            <Field
-              label={uiText("projectsSearch")}
-              placeholder={uiText("projectsSearchPlaceholder")}
-              value={query()}
-              onChange={query.set}
-              autoFocus
-              compact
-              style={{ width: "100%", backgroundColor: c().surface }}
-            />
-          </If>
+          <Field
+            label={uiText("projectsSearch")}
+            placeholder={uiText("projectsSearchPlaceholder")}
+            value={query()}
+            onChange={query.set}
+            autoFocus
+            compact
+            style={{ width: "100%", backgroundColor: c().canvas }}
+          />
         </View>
       </If>
       <If
@@ -386,12 +699,58 @@ export function ProjectList(props: {
           />
         }
       >
-        <If
-          when={!phone()}
-          else={<PhoneRows items={listed()} onOpen={props.onOpen} />}
+        <View
+          style={{
+            ...grow,
+            paddingBottom: selected().length > 0 ? listBottomRoom : 0,
+          }}
         >
-          <TableRows items={listed()} tablet={tablet()} onOpen={props.onOpen} />
-        </If>
+          <If
+            when={view() === "board"}
+            else={
+              <If
+                when={!phone()}
+                else={<PhoneRows items={listed()} onOpen={props.onOpen} />}
+              >
+                <ProjectTable
+                  items={listed()}
+                  groups={groups()}
+                  grouped={groupField() !== "none"}
+                  tablet={tablet()}
+                  selected={selected()}
+                  sorting={sort()}
+                  newestFirst={newestFirst()}
+                  onSort={(field) => {
+                    if (sort() === field) newestFirst.set(!newestFirst());
+                    else {
+                      sort.set(field);
+                      newestFirst.set(field === "activity");
+                    }
+                  }}
+                  onToggle={toggleSelected}
+                  onOpen={props.onOpen}
+                  onArchive={(id, archived) => void archiveOne(id, archived)}
+                />
+              </If>
+            }
+          >
+            <ProjectBoard
+              columns={groups()}
+              onOpen={props.onOpen}
+              onArchive={(id, archived) => void archiveOne(id, archived)}
+              selected={selected()}
+              onToggle={toggleSelected}
+            />
+          </If>
+        </View>
+      </If>
+      <If when={selected().length > 0}>
+        <BatchBar
+          count={selected().length}
+          archived={selectedProjects().every((entry) => entry.archived)}
+          onClear={() => selected.set([])}
+          onArchive={(archived) => void archiveSelected(archived)}
+        />
       </If>
     </View>
   );
@@ -403,9 +762,42 @@ function ColumnHead(props: {
   width?: number | `${number}%`;
   flex?: boolean;
   align?: "right";
+  /** What pressing it does, and which way it sorts now: none leaves the head a caption. */
+  onPress?: () => void;
+  sorted?: boolean;
+  descending?: boolean;
 }) {
+  const c = colors();
+  /** The label, and the arrow that says which way it sorts — before the label on a head that
+   * stands to the right, so the caption's own right edge is the column's edge either way. */
+  const head = (
+    <>
+      <If when={props.sorted && props.align === "right"}>
+        <Icon
+          name={props.descending ? "down" : "arrowUp"}
+          size={icon.sm}
+          tone="muted"
+        />
+      </If>
+      <Label variant="caption" tone={props.sorted ? "ink" : "muted"} lines={1}>
+        {props.label}
+      </Label>
+      <If when={props.sorted && props.align !== "right"}>
+        <Icon
+          name={props.descending ? "down" : "arrowUp"}
+          size={icon.sm}
+          tone="muted"
+        />
+      </If>
+    </>
+  );
   return (
     <View
+      role={props.onPress ? "button" : undefined}
+      accessibilityLabel={props.onPress ? props.label : undefined}
+      onPress={props.onPress}
+      hoverStyle={props.onPress ? { backgroundColor: c().selected } : undefined}
+      focusVisibleStyle={props.onPress ? focusRing(c(), "inset") : undefined}
       style={{
         ...(props.flex
           ? { flex: 1, minWidth: 0 }
@@ -416,11 +808,19 @@ function ColumnHead(props: {
         height: space[20],
         alignItems: props.align === "right" ? "flex-end" : "flex-start",
         justifyContent: "center",
+        cursor: props.onPress ? "pointer" : undefined,
       }}
     >
-      <Label variant="caption" tone="muted" lines={1}>
-        {props.label}
-      </Label>
+      <View
+        style={{
+          ...row,
+          alignItems: "center",
+          justifyContent: props.align === "right" ? "flex-end" : "flex-start",
+          gap: space[4],
+        }}
+      >
+        {head}
+      </View>
     </View>
   );
 }
@@ -450,51 +850,121 @@ export function TaskProgress(props: {
         alignItems: "center",
       }}
     >
-      <View
-        accessibilityElementsHidden
-        style={{
-          flex: 1,
-          height: border.hair * 2,
-          backgroundColor: c().border,
-        }}
+      <If
+        when={props.total > 0}
+        else={
+          <Label
+            variant="small"
+            tone="faint"
+            lines={1}
+            style={{ flexShrink: 0 }}
+          >
+            {uiText("projectNoTasks")}
+          </Label>
+        }
       >
         <View
+          accessibilityElementsHidden
           style={{
-            width: `${percent()}%`,
-            height: "100%",
-            backgroundColor: c().green,
+            flex: 1,
+            minWidth: space[24],
+            height: progressBarHeight,
+            borderRadius: radius.pill,
+            backgroundColor: c().border,
+            overflow: "hidden",
           }}
-        />
-      </View>
-      <Label variant="small" tone="muted" lines={1} style={{ flexShrink: 0 }}>
-        {props.total === 0
-          ? uiText("projectNoTasks")
-          : uiText("projectProgress", {
-              done: props.done,
-              total: props.total,
-            })}
-      </Label>
+        >
+          <View
+            style={{
+              width: `${percent()}%`,
+              height: "100%",
+              borderRadius: radius.pill,
+              backgroundColor: c().green,
+            }}
+          />
+        </View>
+        <Label
+          variant="caption"
+          tone="muted"
+          lines={1}
+          style={{ flexShrink: 0 }}
+        >
+          {uiText("projectProgress", {
+            done: props.done,
+            total: props.total,
+          })}
+        </Label>
+      </If>
     </View>
   );
 }
 
-/** The project's name, and under it on the narrower layouts its path; one put away is marked. */
-function NameCell(props: { project: ProjectView; path: boolean }) {
+/** The machine a project is on, as a capsule beside its name; nothing for one on this machine. */
+function MachineCapsule(props: { project: ProjectView }) {
+  const sshHosts = useSshHosts();
+  const where = () => sshHostOf(sshHosts(), props.project.machineId);
+  const c = colors();
+  return (
+    <If when={where()}>
+      {(host) => (
+        <View
+          style={{
+            ...row,
+            alignItems: "center",
+            gap: space[4],
+            height: space[16],
+            paddingHorizontal: space[4],
+            borderRadius: radius.sm,
+            backgroundColor: c().surface,
+            flexShrink: 0,
+          }}
+        >
+          <Icon name="monitor" size={icon.sm} tone="muted" />
+          <Label variant="caption" tone="muted" lines={1}>
+            {host().name}
+          </Label>
+        </View>
+      )}
+    </If>
+  );
+}
+
+/** The project's name, its machine and its marked state; a tablet has the path under them. */
+function NameCell(props: { project: ProjectView; path?: boolean }) {
+  const c = colors();
   return (
     <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
-      <View style={{ ...row, gap: space[8], alignItems: "baseline" }}>
-        <Label lines={1} style={{ flexShrink: 1 }}>
+      <View
+        style={{
+          ...row,
+          minWidth: 0,
+          alignItems: "center",
+          gap: space[8],
+        }}
+      >
+        <Label weight={weight.strong} lines={1} style={{ flexShrink: 1 }}>
           {props.project.name}
         </Label>
+        <MachineCapsule project={props.project} />
         <If when={props.project.archived}>
-          <Label variant="caption" tone="muted" style={{ flexShrink: 0 }}>
-            {uiText("archivedLabel")}
-          </Label>
+          <View
+            style={{
+              paddingHorizontal: space[4],
+              height: space[16],
+              justifyContent: "center",
+              borderRadius: radius.sm,
+              backgroundColor: c().selected,
+              flexShrink: 0,
+            }}
+          >
+            <Label variant="caption" tone="muted" lines={1}>
+              {uiText("archivedLabel")}
+            </Label>
+          </View>
         </If>
-        <OnHost project={props.project} />
       </View>
       <If when={props.path}>
-        <Label variant="small" tone="muted" lines={1}>
+        <Label variant="caption" tone="muted" lines={1}>
           {props.project.display}
         </Label>
       </If>
@@ -535,19 +1005,229 @@ function PressedRow(props: {
   );
 }
 
-/** The list as a table (a computer): the name, the path, what it is, its tasks, when it last changed. */
-function TableRows(props: {
+/** The tick that puts a row in the batch: its own target, beside the row's own press. */
+function RowCheck(props: {
+  name: string;
+  checked: boolean;
+  onChange: () => void;
+}) {
+  const c = colors();
+  return (
+    <View style={{ width: column.check, flexShrink: 0 }}>
+      <CheckControl
+        label={uiText("projectsSelect", { name: props.name })}
+        checked={props.checked}
+        onChange={props.onChange}
+        size={icon.md}
+        indicatorStyle={{
+          borderColor: props.checked ? c().ink : c().strong,
+          borderRadius: radius.sm,
+        }}
+      />
+    </View>
+  );
+}
+
+/** A row's menu: what can be done to the project without opening it. */
+function RowMenu(props: {
+  project: ProjectView;
+  onArchive: (archived: boolean) => void;
+}) {
+  const c = colors();
+  return (
+    <View style={{ width: column.menu, flexShrink: 0 }}>
+      <ActionMenu
+        label={uiText("projectActions")}
+        iconSize={icon.md}
+        triggerStyle={{
+          width: column.menu,
+          height: column.menu,
+          paddingHorizontal: 0,
+          borderWidth: 0,
+        }}
+        triggerHoverStyle={{ backgroundColor: c().selected }}
+      >
+        <If
+          when={props.project.archived}
+          else={
+            <ActionItem
+              label={uiText("projectRemove")}
+              onSelect={() => props.onArchive(true)}
+            />
+          }
+        >
+          <ActionItem
+            label={uiText("projectRestore")}
+            onSelect={() => props.onArchive(false)}
+          />
+        </If>
+      </ActionMenu>
+    </View>
+  );
+}
+
+/** A group's band: what the rows under it share, and how many there are. */
+function GroupBand(props: { label: string; count: number }) {
+  const c = colors();
+  return (
+    <View
+      style={{
+        ...row,
+        alignItems: "center",
+        gap: space[8],
+        height: groupHeight,
+        marginTop: space[8],
+        marginBottom: space[4],
+        paddingHorizontal: space[12],
+        borderRadius: radius.lg,
+        backgroundColor: c().surface,
+      }}
+    >
+      <Label weight={weight.strong} lines={1} style={{ flexShrink: 1 }}>
+        {props.label}
+      </Label>
+      <Label variant="caption" tone="muted" style={{ flexShrink: 0 }}>
+        {props.count}
+      </Label>
+    </View>
+  );
+}
+
+/**
+ * The list as a table (a computer): the name, the path, what it is, its tasks, when it last
+ * changed — gathered under the band of whatever they share, when the toolbar groups them.
+ */
+function ProjectTable(props: {
   items: ProjectView[];
+  groups: Group[];
+  grouped: boolean;
   /** A tablet has not the width for a path of its own: it goes under the name. */
   tablet: boolean;
+  selected: string[];
+  sorting: SortField;
+  newestFirst: boolean;
+  onSort: (field: SortField) => void;
+  onToggle: (id: string) => void;
   onOpen: (id: string) => void;
+  onArchive: (id: string, archived: boolean) => void;
 }) {
   const c = colors();
   const layout = () => (props.tablet ? "tablet" : "desktop");
+  const rows = () =>
+    props.grouped ? props.groups : [{ key: "", label: "", items: props.items }];
+  /** The slots between the tick and the menu: the name takes what the others leave. */
+  const Columns = (props2: {
+    icon?: JSX.Element;
+    name: JSX.Element;
+    path?: JSX.Element;
+    kind: JSX.Element;
+    tasks: JSX.Element;
+    activity: JSX.Element;
+  }) => (
+    <>
+      <View style={{ width: column.icon, flexShrink: 0, alignItems: "center" }}>
+        {props2.icon}
+      </View>
+      {props2.name}
+      <If when={!props.tablet}>{props2.path}</If>
+      {props2.kind}
+      {props2.tasks}
+      {props2.activity}
+    </>
+  );
+  const Row = (project: ProjectView) => (
+    <View
+      style={{
+        ...row,
+        alignItems: "center",
+        gap: space[12],
+        paddingHorizontal: space[16],
+        borderBottomWidth: 1,
+        borderColor: c().border,
+        height: rowHeight[layout()],
+      }}
+    >
+      <RowCheck
+        name={project.name}
+        checked={props.selected.includes(project.id)}
+        onChange={() => props.onToggle(project.id)}
+      />
+      {/* The row's own press, between its tick and its menu: the two keep their own targets. */}
+      <View
+        role="button"
+        accessibilityLabel={project.name}
+        onPress={() => props.onOpen(project.id)}
+        hoverStyle={{ backgroundColor: c().selected }}
+        focusVisibleStyle={focusRing(c(), "inset")}
+        style={{
+          ...row,
+          flex: 1,
+          minWidth: 0,
+          alignItems: "center",
+          gap: space[12],
+          cursor: "pointer",
+          opacity: project.archived ? opacity.muted : 1,
+        }}
+      >
+        <Columns
+          icon={
+            <Icon
+              name={project.git === true ? "gitBranch" : "folder"}
+              size={icon.md}
+              tone="muted"
+            />
+          }
+          name={<NameCell project={project} path={props.tablet} />}
+          path={
+            <Label
+              variant="small"
+              tone="muted"
+              lines={1}
+              style={{ width: column.path[layout()], flexShrink: 0 }}
+            >
+              {project.display}
+            </Label>
+          }
+          kind={
+            <Label
+              variant="small"
+              tone="mutedInk"
+              lines={1}
+              style={{ width: column.type[layout()], flexShrink: 0 }}
+            >
+              {kindOf(project)}
+            </Label>
+          }
+          tasks={
+            <View style={{ width: column.tasks[layout()], flexShrink: 0 }}>
+              <TaskProgress total={totalOf(project)} done={doneOf(project)} />
+            </View>
+          }
+          activity={
+            <Label
+              variant="small"
+              tone="muted"
+              lines={1}
+              style={{
+                width: column.activity[layout()],
+                flexShrink: 0,
+                textAlign: "right",
+              }}
+            >
+              {relativeTime(activityOf(project))}
+            </Label>
+          }
+        />
+      </View>
+      <RowMenu
+        project={project}
+        onArchive={(archived) => props.onArchive(project.id, archived)}
+      />
+    </View>
+  );
   return (
     <>
       <View
-        accessibilityElementsHidden
         style={{
           ...row,
           alignItems: "center",
@@ -556,83 +1236,72 @@ function TableRows(props: {
           paddingHorizontal: space[16],
           borderBottomWidth: 1,
           borderColor: c().border,
-          backgroundColor: c().surface,
+          backgroundColor: c().canvas,
         }}
       >
-        <View style={{ width: icon.lg, flexShrink: 0 }} />
-        <ColumnHead label={uiText("projectName")} flex />
-        <If when={!props.tablet}>
-          <ColumnHead label={uiText("projectPath")} width={column.path} />
-        </If>
-        <ColumnHead
-          label={uiText("projectType")}
-          width={column.type[layout()]}
-        />
-        <ColumnHead
-          label={uiText("projectTasks")}
-          width={column.tasks[layout()]}
-        />
-        <ColumnHead
-          label={uiText("projectActivity")}
-          width={column.activity[layout()]}
-          align="right"
-        />
+        <View style={{ width: column.check, flexShrink: 0 }} />
+        <View
+          style={{
+            ...row,
+            flex: 1,
+            minWidth: 0,
+            alignItems: "center",
+            gap: space[12],
+          }}
+        >
+          <Columns
+            name={
+              <ColumnHead
+                label={uiText("projectName")}
+                flex
+                onPress={() => props.onSort("name")}
+                sorted={props.sorting === "name"}
+                descending={props.newestFirst}
+              />
+            }
+            path={
+              <ColumnHead
+                label={uiText("projectPath")}
+                width={column.path[layout()]}
+              />
+            }
+            kind={
+              <ColumnHead
+                label={uiText("projectType")}
+                width={column.type[layout()]}
+              />
+            }
+            tasks={
+              <ColumnHead
+                label={uiText("projectTasks")}
+                width={column.tasks[layout()]}
+              />
+            }
+            activity={
+              <ColumnHead
+                label={uiText("projectActivity")}
+                width={column.activity[layout()]}
+                align="right"
+                onPress={() => props.onSort("activity")}
+                sorted={props.sorting === "activity"}
+                descending={props.newestFirst}
+              />
+            }
+          />
+        </View>
+        <View style={{ width: column.menu, flexShrink: 0 }} />
       </View>
-      <Each of={props.items} key={(entry) => entry.id}>
-        {(entry) => {
-          const project = () => entry();
-          return (
-            <PressedRow
-              label={project().name}
-              faded={project().archived}
-              style={{ height: rowHeight[layout()] }}
-              onPress={() => props.onOpen(project().id)}
-            >
-              <View
-                style={{ width: icon.lg, alignItems: "center", flexShrink: 0 }}
-              >
-                <Icon name="folder" size={icon.md} tone="muted" />
-              </View>
-              <NameCell project={project()} path={props.tablet} />
-              <If when={!props.tablet}>
-                <Label
-                  variant="small"
-                  tone="muted"
-                  lines={1}
-                  style={{ width: column.path, flexShrink: 0 }}
-                >
-                  {project().display}
-                </Label>
-              </If>
-              <Label
-                variant="small"
-                tone="mutedInk"
-                lines={1}
-                style={{ width: column.type[layout()], flexShrink: 0 }}
-              >
-                {kindOf(project())}
-              </Label>
-              <View style={{ width: column.tasks[layout()], flexShrink: 0 }}>
-                <TaskProgress
-                  total={totalOf(project())}
-                  done={doneOf(project())}
-                />
-              </View>
-              <Label
-                variant="small"
-                tone="muted"
-                lines={1}
-                style={{
-                  width: column.activity[layout()],
-                  flexShrink: 0,
-                  textAlign: "right",
-                }}
-              >
-                {relativeTime(activityOf(project()))}
-              </Label>
-            </PressedRow>
-          );
-        }}
+      <Each of={rows()} key={(one) => one.key}>
+        {(one) => (
+          <>
+            <If when={props.grouped}>
+              <GroupBand label={one().label} count={one().items.length} />
+            </If>
+            <Each of={one().items} key={(project) => project.id}>
+              {(project) => Row(project())}
+            </Each>
+          </>
+        )}
       </Each>
     </>
   );
@@ -667,7 +1336,11 @@ function PhoneRows(props: {
                 marginTop: space[2],
               }}
             >
-              <Icon name="folder" size={icon.lg} tone="muted" />
+              <Icon
+                name={project().git === true ? "gitBranch" : "folder"}
+                size={icon.lg}
+                tone="muted"
+              />
             </View>
             <View style={{ flex: 1, minWidth: 0, gap: space[4] }}>
               <View style={{ ...row, gap: space[8], alignItems: "baseline" }}>
@@ -676,7 +1349,11 @@ function PhoneRows(props: {
                 </Label>
                 {/* The count; with no task at all, the bar below says it once. */}
                 <If when={totalOf(project()) > 0}>
-                  <Label variant="small" tone="muted" style={{ flexShrink: 0 }}>
+                  <Label
+                    variant="caption"
+                    tone="muted"
+                    style={{ flexShrink: 0 }}
+                  >
                     {`${doneOf(project())}/${totalOf(project())}`}
                   </Label>
                 </If>
@@ -697,7 +1374,7 @@ function PhoneRows(props: {
                     ...(project().archived ? [uiText("archivedLabel")] : []),
                   ].join(" · ")}
                 </Label>
-                <OnHost project={project()} />
+                <MachineCapsule project={project()} />
               </View>
               <TaskProgress
                 total={totalOf(project())}
@@ -708,5 +1385,277 @@ function PhoneRows(props: {
         );
       }}
     </Each>
+  );
+}
+
+/** A board's card: the project's name, how far its tasks are, and what it is. */
+function BoardCard(props: {
+  project: ProjectView;
+  selected: boolean;
+  onToggle: (id: string) => void;
+  onOpen: (id: string) => void;
+  onArchive: (archived: boolean) => void;
+}) {
+  const c = colors();
+  return (
+    <View
+      style={{
+        borderWidth: 1,
+        borderColor: props.selected ? c().ink : c().border,
+        borderRadius: radius.lg,
+        backgroundColor: c().canvas,
+        boxShadow: [shadow.card],
+        opacity: props.project.archived ? opacity.muted : 1,
+        overflow: "hidden",
+      }}
+    >
+      <View
+        role="button"
+        accessibilityLabel={props.project.name}
+        onPress={() => props.onOpen(props.project.id)}
+        hoverStyle={{ backgroundColor: c().selectedSoft }}
+        focusVisibleStyle={focusRing(c(), "inset")}
+        style={{
+          gap: space[8],
+          padding: boardCardPadding,
+          cursor: "pointer",
+        }}
+      >
+        <View style={{ ...row, alignItems: "center", gap: space[8] }}>
+          <Icon
+            name={props.project.git === true ? "gitBranch" : "folder"}
+            size={icon.md}
+            tone="muted"
+          />
+          <Label weight={weight.strong} lines={1} style={{ flex: 1 }}>
+            {props.project.name}
+          </Label>
+        </View>
+        <If when={totalOf(props.project) > 0}>
+          <TaskProgress
+            total={totalOf(props.project)}
+            done={doneOf(props.project)}
+          />
+        </If>
+        <View
+          style={{
+            ...row,
+            alignItems: "center",
+            gap: space[8],
+            minWidth: 0,
+          }}
+        >
+          <Label
+            variant="caption"
+            tone="muted"
+            lines={1}
+            style={{ flexShrink: 1 }}
+          >
+            {kindOf(props.project)}
+          </Label>
+          <View style={{ flex: 1 }} />
+          <Label variant="caption" tone="muted" style={{ flexShrink: 0 }}>
+            {relativeTime(activityOf(props.project))}
+          </Label>
+          <MachineCapsule project={props.project} />
+        </View>
+      </View>
+      <View
+        style={{
+          ...row,
+          alignItems: "center",
+          justifyContent: "space-between",
+          paddingHorizontal: space[8],
+          paddingVertical: space[2],
+          borderTopWidth: 1,
+          borderColor: c().border,
+        }}
+      >
+        <CheckControl
+          label={uiText("projectsSelect", { name: props.project.name })}
+          checked={props.selected}
+          onChange={() => props.onToggle(props.project.id)}
+          size={icon.md}
+          indicatorStyle={{
+            borderColor: props.selected ? c().ink : c().strong,
+            borderRadius: radius.sm,
+          }}
+        />
+        <RowMenu project={props.project} onArchive={props.onArchive} />
+      </View>
+    </View>
+  );
+}
+
+/** The projects as a board: a column to a value of the grouping, a card to a project. */
+function ProjectBoard(props: {
+  columns: Group[];
+  selected: string[];
+  onToggle: (id: string) => void;
+  onOpen: (id: string) => void;
+  onArchive: (id: string, archived: boolean) => void;
+}) {
+  const c = colors();
+  return (
+    <Scroll
+      horizontal
+      style={grow}
+      contentStyle={{
+        paddingHorizontal: space[16],
+        paddingTop: space[12],
+        paddingBottom: space[16],
+        gap: space[12],
+        height: "100%",
+      }}
+    >
+      <View style={{ ...row, gap: space[12], alignItems: "stretch" }}>
+        <Each of={props.columns} key={(one) => one.key}>
+          {(column) => (
+            <View
+              style={{
+                width: boardColumnWidth,
+                flexShrink: 0,
+                gap: space[8],
+                padding: space[8],
+                borderRadius: radius.xl,
+                backgroundColor: c().surface,
+              }}
+            >
+              <View
+                style={{
+                  ...row,
+                  alignItems: "center",
+                  gap: space[8],
+                  height: control.sm,
+                  paddingHorizontal: space[4],
+                }}
+              >
+                <Label
+                  weight={weight.strong}
+                  lines={1}
+                  style={{ flexShrink: 1 }}
+                >
+                  {column().label}
+                </Label>
+                <View
+                  style={{
+                    height: space[16],
+                    paddingHorizontal: space[4],
+                    justifyContent: "center",
+                    borderRadius: radius.pill,
+                    backgroundColor: c().canvas,
+                  }}
+                >
+                  <Label variant="caption" tone="muted">
+                    {column().items.length}
+                  </Label>
+                </View>
+              </View>
+              <If
+                when={column().items.length === 0}
+                else={
+                  <Each of={column().items} key={(project) => project.id}>
+                    {(project) => (
+                      <BoardCard
+                        project={project()}
+                        selected={props.selected.includes(project().id)}
+                        onToggle={props.onToggle}
+                        onOpen={props.onOpen}
+                        onArchive={(archived) =>
+                          props.onArchive(project().id, archived)
+                        }
+                      />
+                    )}
+                  </Each>
+                }
+              >
+                <Label
+                  variant="caption"
+                  tone="muted"
+                  style={{
+                    paddingVertical: space[24],
+                    textAlign: "center",
+                  }}
+                >
+                  {uiText("projectsBoardColumnEmpty")}
+                </Label>
+              </If>
+            </View>
+          )}
+        </Each>
+      </View>
+    </Scroll>
+  );
+}
+
+/**
+ * What the ticked rows can be done to, over the page as they are ticked. It floats, so the list
+ * keeps a pad under its last row for it (`listBottomRoom`), and the frame around the bar lets a
+ * press through to the page: only the bar itself takes one.
+ */
+function BatchBar(props: {
+  count: number;
+  archived: boolean;
+  onClear: () => void;
+  onArchive: (archived: boolean) => void;
+}) {
+  const c = colors();
+  return (
+    <View
+      style={{
+        position: "absolute",
+        left: 0,
+        right: 0,
+        bottom: space[16],
+        alignItems: "center",
+        pointerEvents: "none",
+      }}
+    >
+      <View
+        style={{
+          ...row,
+          alignItems: "center",
+          gap: space[8],
+          height: batchBarHeight,
+          paddingLeft: space[12],
+          paddingRight: space[8],
+          borderRadius: radius.lg,
+          borderWidth: 1,
+          borderColor: c().border,
+          backgroundColor: c().canvas,
+          boxShadow: [shadow.popover],
+          pointerEvents: "auto",
+        }}
+      >
+        <Label variant="small" weight={weight.strong}>
+          {uiText("projectsSelected", { count: props.count })}
+        </Label>
+        <Button
+          label={uiText("projectsSelectedClear")}
+          icon="close"
+          iconOnly
+          iconSize={icon.md}
+          tone="ghost"
+          size={control.sm}
+          onPress={props.onClear}
+        />
+        <View
+          style={{
+            width: border.hair,
+            height: space[16],
+            backgroundColor: c().border,
+          }}
+        />
+        <Button
+          label={
+            props.archived ? uiText("projectRestore") : uiText("projectRemove")
+          }
+          icon={props.archived ? "refresh" : "archive"}
+          tone="ghost"
+          size={control.sm}
+          onPress={() => props.onArchive(!props.archived)}
+        />
+      </View>
+    </View>
   );
 }
