@@ -680,7 +680,9 @@ few lines, written out here, with `ack` made the backpressure of the protocol.
 environment, the only way a CLI put on PATH by a version manager is found — a shell is logged in
 once, with a marker in its environment, and what it set beyond the marker is kept, PATH read
 clean; a shell that does not answer in time is left with what it had, and its whole process group
-is ended. (`apps/host/src/ssh/deploy.ts` asks a login shell for Node the same way.)
+is ended. (`apps/host/src/ssh/deploy.ts` asks a login shell for Node the same way.) Where orca's
+orcad keeps of it the names of its own list — it asks for git and its daemon — every variable is
+kept here: a coding CLI is signed in, and pointed at its model, by what the user's files export.
 
 **Rules, rewritten:**
 

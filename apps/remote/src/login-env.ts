@@ -2,7 +2,11 @@
  * The login shell's environment, as `ssh host cmd` does not give it: a program started over ssh
  * begins with sshd's spare environment (PATH, HOME, SHELL, a few SSH_* variables), not with
  * what the user's `~/.profile`, `~/.bashrc` or `~/.zshrc` set up. The coding CLIs the daemon
- * starts are often installed by nvm, volta or fnm and live on a PATH only the login shell adds.
+ * starts are often installed by nvm, volta or fnm and live on a PATH only the login shell adds;
+ * and they are signed in, and pointed at their model, by what those files export
+ * (`ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `OPENAI_API_KEY`): started without them, a CLI
+ * on a machine so configured says it is not signed in, where the same files make it work at a
+ * terminal.
  *
  * Ported from orca (stablyai/orca, MIT, at the commit in `scripts/vendor/ORCA_COMMIT`; its
  * notice is kept whole in `scripts/vendor/orca-LICENSE`):
@@ -10,8 +14,10 @@
  * `hydrate-shell-path.ts`, and the allowlist in
  * `orcad/host-runtime/orcad-wsl-host-login-environment.ts`. Changed: written for
  * `child_process` where orca has its own process helpers; the probe's whole session is killed
- * at the deadline, by `/proc`, and not waited for; and the PATH is read off the whole
- * environment's capture when that is clean, so one login shell is started and not two.
+ * at the deadline, by `/proc`, and not waited for; the PATH is read off the whole
+ * environment's capture when that is clean, so one login shell is started and not two; and every
+ * variable of the login shell is handed on, where orca's orcad takes those of a list (it asks
+ * for its git and its own daemon, which need a few: a coding CLI needs whatever its user set).
  *
  * - the whole environment: `$SHELL -ilc "printf '\\0<START>\\0'; /usr/bin/env -0; printf '\\0<END>\\0"`
  *   (NUL separated, so a value with newlines survives), five seconds, then a fallback to what
@@ -19,9 +25,9 @@
  * - the probe's environment carries a marker variable, so an rc file that knows about it can
  *   skip its slow parts (orca's name for the marker is carried too, for an rc file written for it);
  * - merged PATH: the login shell's order first, then what the process had, without repeats;
- * - besides PATH, only the allowlisted variables are taken (proxies, tokens for git and its
- *   hosts, the XDG directories, the locale, the CLIs' own configuration homes): they are the
- *   user's own on this machine, but the list is kept short on purpose.
+ * - besides PATH, every variable the login shell has that the process has not, or has
+ *   differently, the probe's own markers except: they are the user's own on this machine, and
+ *   no list of names would know which of them a CLI is configured by.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -34,55 +40,6 @@ export const PROBE_MARKER_ENV = [
   "SETSUNA_SHELL_PROBE",
   "ORCA_SHELL_PATH_PROBE",
 ] as const;
-/** Worth taking from the login shell besides PATH (orca's list, for git and its daemon). */
-export const LOGIN_ENV_ALLOWLIST: readonly string[] = [
-  "SSH_AUTH_SOCK",
-  "SSH_AGENT_PID",
-  "SSH_CONNECT_TIMEOUT",
-  "GIT_SSH",
-  "GIT_SSH_COMMAND",
-  "GIT_SSH_VARIANT",
-  "GIT_CONFIG_GLOBAL",
-  "GNUPGHOME",
-  "HTTPS_PROXY",
-  "https_proxy",
-  "HTTP_PROXY",
-  "http_proxy",
-  "ALL_PROXY",
-  "all_proxy",
-  "NO_PROXY",
-  "no_proxy",
-  "SSL_CERT_FILE",
-  "SSL_CERT_DIR",
-  "NODE_EXTRA_CA_CERTS",
-  "GIT_SSL_CAINFO",
-  "CURL_CA_BUNDLE",
-  "REQUESTS_CA_BUNDLE",
-  "GH_TOKEN",
-  "GITHUB_TOKEN",
-  "GH_HOST",
-  "GH_ENTERPRISE_TOKEN",
-  "GITHUB_ENTERPRISE_TOKEN",
-  "GH_CONFIG_DIR",
-  "GITLAB_TOKEN",
-  "GITLAB_ACCESS_TOKEN",
-  "OAUTH_TOKEN",
-  "GITLAB_HOST",
-  "GL_HOST",
-  "GLAB_CONFIG_DIR",
-  "GLAB_PROXY",
-  "GLAB_CA_CERT",
-  "XDG_CONFIG_HOME",
-  "XDG_RUNTIME_DIR",
-  "XDG_DATA_HOME",
-  "XDG_CACHE_HOME",
-  "LANG",
-  "LC_ALL",
-  "LC_CTYPE",
-  "TZ",
-  "CLAUDE_CONFIG_DIR",
-  "CODEX_HOME",
-];
 
 export type ShellName =
   | "bash"
@@ -316,13 +273,13 @@ export interface LoginShellCapture {
   readonly shell: string;
   readonly ms: number;
   readonly timedOut: boolean;
-  /** On a capture: the names whose value differs from what the process had. Values are never logged. */
+  /** On a capture: the names the login shell has with another value than the process had, the probe's markers except. Values are never logged. */
   readonly changed: readonly string[];
   /** On a capture: the PATH the login shell reported, in its order. */
   readonly pathSegments: readonly string[];
   /** A sentence about what went wrong, for the log. */
   readonly problem?: string;
-  /** What to add to what the process has: PATH reordered, and the allowlisted variables that differ. */
+  /** What to add to what the process has: PATH reordered, and the variables the login shell set differently. */
   readonly overlay: Record<string, string>;
   /** The whole environment as the login shell has it (never logged, never sent over the wire). */
   readonly env: Record<string, string>;
@@ -335,24 +292,31 @@ export interface CaptureOptions {
   readonly marker?: boolean;
 }
 
-/** A variable's value if the login shell has it and the process does not, or has differently. */
+/** The probe's own two: in its capture, and of no process the daemon starts. */
+const MARKS: ReadonlySet<string> = new Set(PROBE_MARKER_ENV);
+
+/**
+ * Every variable the login shell has that the process has not, or has differently: a value the
+ * login shell leaves empty is left as the process has it. PATH is not here (it is merged apart),
+ * nor the probe's markers.
+ */
 function overlayOf(
   captured: Record<string, string>,
   current: Record<string, string | undefined>,
 ): Record<string, string> {
   const overlay: Record<string, string> = {};
-  for (const name of LOGIN_ENV_ALLOWLIST) {
-    const value = captured[name];
-    if (value !== undefined && value !== "" && value !== current[name])
-      overlay[name] = value;
+  for (const [name, value] of Object.entries(captured)) {
+    if (name === "PATH" || value === "" || value === current[name]) continue;
+    if (MARKS.has(name)) continue;
+    overlay[name] = value;
   }
   return overlay;
 }
 
 /**
  * The environment to hand a coding CLI on this machine: what the process has, PATH reordered
- * as the login shell has it, and the allowlisted variables it set. With no capture, the
- * process's own.
+ * as the login shell has it, and all that the login shell set. With no capture, the process's
+ * own.
  */
 export async function loginShellEnvironment(
   options: CaptureOptions = {},
@@ -431,7 +395,7 @@ export async function loginShellEnvironment(
     ms,
     timedOut: false,
     changed: Object.keys(parsed)
-      .filter((name) => parsed[name] !== current[name])
+      .filter((name) => parsed[name] !== current[name] && !MARKS.has(name))
       .sort(),
     pathSegments: segments,
     ...(problem === undefined ? {} : { problem }),

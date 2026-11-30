@@ -828,7 +828,7 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
         (one) => one.record.body?.native?.path0 !== undefined,
       )!.record.body!.native!;
       expect(ready.sshClient).toBeNull();
-      expect(ready.probe).toBeNull();
+      expect(ready.probe).toEqual([]);
       expect(
         await first.request("session.control", {
           sessionId,

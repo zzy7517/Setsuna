@@ -3,7 +3,8 @@
  * scripted runtime: what it says of itself; one daemon to a socket; the places, repositories
  * and git of its machine answered as the host's own machine answers them, a directory's files
  * walked as the host walks its own; the lab's fake `claude` run through oar's own Claude runtime,
- * as a host started on its own runs it; a task's worktree;
+ * as a host started on its own runs it; a task's worktree; what the login shell set handed whole
+ * to a CLI, and told of by its names alone;
  * a session that outlives the connection it was opened on, attached to again where the host
  * left off; the same control asked twice; what a host is sent before it acknowledges; the
  * CLI's MCP server bridged to the host over two connections; and the ways the daemon ends.
@@ -130,6 +131,34 @@ function repository(dir: string): void {
   git("commit", "--quiet", "-m", "First");
 }
 
+/**
+ * A login shell of the test's, named as a machine's would be (`bash`) and asked as the daemon
+ * asks one (`-ilc <command>`): what a user's files there export is exported, and the command is
+ * run. Asked in any other way it says so, and fails.
+ */
+function loginShell(exported: Record<string, string>): string {
+  const dir = mkdtempSync(join(tmpdir(), "setsuna-login-shell-"));
+  dirs.push(dir);
+  const path = join(dir, "bash");
+  writeFileSync(
+    path,
+    [
+      "#!/bin/sh",
+      'case "$1" in',
+      "  -ilc) shift ;;",
+      '  *) printf "the login shell was asked as %s\\n" "$1" >&2; exit 2 ;;',
+      "esac",
+      ...Object.entries(exported).map(
+        ([name, value]) => `export ${name}='${value.replaceAll("'", "'\\''")}'`,
+      ),
+      'exec /bin/sh -c "$1"',
+      "",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+  return path;
+}
+
 const living = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
@@ -235,10 +264,17 @@ function answerMcp(
 /** What the CLI said it was started with (its ready frame, `fixtures/scripted-cli.mjs`). */
 interface Ready {
   pid: number;
-  probe: string | null;
+  /** The probe's markers it was started with, by name. */
+  probe: string[];
   marker: string | null;
   sshClient: string | null;
   path0: string;
+  /** What a login shell keeps a coding CLI signed in and pointed at its model by. */
+  login: {
+    ANTHROPIC_AUTH_TOKEN: string | null;
+    ANTHROPIC_BASE_URL: string | null;
+    OPENAI_API_KEY: string | null;
+  };
 }
 const readyOf = (client: Client): Ready | undefined =>
   client.records
@@ -1751,12 +1787,53 @@ describe("the daemon", { timeout: 90_000 }, () => {
     await client.ask("session.start", sessionStart(one, "task-5"));
     await until(() => cliOf(client) !== undefined, "the CLI's ready");
     const native = readyOf(client)!;
-    // The probe's marker is not the CLI's (the capture's own variable, not the login shell's);
-    // what the daemon was started with is; and its PATH is the login shell's.
-    expect(native.probe).toBeNull();
+    // The probe's markers are not the CLI's (the capture's own variables, not the login
+    // shell's); what the daemon was started with is; and its PATH is the login shell's.
+    expect(native.probe).toEqual([]);
     expect(native.marker).toBe("the daemon's environment");
     expect(native.sshClient).toBeNull();
     expect(native.path0).not.toBe("");
+    client.end();
+  });
+
+  it("hands a CLI all that the login shell set, names of no list among them, and says of it only the names", async () => {
+    // A login shell as a machine's own: what the user's files export is the CLI's there, and no
+    // list of names knows which of them sign it in or point it at its model.
+    const values = {
+      ANTHROPIC_AUTH_TOKEN: "the login shell's token",
+      ANTHROPIC_BASE_URL: "https://models.example.invalid/v1",
+      OPENAI_API_KEY: "the login shell's key",
+      A_NAME_NO_LIST_HAS: "the login shell's own",
+    };
+    const one = await daemon({
+      loginShell: true,
+      env: { SHELL: loginShell(values) },
+    });
+    const client = await Client.open(one.paths.socket);
+    const { loginShell: saidOfIt } = await client.ask<{
+      loginShell: { status: string; overlayNames: string[] };
+    }>("daemon.status");
+    expect(saidOfIt).toMatchObject({
+      status: "captured",
+      overlayNames: expect.arrayContaining(Object.keys(values)),
+    });
+    await client.ask("session.start", sessionStart(one, "task-5"));
+    await until(() => cliOf(client) !== undefined, "the CLI's ready");
+    const native = readyOf(client)!;
+    expect(native.login).toEqual({
+      ANTHROPIC_AUTH_TOKEN: values.ANTHROPIC_AUTH_TOKEN,
+      ANTHROPIC_BASE_URL: values.ANTHROPIC_BASE_URL,
+      OPENAI_API_KEY: values.OPENAI_API_KEY,
+    });
+    expect(native.probe).toEqual([]);
+    // The daemon was started as the host starts it, with nothing of the SSH session (the test's
+    // own terminal may be one), and the login shell was asked from there.
+    expect(native.sshClient).toBeNull();
+    // Said by name, in the log and to the host: never a value.
+    const said = `${one.log()}${JSON.stringify(saidOfIt)}`;
+    for (const name of Object.keys(values)) expect(said).toContain(name);
+    for (const value of Object.values(values))
+      expect(said).not.toContain(value);
     client.end();
   });
 });

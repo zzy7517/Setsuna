@@ -5,7 +5,7 @@
  * runtime's words, and can be an MCP stdio client to the servers the runtime hands it.
  *
  * What it says (`n` names the frame):
- *   ready {model, pid, path0, probe, marker, sshClient}
+ *   ready {model, pid, path0, probe, marker, sshClient, login}
  *                                        it is up; what it was started with, for the tests to read
  *   text {text, messageId}                a piece of the answer
  *   tool started|ended {callId, tool, ...}  a call to the first tool of its first MCP server
@@ -110,11 +110,19 @@ say({
   n: "ready",
   model: knob("MODEL", "scripted-1"),
   pid: process.pid,
-  // What it was started with, for the tests: the PATH's first entry, and any of the probe's markers.
+  // What it was started with, for the tests: the PATH's first entry; the probe's own markers, by
+  // name; and what a login shell keeps a coding CLI signed in and pointed at its model by.
   path0: (env.PATH ?? "").split(":")[0],
-  probe: env.SETSUNA_SHELL_PROBE ?? null,
+  probe: ["SETSUNA_SHELL_PROBE", "ORCA_SHELL_PATH_PROBE"].filter(
+    (name) => env[name] !== undefined,
+  ),
   marker: env.SETSUNA_DAEMON_MARKER ?? null,
   sshClient: env.SSH_CLIENT ?? null,
+  login: {
+    ANTHROPIC_AUTH_TOKEN: env.ANTHROPIC_AUTH_TOKEN ?? null,
+    ANTHROPIC_BASE_URL: env.ANTHROPIC_BASE_URL ?? null,
+    OPENAI_API_KEY: env.OPENAI_API_KEY ?? null,
+  },
   ...own,
 });
 

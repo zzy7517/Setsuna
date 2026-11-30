@@ -7,9 +7,10 @@
  * worktree; and what oar finds installed, for a page to pick a runtime from.
  *
  * Every process starts with the daemon's environment: the minimal one the host started it with,
- * and what the login shell set that is worth taking (`login-env.ts`). The SSH session the daemon
- * was started from is not in it (the host starts it with a clean environment), so no CLI
- * inherits that session's variables.
+ * and all that the login shell set (`login-env.ts`) — a coding CLI is signed in, and pointed at
+ * its model, by what the user's files export. The SSH session the daemon was started from is not
+ * in it (the host starts it with a clean environment, and the login shell is asked from there),
+ * so no CLI inherits that session's variables.
  */
 import type {
   MachinePlaceOp,
@@ -116,7 +117,7 @@ function directory(raw: unknown, name: string): string {
 export async function makeServices(options: ServiceOptions): Promise<Services> {
   const { paths, login } = options;
   // The daemon's environment is what it starts everything with: the login shell's PATH and
-  // allowlisted variables are applied to it once, here.
+  // variables are applied to it once, here.
   for (const [name, value] of Object.entries(login.overlay))
     process.env[name] = value;
 
