@@ -118,6 +118,27 @@ for (const width of [1440, 390]) {
     expect(app.shows("Queued")).toBe(true);
     expectNothingOfTheRunBefore(app);
   });
+
+  // The session's view is sent on a pace of its own, so it can still be the last run's when the
+  // row already says where this run starts: its stream included, until it holds a row of the run.
+  test(`a reply is drawn from nothing of a view older than its run, stream included (${width}px)`, async () => {
+    const app = await open("./fixtures/live-reply.tsx", { width, height: 900 });
+    await app.press("Behind the view");
+    expectNothingOfTheRunBefore(app);
+    expect(app.shows("Working…")).toBe(true);
+
+    // The view catches up: the run's briefing is in, its stream is the run's, and its words
+    // are drawn.
+    await app.press("View catches up");
+    expect(app.shows("id:reply-answer")).toBe(true);
+    expect(app.shows("id:streaming-caret")).toBe(true);
+    expect(app.shows(own)).toBe(true);
+    expect(app.shows(earlier)).toBe(false);
+    expect(app.shows("label:Note")).toBe(false);
+    expect(app.texts().some((text) => text.includes("config.json"))).toBe(
+      false,
+    );
+  });
 }
 
 test("Copy and Retry actions work on completed and failed replies", async () => {

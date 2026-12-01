@@ -43,6 +43,7 @@ import { activeReply } from "../member-status";
 import {
   replyRun,
   runDuration,
+  runInView,
   runKinds,
   transcriptTiming,
 } from "./run-timing";
@@ -156,15 +157,22 @@ export function MemberRun(props: {
   const replyLive = () =>
     props.reply !== undefined && activeReply(props.reply.status);
   /**
-   * Whether the run in flight in the session is the one this panel reads. A reply's only once the
-   * reply's own run has begun, which its row says with where it starts: a reply queued behind the
-   * run at work is not that run. A task run's only while the task says it runs.
+   * Whether the reply's run is in the view the panel reads: the reply is at work, its row says
+   * where the run starts, and the view holds a row of it. Until then the view is the last run's,
+   * its stream included, so a reply queued behind the run at work is not that run.
+   */
+  const replyRunInView = () =>
+    props.reply !== undefined &&
+    replyLive() &&
+    runInView(transcript()?.messages ?? [], runFromOf(props.reply.data));
+  /**
+   * Whether the run in flight in the session is the one this panel reads. A reply's only once its
+   * own run is in the view; a task run's only while the task says it runs.
    */
   const runIsRead = () =>
     props.taskRun
       ? props.taskRun.status === "running"
-      : !props.reply ||
-        (replyLive() && runFromOf(props.reply.data) !== undefined);
+      : !props.reply || replyRunInView();
   const running = () => core()?.running === true && runIsRead();
   const stream = () =>
     running() || (!props.taskRun && !props.reply)
@@ -610,6 +618,8 @@ export function MemberRun(props: {
                 online()
               }
               else={
+                // A reply still at work waits for its agent, begun or not; one that is over and
+                // left nothing to read has no transcript.
                 <Label tone="muted" variant="small">
                   {!target
                     ? uiText("noRunTranscript")
@@ -617,7 +627,7 @@ export function MemberRun(props: {
                       ? uiText("sessionUnavailable")
                       : !transcript() && !online()
                         ? uiText("offlineRunTranscript")
-                        : running()
+                        : running() || replyLive()
                           ? uiText("waitingForAgent")
                           : uiText("noRunTranscript")}
                 </Label>

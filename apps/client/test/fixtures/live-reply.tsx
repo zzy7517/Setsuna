@@ -94,6 +94,20 @@ const startedRun = [
   row(6, { role: "assistant", content: [{ type: "text", text: own }] }),
 ];
 
+/** The reply's run has begun and its briefing is in the session; its words are still streaming. */
+const begunRun = [
+  ...previousRun,
+  row(5, { role: "user", content: "And the key?" }),
+];
+
+/** The message the view's stream holds: newer than every row committed. */
+const streamOf = (text: string): AgentMessage =>
+  ({
+    role: "assistant",
+    content: [{ type: "text", text }],
+    timestamp: at + 10,
+  }) as AgentMessage;
+
 /** A session with a tool still running (no toolResult yet). */
 const runningTool = [
   row(1, { role: "user", content: "Check config.json" }),
@@ -200,12 +214,15 @@ function Fixture() {
     | "waiting"
     | "firstStep"
     | "previous"
+    | "begun"
     | "started"
   >("working");
   /** Whether the reply waits for its turn instead of being at work. */
   const queued = signal(false);
   /** Where the row says its run starts in the session; nothing until the host has said. */
   const runFrom = signal<number | undefined>(0);
+  /** What the view's stream holds; nothing once the run's words are rows. */
+  const stream = signal<AgentMessage | undefined>(undefined);
   const retried = signal(0);
   /** Rows the run wrote after the fixture's own. */
   const later = signal<ViewMessageRow[]>([]);
@@ -222,6 +239,8 @@ function Fixture() {
         return firstStepRun;
       case "previous":
         return previousRun;
+      case "begun":
+        return begunRun;
       case "started":
         return startedRun;
       default:
@@ -235,7 +254,11 @@ function Fixture() {
       transcript: {
         messages: [...baseRows(), ...later()],
       },
-      core: { session: "s-ada", running: true },
+      core: {
+        session: "s-ada",
+        running: true,
+        ...(stream() === undefined ? {} : { streaming: stream() }),
+      },
     },
   });
   host.state.update((state) => ({
@@ -412,6 +435,41 @@ function Fixture() {
             onPress={() => {
               sessionMode.set("started");
               runFrom.set(4);
+              stream.set(undefined);
+              host.state.update((state) => ({
+                ...state,
+                targets: {
+                  ...state.targets,
+                  "sessions.s-ada": sessionTarget(),
+                },
+              }));
+            }}
+          />
+          <Button
+            label="Behind the view"
+            // The row is ahead of the session's view: it says where the run starts, while the
+            // view is still the turn before's, its last words streaming.
+            onPress={() => {
+              sessionMode.set("previous");
+              runFrom.set(4);
+              stream.set(streamOf(earlier));
+              host.state.update((state) => ({
+                ...state,
+                targets: {
+                  ...state.targets,
+                  "sessions.s-ada": sessionTarget(),
+                },
+              }));
+            }}
+          />
+          <Button
+            label="View catches up"
+            // The view is from after the run began: its briefing is in, and the stream is the
+            // run's own.
+            onPress={() => {
+              sessionMode.set("begun");
+              runFrom.set(4);
+              stream.set(streamOf(own));
               host.state.update((state) => ({
                 ...state,
                 targets: {

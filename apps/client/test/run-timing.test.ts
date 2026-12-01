@@ -98,6 +98,32 @@ test("a finished reply has its run's rows up to the next turn's briefing", () =>
   ).toEqual([6, 7]);
 });
 
+// The session's view can be a frame behind the row: with no row of the run in it, what it holds
+// is the last run's, the stream included. The host commits the run's briefing before it says
+// where the run starts, so a row of the run in the view says the view is the run's own.
+
+test("a reply at work is not read from a view that holds no row of its run", () => {
+  expect(replyRun(before, reply(5), true, undefined)).toEqual([]);
+  expect(replyRun([], reply(5), true, undefined)).toEqual([]);
+  // The view holds the run's briefing: from then on what it holds is the reply's.
+  expect(
+    seqs(
+      replyRun([...before, user(6, "And the key?")], reply(5), true, undefined),
+    ),
+  ).toEqual([6]);
+  // A finished reply's rows are all committed, so its reading does not wait for the view.
+  expect(replyRun(before, reply(5), false, undefined)).toEqual([]);
+  // A run that began before the oldest row the view holds is still not all there.
+  expect(
+    replyRun(
+      [said(7, "The key is in the environment.")],
+      reply(5),
+      true,
+      undefined,
+    ),
+  ).toBeUndefined();
+});
+
 test("a finished reply whose row lost where its run starts is read from a call it kept", () => {
   // The run that made `t1` was briefed at 3: the reply's run is that one.
   const rows = [

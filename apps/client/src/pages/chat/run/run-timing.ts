@@ -207,8 +207,10 @@ export function toolDescription(input: unknown) {
  * calls the reply kept). A run in flight is everything after its start, the words the user
  * inserted into it included; a finished one stops at the next run's briefing, the first user
  * message written after the reply was. A reply at work whose row does not say where its run
- * starts has not begun, so nothing in the session is its: no rows. Undefined for a finished
- * reply whose start cannot be found, and for a run the rows do not hold whole.
+ * starts has not begun, so nothing in the session is its: no rows. A view that holds no row after
+ * the start yields none as well: while the reply is at work such a view is older than the run
+ * (`runInView`). Undefined for a finished reply whose start cannot be found, and for a run the
+ * rows do not hold whole.
  */
 export function replyRun(
   rows: readonly ViewMessageRow[],
@@ -243,6 +245,19 @@ export function replyRun(
     own.push(row);
   }
   return own;
+}
+
+/**
+ * Whether the session's view was taken after the run starting at `from` began: it holds a row the
+ * run wrote. The host commits the run's briefing before it says where the run starts, and the
+ * transcript and the stream are sections of one view, so a view with no row of the run is the last
+ * run's all through, its stream included.
+ */
+export function runInView(
+  rows: readonly ViewMessageRow[],
+  from: number | undefined,
+): boolean {
+  return from !== undefined && rows.some((row) => row.seq > from);
 }
 
 /**
