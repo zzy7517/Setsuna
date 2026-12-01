@@ -79,13 +79,23 @@ project, in a session of its own on a runtime oar starts.
 eta's nsh client in its entirety (source, tests, assets), changed as follows. Every file not
 named here is as it is in eta at the commit above.
 
+**A fork, not a copy that follows.** The client was taken from eta at the commit above and has been
+Setsuna's since: what eta's upstream does next is not pulled in, and what this client becomes is
+decided here, in [docs/DESIGN.md](docs/DESIGN.md). The commit above says where the code came from,
+which is what the licence asks to be kept; it is not a version to move to. A fix or a design worth
+taking from eta later is taken as a change of this repository, named here like the rest, under
+eta's MIT licence.
+
 **Made Setsuna's**
 
 - `nsh.json`: the app's name (`Setsuna`), its id (`dev.setsuna.client`), its icons, and the three
   camera and local-network strings that name the app. The `eta` URL scheme, the capability lists and the names of the
   process variables are eta's still (see "Not changed" below).
 - `package.json`: `@setsuna/client`; the scripts call `scripts/nsh.mjs` instead of eta's
-  `scripts/nsh-client.ts` (which needs bun); the lint, template and publish scripts were dropped.
+  `scripts/nsh-client.ts` (which needs bun); the template and publish scripts were dropped. The
+  lint stayed (`client:lint`): `scripts/check-design-values.ts` now runs under Node, over eta's
+  rules and cases in `lint/ast-grep/` and two rules of Setsuna's own (`copy-em-dash`,
+  `copy-hint-length`), and `pnpm check` runs it.
 - `src/product.ts` (new): the product's name, where the interface says it.
 - `App.tsx` and `src/services/random-uuid.ts` (new): as the app starts, `crypto.randomUUID` is
   made where the page has none. A page opened over plain http at an address that is not loopback
@@ -144,6 +154,30 @@ eta host offers; against Setsuna's host, what the host does not have leaves no e
   `src/pages/connection/{index.tsx,connection-errors.tsx,phone-form.tsx}` and
   `src/i18n/messages/connection.ts`: the host is called a host ("Connect to a host first."), and
   the first page's words are Setsuna's.
+
+**What this host does not serve.** Setsuna's host registers `places`, `projects`, `sshHosts`,
+`tasks`, `workspaces`, `inbox`, `agents`, `conversations` and `sessions`, so of the keys in
+`src/services/features.ts` only `projects`, `sshHosts`, `tasks`, `workspaces` and `pending` are
+on. The others stay false against it, and what they leave out is unreachable. It is still in the
+repository (the routines pages are the base for the scheduled work in `todo.md`, and a key turns
+on again when a host serves it), so a search for "task" or "agent" lands in it: this is the list,
+with the key that keeps each part out.
+
+| Key              | What a host would have to serve | What is left out                                                            | Where it is                                                                                                                                                                |
+| ---------------- | ------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `captain`        | `captain.*`                     | Captain's card and page, its review, its share of Pending                   | `src/navigation/captain.tsx`, `src/navigation/captain-context-ring.tsx`, `src/pages/chat/captain-review.tsx`, parts of `src/pages/chat/{conversation,message,pending}.tsx` |
+| `artifacts`      | `artifacts.*`                   | The Artifacts tab and section, the preview                                  | `src/pages/chat/artifacts/` (10 files), parts of `src/pages/chat/{conversation-panel,conversation-info,message}.tsx`                                                       |
+| `routines`       | `routines.*`                    | The Routines section and its editor                                         | `src/pages/routines/` (9 files)                                                                                                                                            |
+| `plugins`        | `plugins.*`, `skills.*`         | The Plugins section, the market, the plugin and skill editors               | `src/pages/plugins/` (26 files), `src/pages/settings/plugins.tsx`, `src/pages/settings/agents/plugins.tsx`                                                                 |
+| `models`         | `providers.*`, `llm.*`          | Model services, model sources, a provider's detail, an agent's model fields | `src/pages/settings/models/` (9 files), `src/i18n/messages/model-sources.ts`                                                                                               |
+| `mcp`            | `mcp.*`                         | MCP servers                                                                 | `src/pages/settings/mcp/` (3 files)                                                                                                                                        |
+| `externalAgents` | `acp.*`                         | External agents (ACP)                                                       | `src/pages/settings/external-agent{,-form,-list}.tsx`                                                                                                                      |
+| `upgrade`        | `upgrade.*`                     | Update, the host's and the app's                                            | `src/pages/settings/updates/` (11 files)                                                                                                                                   |
+| `attachments`    | `conversations.attach`          | The attach button of the composer                                           | parts of `src/pages/chat/composer.tsx`                                                                                                                                     |
+
+Behind no key, and reached only by a link of the `eta://template` scheme or a page's
+`?template=`: the template gallery, `src/pages/templates/`, whose Import makes an agent from a
+bundled catalog with a model, which this host has none of.
 
 **One sentence of the board's.** `src/i18n/messages/tasks.ts`: the empty board no longer says that
 an agent proposes a task in a conversation and gets to work once it is confirmed. On this host
