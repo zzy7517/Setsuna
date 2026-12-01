@@ -20,6 +20,7 @@ import {
   control,
   icon,
   opacity,
+  radius,
   space,
   weight,
 } from "../../components/tokens";
@@ -161,6 +162,8 @@ export function Plugins(props: {
             height: control.md,
             borderWidth: 1,
             borderColor: c().strong,
+            borderRadius: radius.md,
+            overflow: "hidden",
             backgroundColor: c().canvas,
           }}
         >
@@ -548,6 +551,7 @@ function PluginCard(props: {
         backgroundColor: c().canvas,
         borderWidth: 1,
         borderColor: c().border,
+        borderRadius: radius.lg,
         gap: space[8],
         opacity: props.item.enabled ? 1 : opacity.muted,
       }}
@@ -568,6 +572,7 @@ function PluginCard(props: {
                     opacity: props.item.enabled ? 1 : opacity.muted,
                     paddingHorizontal: space[8],
                     paddingVertical: 1,
+                    borderRadius: radius.pill,
                     backgroundColor: c()[authStyle(state()).fill],
                   }}
                 >
@@ -581,7 +586,12 @@ function PluginCard(props: {
           {/* Version, then where the plugin comes from, which takes what is left and is cut to one line. */}
           <View style={{ ...row, height: control.sm, gap: space[8] }}>
             <If when={props.item.version}>
-              <Label variant="small" tone="muted" style={{ flexShrink: 0 }}>
+              <Label
+                variant="small"
+                tone="muted"
+                mono
+                style={{ flexShrink: 0 }}
+              >
                 {props.item.version ?? ""}
               </Label>
             </If>
@@ -602,6 +612,7 @@ function PluginCard(props: {
                 <Label
                   variant="small"
                   tone="muted"
+                  mono
                   lines={1}
                   style={{ flex: 1, minWidth: 0 }}
                 >

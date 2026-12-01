@@ -7,7 +7,7 @@ import { effect, Image, signal, untracked, View } from "nsh";
 import { colors, Label } from "../../components";
 import { useHost } from "../../services/host";
 import { avatarFill, avatarInitial, avatarInk } from "./avatar-color";
-import { avatar, weight } from "../../components/tokens";
+import { avatar, radius, weight } from "../../components/tokens";
 
 const found = new Map<string, Signal<string | null | undefined>>();
 
@@ -190,6 +190,8 @@ export function PluginLogo(props: {
         width: size(),
         height: size(),
         flexShrink: 0,
+        borderRadius: radius.md,
+        overflow: "hidden",
         alignItems: "center",
         justifyContent: "center",
         backgroundColor: picture() ? c().border : avatarFill(props.name),
