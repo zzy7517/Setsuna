@@ -1,4 +1,5 @@
 import type { JSX, ViewStyle } from "nsh";
+import type { IconName } from "../components/icons";
 import type { light } from "../components/theme";
 import { signal, View } from "nsh";
 import { pickerTarget } from "../components/element-picker";
@@ -50,6 +51,9 @@ export function ActionMenu(props: {
   triggerHoverStyle?: ViewStyle;
   /** The size of the "more" glyph of a menu without a value. */
   iconSize?: number;
+  /** The glyph of a menu without a value, where the "more" sign would not say what it holds: a
+   * filter, a view, a sort. */
+  icon?: IconName;
   /** As a sheet: a title row with a close button under the grabber. */
   sheetTitle?: string;
   /** Without the caret after the value, such as the Artifacts tab's Filter button. */
@@ -175,7 +179,7 @@ export function ActionMenu(props: {
           </If>
           <If when={!props.noCaret}>
             <Icon
-              name={value() ? "down" : "more"}
+              name={value() ? "down" : (props.icon ?? "more")}
               size={
                 value()
                   ? props.valueTone

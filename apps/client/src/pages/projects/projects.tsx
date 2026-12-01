@@ -477,6 +477,7 @@ export function ProjectList(props: {
       >
         <ActionMenu
           label={uiText("projectsFilterMenu")}
+          icon="funnel"
           iconSize={icon.md}
           triggerStyle={{
             width: control.lg,
@@ -591,6 +592,7 @@ export function ProjectList(props: {
         <View style={{ flex: 1 }} />
         <ActionMenu
           label={uiText("projectsViewMenu")}
+          icon="sliders"
           iconSize={icon.md}
           triggerStyle={{ width: control.lg, paddingHorizontal: 0 }}
           triggerHoverStyle={{ backgroundColor: c().selected }}
@@ -630,6 +632,7 @@ export function ProjectList(props: {
         </ActionMenu>
         <ActionMenu
           label={uiText("projectsSortMenu")}
+          icon="sort"
           iconSize={icon.md}
           triggerStyle={{ width: control.lg, paddingHorizontal: 0 }}
           triggerHoverStyle={{ backgroundColor: c().selected }}
@@ -980,7 +983,7 @@ function NameCell(props: { project: ProjectView; path?: boolean }) {
         </If>
       </View>
       <If when={props.path}>
-        <Label variant="caption" tone="muted" lines={1}>
+        <Label variant="caption" tone="muted" mono lines={1}>
           {props.project.display}
         </Label>
       </If>
@@ -1198,6 +1201,7 @@ function ProjectTable(props: {
             <Label
               variant="small"
               tone="muted"
+              mono
               lines={1}
               style={{ width: column.path[layout()], flexShrink: 0 }}
             >
@@ -1374,7 +1378,7 @@ function PhoneRows(props: {
                   </Label>
                 </If>
               </View>
-              <Label variant="small" tone="muted" lines={1}>
+              <Label variant="small" tone="muted" mono lines={1}>
                 {project().display}
               </Label>
               <View style={{ ...row, gap: space[4], alignItems: "center" }}>
