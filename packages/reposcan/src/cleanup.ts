@@ -48,6 +48,7 @@ import {
   stat,
 } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
+import { taskNumberIn } from "./branches";
 import { failed, type GitRunner, isDirectory } from "./worktree";
 
 /** Ignored files that are nowhere else: how many, a few names, and whether that is all of them. */
@@ -73,9 +74,10 @@ export interface WorktreeFacts {
   /** Work not committed, by kind; null when git did not say. */
   changed: { staged: number; unstaged: number; untracked: number } | null;
   /**
-   * The commits on HEAD that its base has not: the base named, else the project checkout's HEAD.
-   * Null when there is none to measure against (no checkout, a base that is not in the repository)
-   * or git did not say. None is every commit of it in the base.
+   * The commits on HEAD that its base has not: the base named, else the project checkout's HEAD
+   * (and the checkout's again when the base named a task's branch that is gone, `baseThere`).
+   * Null when there is none to measure against (no checkout, any other base that is not in the
+   * repository) or git did not say. None is every commit of it in the base.
    */
   ahead: number | null;
   /** Ignored files the project's checkout has no copy of; null when the directory is not there. */
@@ -160,7 +162,7 @@ export async function inspectWorktree(
     branch: on === null ? null : on.trim() === "HEAD" ? null : on.trim(),
     head: head === null ? null : head.trim(),
     changed: status === null ? null : countChanges(status),
-    ahead: await aheadOf(input, checkout, ask),
+    ahead: await aheadOf(runner, input, checkout, ask),
     atRisk: await atRiskFiles(runner, { path, checkout }, ask),
     said,
   };
@@ -180,15 +182,40 @@ const baseOf = (
 };
 
 /**
- * The commits on HEAD that its base has not (`baseOf`), or null when there is none to measure
+ * The base as it can be read (`baseOf`). One that names a task's branch may be gone — taken with
+ * its worktree once its work landed (`deleteBranch`), or by hand — and is then the checkout's
+ * HEAD, where that work is now: the same reading `worktree.ts` makes of a base in making a
+ * worktree, so a branch that went because it landed does not leave the worktree that started from
+ * it forever "not landed", and a removal asked to take its branch is not refused on the name.
+ * Without a checkout there is nothing to read in its place.
+ */
+async function baseThere(
+  runner: GitRunner,
+  input: Pick<InspectInput, "base">,
+  checkout: string | undefined,
+): Promise<string | null> {
+  const base = baseOf(input, checkout);
+  if (base === null || checkout === undefined) return base;
+  if (taskNumberIn(base) === undefined) return base;
+  const there = await runner.ask(
+    ["show-ref", "--verify", "--quiet", `refs/heads/${base}`],
+    checkout,
+    `could not read the worktree's base (show-ref --verify --quiet refs/heads/${base})`,
+  );
+  return there.ok ? base : "HEAD";
+}
+
+/**
+ * The commits on HEAD that its base has not (`baseThere`), or null when there is none to measure
  * against, or git did not say.
  */
 async function aheadOf(
+  runner: GitRunner,
   input: InspectInput,
   checkout: string | undefined,
   ask: Ask,
 ): Promise<number | null> {
-  const base = baseOf(input, checkout);
+  const base = await baseThere(runner, input, checkout);
   if (base === null) return null;
   const commit = await ask(
     ["rev-parse", "--verify", "--quiet", `${base}^{commit}`],
@@ -588,18 +615,27 @@ export async function takeAwayWorktree(
     checkout === undefined
   )
     return { result: "removed", branch: "none" };
-  const base = baseOf(input, checkout)!;
-  const commit = await ask(
-    ["rev-parse", "--verify", "--quiet", `${base}^{commit}`],
-    at,
-    "could not read the worktree's base (rev-parse --verify)",
-  );
-  const ahead = await ask(
-    ["rev-list", "--count", `${commit.trim()}..${branch}`],
-    at,
-    "could not read the worktree's base (rev-list --count)",
-  );
-  if (ahead.trim() !== "0") return { result: "removed", branch: "kept" };
+  // The branch is asked of once the worktree is gone: nothing that goes wrong from here undoes
+  // that, so a branch that cannot be read as landed is kept, and the removal is not a failure.
+  const base = await baseThere(runner, input, checkout);
+  const commit =
+    base === null
+      ? undefined
+      : await runner.ask(
+          ["rev-parse", "--verify", "--quiet", `${base}^{commit}`],
+          at,
+          "could not read the worktree's base (rev-parse --verify)",
+        );
+  const ahead =
+    commit?.ok === true
+      ? await runner.ask(
+          ["rev-list", "--count", `${commit.stdout.trim()}..${branch}`],
+          at,
+          "could not read the worktree's base (rev-list --count)",
+        )
+      : undefined;
+  if (ahead?.ok !== true || ahead.stdout.trim() !== "0")
+    return { result: "removed", branch: "kept" };
   // Not merged by git's own measure, or another worktree's: kept, and no failure of the removal.
   const deleted = await runner.ask(
     ["branch", "-d", "--", branch],

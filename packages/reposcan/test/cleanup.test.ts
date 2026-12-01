@@ -217,6 +217,25 @@ describe("what a worktree holds", () => {
         base: "--all",
       }),
     ).toMatchObject({ ahead: null });
+    // A base that names a task's branch which is gone (taken with its worktree once it landed):
+    // the checkout is where that work is, so it is measured against the checkout's HEAD.
+    expect(
+      await inspectWorktree(runner, {
+        path: work,
+        projectPath: project,
+        base: "setsuna/task-2",
+      }),
+    ).toMatchObject({ ahead: 0 });
+    writeFileSync(join(work, "more.txt"), "more\n");
+    git(work, "add", ".");
+    git(work, "commit", "--quiet", "-m", "More");
+    expect(
+      await inspectWorktree(runner, {
+        path: work,
+        projectPath: project,
+        base: "setsuna/task-2",
+      }),
+    ).toMatchObject({ ahead: 1 });
     // No checkout to measure against: none, where every ignored file is at risk.
     writeFileSync(join(work, ".env"), "TOKEN=of-the-worktree\n");
     expect(
@@ -410,6 +429,18 @@ describe("taking a worktree away", () => {
       branch: "none",
     });
     expect(branchesOf(project)).toEqual(["setsuna/task-1"]);
+    // A base that names a task's branch which is gone, the work being in the checkout: read
+    // against the checkout, and the branch goes — asked of after the worktree is gone, so a name
+    // that cannot be found is not a failure of a removal that already happened.
+    git(project, "worktree", "add", "--quiet", work, "setsuna/task-1");
+    expect(
+      await takeAwayWorktree(runner, {
+        ...input,
+        deleteBranch: true,
+        base: "setsuna/task-2",
+      }),
+    ).toEqual({ result: "removed", branch: "deleted" });
+    expect(branchesOf(project)).toEqual([]);
   });
 
   it("is git's own refusal when it is locked, as a failure with git's words apart", async () => {
