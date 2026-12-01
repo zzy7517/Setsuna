@@ -1,6 +1,7 @@
 import type {
   BoardTaskDetail,
   BoardTaskStatus,
+  ProjectView,
   ProjectWorkspace,
   TaskWorkspace,
 } from "@eta/client-contracts";
@@ -391,28 +392,68 @@ export function TaskReviewActions(props: {
 }
 
 /**
+ * A line of the page's fields: its label, what it says, and whether what it says is a directory
+ * rather than a word about one.
+ */
+type FieldLine = [label: string, value: string, path?: boolean];
+
+/**
  * Where a task's runs work, as the page's fields and its rail say it: one line for a task in one
  * project, as it always was, and a line a project when there are several, each with its name in
- * front and its own branch (or its own directory, in `local`).
+ * front and its own branch (or its own directory, in `local`). Under each, the directory it is:
+ * the worktree a run has made, or the project's own until then.
  */
 function workspaceLines(
   item: BoardTaskDetail,
-  nameOf: (id: string) => string | undefined,
-): [string, string][] {
+  projectOf: (id: string) => ProjectView | undefined,
+): FieldLine[] {
   const places = workspacesOf(item);
+  /** The place in a word: a worktree's branch, or the project's directory in `local`. */
   const value = (one: TaskWorkspace) =>
     one.mode === "worktree"
       ? (one.branch ?? uiText("taskOwnWorktree"))
       : (one.path ?? uiText("taskProjectDirectory"));
+  /**
+   * Where that place is, when the page knows: the worktree a run has made (under the host's data
+   * dir, not in the project), or the project's own directory until one is.
+   */
+  const where = (one: ProjectWorkspace): FieldLine[] => {
+    const path = one.path ?? projectOf(one.projectId)?.path;
+    return path === undefined ? [] : [["", path, true]];
+  };
   const label = uiText("workspace");
   // A task with no project at all (a note) has no place of its own: what the host says of it is
   // the whole of it, as the page has always read it.
   if (places.length === 0) return [[label, value(item.workspace)]];
-  if (places.length === 1) return [[label, value(places[0]!)]];
-  return places.map((one, at) => [
-    at === 0 ? label : "",
-    `${nameOf(one.projectId) ?? ""} · ${value(one)}`,
+  if (places.length === 1)
+    return [[label, value(places[0]!)], ...where(places[0]!)];
+  return places.flatMap((one, at): FieldLine[] => [
+    [
+      at === 0 ? label : "",
+      `${projectOf(one.projectId)?.name ?? ""} · ${value(one)}`,
+    ],
+    ...where(one),
   ]);
+}
+
+/**
+ * A field's value, on its own line. A directory is drawn in the monospace a path is read in and
+ * held to two lines, so that a deep one ends in an ellipsis instead of pushing the page down.
+ */
+function FieldValue(props: { line: FieldLine; style?: TextStyle }) {
+  const path = () => props.line[2] === true;
+  return (
+    <Label
+      variant={path() ? "caption" : "small"}
+      tone={path() ? "muted" : undefined}
+      mono={path()}
+      lines={path() ? 2 : undefined}
+      style={props.style}
+      weight={weight.regular}
+    >
+      {props.line[1]}
+    </Label>
+  );
 }
 
 export function TaskFields(detail: {
@@ -424,8 +465,10 @@ export function TaskFields(detail: {
   const item = () => detail.item;
   const executor = () =>
     host.agent(item().assigneeAgentId ?? item().createdBy.agentId);
-  const fields = () =>
-    [
+  const projectOf = (id: string) =>
+    host.projects().find((one) => one.id === id);
+  const fields = () => {
+    const lines: FieldLine[] = [
       ["Executor", executor()?.name ?? "Unassigned"],
       [
         "Belongs to",
@@ -435,13 +478,12 @@ export function TaskFields(detail: {
             }`
           : "",
       ],
-      ...workspaceLines(
-        item(),
-        (id) => host.projects().find((one) => one.id === id)?.name,
-      ),
+      ...workspaceLines(item(), projectOf),
       ["Run", latestExecutorRun(item())?.status ?? ""],
       ["Updated", relativeTime(item().updatedAt)],
-    ].filter(([, value]) => value);
+    ];
+    return lines.filter(([, value]) => value);
+  };
   return (
     <View style={{ gap: space[8] }}>
       <View style={{ ...row, gap: space[8], alignItems: "flex-start" }}>
@@ -456,7 +498,7 @@ export function TaskFields(detail: {
           <StatusSelect item={item()} state={detail.state} />
         </View>
       </View>
-      <Each of={fields()} key={(field) => field[0]}>
+      <Each of={fields()} key={(field) => field[0] + field[1]}>
         {(field) => (
           <View style={{ ...row, alignItems: "flex-start", gap: space[8] }}>
             <Label
@@ -466,9 +508,7 @@ export function TaskFields(detail: {
             >
               {field()[0]}
             </Label>
-            <Label variant="small" style={{ flex: 1 }} weight={weight.regular}>
-              {field()[1]}
-            </Label>
+            <FieldValue line={field()} style={{ flex: 1 }} />
           </View>
         )}
       </Each>
@@ -672,13 +712,12 @@ export function TaskRail(detail: {
             <RailRow label={uiText("workspace")}>
               <View style={{ gap: space[2], paddingVertical: space[4] }}>
                 <Each
-                  of={workspaceLines(
-                    item(),
-                    (id) => host.projects().find((one) => one.id === id)?.name,
+                  of={workspaceLines(item(), (id) =>
+                    host.projects().find((one) => one.id === id),
                   )}
                   key={(one) => one[0] + one[1]}
                 >
-                  {(one) => <Label variant="small">{one()[1]}</Label>}
+                  {(one) => <FieldValue line={one()} />}
                 </Each>
               </View>
             </RailRow>

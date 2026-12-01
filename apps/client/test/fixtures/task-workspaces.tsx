@@ -5,8 +5,10 @@ import { TaskFields, TaskRail } from "../../src/pages/tasks/task-fields";
 import { createHost, Host } from "../../src/services/host";
 
 // A task page's fields and its rail, over a task that works in two projects (in the first's
-// worktree and the second's), a line a project with its name in front; with "old" in the URL, a
-// host that predates several projects: the one place it says, drawn as the page always has.
+// worktree and the second's), a line a project with its name in front and the directory it is
+// under it; with "local" in the URL, a task that works in the project's own directory, which
+// says so and where that directory is; with "old" in the URL, a host that predates several
+// projects: the one place it says, drawn as the page always has.
 const now = Date.now();
 const ada = { kind: "agent" as const, agentId: "ada" };
 
@@ -39,6 +41,14 @@ const worktree = (path: string, branch: string) => ({
   branch,
 });
 
+/** A project that is no repository: its tasks work in its own directory, no worktree to make. */
+const local = {
+  mode: "local" as const,
+  base: { kind: "head" as const },
+  path: null,
+  branch: null,
+};
+
 const task = (variant: string) => {
   const one = worktree("/home/dev/worktrees/notes-4", "setsuna/task-4");
   const shared = {
@@ -63,6 +73,15 @@ const task = (variant: string) => {
       ...shared,
       projectId: "p-notes",
       workspace: one,
+    } as unknown as BoardTaskDetail;
+  }
+  if (variant.includes("local")) {
+    return {
+      ...shared,
+      projectId: "p-notes",
+      workspaceMode: "local",
+      workspace: local,
+      workspaces: [{ projectId: "p-notes", ...local }],
     } as unknown as BoardTaskDetail;
   }
   return {
