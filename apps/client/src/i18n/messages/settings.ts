@@ -21,20 +21,20 @@ export const settingsMessages = {
     "允许访问本机服务（localhost）",
   ],
   privateNetworkLoopbackHint: [
-    "Such as Ollama or a local docs site.",
-    "比如 Ollama 或本地文档站。",
+    "Such as Ollama or a local docs site",
+    "比如 Ollama 或本地文档站",
   ],
   privateNetworkNote: [
-    "Cloud metadata and link-local addresses are never allowed. This is not a security boundary: agents can still reach the network from a terminal.",
-    "云元数据和链路本地地址始终不允许。这不是安全边界：agent 仍可通过终端访问网络。",
+    "Cloud metadata and link-local addresses are never allowed. This is not a security boundary: agents can still reach the network from a terminal",
+    "云元数据和链路本地地址始终不允许。这不是安全边界：智能体仍可以通过终端访问网络",
   ],
   privateNetworkApplies: [
-    "Changes apply to the next fetch, without restarting the host.",
-    "修改后对下一次抓取生效，不用重启 host。",
+    "Changes apply to the next fetch, without restarting the host",
+    "修改后对下一次抓取生效，不用重启主机",
   ],
   privateNetworkUnsupported: [
-    "Update the host to set this here.",
-    "升级 host 后才能在这里设置。",
+    "Update the host to set this here",
+    "升级主机后才能在这里设置",
   ],
   privateNetworkIgnored: ["Ignored: {{reason}}", "已忽略：{{reason}}"],
   privateNetworkSyntax: [
@@ -96,7 +96,7 @@ export const settingsMessages = {
   ],
   modelReadHostUnsupported: [
     "Balance lookup unavailable on this host",
-    "当前 Host 未提供余额查询",
+    "当前主机未提供余额查询",
   ],
   modelReadSpendOnly: ["Only usage or spend is available", "仅提供用量或花费"],
   modelBalanceQueryFeeUnknown: [
@@ -150,18 +150,17 @@ export const settingsMessages = {
     "Overridden by {{source}}. This plugin server is not started: the server of the same name in {{source}} is used instead.",
     "已被 {{source}} 覆盖。这个插件服务器不会启动，改用 {{source}} 中的同名服务器。",
   ],
-  // design-value: eta's copy on a page this host does not serve (no `mcp`); shorten it if the page comes back
   mcpServersHint: [
-    "The tools agents reach through MCP, from their plugins, ~/.eta/mcp.json and project .mcp.json files; a later one replaces an earlier server of the same name. A project’s .mcp.json only applies in sessions in that project. Servers start on first use.",
-    "智能体通过 MCP 使用插件、~/.eta/mcp.json 和项目 .mcp.json 文件中定义的工具；后定义的同名服务器会替换先前的。项目的 .mcp.json 只在该项目的会话中生效。服务器在首次使用时启动。",
+    "Tools agents reach through MCP, from their plugins, ~/.eta/mcp.json and a project's .mcp.json; a later server of the same name replaces an earlier one",
+    "智能体经 MCP 用到的工具，来自插件、~/.eta/mcp.json 和项目的 .mcp.json；同名的后来者替换先前的",
   ],
   mcpSignInHint: [
-    "Sign in to let agents use this server's tools. Once signed in, its tools are listed here and the button becomes Sign out.",
-    "登录后，智能体即可使用此服务器的工具。这里会显示可用工具，按钮会变为「退出登录」。",
+    "Sign in to let agents use this server's tools. Once signed in, its tools are listed here and the button becomes Sign out",
+    "登录后，智能体即可使用此服务器的工具。这里会显示可用工具，按钮会变为「退出登录」",
   ],
   mcpReturnHint: [
-    "After signing in, paste the address the provider redirected you to if this page does not update automatically.",
-    "登录后，如果此页没有自动更新，请粘贴提供方重定向到的地址。",
+    "After signing in, paste the address the provider redirected you to if this page does not update automatically",
+    "登录后，如果此页没有自动更新，请粘贴提供方重定向到的地址",
   ],
   mcpReload: ["Reload server", "重新连接服务器"],
   mcpReloadFailed: [
@@ -219,15 +218,15 @@ export const settingsMessages = {
   pasteTheRedirectedUrl: ["Paste the redirected URL", "粘贴重定向后的 URL"],
   persona: ["Persona", "人格"],
   pickWhereTheModelsComeFrom: [
-    "Pick where the models come from. Next: Connect.",
-    "选择模型来源。下一步：连接。",
+    "Pick where the models come from. Next: Connect",
+    "选择模型来源。下一步：连接",
   ],
   providerApiKeys: ["Provider API keys", "服务商 API key"],
   reconnect: ["Reconnect", "重新连接"],
   refreshList: ["Refresh list", "刷新列表"],
   refreshTheListToFindModels: [
-    "Refresh the list to find models for this source.",
-    "刷新列表以查找此来源的模型。",
+    "Refresh the list to find models for this source",
+    "刷新列表以查找此来源的模型",
   ],
   removeAgent: ["Remove agent", "移除智能体"],
   removeExternalAgent: ["Remove external agent?", "移除外部智能体？"],
@@ -263,16 +262,16 @@ export const settingsMessages = {
   runtimeProbeFailed: ["Probe failed", "探测失败"],
   runtimeAvailable: ["Available", "可用"],
   runtimeMissingHint: [
-    "{{runtime}} isn't installed on this machine.",
-    "这台机器上没有安装 {{runtime}}。",
+    "{{runtime}} isn't installed on this machine",
+    "这台机器上没有安装 {{runtime}}",
   ],
   runtimeMissingHintThere: [
-    "{{runtime}} isn't installed on {{machine}}.",
-    "{{machine}} 上没有安装 {{runtime}}。",
+    "{{runtime}} isn't installed on {{machine}}",
+    "{{machine}} 上没有安装 {{runtime}}",
   ],
   runtimeErrorHint: [
-    "{{runtime}} could not be asked.",
-    "问不到 {{runtime}} 的状态。",
+    "{{runtime}} could not be asked",
+    "问不到 {{runtime}} 的状态",
   ],
   runtimeDetails: ["Details", "详情"],
   runtimeRetry: ["Retry", "重试"],
@@ -297,10 +296,9 @@ export const settingsMessages = {
     "{{runtime}} 还没登录：在那台机器的终端运行 {{command}} 登录，再点重试。",
   ],
   runtimeSeeInSettings: ["See it in Runtimes", "在「运行方式」里查看"],
-  // design-value: over the ceiling; shorten it when the Runtimes page's copy is next touched
   runtimesHint: [
-    "What each machine has to run an agent on: the same list the agent editor's Runtime offers. Read only: signing in, installing and upgrading happen in a terminal on that machine.",
-    "每台机器上能跑智能体的运行方式，和智能体编辑器里「运行方式」是同一份清单。这里只读：登录、安装、升级都在那台机器的终端里做。",
+    "What each machine has to run an agent on; signing in, installing and upgrading happen in a terminal on that machine",
+    "每台机器上能跑智能体的运行方式；登录、安装、升级都在那台机器的终端里做",
   ],
   runtimeBuiltIn: ["Built-in", "内置"],
   runtimeCustom: ["External agent", "外部智能体"],
@@ -343,7 +341,7 @@ export const settingsMessages = {
     "{{usage}} tokens in the last 7 days, every machine together",
     "最近 7 天 {{usage}} tokens，所有机器合计",
   ],
-  runtimeNoModels: ["No models listed.", "没有列出模型。"],
+  runtimeNoModels: ["No models listed", "没有列出模型"],
   runtimeDefaultModel: ["default", "默认"],
   runtimeEfforts: ["Thinking: {{levels}}", "思考档：{{levels}}"],
   runtimeDiagnostics: ["Diagnostics", "诊断"],
@@ -380,19 +378,18 @@ export const settingsMessages = {
     "这个模型没有声明思考档，eta 不会发送思考参数。可以刷新模型源重新读取。",
   ],
   thinkingNone: [
-    "This runtime has no thinking level for this model.",
-    "这个运行时不能给这个模型设思考档。",
+    "This runtime has no thinking level for this model",
+    "这个运行方式不能给这个模型设思考档",
   ],
-  // design-value: eta's copy on a page this host does not serve (no `externalAgents`); shorten it if the page comes back
   externalAgentsHint: [
-    "An agent can run on the external agents (ACP agents) of the machine it runs on. Each is offered as the runtime acp.<id> and kept in that machine's ~/.eta/acp.json.",
-    "智能体可以使用其所在机器上的外部智能体（ACP 智能体）。每个都以运行方式 acp.<id> 提供，保存在该机器的 ~/.eta/acp.json 中。",
+    "The external agents (ACP) of the machine an agent runs on, offered to it as the runtime acp.<id> and kept in that machine's ~/.eta/acp.json",
+    "智能体所在机器上的外部智能体（ACP），以运行方式 acp.<id> 提供给它，存在那台机器的 ~/.eta/acp.json 里",
   ],
   acpAddAgent: ["Add agent", "添加智能体"],
   acpAddTitle: ["Add external agent", "添加外部智能体"],
   acpEditTitle: ["Edit {{label}}", "编辑 {{label}}"],
   acpEditAgent: ["Edit agent", "编辑智能体"],
-  acpPrimarySuffix: [" (primary)", "（主机）"],
+  acpPrimarySuffix: [" (primary)", "（本机）"],
   acpOfflineOption: ["{{name}} · Offline", "{{name}} · 离线"],
   acpMachineAddHint: [
     "eta starts the command below on this machine, in the session's working directory, and talks ACP to it over stdio.",
@@ -414,9 +411,9 @@ export const settingsMessages = {
     "智能体选择它时的运行方式是 {{runtime}}。",
   ],
   acpArgs: ["Arguments", "参数"],
-  acpArgsHint: ["One per line.", "一行一个。"],
+  acpArgsHint: ["One per line", "一行一个"],
   acpEnv: ["Environment variables", "环境变量"],
-  acpEnvHint: ["One KEY=VALUE per line.", "一行一个 KEY=VALUE。"],
+  acpEnvHint: ["One KEY=VALUE per line", "一行一个 KEY=VALUE"],
   acpAdd: ["Add", "添加"],
   acpTestingOn: ["Testing on {{machine}}…", "正在 {{machine}} 上测试…"],
   acpTestOk: ["{{label}} answered: {{agent}}", "{{label}} 有响应：{{agent}}"],
@@ -448,7 +445,7 @@ export const settingsMessages = {
     "Line {{line}}: this variable is already set above.",
     "第 {{line}} 行：这个变量上面已经设置过。",
   ],
-  externalAgentPrimary: ["primary", "主机"],
+  externalAgentPrimary: ["primary", "本机"],
   externalAgentCount: ["{{count}} agents", "{{count}} 个智能体"],
   externalAgentOne: ["{{count}} agent", "{{count}} 个智能体"],
   externalAgentsOffline: [
@@ -460,7 +457,7 @@ export const settingsMessages = {
     "Add one so agents have a model to run on",
     "添加一个来源，智能体才有模型可用",
   ],
-  addEtaTokenPlan: ["Add Eta Token Plan", "添加 Eta Token Plan"],
+  addEtaTokenPlan: ["Add Eta's gateway", "添加 Eta 网关"],
   sourceModelCount: ["{{count}} models", "{{count}} 个模型"],
   sourceWorking: ["Working", "正常"],
   sourceNeedsKey: ["Needs a key", "需要 key"],
@@ -502,12 +499,12 @@ export const settingsMessages = {
   ],
   draftTimeoutEnabledHint: [
     "Drafts already waiting count from when they were written.",
-    "已在等待的草稿按写下的时间算。",
+    "已在等待的草稿按写下的时间算",
   ],
   draftTimeoutMinutes: ["Wait before handling", "等待时间"],
   draftTimeoutMinutesHint: [
-    "Whole minutes, {{min}} to {{max}}.",
-    "整数分钟，{{min}} 到 {{max}}。",
+    "Whole minutes, {{min}} to {{max}}",
+    "整数分钟，{{min}} 到 {{max}}",
   ],
   draftTimeoutMinutesInvalid: [
     "Enter a whole number of minutes from {{min}} to {{max}}.",
@@ -517,13 +514,13 @@ export const settingsMessages = {
   draftTimeoutAction: ["When time is up", "超时后"],
   draftTimeoutActionHint: [
     "Accept starts it at once, with nobody watching.",
-    "接受会立刻开始执行，没人盯着。",
+    "接受会立刻开始执行，没人盯着",
   ],
   draftTimeoutAccept: ["Accept the draft", "接受草稿"],
   draftTimeoutDiscard: ["Discard the draft", "丢弃草稿"],
   draftDiscardedAuto: [
-    "Discarded automatically: nobody decided in time.",
-    "超时无人处理，已自动丢弃。",
+    "Discarded automatically: nobody decided in time",
+    "超时无人处理，已自动丢弃",
   ],
   autoArchiveDefault: ["{{label}} (default)", "{{label}}（默认）"],
   taskAsksMakerFirst: [
@@ -535,8 +532,8 @@ export const settingsMessages = {
     "任务里的提问先给创建它的负责人，答不了才转给你。",
   ],
   pluginsHint: [
-    "Tick the plugins this agent may use.",
-    "勾选这个智能体可以使用的插件。",
+    "Tick the plugins this agent may use",
+    "勾选这个智能体可以使用的插件",
   ],
   pluginNeedsSetup: ["Needs setup", "待配置"],
   pluginNeedsConfiguring: ["Needs configuring", "需要配置"],
@@ -549,8 +546,8 @@ export const settingsMessages = {
   modelThinking: ["Thinking: {{level}}", "思考：{{level}}"],
   modelThinkingDefault: ["Provider default", "跟随服务商"],
   modelDelisted: [
-    "Delisted. Kept until you turn it off.",
-    "已下架。关闭前会一直保留。",
+    "Delisted. Kept until you turn it off",
+    "已下架。关闭前会一直保留",
   ],
   sourceConnectionTab: ["Connection", "连接"],
   sourceAdvanced: ["Advanced: URL, headers", "高级：URL、请求头"],

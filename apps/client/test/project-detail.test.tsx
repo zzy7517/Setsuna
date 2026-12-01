@@ -24,7 +24,7 @@ test("the page tells what the project is and how its tasks stand, and saves what
   expect(app.shows("text:Git repository")).toBe(true);
   expect(app.shows("text:1m")).toBe(true);
   expect(app.texts()).toContain(
-    "Agents read this when a task of this project starts.",
+    "Agents read this when a task of this project starts",
   );
   // The one task of both projects is on this project's board too.
   for (const tile of ["To do 2", "Completed 1", "Backlog 0", "In progress 0"])
@@ -179,7 +179,7 @@ test("a project put away with its task open leaves no task open in the list", as
   await app.waitFor("text:Site");
   await app.press("label:Site");
   await app.waitFor(
-    "text:This project was removed. Restore it to see it in the list again.",
+    "text:This project was removed. Restore it to see it in the list again",
   );
   expect(app.shows(note)).toBe(false);
   await app.waitFor("text:Ship the site");
@@ -202,7 +202,7 @@ test("a restoration that is refused is said under the header, where its menu is,
   // Put away, it is still of the list under All: its page again, and the restoration refused.
   await app.press("label:Notes");
   await app.waitFor(
-    "text:This project was removed. Restore it to see it in the list again.",
+    "text:This project was removed. Restore it to see it in the list again",
   );
   await app.press("label:Project actions");
   await app.waitFor("label:Restore project");
@@ -215,7 +215,7 @@ test("a restoration that is refused is said under the header, where its menu is,
   await app.waitUntil(() => !app.shows("text:the disk is full"));
   expect(
     app.shows(
-      "text:This project was removed. Restore it to see it in the list again.",
+      "text:This project was removed. Restore it to see it in the list again",
     ),
   ).toBe(true);
 });
@@ -293,7 +293,7 @@ for (const [width, height] of [
     await app.waitFor("text:Notebook");
     await app.press("label:Notebook");
     await app.waitFor(
-      "text:This project was removed. Restore it to see it in the list again.",
+      "text:This project was removed. Restore it to see it in the list again",
     );
     await app.press("label:Project actions");
     await app.waitFor("label:Restore project");
@@ -326,7 +326,7 @@ test("the page says it in Chinese", async () => {
     "属性",
     "资源",
     "描述",
-    "这个项目的任务开始时，智能体会读到这段话。",
+    "这个项目的任务开始时，智能体会读到这段话",
     "Git 仓库",
     "待办",
     "已完成",

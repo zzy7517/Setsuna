@@ -45,8 +45,8 @@ export const workspacesMessages = {
   workspacesLooking: ["Tidying…", "正在清理…"],
   workspacesNextLook: ["The next look is at {{time}}.", "下次清理：{{time}}。"],
   workspacesNoNextLook: [
-    "No rule is on, so nothing is tidied on its own.",
-    "没有开启规则，不会自动清理。",
+    "No rule is on, so nothing is tidied on its own",
+    "没有开启规则，不会自动清理",
   ],
   workspacesEmpty: ["No worktrees yet", "还没有工作区"],
   workspacesEmptyHint: [

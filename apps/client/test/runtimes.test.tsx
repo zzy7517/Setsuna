@@ -59,7 +59,7 @@ test("an agent left on a runtime this machine lacks says so in one line", async 
     urlScheme: "eta://fixture/pi",
   });
   const words = app.texts().join("\n");
-  expect(words).toContain("Pi isn't installed on this machine.");
+  expect(words).toContain("Pi isn't installed on this machine");
   expect(words).toContain("Retry");
   // The host's own words stay out of the field.
   expect(words).not.toContain("command not found on PATH");
@@ -216,7 +216,7 @@ test("an agent's own runtime stays in the field and in the menu when it cannot r
   // The field still names the runtime the agent is on, and says why it cannot run here.
   const texts = app.texts();
   const field = texts.slice(texts.indexOf("Runtime"));
-  expect(field).toContain("Pi isn't installed on this machine.");
+  expect(field).toContain("Pi isn't installed on this machine");
   expect(field.indexOf("Pi")).toBeLessThan(field.indexOf("Model"));
   // Sorting by availability does not drop it: it is still offered, at the end with its reason,
   // and readable as the agent's own choice rather than disabled.

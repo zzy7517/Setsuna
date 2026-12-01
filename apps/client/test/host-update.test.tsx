@@ -168,7 +168,7 @@ test("a Host that is not connected keeps its row, says so and offers another", a
 test("which versions explains the channels before either menu", async () => {
   const app = await settings("update", "", desktopApp);
   const explanation = app.layout(
-    "text:Pre-releases (-rc, -beta...) get new features earlier and can be unstable. Switching back never goes to an older version.",
+    "text:Pre-releases (-rc, -beta…) get new features earlier and can be unstable. Switching back never goes to an older version.",
   )!;
   expect(explanation.y).toBeLessThan(app.layout("label:Channel")!.y);
   expect(explanation.y).toBeLessThan(app.layout("label:App update channel")!.y);
@@ -256,7 +256,7 @@ test("pressing Update closes the dialog and says it is starting at once", async 
   expect(app.shows("text:Update the Host to 0.9.1?")).toBe(false);
   expect(app.texts()).toContain("Starting…");
   expect(app.texts()).toContain(
-    "Starting the update. Nothing stops until the restart.",
+    "Starting the update. Nothing stops until the restart",
   );
 });
 
@@ -282,7 +282,7 @@ test("from the restart the whole window is covered, step by step", async () => {
   const app = await settings();
   await app.press("label:Restarting");
   expect(app.shows("label:Host update in progress")).toBe(true);
-  expect(app.texts()).toContain("Updating the Host to 0.9.1");
+  expect(app.texts()).toContain("Updating the host to 0.9.1");
   expect(app.texts()).toContain("Backed up the data");
   expect(app.texts()).toContain("Restarting on 0.9.1");
   expect(app.texts()).toContain("Checking the new version");
@@ -294,7 +294,7 @@ test("a Host gone for five minutes is said to be not normal", async () => {
   expect(app.shows("text:This is taking longer than it should")).toBe(false);
   await app.clock!.runFor(61_000);
   expect(app.texts()).toContain("This is taking longer than it should");
-  expect(app.texts()).toContain("The Host hasn't answered for 5 minutes.");
+  expect(app.texts()).toContain("The host hasn't answered for 5 minutes");
   expect(app.shows("label:Change host")).toBe(true);
 });
 
@@ -343,7 +343,7 @@ test("rolling back is shown, then told once, then kept in Settings", async () =>
 test("a Host that needs a hand says what to do", async () => {
   const app = await settings("update", "Rolling back@0,Broken@1000");
   await app.clock!.runFor(1_100);
-  expect(app.texts()).toContain("The Host needs a hand");
+  expect(app.texts()).toContain("The host needs a hand");
   expect(app.texts()).toContain(
     "The update to 0.9.3 failed, and putting 0.9.0 back failed too.",
   );
@@ -361,7 +361,7 @@ test("a failed, cancelled or lost update is explained in Settings with a next st
 
   await app.press("label:Cancelled");
   expect(app.texts()).toContain("Update cancelled");
-  expect(app.texts()).toContain("Nothing changed. The Host stayed on 0.9.0.");
+  expect(app.texts()).toContain("Nothing changed. The host stayed on 0.9.0.");
   expect(app.shows("label:Update to 0.9.1")).toBe(true);
 
   await app.press("label:Lost");

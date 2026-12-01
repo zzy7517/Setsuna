@@ -140,7 +140,7 @@ test("NewGroup lists a project's machine's agents alone, and another project's w
   const app = await openPage("new-conv");
   await app.waitFor("text:Studio App");
   await app.press("label:Studio App");
-  await app.press("label:Next: Members");
+  await app.press("label:Next: pick members");
   await app.waitFor("label:PrimaryClaude");
   expect(app.shows("label:DaemonAcp")).toBe(false);
 
@@ -151,7 +151,7 @@ test("NewGroup lists a project's machine's agents alone, and another project's w
   await app.press("label:gpu-box");
   await app.waitFor("label:GPU Job");
   await app.press("label:GPU Job");
-  await app.press("label:Next: Members");
+  await app.press("label:Next: pick members");
   await app.waitFor("label:DaemonAcp");
   expect(app.shows("label:PrimaryClaude")).toBe(false);
   expect(app.enabled("label:Start")).toBe(true);

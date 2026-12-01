@@ -32,9 +32,7 @@ test("in Chinese, and on a phone", async () => {
   expect(app.texts()).toContain(
     "写上这个项目的备注，跟着项目留着，暂时没有任务会读到它",
   );
-  expect(app.texts()).not.toContain(
-    "这个项目的任务开始时，智能体会读到这段话。",
-  );
+  expect(app.texts()).not.toContain("这个项目的任务开始时，智能体会读到这段话");
 });
 
 test("a remote project's page says where it is and that nothing starts there, with New closed", async () => {
@@ -45,7 +43,7 @@ test("a remote project's page says where it is and that nothing starts there, wi
   expect(app.shows("text:lab")).toBe(true);
   expect(app.shows("text:~/repo")).toBe(true);
   expect(app.texts()).toContain(
-    "This project is on the SSH host lab. Here you can rename it, change its description and put it away; tasks and conversations can only be started in projects on this machine.",
+    "This project is on the SSH host lab. Here you can rename it, change its description and put it away; tasks and conversations can only be started in projects on this machine",
   );
   // The description box says that no task reads it yet, not that agents do when a task starts.
   expect(app.texts()).toContain(
@@ -55,7 +53,7 @@ test("a remote project's page says where it is and that nothing starts there, wi
     "Write notes for this project; they are kept with it, and no task reads them yet",
   );
   expect(app.texts()).not.toContain(
-    "Agents read this when a task of this project starts.",
+    "Agents read this when a task of this project starts",
   );
   // Which machine it is on is a fact of the page.
   expect(app.texts()).toContain("Machine");
@@ -85,7 +83,7 @@ test("a project on this machine still gets its tasks", async () => {
   expect(app.texts()).toContain("This machine");
   // The description box is the one for a project tasks are started in.
   expect(app.texts()).toContain(
-    "Agents read this when a task of this project starts.",
+    "Agents read this when a task of this project starts",
   );
   expect(app.texts()).not.toContain(
     "No task reads this yet: tasks can't be started in a project on an SSH host.",

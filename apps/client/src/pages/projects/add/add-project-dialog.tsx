@@ -23,7 +23,7 @@ import {
 import { Spinner } from "../../../components/spinner";
 import { StatusDot } from "../../../components/status-dot";
 import { control, opacity, space, weight } from "../../../components/tokens";
-import { Callout } from "../../../ui";
+import { Callout, Caption } from "../../../ui";
 import { CheckControl } from "../../../ui/selection-controls";
 import { uiText } from "../../../i18n";
 import { useHost } from "../../../services/host";
@@ -729,9 +729,7 @@ function StartStep(props: {
             onPress={() => props.onWay("browse")}
           />
         </View>
-        <Label variant="caption" tone="muted">
-          {uiText("apOtherWays")}
-        </Label>
+        <Caption text={uiText("apOtherWays")} />
         <View style={{ borderWidth: 1, borderColor: c().border }}>
           <WayCard
             icon={wayIcon("clone")}

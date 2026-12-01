@@ -173,7 +173,7 @@ test("empty state renders on desktop and tablet when zero plans exist", async ()
   await desktop.waitFor("text:No plans yet");
   expect(
     desktop.shows(
-      "text:Tasks with subtasks or dependencies appear here as step-by-step plans.",
+      "text:Tasks with subtasks or dependencies appear here as step-by-step plans",
     ),
   ).toBe(true);
   expect(desktop.shows("label:Tidy the changelog")).toBe(false);
@@ -187,7 +187,7 @@ test("empty state renders on desktop and tablet when zero plans exist", async ()
   await tablet.waitFor("text:No plans yet");
   expect(
     tablet.shows(
-      "text:Tasks with subtasks or dependencies appear here as step-by-step plans.",
+      "text:Tasks with subtasks or dependencies appear here as step-by-step plans",
     ),
   ).toBe(true);
   expect(tablet.shows("label:Tidy the changelog")).toBe(false);

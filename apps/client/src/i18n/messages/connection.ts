@@ -41,8 +41,8 @@ export const connectionMessages = {
   connecting: ["Connecting", "正在连接…"],
   connectToAnExistingHost: ["Connect to an existing host", "连接现有主机"],
   connectToOneHostReachEvery: [
-    "Connect to one host, reach every machine.",
-    "连接一台主机，即可访问所有机器。",
+    "Connect to one host, reach every machine",
+    "连接一台主机，即可访问所有机器",
   ],
   downloadingTheHost: ["Downloading the host", "正在下载主机"],
   findingARelease: ["Finding a release…", "正在查找版本…"],
@@ -55,8 +55,8 @@ export const connectionMessages = {
     "Flatpak 沙箱内无法启动本机主机。请在宿主机安装 eta-host 并在下方连接（如 http://127.0.0.1:8787）。",
   ],
   getANewLinkFromThe: [
-    "Get a new link from the host: Settings → Machines → Connect a phone.",
-    "从主机获取新链接：设置 → 机器 → 连接手机。",
+    "Get a new link from the host: Settings → Machines → Connect a phone",
+    "从主机获取新链接：设置 → 机器 → 连接手机",
   ],
   hostAddressOrEtaLink: [
     "Host address or Setsuna link",
@@ -70,33 +70,33 @@ export const connectionMessages = {
   ],
   loadingEta: ["Loading Setsuna", "正在加载 Setsuna"],
   onlyTheFirstTimeAfterThis: [
-    "Only the first time. After this the host updates on its own from Settings.",
-    "仅首次需要下载。之后可在设置中更新主机。",
+    "Only the first time. After this the host updates on its own from Settings",
+    "仅首次需要下载。之后可在设置中更新主机",
   ],
   runOnThisComputer: ["Run on this computer", "在本机运行"],
   startingTheNewVersion: ["Starting the new version", "正在启动新版本"],
   theHostAndItsDataStay: [
-    "The host and its data stay on this computer.",
-    "主机和数据保留在这台电脑上。",
+    "The host and its data stay on this computer",
+    "主机和数据保留在这台电脑上",
   ],
   thePhoneIsOnlyAScreen: [
-    "The phone is only a screen. Agents, memory and conversations stay on your machines.",
-    "手机仅用于访问。智能体、记忆和对话数据仍保存在你的机器上。",
+    "The phone is only a screen. Agents, memory and conversations stay on your machines",
+    "手机仅用于访问。智能体、记忆和对话数据仍保存在你的机器上",
   ],
   theTwoKeepSeparateDataSwitching: [
-    "The two keep separate data. Switching doesn't move anything.",
-    "两台主机的数据各自保存，切换时不会迁移数据。",
+    "The two keep separate data. Switching doesn't move anything",
+    "两台主机的数据各自保存，切换时不会迁移数据",
   ],
   thisComputerIsOnlyAScreen: [
-    "This computer is only a screen. Data stays on that host.",
-    "此电脑仅用于访问，数据保留在主机上。",
+    "This computer is only a screen. Data stays on that host",
+    "此电脑仅用于访问，数据保留在主机上",
   ],
   updatingTheHost: ["Updating the host", "正在更新主机"],
   updatingTo: ["Updating to {{to}}", "正在更新到 {{to}}"],
   useAnotherHost: ["Use another host", "使用其他主机"],
   whereShouldEtaRun: ["Where should the host run?", "主机在哪里运行？"],
   yourMachinesInYourPocket: [
-    "Your machines, in your pocket.",
-    "随身访问你的机器。",
+    "Your machines, in your pocket",
+    "随身访问你的机器",
   ],
 } as const;

@@ -61,7 +61,7 @@ export const projectsMessages = {
   projectNameRequired: ["The project needs a name.", "项目需要一个名称。"],
   projectNameInvalid: [
     'The name is one folder\'s name: no slash or control character in it, and not ".", ".." or ".git".',
-    '名称是一个目录的名字：不能有斜杠或控制字符，也不能是 "."、".." 或 ".git"。',
+    "名称是一个目录的名字：不能有斜杠或控制字符，也不能是「.」「..」「.git」。",
   ],
   projectTargetNotEmpty: [
     '"{{name}}" already exists at this location and is not empty.',
@@ -103,8 +103,8 @@ export const projectsMessages = {
     "它只会从列表里消失。磁盘上的文件不会删除，任务和对话都留着。",
   ],
   projectArchivedNote: [
-    "This project was removed. Restore it to see it in the list again.",
-    "这个项目已被移除。恢复后它会回到列表里。",
+    "This project was removed. Restore it to see it in the list again",
+    "这个项目已被移除。恢复后它会回到列表里",
   ],
   projectDescriptionLabel: ["Description", "描述"],
   projectDescriptionPlaceholder: [
@@ -112,8 +112,8 @@ export const projectsMessages = {
     "智能体在这里干活之前应该知道什么？怎么运行、要避开什么……",
   ],
   projectDescriptionHint: [
-    "Agents read this when a task of this project starts.",
-    "这个项目的任务开始时，智能体会读到这段话。",
+    "Agents read this when a task of this project starts",
+    "这个项目的任务开始时，智能体会读到这段话",
   ],
   projectDescriptionSaved: ["Description saved", "描述已保存"],
   projectDescriptionEmpty: [
@@ -145,13 +145,13 @@ export const projectsMessages = {
   projectThisMachine: ["This machine", "本机"],
   projectHostFact: ["Machine", "所在机器"],
   projectRemoteNote: [
-    "This project is on the SSH host {{name}}. Here you can rename it, change its description and put it away; tasks and conversations can only be started in projects on this machine.",
-    "这个项目在 SSH 主机 {{name}} 上。这里可以改名、改描述、把它移出列表；任务和对话只能在本机的项目里开始。",
+    "This project is on the SSH host {{name}}. Here you can rename it, change its description and put it away; tasks and conversations can only be started in projects on this machine",
+    "这个项目在 SSH 主机 {{name}} 上。这里可以改名、改描述、把它移出列表；任务和对话只能在本机的项目里开始",
   ],
   /** The same, on a host that runs the remote program there: groups are made in it too. */
   projectRemoteNoteRunning: [
-    "This project is on the SSH host {{name}}: its groups run there, over the SSH connection kept to it.",
-    "这个项目在 SSH 主机 {{name}} 上：群组在那台机器上运行，经留着的那条 SSH 连接。",
+    "This project is on the SSH host {{name}}: its groups run there, over the SSH connection kept to it",
+    "这个项目在 SSH 主机 {{name}} 上：群组在那台机器上运行，经留着的那条 SSH 连接",
   ],
   projectTabGroups: ["Groups", "群组"],
   projectGroupsEmpty: [
