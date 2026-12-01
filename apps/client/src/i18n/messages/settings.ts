@@ -351,7 +351,7 @@ export const settingsMessages = {
     "Edit in External agents",
     "在「外部智能体」里编辑",
   ],
-  runtimeDefault: ["Runtime default", "运行时默认模型"],
+  runtimeDefault: ["Runtime default", "默认模型"],
   saveSource: ["Save source", "保存来源"],
   signIn: ["Sign in", "登录"],
   signInToOnThenChoose: [
@@ -483,6 +483,7 @@ export const settingsMessages = {
     "模型用量：{{usage}} tokens",
   ],
   settingsEdit: ["Edit", "编辑"],
+  agentEdit: ["Edit agent", "编辑智能体"],
   settingsDetails: ["Details", "详情"],
   autoArchiveHint: [
     "Done or cancelled tasks; anything new brings them back.",

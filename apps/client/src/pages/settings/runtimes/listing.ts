@@ -126,8 +126,29 @@ export function createRuntimeListing() {
       .flatMap((list) => list ?? [])
       .filter((item) => item.status === "available").length;
 
+  /**
+   * A machine by the id an agent is pinned to (none: the primary), whatever its kind: an SSH
+   * host's as well as this computer. Asked for its runtimes the first time it is asked for, as
+   * the machines above are; its list is not the Runtimes page's, which lists this computer and
+   * the daemons alone.
+   */
+  function machineOf(id: string | null | undefined) {
+    const all = host.list<MachineView>("machines") ?? [];
+    const machine =
+      id === null || id === undefined
+        ? all.find((item) => item.kind === "primary")
+        : all.find((item) => item.id === id);
+    if (!machine || !reachable(machine)) return undefined;
+    if (!(machine.id in lists()) && !asked.has(machine.id)) {
+      asked.add(machine.id);
+      void ask(machine, false);
+    }
+    return machine;
+  }
+
   return {
     machines,
+    machineOf,
     runtimes: (machine: MachineView) =>
       machine.id in lists() ? lists()[machine.id] : undefined,
     probing: (machine: MachineView) => probing()[machine.id] ?? false,

@@ -261,6 +261,7 @@ export function Settings(
                           agent={item()}
                           avatar={props.layout === "tablet" ? 28 : undefined}
                           phone={phone()}
+                          listing={runtimes}
                           onPress={() => agent.set(item().id)}
                         />
                       )}

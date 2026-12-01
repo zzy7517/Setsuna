@@ -1,14 +1,35 @@
-import type { AgentUsage, AgentView } from "@eta/client-contracts";
+import type {
+  AgentResults,
+  AgentRuntimeModel,
+  AgentUsage,
+  AgentView,
+} from "@eta/client-contracts";
 import type { IconName } from "../../components/icons";
-import { isExternalRuntime } from "@eta/client-contracts";
-import { ActionItem, colors, Icon, Label } from "../../components";
+import type { RuntimeListing } from "./runtimes/listing";
+import { isExternalRuntime, keptLevel } from "@eta/client-contracts";
+import { signal, View } from "nsh";
+import {
+  ActionItem,
+  Button,
+  colors,
+  focusRing,
+  Icon,
+  Label,
+  row,
+} from "../../components";
 import { AgentFace } from "../../components/agent-face";
+import { canHover } from "../../components/menu";
 import { useModels } from "../../components/model-select";
-import { avatar } from "../../components/tokens";
+import { StatusDot } from "../../components/status-dot";
+import { showToast } from "../../components/toast";
+import { avatar, control, icon, space, weight } from "../../components/tokens";
 import { formatLocale, uiText } from "../../i18n";
 import { follow, useHost } from "../../services/host";
-import { ListRow } from "../../ui";
-import { EntityRow, leadingBoxWidth, WarningLine } from "./section";
+import { runtimeName } from "../../services/machine-refusal";
+import { ListRow, settingTriggerStyle } from "../../ui";
+import { ModelSelect } from "../../ui/select";
+import { thinkingOn } from "./agents/form";
+import { EntityRow, leadingBoxWidth, StatusLine, WarningLine } from "./section";
 
 /** 48,213 → "48k": a token count the way a row's meta line says it. */
 export function tokens(count: number) {
@@ -36,12 +57,30 @@ export function SettingRow(props: {
   );
 }
 
+/** The model menu's width on an agent's row: as wide as a model's name, and no wider. */
+const rowModelWidth = 160;
+
+/** What a row lets the user choose: the host's models, or the ones the agent's runtime names. */
+type RowChoice =
+  | { own: true }
+  | { own: false; models: readonly AgentRuntimeModel[] };
+
+/**
+ * One agent in Settings' list. Where the host says what models the agent's runtime can run, the
+ * row offers them: a model menu at the row's end (across the row under the name on a phone),
+ * the agent's state as a dot beside it, and the way into the editor, where the rest is set,
+ * as a pencil beside the menu and as the row itself. A runtime whose model is typed in the
+ * editor keeps the row it had: its name, its state and a menu with the way in.
+ */
 export function AgentSetting(props: {
   agent: AgentView;
   /** The avatar's side: the tablet draws it at 28, the dialog at 24. */
   avatar?: number;
   /** The phone stacks the status under the name and says what the agent wears. */
   phone?: boolean;
+  /** What each machine has to run an agent on, as Settings has asked: a row whose runtime's
+   * models it knows offers them on the row. */
+  listing?: RuntimeListing;
   onPress: () => void;
 }) {
   const host = useHost();
@@ -59,9 +98,81 @@ export function AgentSetting(props: {
     (isExternalRuntime(props.agent.runtime) ? "" : props.agent.persona) ||
     props.agent.instructions.split("\n")[0] ||
     uiText("agentNoInstructions");
+  /** The agent's machine, and what it has to run the agent on. */
+  const machine = () => props.listing?.machineOf(props.agent.machineId);
+  const installed = () =>
+    machine() ? props.listing?.runtimes(machine()!) : undefined;
+  const runtime = () =>
+    installed()?.find((item) => item.id === props.agent.runtime);
+  /**
+   * The models the row offers: the host's for eta's own runtime, the machine's list for a
+   * runtime that names its models; none while there is none to choose, and for a runtime whose
+   * model is typed in the editor.
+   */
+  const choice = (): RowChoice | undefined => {
+    if (props.agent.runtime === "eta")
+      return models().length ? { own: true } : undefined;
+    const named = runtime()?.models;
+    return named?.length ? { own: false, models: named } : undefined;
+  };
+  /** The choice shown while the host keeps one: the row's own until the host's comes. */
+  const chosen = signal<string | undefined>(undefined);
+  const saving = signal(false);
+  async function choose(next: string) {
+    const agent = props.agent;
+    if (saving() || next === (agent.model ?? "")) return;
+    // The level stays where the new model takes it, and goes back to the model's default where
+    // not, as in the editor; said in a toast, the row having no place to warn.
+    const level = keptLevel(
+      thinkingOn(agent.runtime, next, models, installed() ?? null),
+      agent.thinkingLevel,
+    );
+    chosen.set(next);
+    saving.set(true);
+    const kept = await host.action(() =>
+      host.call<AgentResults["update"]>("agents", "update", {
+        agentId: agent.id,
+        model: next || null,
+        ...(level !== agent.thinkingLevel ? { thinkingLevel: level } : {}),
+      }),
+    );
+    saving.set(false);
+    chosen.set(undefined);
+    if (kept && agent.thinkingLevel && level !== agent.thinkingLevel)
+      showToast({
+        title: uiText("thinkingCleared", { level: agent.thinkingLevel }),
+      });
+  }
+  /** The menu's choices for a runtime that names its models: its default, then each of them. */
+  const items = () => {
+    const found = choice();
+    if (!found || found.own) return undefined;
+    return [
+      { value: "", title: uiText("runtimeDefault") },
+      ...found.models.map((entry) => ({
+        value: `${props.agent.runtime}:${entry.id}`,
+        title: entry.name,
+      })),
+    ];
+  };
+  const status = () => ({
+    label:
+      props.agent.status === "idle"
+        ? uiText("idle")
+        : props.agent.status === "working"
+          ? uiText("working2")
+          : uiText("waitingForInput"),
+    color: props.agent.status === "working" ? c().blue : c().faint,
+  });
+  /** Under the name: the runtime and the week's tokens off a phone; what the agent is told to
+   * be on a phone. A row without a menu says its model, as it has no menu to. */
   const meta = () =>
     [
-      model()?.name ?? props.agent.model ?? props.agent.runtime,
+      choice()
+        ? (runtime()?.label ?? runtimeName(props.agent.runtime))
+        : (model()?.name ??
+          props.agent.model ??
+          runtimeName(props.agent.runtime)),
       props.phone
         ? brief()
         : usage()
@@ -70,7 +181,20 @@ export function AgentSetting(props: {
     ]
       .filter(Boolean)
       .join(" · ");
-  return (
+  const metaLine = () => (
+    <If
+      when={missing()}
+      else={
+        <Label variant="small" tone="muted" lines={1}>
+          {meta()}
+        </Label>
+      }
+    >
+      <WarningLine text={props.agent.model ?? ""} />
+    </If>
+  );
+  /** The row as it was, for an agent whose model is chosen in the editor. */
+  const rowAsItWas = () => (
     <EntityRow
       title={props.agent.name}
       leading={
@@ -79,32 +203,118 @@ export function AgentSetting(props: {
       leadingSize={props.phone ? leadingBoxWidth : props.avatar}
       stacked={props.phone}
       caret={props.phone}
-      meta={
-        <If
-          when={missing()}
-          else={
-            <Label variant="small" tone="muted" lines={1}>
-              {meta()}
-            </Label>
-          }
-        >
-          <WarningLine text={props.agent.model ?? ""} />
-        </If>
-      }
-      status={{
-        label:
-          props.agent.status === "idle"
-            ? uiText("idle")
-            : props.agent.status === "working"
-              ? uiText("working2")
-              : uiText("waitingForInput"),
-        color: props.agent.status === "working" ? c().blue : c().faint,
-      }}
+      meta={metaLine()}
+      status={status()}
       menuLabel={props.agent.name}
       menu={
         <ActionItem label={uiText("settingsEdit")} onSelect={props.onPress} />
       }
       onPress={props.onPress}
     />
+  );
+  const side = props.avatar ?? avatar.md;
+  /** The row with its model menu. */
+  const rowWithMenu = () => (
+    <View
+      style={{ flexShrink: 0, borderBottomWidth: 1, borderColor: c().border }}
+    >
+      {/* The row's pressable part is the name and what is under it; the controls sit beside it,
+          over the row's right padding, so a press on the model menu does not open the editor. */}
+      <View
+        role="button"
+        accessibilityLabel={`${props.agent.name}, ${status().label}`}
+        onPress={props.onPress}
+        hoverStyle={canHover ? { backgroundColor: c().selected } : undefined}
+        focusVisibleStyle={focusRing(c(), "inset")}
+        style={{
+          ...row,
+          alignItems: "flex-start",
+          minHeight: props.phone
+            ? control.touch
+            : space[8] + control.sm + space[8],
+          gap: space[8],
+          paddingLeft: space[16],
+          paddingRight: props.phone
+            ? space[16]
+            : space[16] + rowModelWidth + space[8] + control.sm + space[8],
+          paddingVertical: space[8],
+          cursor: "pointer",
+        }}
+      >
+        <View
+          style={{
+            width: props.phone ? leadingBoxWidth : side,
+            height: props.phone ? leadingBoxWidth : side,
+            flexShrink: 0,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <AgentFace id={props.agent.id} size={side} />
+        </View>
+        <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
+          <Label weight={weight.regular}>{props.agent.name}</Label>
+          <If when={props.phone}>
+            <StatusLine status={status()} />
+          </If>
+          {metaLine()}
+        </View>
+        <If when={props.phone}>
+          <Icon name="right" size={icon.md} tone="mutedInk" />
+        </If>
+      </View>
+      <If
+        when={props.phone}
+        else={
+          <View
+            style={{
+              position: "absolute",
+              top: space[8],
+              right: space[16],
+              height: control.sm,
+              ...row,
+              gap: space[8],
+            }}
+          >
+            <StatusDot color={status().color} />
+            <ModelSelect
+              value={chosen() ?? props.agent.model ?? ""}
+              items={items()}
+              placeholder={uiText("runtimeDefault")}
+              disabled={saving()}
+              onChange={(next) => void choose(next)}
+              triggerStyle={settingTriggerStyle(rowModelWidth)}
+            />
+            <Button
+              label={uiText("agentEdit")}
+              icon="pencil"
+              iconOnly
+              tone="ghost"
+              size={control.sm}
+              tooltip={uiText("agentEdit")}
+              onPress={props.onPress}
+            />
+          </View>
+        }
+      >
+        <View style={{ paddingHorizontal: space[16], paddingBottom: space[8] }}>
+          <ModelSelect
+            value={chosen() ?? props.agent.model ?? ""}
+            items={items()}
+            placeholder={uiText("runtimeDefault")}
+            disabled={saving()}
+            onChange={(next) => void choose(next)}
+            triggerStyle={settingTriggerStyle()}
+          />
+        </View>
+      </If>
+    </View>
+  );
+  // Which row it is follows what the host has said: a runtime's models may arrive after the list.
+  return (
+    <>
+      <If when={!choice()}>{rowAsItWas()}</If>
+      <If when={choice()}>{rowWithMenu()}</If>
+    </>
   );
 }

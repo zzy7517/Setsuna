@@ -47,6 +47,24 @@ export interface AgentEditorProps {
   onCreated?: (agent: AgentView) => void;
 }
 
+/**
+ * The levels an agent on this runtime and model can be set to: an eta model's from its
+ * declaration, an external runtime's from its machine's list (`agentThinking`). The agent editor
+ * and the agents list, which changes a model from its row, both settle a level by it.
+ */
+export function thinkingOn(
+  runtime: AgentRuntime,
+  model: string,
+  models: ReturnType<typeof useModels>,
+  runtimes: AgentRuntimeInfo[] | null | undefined,
+): ModelThinking {
+  if (runtime === "eta") {
+    const found = models().find((entry) => entry.id === model.trim());
+    if (found !== undefined) return found.thinking;
+  }
+  return agentThinking(runtime, model, { runtimes });
+}
+
 export function createAgentForm(props: AgentEditorProps) {
   const host = useHost();
   const saved = props.id ? host.agent(props.id) : undefined;
@@ -282,17 +300,8 @@ export function createAgentForm(props: AgentEditorProps) {
   function close() {
     if (!busy()) props.onClose();
   }
-  /**
-   * The levels an agent on this runtime and model can be set to: an eta model's from its
-   * declaration, an external runtime's from the machine's list (`agentThinking`).
-   */
-  function thinkingOf(on: AgentRuntime, chosen: string): ModelThinking {
-    if (on === "eta") {
-      const found = models().find((entry) => entry.id === chosen.trim());
-      if (found !== undefined) return found.thinking;
-    }
-    return agentThinking(on, chosen, { runtimes: installed() });
-  }
+  const thinkingOf = (on: AgentRuntime, chosen: string) =>
+    thinkingOn(on, chosen, models, installed());
   const levels = () => thinkingOf(runtime(), model());
   /** Keep the level where the new model takes it (or may); clear it, and say so, where not. */
   function settleThinking() {
