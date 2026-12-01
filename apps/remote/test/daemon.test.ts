@@ -875,7 +875,7 @@ describe("the daemon", { timeout: 90_000 }, () => {
         projectPath: project,
         path: first.path,
       }),
-    ).toEqual({ result: "unclean" });
+    ).toEqual({ result: "kept" });
     expect(lstatSync(first.path).isDirectory()).toBe(true);
     execFileSync("git", ["-C", first.path, "clean", "-fdq"]);
     expect(
@@ -1099,7 +1099,7 @@ describe("the daemon", { timeout: 90_000 }, () => {
     // Kept for the work not committed, until the caller says to discard it.
     const take = (params: Record<string, unknown>) =>
       client.ask("worktree.remove", { projectPath: project, path, ...params });
-    expect(await take({})).toEqual({ result: "unclean" });
+    expect(await take({})).toEqual({ result: "kept" });
     expect(await take({ discardChanges: true })).toEqual({ result: "removed" });
     expect(existsSync(path)).toBe(false);
     // The branch, with its commit, is still there: the worktree is made again on it, and asked

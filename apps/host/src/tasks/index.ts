@@ -646,9 +646,9 @@ export class Tasks {
             ...(input.discardChanges === true ? { discardChanges: true } : {}),
             ...(input.deleteBranch === true ? { deleteBranch: true } : {}),
           })) as { result?: string; branch?: string };
-          // The wire keeps the word the host has always read of a worktree kept for work not
-          // committed (`unclean`), as `apps/remote` says of it.
-          if (answer.result === "unclean")
+          // The program's words are the rule's own (`WorktreeTaking`): kept for work not committed,
+          // gone, or not there. A worktree it kept is the one way of `kept`.
+          if (answer.result === "kept")
             return { result: "kept", why: "uncommitted" };
           if (answer.result === "absent") return { result: "absent" };
           if (answer.result !== "removed")

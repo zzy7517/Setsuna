@@ -338,8 +338,10 @@ export async function makeServices(options: ServiceOptions): Promise<Services> {
               : { base: String(params.base) }),
           });
         if (method === "worktree.remove") {
-          // The wire keeps the word the host has always read of a worktree kept for work not
-          // committed (`unclean`); the rule's own word (`kept`) is the host's at home.
+          // The rule's own word for one kept (`kept`, `WorktreeTaking`), as the host reads it at
+          // home. It was `unclean` here, a word of an earlier copy of the rule, turned back by the
+          // host: two words for one outcome, where a host speaks only with the program of its
+          // own build and needs none of them translated.
           const taken = await takeAwayWorktree(worktrees, {
             projectPath: maybeDirectory(params.projectPath, "projectPath"),
             path: directory(params.path, "path"),
@@ -352,10 +354,9 @@ export async function makeServices(options: ServiceOptions): Promise<Services> {
             discardChanges: flag(params.discardChanges),
             deleteBranch: flag(params.deleteBranch),
           });
-          if (taken.result === "kept") return { result: "unclean" };
           // What became of the branch is said only where it was asked for.
           return taken.result === "removed" && params.deleteBranch === true
-            ? { result: "removed", branch: taken.branch }
+            ? taken
             : { result: taken.result };
         }
         if (method === "worktree.list")
