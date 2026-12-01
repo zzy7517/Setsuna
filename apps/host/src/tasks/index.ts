@@ -402,6 +402,9 @@ export class Tasks {
       tasks: () => tasks.list(),
       projects: () => deps.projects.list(),
       running: (taskId) => this.#runner.active(taskId),
+      // The runner is made below, and asked when a worktree is done being taken: a run it kept
+      // waiting for that starts then.
+      settled: () => this.#runner.pump(),
       hasChildren: (taskId) => tasks.hasChildren(taskId),
       letGo: (taskId) => deps.sessions.letGoTask(taskId),
       clearWorktree: (taskId, projectId) =>

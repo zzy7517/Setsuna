@@ -13,6 +13,7 @@ import type {
 } from "@eta/client-contracts";
 import type { WorktreeFacts } from "@setsuna/reposcan";
 import { describe, expect, it } from "vitest";
+import { until } from "./client";
 import { WorkspaceCleanup, type WorkspaceMachine } from "../src/tasks/cleanup";
 import type { TaskRecord } from "../src/tasks/store";
 
@@ -54,8 +55,22 @@ interface Machine extends WorkspaceMachine {
   taken: TakeInput[];
 }
 
-/** A machine linked to this host, saying what `speak` says of a worktree it is asked of. */
-function machine(id: string, speak: () => Promise<WorktreeFacts>): Machine {
+/** A promise a case opens when it is ready: a machine's `take` waits on it. */
+function latch(): { wait: Promise<void>; open(): void } {
+  let open!: () => void;
+  const wait = new Promise<void>((resolve) => (open = resolve));
+  return { wait, open };
+}
+
+/**
+ * A machine linked to this host, saying what `speak` says of a worktree it is asked of; its `take`
+ * waits on `hold` when a case gives one, as a machine slow to answer does.
+ */
+function machine(
+  id: string,
+  speak: () => Promise<WorktreeFacts>,
+  hold?: { wait: Promise<void> },
+): Machine {
   const out: Machine = {
     id,
     name: id,
@@ -65,6 +80,7 @@ function machine(id: string, speak: () => Promise<WorktreeFacts>): Machine {
     leftovers: async () => [],
     async take(input) {
       out.taken.push(input);
+      if (hold !== undefined) await hold.wait;
       return { result: "removed", branch: "none" };
     },
     async removeDead() {},
@@ -89,7 +105,8 @@ function yard(over: {
   machines: Machine[];
   tasks?: TaskRecord[];
   settings?: Record<string, unknown>;
-  running?: boolean;
+  /** Whether a run of the task is going, each time the rules ask. */
+  running?: () => boolean;
 }): Yard {
   const asked: string[] = [];
   let saved: unknown = over.settings ?? null;
@@ -103,7 +120,8 @@ function yard(over: {
         path: `/repo/${id}`,
         name: id,
       })) as never,
-    running: () => over.running === true,
+    running: () => over.running?.() === true,
+    settled: (taskId) => void asked.push(`settled ${taskId}`),
     hasChildren: () => false,
     letGo: (taskId) => void asked.push(`letGo ${taskId}`),
     clearWorktree: (taskId, projectId) =>
@@ -143,9 +161,9 @@ describe("the rules at work against a machine", () => {
     expect(did.rows).toEqual([
       { key: KEY, outcome: "removed", rule: "finished", branch: "none" },
     ]);
-    // Read, judged, read again, judged again: then taken.
+    // Read, judged, read again, judged again: then taken, and the runner told it may start a run.
     expect(reads).toBe(2);
-    expect(asked).toEqual(["clearWorktree t1 p1", "letGo t1"]);
+    expect(asked).toEqual(["clearWorktree t1 p1", "letGo t1", "settled t1"]);
   });
 
   it("keeps a worktree whose machine would not answer, and takes nothing on an older reading", async () => {
@@ -186,5 +204,49 @@ describe("the rules at work against a machine", () => {
       rows: [{ key: KEY, outcome: "kept", cause: "unreadable" }],
     });
     expect(flaky.taken).toEqual([]);
+  });
+
+  it("asks once more whether a run is going as it takes the task, and leaves the worktree if one is", async () => {
+    // The rules asked three times and heard no run; between their last reading and the hold a
+    // run started. The question is asked again where the hold is taken, and that answer wins.
+    let asked = 0;
+    const here = machine("here", async () => clean);
+    const { run } = yard({ machines: [here], running: () => ++asked === 4 });
+    expect(await run()).toMatchObject({
+      counts: { removed: 0, kept: 1, failed: 0 },
+      rows: [{ key: KEY, outcome: "kept", cause: "run-going" }],
+    });
+    expect(here.taken).toEqual([]);
+  });
+
+  it("holds the task while its worktree is being taken, and says when it is let go", async () => {
+    // A run of the task must not start in the directory while git is taking it away: the runner
+    // reads `taking` before it starts one, and is told by `settled` to look at the queue again.
+    const gate = latch();
+    const here = machine("here", async () => clean, gate);
+    const { run, cleanup, asked } = yard({ machines: [here] });
+    expect(cleanup.taking("t1")).toBe(false);
+    const going = run();
+    await until(
+      () => here.taken.length === 1,
+      "the machine to be asked to take it",
+    );
+    expect(cleanup.taking("t1")).toBe(true);
+    expect(asked).toEqual([]);
+    gate.open();
+    expect((await going).counts.removed).toBe(1);
+    expect(cleanup.taking("t1")).toBe(false);
+    expect(asked).toEqual(["clearWorktree t1 p1", "letGo t1", "settled t1"]);
+  });
+
+  it("lets the task go even when the machine refuses to take the worktree", async () => {
+    const here = machine("here", async () => clean);
+    here.take = async () => {
+      throw new Error("git refused");
+    };
+    const { run, cleanup, asked } = yard({ machines: [here] });
+    expect((await run()).counts.failed).toBe(1);
+    expect(cleanup.taking("t1")).toBe(false);
+    expect(asked).toEqual(["settled t1"]);
   });
 });

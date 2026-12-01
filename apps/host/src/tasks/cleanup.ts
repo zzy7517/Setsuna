@@ -235,6 +235,11 @@ export interface WorkspaceCleanupDeps {
   projects: () => readonly ProjectRecord[];
   /** A run is going in this task, on any lane. */
   running: (taskId: string) => boolean;
+  /**
+   * Told when a task's worktree is done being taken away (`taking` is let go of it): the runner
+   * starts then the run it kept waiting for it.
+   */
+  settled?: ((taskId: string) => void) | undefined;
   /** It has subtasks: a task done because they all are waits for its archive. */
   hasChildren: (taskId: string) => boolean;
   /** Let go the sessions of a task whose worktree is gone, so nothing works in a directory removed. */
@@ -352,6 +357,8 @@ export class WorkspaceCleanup {
   };
   #scanGoing = false;
   #runGoing = false;
+  /** The tasks whose worktree a machine is taking away now; a run must not start in one of them. */
+  readonly #taking = new Set<string>();
 
   constructor(deps: WorkspaceCleanupDeps) {
     this.#deps = deps;
@@ -363,6 +370,14 @@ export class WorkspaceCleanup {
 
   #warn(message: string): void {
     this.#deps.warn?.(message);
+  }
+
+  /**
+   * Whether a worktree of the task is being taken away now. The runner asks this before it starts
+   * a run of the task (`#takeOne` says why).
+   */
+  taking(taskId: string): boolean {
+    return this.#taking.has(taskId);
   }
 
   /** What the user has switched on. */
@@ -866,7 +881,17 @@ export class WorkspaceCleanup {
     return undefined;
   }
 
-  /** Take one away, and let go of what was working in it. */
+  /**
+   * Take one away, and let go of what was working in it.
+   *
+   * The task is held while the machine takes its worktree (`taking`). Whether a run is going is
+   * asked once more here, in the same breath as the hold is taken: between the rules' own question
+   * and git's `worktree remove` a run could start in the directory — a comment, a dependency
+   * delivered, a machine linked (the same move that sets a look going sets queued runs going). The
+   * runner asks `taking` before it starts a run, in one breath too (`#pass`), so each of the two
+   * is always asked and answered whole, and whichever is first is seen by the other. `settled`
+   * tells the runner when the task is let go, so a run kept waiting is started then.
+   */
   async #takeOne(
     one: Claimed,
     machine: WorkspaceMachine,
@@ -882,6 +907,9 @@ export class WorkspaceCleanup {
         (workspace) =>
           workspace.projectId === one.projectId || workspace.path === null,
       );
+    if (this.#deps.running(one.task.id))
+      return { key, outcome: "kept", cause: "run-going" };
+    this.#taking.add(one.task.id);
     try {
       const took = await machine.take({
         path: one.path,
@@ -914,6 +942,9 @@ export class WorkspaceCleanup {
         ...(rule === undefined ? {} : { rule }),
         error: said,
       };
+    } finally {
+      this.#taking.delete(one.task.id);
+      this.#deps.settled?.(one.task.id);
     }
   }
 
@@ -1015,17 +1046,21 @@ export class WorkspaceCleanup {
     const machine = this.#machine(leftover.machineId);
     if (machine === undefined || !machine.online)
       return { key, outcome: "kept", cause: "machine-offline" };
+    // Claimed since the scan that listed it (a task's run made its worktree here again): it is
+    // that task's now, and a run may be going in it. It is nobody's to take away by hand.
+    if (this.#claimed().some((one) => one.path === leftover.path)) {
+      this.#forgetLeftover(key, leftover);
+      return { key, outcome: "kept", cause: "missing" };
+    }
     const discard = options.discardChanges === true;
+    // Read now, and decided on that alone: what a scan said of it is not what is there now.
     const facts = await machine
       .inspect({ path: leftover.path })
       .catch(() => undefined);
-    if (facts !== undefined)
-      this.#facts.set(key, { facts: asView(facts), checkedAt: this.#now() });
-    const view =
-      facts === undefined
-        ? (this.#facts.get(key)?.facts ?? null)
-        : asView(facts);
-    if (view === null) return { key, outcome: "kept", cause: "unreadable" };
+    if (facts === undefined)
+      return { key, outcome: "kept", cause: "unreadable" };
+    const view = asView(facts);
+    this.#facts.set(key, { facts: view, checkedAt: this.#now() });
     if (view.state === "present") {
       if (!discard && !nothingUncommitted(view.changes))
         return { key, outcome: "kept", cause: "uncommitted" };

@@ -341,8 +341,11 @@ type Task = TaskRecord;
 export interface TaskRunnerDeps {
   board: TaskBoard;
   tasks: Pick<TaskStore, "find" | "get">;
-  /** The worktrees of every machine, and the rules that take them away (`cleanup.ts`). */
-  cleanup: Pick<WorkspaceCleanup, "releaseTask" | "run">;
+  /**
+   * The worktrees of every machine, and the rules that take them away (`cleanup.ts`); `taking`
+   * says whether a worktree of a task is being taken away now, which a run of it waits for.
+   */
+  cleanup: Pick<WorkspaceCleanup, "releaseTask" | "run" | "taking">;
   runs: TaskRunStore;
   agents: { get(agentId: string): AgentSnapshot | undefined };
   /** This machine, the primary: where a run of a project on it works. */
@@ -1203,7 +1206,12 @@ export class TaskRunner implements TaskRuns {
       }
       const machine = this.#machineOf(run.machineId);
       let reason: TaskQueueReason | null = null;
-      if (runs.busy(run)) reason = "task_busy";
+      // Busy is a run of the lane going, and a worktree of the task being taken away under it:
+      // `runs.start` is what the rules' own question (`running`) reads, and this question and
+      // that one are each asked and answered in one breath (`cleanup.ts`, `#takeOne`), so a run
+      // and a removal never find the worktree free at the same time.
+      if (runs.busy(run) || this.#deps.cleanup.taking(run.taskId))
+        reason = "task_busy";
       else if (gate?.state === "waiting") reason = "waiting_deps";
       else if (
         machine === undefined ||

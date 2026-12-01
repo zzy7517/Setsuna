@@ -10,6 +10,7 @@
  * `ssh-agents.test.ts`'s. This file is about the cleanup itself.
  */
 import type {
+  TaskDetailSections,
   TaskResults,
   WorkspaceSections,
   WorkspaceView,
@@ -17,12 +18,20 @@ import type {
   WorkspacesRunNowResult,
 } from "@eta/client-contracts";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { section, until } from "./client";
 import { repository } from "./sshyard";
-import { CLAUDE, registryOf, World } from "./world";
+import { CLAUDE, registryOf, runtimeOf, type Turn, World } from "./world";
 
 const WHO = ["-c", "user.name=Tests", "-c", "user.email=tests@example.invalid"];
 
@@ -428,4 +437,132 @@ describe("the worktrees' cleanup", () => {
       await world.stop();
     }
   });
+
+  it("starts no run in a worktree while it is being taken away, and starts it once that is done", async () => {
+    // A git that holds `worktree remove` until the case says go, and is git for everything else:
+    // the removal is caught in the act, and a run is wanted of the task meanwhile.
+    const dir = mkdtempSync(join(tmpdir(), "setsuna-slow-git-"));
+    const held = join(dir, "held");
+    const go = join(dir, "go");
+    const slowGit = join(dir, "git");
+    writeFileSync(
+      slowGit,
+      `#!/bin/sh
+case " $* " in
+  *" worktree remove "*)
+    : > "${held}"
+    i=0
+    while [ ! -e "${go}" ] && [ $i -lt 150 ]; do sleep 0.1; i=$((i + 1)); done
+    ;;
+esac
+exec git "$@"
+`,
+    );
+    chmodSync(slowGit, 0o755);
+    const world = await World.start({
+      runtimes: registryOf(runtimeOf("claude", reports, "Claude Code")),
+      git: slowGit,
+    });
+    try {
+      const repo = join(world.dataDir, "repo");
+      repository(repo);
+      const agent = await world.agent("Ada");
+      const { project } = await world.project(repo);
+      const { tasks } = await world.call<TaskResults["create"]>(
+        "tasks",
+        "create",
+        {
+          projectId: project.id,
+          workspace: "worktree",
+          tasks: [{ title: "Race", assignee: agent.id }],
+        },
+      );
+      const one = tasks[0]!;
+      world.client.wire.subscribe(`tasks.${one.id}`);
+      const runs = () =>
+        section<TaskDetailSections["task"]>(
+          world.client,
+          `tasks.${one.id}`,
+          "task",
+        )?.runs ?? [];
+      // The first run makes the worktree and reports.
+      await until(
+        () => runs()[0]?.status === "completed",
+        "the first run to complete",
+        20_000,
+      );
+      const path = world.host.store.value<string>(
+        "SELECT path FROM task_workspace WHERE task_id = ?",
+        one.id,
+      );
+      if (path === undefined) throw new Error("the run left no worktree path");
+
+      // Finished: the rules take the worktree away, and git is held on the way.
+      await world.call("tasks", "update", { taskId: one.id, status: "done" });
+      await until(() => existsSync(held), "git to be held on the removal");
+
+      // Meanwhile the task is wanted again: a run is queued for it, and must not start in the
+      // directory that is going. It waits, saying so.
+      await world.call("tasks", "update", {
+        taskId: one.id,
+        status: "in_progress",
+      });
+      await world.call("tasks", "comment", {
+        taskId: one.id,
+        body: "Once more, with the other file.",
+      });
+      await until(
+        () => runs().some((run) => run.status === "queued"),
+        "a run to be queued",
+      );
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(existsSync(path)).toBe(true);
+      expect(runs().filter((run) => run.status !== "completed")).toMatchObject([
+        { status: "queued", queueReason: "task_busy" },
+      ]);
+
+      // Let git go: the worktree goes, and the run starts after it, making the worktree again.
+      writeFileSync(go, "");
+      await until(
+        () => runs().at(-1)?.status === "completed",
+        "the waiting run to complete once the worktree is taken",
+        30_000,
+      );
+      expect(runs().at(-1)?.queueReason ?? null).toBeNull();
+      expect(existsSync(path)).toBe(true);
+      expect(
+        world.host.store.value<string>(
+          "SELECT branch FROM task_workspace WHERE task_id = ?",
+          one.id,
+        ),
+      ).toBe("setsuna/task-1");
+    } finally {
+      await world.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
 });
+
+/** A model that reports with `finish_task` over the host's tools, as a task's executor does. */
+const reports: Turn = async (turn) => {
+  const server = turn.options.mcpServers?.[0];
+  if (server === undefined || !("url" in server))
+    throw new Error("the host's tools were not served over http");
+  const response = await fetch(server.url, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      ...(server.headers ?? {}),
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "finish_task", arguments: { summary: "Done." } },
+    }),
+  });
+  const reply = (await response.json()) as {
+    result: { content: { type: string; text?: string | undefined }[] };
+  };
+  turn.say(reply.result.content.map((part) => part.text ?? "").join("\n"));
+};
