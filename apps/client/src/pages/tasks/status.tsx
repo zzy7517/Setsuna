@@ -338,7 +338,7 @@ export function TaskSummary(props: {
             cursor: "pointer",
           }}
         >
-          <Label variant="small" tone="muted">
+          <Label variant="small" tone="muted" mono>
             {`#${props.task.number}`}
           </Label>
           <Label

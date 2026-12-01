@@ -755,10 +755,15 @@ export function Subtasks(props: {
                   }}
                 >
                   <TaskGlyph status={child().status} size={icon.sm} />
-                  <Label variant="caption" tone="muted">
+                  <Label variant="caption" tone="muted" mono>
                     {`#${child().number}`}
                   </Label>
-                  <Label variant="small" lines={1} style={{ flex: 1 }}>
+                  <Label
+                    variant="small"
+                    weight={weight.medium}
+                    lines={1}
+                    style={{ flex: 1 }}
+                  >
                     {child().title}
                   </Label>
                   <Label

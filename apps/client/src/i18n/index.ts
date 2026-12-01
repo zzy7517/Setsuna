@@ -91,8 +91,8 @@ const messages = {
   shippedFont: ["Geist", "Geist"],
   monoFont: ["Monospace font", "等宽字体"],
   monoFontHint: [
-    "The name of a font installed on this computer, used for what machines name: code, paths, branches, hashes. Leave empty for JetBrains Mono, the monospace font the app ships. Saved in this browser only.",
-    "输入本机已安装的字体名称，用于机器给出的名字：代码、路径、分支、哈希。留空则使用应用自带的等宽字体 JetBrains Mono。仅保存在当前浏览器。",
+    "The name of a font installed on this computer, used for what machines name: code, paths, branches, hashes, task numbers. Leave empty for JetBrains Mono, the monospace font the app ships. Saved in this browser only.",
+    "输入本机已安装的字体名称，用于机器给出的名字：代码、路径、分支、哈希、任务编号。留空则使用应用自带的等宽字体 JetBrains Mono。仅保存在当前浏览器。",
   ],
   shippedMonoFont: ["JetBrains Mono", "JetBrains Mono"],
   invalidFont: [

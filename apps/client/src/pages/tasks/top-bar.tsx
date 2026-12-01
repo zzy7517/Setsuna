@@ -59,7 +59,7 @@ export function TaskTopBar(props: {
         }}
         onPress={props.onBack}
       />
-      <Label tone="muted" lines={1} style={{ flex: 1, minWidth: 0 }}>
+      <Label tone="muted" mono lines={1} style={{ flex: 1, minWidth: 0 }}>
         {props.number === undefined ? "" : `#${props.number}`}
       </Label>
       {props.children}

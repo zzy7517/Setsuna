@@ -175,7 +175,7 @@ export function BoardCard(props: {
             <If
               when={isParent()}
               else={
-                <Label variant="small" tone="muted">
+                <Label variant="small" tone="muted" mono>
                   {`#${props.task.number}`}
                 </Label>
               }
@@ -192,7 +192,7 @@ export function BoardCard(props: {
               >
                 <View style={{ ...row, gap: space[4] }}>
                   <SubtreeGlyph size={icon.sm} />
-                  <Label variant="small" tone="mutedInk">
+                  <Label variant="small" tone="mutedInk" mono>
                     {`#${props.task.number}`}
                   </Label>
                   <Label variant="small" tone="mutedInk">
@@ -255,6 +255,7 @@ export function BoardCard(props: {
                         style={{
                           width: dotSize,
                           height: dotSize,
+                          borderRadius: radius.pill,
                           backgroundColor: c().blue,
                         }}
                       />

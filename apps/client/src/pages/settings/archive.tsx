@@ -22,7 +22,7 @@ import {
 } from "../../components";
 import { EmptyState } from "../../components/empty-state";
 import { showToast } from "../../components/toast";
-import { control, icon, space } from "../../components/tokens";
+import { control, icon, space, weight } from "../../components/tokens";
 import { formatLocale, uiText, useText } from "../../i18n";
 import { useHost } from "../../services/host";
 import { useLoadState } from "../../services/load-status";
@@ -351,11 +351,14 @@ function ArchivedTaskRow(props: {
       <Label
         variant="small"
         tone="muted"
+        mono
         style={{ width: space[32], flexShrink: 0 }}
       >
         {`#${props.task.number}`}
       </Label>
-      <Label style={{ flex: 1, minWidth: 0 }}>{props.task.title}</Label>
+      <Label weight={weight.medium} style={{ flex: 1, minWidth: 0 }}>
+        {props.task.title}
+      </Label>
       <Label variant="small" tone="muted" style={{ flexShrink: 0 }}>
         {`${by()} · ${when()}`}
       </Label>

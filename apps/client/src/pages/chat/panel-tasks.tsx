@@ -13,7 +13,7 @@ import {
 import { EmptyState } from "../../components/empty-state";
 import { foldNext } from "../../components/motion";
 import { dotSize, StatusDot } from "../../components/status-dot";
-import { control, icon, sizes, space } from "../../components/tokens";
+import { control, icon, sizes, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
 import { useLoadState } from "../../services/load-status";
@@ -151,10 +151,15 @@ export function ContextTasks(props: {
             }}
           >
             <TaskGlyph status={entry().task.status} size={icon.sm} />
-            <Label variant="caption" tone="muted">
+            <Label variant="caption" tone="muted" mono>
               {`#${entry().task.number}`}
             </Label>
-            <Label variant="small" lines={1} style={{ flex: 1 }}>
+            <Label
+              variant="small"
+              weight={weight.medium}
+              lines={1}
+              style={{ flex: 1 }}
+            >
               {entry().task.title}
             </Label>
             <If
@@ -530,10 +535,15 @@ function SubtaskRow(props: {
       }}
     >
       <TaskGlyph status={props.task.status} size={icon.sm} />
-      <Label variant="caption" tone="muted" style={{ flexShrink: 0 }}>
+      <Label variant="caption" tone="muted" mono style={{ flexShrink: 0 }}>
         {`#${props.task.number}`}
       </Label>
-      <Label variant="small" lines={1} style={{ flex: 1 }}>
+      <Label
+        variant="small"
+        weight={weight.medium}
+        lines={1}
+        style={{ flex: 1 }}
+      >
         {props.task.title}
       </Label>
       <If when={props.toggle} else={<TaskStatus task={props.task} />}>

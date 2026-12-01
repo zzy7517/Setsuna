@@ -192,10 +192,9 @@ export function ArtifactRow(props: {
                   focusVisibleStyle={focusRing(c(), "inset")}
                   onPress={() => props.onTask?.(task().id)}
                 >
-                  <Label
-                    variant="caption"
-                    tone="muted"
-                  >{`#${task().number}`}</Label>
+                  <Label variant="caption" tone="muted" mono>
+                    {`#${task().number}`}
+                  </Label>
                 </View>
               )}
             </If>
