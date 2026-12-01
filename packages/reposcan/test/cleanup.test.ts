@@ -1,0 +1,520 @@
+/*
+ * What a task's worktree holds, and taking it away as a cleanup asks (`cleanup.ts`), with real
+ * git: what is read of a worktree — its changes by kind, whether its work has landed, the ignored
+ * files its removal would lose — and what becomes of taking one away with each thing asked for;
+ * and the worktrees left under the root that no task claims, one whose repository is gone with
+ * them. How git is run is the test's own (`execFile`), as each program's is its own.
+ */
+import { execFile, execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  type Build,
+  countChanges,
+  type GitReply,
+  type GitRunner,
+  inspectWorktree,
+  keptForIgnoredFiles,
+  leftoverWorktrees,
+  prepareWorktree,
+  removeDeadWorktree,
+  removeWorktree,
+  takeAwayWorktree,
+  WorktreeFailure,
+} from "../src";
+
+const run = promisify(execFile);
+const WHO = ["-c", "user.name=Tests", "-c", "user.email=tests@example.invalid"];
+const dirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of dirs.splice(0))
+    rmSync(dir, { recursive: true, force: true });
+});
+
+/** A scratch directory, gone after the test. */
+function scratch(): string {
+  const dir = mkdtempSync(join(tmpdir(), "reposcan-cleanup-"));
+  dirs.push(dir);
+  return dir;
+}
+
+const git = (cwd: string, ...args: string[]): string =>
+  execFileSync("git", ["-C", cwd, ...WHO, ...args], {
+    encoding: "utf8",
+  }).trim();
+
+/**
+ * A project with one commit on `main`, `.env` ignored in it with a copy of its own, and the
+ * worktree of task 1 made from it: the two a cleanup reads side by side.
+ */
+function projectWithWorktree(dir: string): { project: string; work: string } {
+  const project = join(dir, "project");
+  mkdirSync(project, { recursive: true });
+  git(project, "init", "--quiet", "-b", "main");
+  writeFileSync(join(project, ".gitignore"), "node_modules/\n.env\n.env.*\n");
+  writeFileSync(join(project, "README.md"), "# Repo\n");
+  writeFileSync(join(project, ".env"), "TOKEN=of-the-checkout\n");
+  git(project, "add", ".");
+  git(project, "commit", "--quiet", "-m", "First");
+  const work = join(dir, "worktrees", "p1", "task-1");
+  git(project, "worktree", "add", "--quiet", "-b", "setsuna/task-1", work);
+  return { project, work };
+}
+
+/** Git asked with `execFile`; a program that is not there is the test's to give. */
+function runnerOf(build: Build, program = "git"): GitRunner {
+  return {
+    build,
+    async ask(args, cwd, what): Promise<GitReply> {
+      try {
+        const out = await run(program, ["-C", cwd, ...args], {
+          timeout: 60_000,
+        });
+        return { ok: true, stdout: out.stdout };
+      } catch (error) {
+        const failure = error as NodeJS.ErrnoException & { stderr?: string };
+        return {
+          ok: false,
+          why: failure.code === "ENOENT" ? "missing" : "refused",
+          said:
+            failure.code === "ENOENT"
+              ? "git could not be run"
+              : (failure.stderr ?? "").trim() ||
+                `${what} (${String(failure.code)})`,
+        };
+      }
+    },
+  };
+}
+
+const branchesOf = (project: string): string[] =>
+  git(project, "branch", "--list", "setsuna/*")
+    .split("\n")
+    .map((line) => line.replace(/^[*+]?\s*/, "").trim())
+    .filter((line) => line !== "");
+
+describe("what a worktree holds", () => {
+  it("is missing when there is no directory, and read when there is", async () => {
+    const dir = scratch();
+    const { project, work } = projectWithWorktree(dir);
+    const runner = runnerOf("host");
+    expect(await inspectWorktree(runner, { path: join(dir, "no") })).toEqual({
+      state: "missing",
+      branch: null,
+      head: null,
+      changed: null,
+      ahead: null,
+      atRisk: null,
+      said: null,
+    });
+    expect(
+      await inspectWorktree(runner, { path: work, projectPath: project }),
+    ).toMatchObject({
+      state: "present",
+      branch: "setsuna/task-1",
+      changed: { staged: 0, unstaged: 0, untracked: 0 },
+      ahead: 0,
+      atRisk: { count: 0, complete: true },
+    });
+    // A directory that is no work tree: said so, and nothing else.
+    mkdirSync(join(dir, "plain"));
+    expect(
+      await inspectWorktree(runner, { path: join(dir, "plain") }),
+    ).toMatchObject({
+      state: "unreadable",
+      changed: null,
+    });
+    // A git that is not there is too.
+    expect(
+      await inspectWorktree(runnerOf("remote", "no-such-git-setsuna"), {
+        path: work,
+      }),
+    ).toMatchObject({ state: "unreadable", said: "git could not be run" });
+  });
+
+  it("counts what is not committed by kind", async () => {
+    const dir = scratch();
+    const { work } = projectWithWorktree(dir);
+    writeFileSync(join(work, "README.md"), "# Changed\n");
+    writeFileSync(join(work, "staged.txt"), "staged\n");
+    git(work, "add", "staged.txt");
+    mkdirSync(join(work, "untracked"));
+    writeFileSync(join(work, "untracked", "new.txt"), "new\n");
+    const facts = await inspectWorktree(runnerOf("host"), { path: work });
+    expect(facts.changed).toEqual({ staged: 1, unstaged: 1, untracked: 1 });
+    // Staged: c, d, e, the rename g → h and the unmerged i; unstaged: b, d, f and i.
+    expect(
+      countChanges("?? a\n M b\nM  c\nMM d\nA  e\n D f\nR  g -> h\nUU i\n"),
+    ).toEqual({
+      staged: 5,
+      unstaged: 4,
+      untracked: 1,
+    });
+  });
+
+  it("says how far the work is from the project's checkout, and of no base when there is none", async () => {
+    const dir = scratch();
+    const { project, work } = projectWithWorktree(dir);
+    const runner = runnerOf("host");
+    writeFileSync(join(work, "work.txt"), "work\n");
+    git(work, "add", ".");
+    git(work, "commit", "--quiet", "-m", "The work");
+    // One commit of its own, not in the checkout.
+    expect(
+      await inspectWorktree(runner, { path: work, projectPath: project }),
+    ).toMatchObject({
+      ahead: 1,
+    });
+    // The checkout moves on: still one of its own, and not behind-counted.
+    writeFileSync(join(project, "README.md"), "# Repo, moved on\n");
+    git(project, "commit", "--quiet", "-am", "Moved on");
+    expect(
+      await inspectWorktree(runner, { path: work, projectPath: project }),
+    ).toMatchObject({
+      ahead: 1,
+    });
+    // Measured against a base the task named, which has that commit.
+    git(project, "branch", "landing", "setsuna/task-1");
+    expect(
+      await inspectWorktree(runner, {
+        path: work,
+        projectPath: project,
+        base: "landing",
+      }),
+    ).toMatchObject({ ahead: 0 });
+    // The checkout takes the work in: nothing left that it has not.
+    git(project, "merge", "--quiet", "--no-edit", "setsuna/task-1");
+    expect(
+      await inspectWorktree(runner, { path: work, projectPath: project }),
+    ).toMatchObject({
+      ahead: 0,
+    });
+    // A base that is not in the repository, and one git would take for an option: nothing is measured.
+    expect(
+      await inspectWorktree(runner, {
+        path: work,
+        projectPath: project,
+        base: "no-such-branch",
+      }),
+    ).toMatchObject({ ahead: null });
+    expect(
+      await inspectWorktree(runner, {
+        path: work,
+        projectPath: project,
+        base: "--all",
+      }),
+    ).toMatchObject({ ahead: null });
+    // No checkout to measure against: none, where every ignored file is at risk.
+    writeFileSync(join(work, ".env"), "TOKEN=of-the-worktree\n");
+    expect(
+      await inspectWorktree(runnerOf("host"), { path: work }),
+    ).toMatchObject({
+      ahead: null,
+      atRisk: { count: 1, samplePaths: [".env"] },
+    });
+  });
+});
+
+describe("the ignored files a removal would lose", () => {
+  it("are the ones the checkout has no copy of: .env above all, never node_modules or build output", async () => {
+    const dir = scratch();
+    const { project, work } = projectWithWorktree(dir);
+    // The checkout's own .env is copied by hand and changed; a local config is new; what a fresh
+    // checkout makes again is all over.
+    writeFileSync(join(work, ".env"), "TOKEN=changed-in-the-worktree\n");
+    writeFileSync(join(work, ".env.local"), "TOKEN=local\n");
+    mkdirSync(join(work, "node_modules", "left-pad"), { recursive: true });
+    writeFileSync(join(work, "node_modules", "left-pad", "index.js"), "");
+    mkdirSync(join(work, "packages", "app", "node_modules", "x"), {
+      recursive: true,
+    });
+    mkdirSync(join(work, "dist", "assets"), { recursive: true });
+    writeFileSync(join(work, "dist", "assets", "app.js"), "");
+    writeFileSync(join(work, "npm-debug.log"), "");
+    writeFileSync(join(work, ".DS_Store"), "");
+    const atRisk = (
+      await inspectWorktree(runnerOf("host"), {
+        path: work,
+        projectPath: project,
+      })
+    ).atRisk;
+    expect(atRisk).toEqual({
+      count: 2,
+      samplePaths: [".env", ".env.local"],
+      complete: true,
+    });
+    expect(keptForIgnoredFiles(atRisk)).toBe(true);
+
+    // The same words in both is a copy: saved, and nothing is at risk any more.
+    writeFileSync(join(work, ".env"), "TOKEN=of-the-checkout\n");
+    writeFileSync(join(project, ".env.local"), "TOKEN=local\n");
+    const saved = (
+      await inspectWorktree(runnerOf("host"), {
+        path: work,
+        projectPath: project,
+      })
+    ).atRisk;
+    expect(saved).toEqual({ count: 0, samplePaths: [], complete: true });
+    expect(keptForIgnoredFiles(saved)).toBe(false);
+  });
+
+  it("are read from the root of the checkout's work tree when the project is a folder of the repository", async () => {
+    const dir = scratch();
+    const { project, work } = projectWithWorktree(dir);
+    // The project is `app/` of the repository, with a file of its own in the worktree's `.env`.
+    mkdirSync(join(project, "app"));
+    writeFileSync(join(project, "app", "README.md"), "# App\n");
+    git(project, "add", "-A");
+    git(project, "commit", "--quiet", "-m", "The app");
+    git(work, "merge", "--quiet", "--no-edit", "main");
+    writeFileSync(join(work, ".env"), "TOKEN=another\n");
+    expect(
+      await inspectWorktree(runnerOf("host"), {
+        path: work,
+        projectPath: join(project, "app"),
+      }),
+    ).toMatchObject({ atRisk: { count: 1, samplePaths: [".env"] } });
+  });
+
+  it("count a link of the checkout's into the worktree as no copy, and a link in the worktree as nothing lost", async () => {
+    const dir = scratch();
+    const { project, work } = projectWithWorktree(dir);
+    // The checkout's .env is a link into the worktree: removing the worktree deletes it.
+    rmSync(join(project, ".env"));
+    symlinkSync(join(work, ".env"), join(project, ".env"));
+    writeFileSync(join(work, ".env"), "TOKEN=only-here\n");
+    expect(
+      await inspectWorktree(runnerOf("host"), {
+        path: work,
+        projectPath: project,
+      }),
+    ).toMatchObject({ atRisk: { count: 1 } });
+    // A link in the worktree is unlinked, not followed: what it names stays.
+    symlinkSync(join(project, "README.md"), join(work, ".env.production"));
+    expect(
+      await inspectWorktree(runnerOf("host"), {
+        path: work,
+        projectPath: project,
+      }),
+    ).toMatchObject({ atRisk: { count: 1, samplePaths: [".env"] } });
+  });
+
+  it("are not known when the listing did not end, and that keeps the worktree", async () => {
+    const dir = scratch();
+    const { work } = projectWithWorktree(dir);
+    const runner = runnerOf("host");
+    const asked: GitRunner = {
+      build: "host",
+      ask: (args, cwd, what) =>
+        args[0] === "ls-files"
+          ? Promise.resolve({
+              ok: false,
+              why: "timeout",
+              said: `${what} (no answer)`,
+            })
+          : runner.ask(args, cwd, what),
+    };
+    const atRisk = (await inspectWorktree(asked, { path: work })).atRisk;
+    expect(atRisk).toEqual({ count: 0, samplePaths: [], complete: false });
+    expect(keptForIgnoredFiles(atRisk)).toBe(true);
+    expect(keptForIgnoredFiles(null)).toBe(false);
+  });
+});
+
+describe("taking a worktree away", () => {
+  it("goes when there is nothing uncommitted, is kept when there is, and goes when the caller says to discard", async () => {
+    const dir = scratch();
+    const { project, work } = projectWithWorktree(dir);
+    const runner = runnerOf("host");
+    const input = { projectPath: project, path: work };
+    expect(
+      await takeAwayWorktree(runner, { ...input, path: join(dir, "no") }),
+    ).toEqual({
+      result: "absent",
+    });
+    writeFileSync(join(work, "wip.txt"), "wip\n");
+    expect(await takeAwayWorktree(runner, input)).toEqual({
+      result: "kept",
+      why: "uncommitted",
+    });
+    // Only because the caller said so, and then git is asked with the force.
+    expect(
+      await takeAwayWorktree(runner, { ...input, discardChanges: true }),
+    ).toEqual({
+      result: "removed",
+      branch: "none",
+    });
+    expect(existsSync(work)).toBe(false);
+    // The branch is where it was: the worktree is made again on it.
+    expect(
+      await prepareWorktree(runner, {
+        projectPath: project,
+        projectId: "p1",
+        number: 1,
+        root: join(dir, "worktrees"),
+        known: "setsuna/task-1",
+      }),
+    ).toMatchObject({ path: work, created: true });
+    expect(await removeWorktree(runner, input)).toBe("removed");
+    expect(await removeWorktree(runner, input)).toBe("absent");
+  });
+
+  it("takes the branch too when asked and it has landed, and keeps it when it has not or git refuses", async () => {
+    const dir = scratch();
+    const { project, work } = projectWithWorktree(dir);
+    const runner = runnerOf("host");
+    const input = {
+      projectPath: project,
+      path: work,
+      branch: "setsuna/task-1",
+    };
+    writeFileSync(join(work, "work.txt"), "work\n");
+    git(work, "add", ".");
+    git(work, "commit", "--quiet", "-m", "The work");
+    // Not landed: the worktree goes (it is clean), the branch stays with the work.
+    expect(
+      await takeAwayWorktree(runner, { ...input, deleteBranch: true }),
+    ).toEqual({
+      result: "removed",
+      branch: "kept",
+    });
+    expect(branchesOf(project)).toEqual(["setsuna/task-1"]);
+    // Landed in the checkout: asked for, the branch goes with it.
+    git(project, "merge", "--quiet", "--no-edit", "setsuna/task-1");
+    git(project, "worktree", "add", "--quiet", work, "setsuna/task-1");
+    expect(
+      await takeAwayWorktree(runner, { ...input, deleteBranch: true }),
+    ).toEqual({
+      result: "removed",
+      branch: "deleted",
+    });
+    expect(branchesOf(project)).toEqual([]);
+    // Not asked for: a landed branch stays.
+    git(project, "branch", "setsuna/task-1", "main");
+    git(project, "worktree", "add", "--quiet", work, "setsuna/task-1");
+    expect(await takeAwayWorktree(runner, input)).toEqual({
+      result: "removed",
+      branch: "none",
+    });
+    expect(branchesOf(project)).toEqual(["setsuna/task-1"]);
+  });
+
+  it("is git's own refusal when it is locked, as a failure with git's words apart", async () => {
+    const dir = scratch();
+    const { project, work } = projectWithWorktree(dir);
+    git(project, "worktree", "lock", work);
+    const failure = await takeAwayWorktree(runnerOf("remote"), {
+      projectPath: project,
+      path: work,
+      discardChanges: true,
+    }).then(
+      () => {
+        throw new Error("it was taken away");
+      },
+      (error: unknown) => error as WorktreeFailure,
+    );
+    expect(failure.message).toBe(
+      "Git did not do what the worktree needed. Git's own words are in the SSH host's Details.",
+    );
+    expect(failure.said).toMatch(/locked working tree/);
+    expect(existsSync(work)).toBe(true);
+  });
+});
+
+describe("the worktrees no task claims", () => {
+  it("are found under the root by name, less the ones a task's path names", async () => {
+    const dir = scratch();
+    const root = join(dir, "worktrees");
+    mkdirSync(join(root, "p1", "task-1"), { recursive: true });
+    mkdirSync(join(root, "p1", "task-7"), { recursive: true });
+    mkdirSync(join(root, "p2", "task-1"), { recursive: true });
+    mkdirSync(join(root, "p2", "notes"), { recursive: true });
+    mkdirSync(join(root, "stray.txt"), { recursive: true });
+    // A link is not followed: it could lead out of the root.
+    symlinkSync(join(dir, "elsewhere"), join(root, "p3"));
+    expect(
+      await leftoverWorktrees(root, [
+        join(root, "p1", "task-1"),
+        join(dir, "other"),
+      ]),
+    ).toEqual([
+      { path: join(root, "p1", "task-7"), projectId: "p1", number: 7 },
+      { path: join(root, "p2", "task-1"), projectId: "p2", number: 1 },
+    ]);
+    // A root that is not there has none.
+    expect(await leftoverWorktrees(join(dir, "no"), [])).toEqual([]);
+  });
+
+  it("are read and taken away from within, while their repository is there", async () => {
+    const dir = scratch();
+    const { project, work } = projectWithWorktree(dir);
+    writeFileSync(join(work, "wip.txt"), "wip\n");
+    const runner = runnerOf("host");
+    expect(await inspectWorktree(runner, { path: work })).toMatchObject({
+      state: "present",
+      branch: "setsuna/task-1",
+      changed: { staged: 0, unstaged: 0, untracked: 1 },
+    });
+    expect(await takeAwayWorktree(runner, { path: work })).toEqual({
+      result: "kept",
+      why: "uncommitted",
+    });
+    expect(
+      await takeAwayWorktree(runner, { path: work, discardChanges: true }),
+    ).toEqual({
+      result: "removed",
+      branch: "none",
+    });
+    expect(existsSync(work)).toBe(false);
+    // The branch stays: a leftover's is nobody's to delete here.
+    expect(branchesOf(project)).toEqual(["setsuna/task-1"]);
+  });
+
+  it("are not read once their repository is gone, and go as plain files only under the root", async () => {
+    const dir = scratch();
+    const root = join(dir, "worktrees");
+    const { work } = projectWithWorktree(dir);
+    rmSync(join(dir, "project"), { recursive: true, force: true });
+    const runner = runnerOf("host");
+    expect(await inspectWorktree(runner, { path: work })).toMatchObject({
+      state: "unreadable",
+      changed: null,
+    });
+    const failure = await takeAwayWorktree(runner, {
+      path: work,
+      discardChanges: true,
+    }).then(
+      () => {
+        throw new Error("it was taken away");
+      },
+      (error: unknown) => error as WorktreeFailure,
+    );
+    expect(failure).toBeInstanceOf(WorktreeFailure);
+    expect(existsSync(work)).toBe(true);
+    // Anywhere but a worktree's place under the root is refused, before anything is removed.
+    mkdirSync(join(dir, "elsewhere", "task-1"), { recursive: true });
+    await expect(
+      removeDeadWorktree(root, join(dir, "elsewhere", "task-1")),
+    ).rejects.toThrow(/not a worktree of/);
+    await expect(
+      removeDeadWorktree(root, join(root, "p1", "notes")),
+    ).rejects.toThrow(/not a worktree of/);
+    expect(existsSync(join(dir, "elsewhere", "task-1"))).toBe(true);
+    await removeDeadWorktree(root, work);
+    expect(existsSync(work)).toBe(false);
+    expect(readdirSync(join(root, "p1"))).toEqual([]);
+  });
+});

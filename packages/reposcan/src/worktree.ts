@@ -1,8 +1,8 @@
 /*
- * A task's worktree, made and taken away: the rules both programs apply — the host on its own
- * machine (`apps/host/src/tasks/workspace.ts`) and the remote program on a machine reached over
- * ssh (`apps/remote/src/daemon/services.ts`) — where each had a copy, line for line, and the two
- * had drifted.
+ * A task's worktree, made: the rules both programs apply — the host on its own machine
+ * (`apps/host/src/tasks/workspace.ts`) and the remote program on a machine reached over ssh
+ * (`apps/remote/src/daemon/services.ts`) — where each had a copy, line for line, and the two had
+ * drifted.
  *
  * What is here is the knowledge: the branch a worktree is made on (`branches.ts`), the git
  * command each step runs, how its answer is read and which way a refusal went (a branch another
@@ -13,9 +13,10 @@
  * project, under the root given (`<root>/<project id>/task-<number>`): the project's `git status`
  * stays clean, the path is a function of the task (so a rerun finds its way back to the same
  * files), and it stays while the task is open, since it holds the work that is being reviewed; a
- * finished, archived or deleted task's clean worktree is removed (`removeWorktree`), the branch
- * always staying, for it holds the commits and a task brought back makes its worktree again from
- * it. A task in `local` mode works in the project's directory itself, and is not here.
+ * finished, archived or deleted task's clean worktree is removed, the branch always staying, for
+ * it holds the commits and a task brought back makes its worktree again from it — which is
+ * `cleanup.ts` now, with what else is read of a worktree and asked of its taking away. A task in
+ * `local` mode works in the project's directory itself, and is not here.
  *
  * Ported from eta (`apps/eta/src/tasks/workspace.ts`, 0xfe-project/eta at the commit in
  * VENDORED.md, MIT; see VENDORED.md). Changed: not one shell script over a machine's transport
@@ -144,11 +145,8 @@ export interface Worktree {
   readonly created: boolean;
 }
 
-/** What became of taking a worktree away: it went, it is kept for work not committed, or there was none. */
-export type WorktreeRemoval = "removed" | "kept" | "absent";
-
 /** The failure of a question git did not answer as asked, in the sentence of its kind. */
-function failed(
+export function failed(
   runner: GitRunner,
   answer: Extract<GitReply, { ok: false }>,
 ): WorktreeFailure {
@@ -186,7 +184,7 @@ function refusedBy(
   return failed(runner, answer);
 }
 
-const isDirectory = async (path: string): Promise<boolean> =>
+export const isDirectory = async (path: string): Promise<boolean> =>
   (await stat(path).catch(() => undefined))?.isDirectory() === true;
 
 /**
@@ -305,30 +303,6 @@ export async function prepareWorktree(
     namesTaken(build, names),
     `every name of the task's branch is taken: ${names.join(", ")}`,
   );
-}
-
-/**
- * Take a task's worktree away once the task is finished, archived or deleted. Only a clean one
- * goes: uncommitted work is left where it is (`kept`), and the branch always stays (it holds the
- * commits, and a task brought back makes its worktree again from it). A question git does not
- * answer is thrown (`WorktreeFailure`): the files are only tidied, so it is for the caller to say
- * how little is made of it.
- */
-export async function removeWorktree(
-  runner: GitRunner,
-  input: { readonly projectPath: string; readonly path: string },
-): Promise<WorktreeRemoval> {
-  const ask = async (args: readonly string[], cwd: string): Promise<string> => {
-    const answer = await runner.ask(args, cwd, "could not remove the worktree");
-    if (answer.ok) return answer.stdout;
-    throw failed(runner, answer);
-  };
-  if (!(await isDirectory(input.path))) return "absent";
-  if (!(await isDirectory(input.projectPath))) return "absent";
-  if ((await ask(["status", "--porcelain"], input.path)).trim() !== "")
-    return "kept";
-  await ask(["worktree", "remove", input.path], input.projectPath);
-  return "removed";
 }
 
 /** The worktrees git knows of a repository, one path each. */

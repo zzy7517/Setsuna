@@ -1,11 +1,11 @@
 /*
  * The git repositories of a machine as its filesystem shows them — where a directory's repository
  * is by its markers (`markers.ts`), and the repositories inside a folder (`scan.ts`) — and the
- * git a task's worktree is made with: the branch it is made on and how it is made and taken away
- * (`branches.ts`, `worktree.ts`), in an environment that names no other repository (`git.ts`).
- * Read here by the host on its own machine, and by the remote program on a machine reached over
- * ssh: one set of rules for both. How a git process is started stays with each program, and is
- * handed to `worktree.ts` as its runner.
+ * git a task's worktree is made with: the branch it is made on, how it is made (`branches.ts`,
+ * `worktree.ts`), what it holds and how it is taken away (`cleanup.ts`), in an environment that
+ * names no other repository (`git.ts`). Read here by the host on its own machine, and by the
+ * remote program on a machine reached over ssh: one set of rules for both. How a git process is
+ * started stays with each program, and is handed to `worktree.ts` and `cleanup.ts` as its runner.
  */
 export { compareKey, markerRoot, markedRepository, realPath } from "./markers";
 export { branchNames, branchOf, projectMark, taskNumberIn } from "./branches";
@@ -29,9 +29,24 @@ export {
   type GitRunner,
   listWorktrees,
   prepareWorktree,
-  removeWorktree,
   type Worktree,
   type WorktreeInput,
   WorktreeFailure,
-  type WorktreeRemoval,
 } from "./worktree";
+export {
+  type AtRiskFiles,
+  AT_RISK_SAMPLE,
+  countChanges,
+  inspectWorktree,
+  type InspectInput,
+  keptForIgnoredFiles,
+  type Leftover,
+  leftoverWorktrees,
+  removeDeadWorktree,
+  removeWorktree,
+  takeAwayWorktree,
+  type TakingInput,
+  type WorktreeFacts,
+  type WorktreeRemoval,
+  type WorktreeTaking,
+} from "./cleanup";
