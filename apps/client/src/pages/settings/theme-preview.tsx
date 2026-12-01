@@ -6,6 +6,22 @@ import { Label } from "../../ui/text";
 import { radius, space } from "../../components/tokens";
 
 /**
+ * What each part of the window in little takes of the box it is drawn in. They are shares of a
+ * picture, not lengths a control is sized by, so they are named here, once.
+ */
+const share = {
+  /** The sidebar, of the window. */
+  sidebar: "26%",
+  /** A group's name in the sidebar, and the line of its preview under it. */
+  groupName: "70%",
+  groupLine: "85%",
+  /** The user's message, kept to the right of the page. */
+  userMessage: "58%",
+  /** A reply's three lines of text, the longest first. */
+  reply: ["92%", "74%", "48%"],
+} as const;
+
+/**
  * A window in little, drawn in the colors it is given: the sidebar with a chosen row, a message
  * of the user's, a few lines of a reply, and the composer with its send dot. Appearance shows the
  * color modes as three of these, each in the chosen theme's own light and dark colors, so a mode
@@ -38,7 +54,7 @@ export function ThemeWindow(props: { colors: readonly (typeof light)[] }) {
           >
             <View
               style={{
-                width: "26%",
+                width: share.sidebar,
                 height: "100%",
                 paddingTop: space[8],
                 paddingHorizontal: space[4],
@@ -58,7 +74,7 @@ export function ThemeWindow(props: { colors: readonly (typeof light)[] }) {
               <View
                 style={{
                   height: space[4],
-                  width: "70%",
+                  width: share.groupName,
                   borderRadius: radius.sm,
                   backgroundColor: c().strong,
                 }}
@@ -66,7 +82,7 @@ export function ThemeWindow(props: { colors: readonly (typeof light)[] }) {
               <View
                 style={{
                   height: space[4],
-                  width: "85%",
+                  width: share.groupLine,
                   borderRadius: radius.sm,
                   backgroundColor: c().strong,
                 }}
@@ -84,36 +100,24 @@ export function ThemeWindow(props: { colors: readonly (typeof light)[] }) {
               <View
                 style={{
                   alignSelf: "flex-end",
-                  width: "58%",
+                  width: share.userMessage,
                   height: space[8],
                   borderRadius: radius.sm,
                   backgroundColor: c().selected,
                 }}
               />
-              <View
-                style={{
-                  width: "92%",
-                  height: space[4],
-                  borderRadius: radius.pill,
-                  backgroundColor: c().strong,
-                }}
-              />
-              <View
-                style={{
-                  width: "74%",
-                  height: space[4],
-                  borderRadius: radius.pill,
-                  backgroundColor: c().strong,
-                }}
-              />
-              <View
-                style={{
-                  width: "48%",
-                  height: space[4],
-                  borderRadius: radius.pill,
-                  backgroundColor: c().strong,
-                }}
-              />
+              <Each of={share.reply}>
+                {(line) => (
+                  <View
+                    style={{
+                      width: line(),
+                      height: space[4],
+                      borderRadius: radius.pill,
+                      backgroundColor: c().strong,
+                    }}
+                  />
+                )}
+              </Each>
               <View style={{ flex: 1 }} />
               <View
                 style={{

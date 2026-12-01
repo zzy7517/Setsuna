@@ -51,7 +51,6 @@ const messages = {
   system: ["System", "跟随系统"],
   light: ["Light", "浅色"],
   dark: ["Dark", "深色"],
-  palette: ["Palette", "色板"],
   paletteDefault: ["Default", "默认"],
   paletteCatppuccin: ["Catppuccin", "Catppuccin"],
   paletteDracula: ["Dracula", "Dracula"],
@@ -62,10 +61,6 @@ const messages = {
   paletteRosePine: ["Rosé Pine", "Rosé Pine"],
   paletteOne: ["One", "One"],
   flavor: ["Dark flavor", "深色风味"],
-  flavorHint: [
-    "Used in dark mode. Light mode uses Latte.",
-    "深色模式下使用；浅色模式固定为 Latte。",
-  ],
   theme: ["Theme", "主题"],
   themeImport: ["Import theme", "导入主题"],
   themeExport: ["Export theme", "导出主题"],
