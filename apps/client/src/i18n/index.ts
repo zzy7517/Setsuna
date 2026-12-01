@@ -24,6 +24,7 @@ const messages = {
   chat: ["Chat", "聊天"],
   projects: ["Projects", "项目"],
   tasks: ["Tasks", "任务"],
+  workspaces: ["Workspaces", "工作区"],
   routines: ["Routines", "定时任务"],
   plugins: ["Plugins", "插件"],
   pending: ["Pending", "待处理"],

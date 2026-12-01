@@ -16,6 +16,8 @@ export interface Features {
   /** SSH hosts, as a page of Settings' own: the host adds them (`sshHosts.add`). */
   sshHosts: () => boolean;
   tasks: () => boolean;
+  /** The worktrees' cleanup, as the host lists and judges them (`workspaces`). */
+  workspaces: () => boolean;
   /** Questions and approvals waiting for the user (the inbox, Captain's proposals, tasks'). */
   pending: () => boolean;
   artifacts: () => boolean;
@@ -52,6 +54,7 @@ export function useFeatures(): Features {
     projects: () => !host.everConnected() || host.can("projects.add"),
     sshHosts: () => !host.everConnected() || host.can("sshHosts.add"),
     tasks: served("tasks"),
+    workspaces: served("workspaces"),
     // A board of tasks does not bring the inbox or the artifacts with it: each follows its own
     // calls, and a host whose tasks neither ask nor publish has neither place.
     pending: served("inbox", "captain"),

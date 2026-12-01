@@ -16,6 +16,7 @@ import { sshMessages } from "./ssh";
 import { skillsMessages } from "./skills";
 import { tasksMessages } from "./tasks";
 import { updatesMessages } from "./updates";
+import { workspacesMessages } from "./workspaces";
 import { usageMessages } from "./usage";
 
 export const clientMessages = {
@@ -37,5 +38,6 @@ export const clientMessages = {
   ...skillsMessages,
   ...tasksMessages,
   ...updatesMessages,
+  ...workspacesMessages,
   ...usageMessages,
 };

@@ -46,6 +46,7 @@ import { SshHostsPane } from "./ssh/ssh-hosts";
 import { emptyStyle, SectionHeader } from "./section";
 import { AgentSetting } from "./setting-row";
 import { TaskSettings } from "./tasks";
+import { WorkspaceSettings } from "./workspaces";
 import { UpdateSettings } from "./updates/update";
 
 /** The Settings dialog off phones: its own two-column layout, wider than a form. */
@@ -434,6 +435,9 @@ export function Settings(
               </If>
               <If when={current() === "Tasks"}>
                 <TaskSettings phone={phone()} />
+              </If>
+              <If when={current() === "Workspaces"}>
+                <WorkspaceSettings phone={phone()} />
               </If>
               <If when={current() === "Network"}>
                 <NetworkSettings phone={phone()} />

@@ -5,6 +5,7 @@ import type {
   McpServerView,
   ProvidersView,
   SshHostView,
+  WorkspaceSections,
 } from "@eta/client-contracts";
 import type { IconName } from "../../components/icons";
 import type { Message } from "../../i18n";
@@ -26,6 +27,7 @@ export const sections = [
   ["Plugins", "plugins", "plugins"],
   ["External agents", "terminal", "externalAgents"],
   ["Tasks", "tasks", "tasks"],
+  ["Workspaces", "folder", "workspaces"],
   ["Runtimes", "cpu", "runtimes"],
   ["Network", "globe", "network"],
   ["Archived", "archive", "archived"],
@@ -48,6 +50,7 @@ export const settingSectionsOf = (
     | "plugins"
     | "externalAgents"
     | "tasks"
+    | "workspaces"
     | "upgrade"
     | "sshHosts"
   >,
@@ -65,6 +68,9 @@ export const settingSectionsOf = (
         return features.externalAgents();
       case "Tasks":
         return features.tasks();
+      // The worktrees' cleanup is tasks' own doing: a host without the board has none to tidy.
+      case "Workspaces":
+        return features.workspaces();
       case "SSH hosts":
         return features.sshHosts();
       case "Update":
@@ -179,6 +185,12 @@ export function useSettingsOverview(theme: () => AppearanceProps["theme"]) {
         return { text: String(externalAgents().length) };
       case "Tasks":
         return { text: "" };
+      case "Workspaces": {
+        // How many worktrees there are, and how many the rules would take away now.
+        const list =
+          host.section<WorkspaceSections["list"]>("workspaces", "list") ?? [];
+        return { text: String(list.length) };
+      }
       case "Runtimes":
         return {
           text: uiText("runtimesAvailableCount", {
