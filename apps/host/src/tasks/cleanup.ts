@@ -259,6 +259,9 @@ export interface WorkspaceCleanupDeps {
 /** The settings' key, beside the board's own (`tasks/archiver.ts`). */
 const SETTINGS_KEY = "workspaces.cleanup";
 
+/** How long after the last of a machine's moves its look goes: a link's stages are seconds apart, not more. */
+const LOOK_DELAY_MS = 1_500;
+
 /** One workspace's key: a task's, or a leftover's. */
 const taskKey = (taskId: string, projectId: string): string =>
   `task:${taskId}:${projectId}`;
@@ -366,6 +369,8 @@ export class WorkspaceCleanup {
   #runGoing = false;
   /** The tasks whose worktree a machine is taking away now; a run must not start in one of them. */
   readonly #taking = new Set<string>();
+  /** The look a machine's link asked for, waiting for the last of the link's moves. */
+  #lookTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(deps: WorkspaceCleanupDeps) {
     this.#deps = deps;
@@ -385,6 +390,32 @@ export class WorkspaceCleanup {
    */
   taking(taskId: string): boolean {
     return this.#taking.has(taskId);
+  }
+
+  /**
+   * A look in a moment, however many times asked of in that moment. A machine's link is several
+   * moves — connecting, each stage of putting the program there, linked — and the runner is told of
+   * each; asked to look on each, it read every worktree of every machine seven times over for one
+   * connection. One look after the last of them is what they were asking for. The timer holds
+   * nothing open (`unref`); `stop` clears it.
+   */
+  schedule(trigger: WorkspaceCleanupTrigger, delayMs = LOOK_DELAY_MS): void {
+    if (this.#lookTimer !== undefined) clearTimeout(this.#lookTimer);
+    this.#lookTimer = setTimeout(() => {
+      this.#lookTimer = undefined;
+      this.run(trigger).catch((error: unknown) => {
+        this.#warn(
+          `[workspaces] the look a machine's link asked for failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
+    }, delayMs);
+    this.#lookTimer.unref?.();
+  }
+
+  /** No look asked for by a link goes after this: the host is stopping. */
+  stop(): void {
+    if (this.#lookTimer !== undefined) clearTimeout(this.#lookTimer);
+    this.#lookTimer = undefined;
   }
 
   /** What the user has switched on. */

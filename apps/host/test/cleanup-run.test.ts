@@ -12,7 +12,7 @@ import type {
   WorkspaceCleanupRunRow,
 } from "@eta/client-contracts";
 import type { WorktreeFacts } from "@setsuna/reposcan";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { until } from "./client";
 import { WorkspaceCleanup, type WorkspaceMachine } from "../src/tasks/cleanup";
 import type { TaskRecord } from "../src/tasks/store";
@@ -303,5 +303,41 @@ describe("the rules at work against a machine", () => {
     });
     expect(await remove()).toMatchObject({ rows: [{ outcome: "removed" }] });
     expect(here.taken).toHaveLength(1);
+  });
+
+  it("looks once however many times a machine's link asks in the same moment", async () => {
+    // A link is several moves — connecting, each stage of putting the program there, linked — and
+    // the runner is told of each. Asked to look on each, every worktree of every machine was read
+    // seven times over for one connection; one look after the last is what they asked for.
+    vi.useFakeTimers();
+    try {
+      let reads = 0;
+      const here = machine("here", async () => {
+        reads += 1;
+        return clean;
+      });
+      const { cleanup } = yard({ machines: [here] });
+      for (let move = 0; move < 7; move += 1) cleanup.schedule("linked");
+      await vi.advanceTimersByTimeAsync(1_000);
+      // Not yet: the moves are still coming.
+      expect(reads).toBe(0);
+      await vi.advanceTimersByTimeAsync(1_000);
+      // One look for the seven, reading twice as a look does.
+      expect(reads).toBe(2);
+      expect(here.taken).toHaveLength(1);
+      // And one for the next link, later: the fake host keeps the task's path, so it takes the
+      // same worktree again.
+      for (let move = 0; move < 7; move += 1) cleanup.schedule("linked");
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(reads).toBe(4);
+      expect(here.taken).toHaveLength(2);
+      // Stopped, a look asked for goes nowhere.
+      cleanup.schedule("linked");
+      cleanup.stop();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(reads).toBe(4);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

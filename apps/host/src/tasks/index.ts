@@ -763,7 +763,9 @@ export class Tasks {
     this.#archiver.start();
     // The worktrees are looked at once at startup, and every hour after, as orca does: a host with
     // every rule off keeps no timer, and one told not to (`timer: false`, a test) never looks on
-    // its own. A look that fails is a line in the log: nothing here is needed to run.
+    // its own. (A machine's link asks for a look too, and the runner asks it — once, after the
+    // last of the link's moves.) A look that fails is a line in the log: nothing here is needed
+    // to run.
     let hourly: ReturnType<typeof setInterval> | undefined;
     if (this.#deps.timer !== false) {
       void this.#cleanup.run("startup").catch((error: unknown) => {
@@ -1206,6 +1208,7 @@ export class Tasks {
 
     return () => {
       if (hourly !== undefined) clearInterval(hourly);
+      this.#cleanup.stop();
       this.#archiver.stop();
       this.#runner.detach();
       for (const off of offs.reverse()) off();

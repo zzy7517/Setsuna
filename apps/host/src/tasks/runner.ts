@@ -343,9 +343,13 @@ export interface TaskRunnerDeps {
   tasks: Pick<TaskStore, "find" | "get">;
   /**
    * The worktrees of every machine, and the rules that take them away (`cleanup.ts`); `taking`
-   * says whether a worktree of a task is being taken away now, which a run of it waits for.
+   * says whether a worktree of a task is being taken away now, which a run of it waits for, and
+   * `schedule` asks for a look as a machine is linked.
    */
-  cleanup: Pick<WorkspaceCleanup, "releaseTask" | "run" | "taking">;
+  cleanup: Pick<
+    WorkspaceCleanup,
+    "releaseTask" | "run" | "taking" | "schedule"
+  >;
   runs: TaskRunStore;
   agents: { get(agentId: string): AgentSnapshot | undefined };
   /** This machine, the primary: where a run of a project on it works. */
@@ -491,9 +495,12 @@ export class TaskRunner implements TaskRuns {
     this.#attached = true;
     this.#closing = false;
     this.#offSsh?.();
-    this.#offSsh = this.#deps.ssh?.onChange(() => this.#lookAgain());
+    this.#offSsh = this.#deps.ssh?.onChange(() => {
+      this.#lookAgain();
+      // A machine linked now can be asked for the worktrees kept while it was away.
+      this.#lookAtWorktrees();
+    });
     this.#lookAgain();
-    this.#lookAtWorktrees();
     this.pump();
   }
 
@@ -538,8 +545,6 @@ export class TaskRunner implements TaskRuns {
         .finally(() => this.#work.delete(work));
       this.#work.add(work);
     }
-    // A machine linked now can be asked for the worktrees taken away while it was away.
-    this.#lookAtWorktrees();
     this.pump();
   }
 
@@ -718,18 +723,16 @@ export class TaskRunner implements TaskRuns {
   }
 
   /**
-   * The worktrees of every task, looked at now: when the host starts, and whenever a machine is
-   * linked — a removal asked while the machine was away did not happen, and a left-alone directory
-   * of a machine that is back is listed again (`cleanup.ts`). Which of them goes is the rules'
-   * to say, so an unfinished task's worktree is never taken here.
+   * The worktrees of every task, looked at in a moment: as a machine is linked — a removal asked
+   * while the machine was away did not happen, and a left-alone directory of a machine that is back
+   * is listed again (`cleanup.ts`). Which of them goes is the rules' to say, so an unfinished
+   * task's worktree is never taken here. The look at the host's start is the cleanup's own
+   * (`Tasks.register`, `run("startup")`); a link's moves come several and close together, and
+   * the cleanup asks for one look after the last of them (`schedule`).
    */
   #lookAtWorktrees(): void {
     if (this.#closing) return;
-    void this.#deps.cleanup.run("linked").catch((error: unknown) => {
-      this.#deps.warn(
-        `[tasks] could not look at the worktrees: ${messageOf(error)}`,
-      );
-    });
+    this.#deps.cleanup.schedule("linked");
   }
 
   withdraw(taskId: string, which: "start" | "executor" = "start"): void {
