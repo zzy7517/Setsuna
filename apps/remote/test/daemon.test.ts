@@ -1602,6 +1602,142 @@ describe("the daemon", { timeout: 90_000 }, () => {
     host.end();
   });
 
+  it("keeps a session's bridge across the CLI's MCP servers: the one it starts after a server ended asks for the same bridge and is served on it, and only the session's end closes it", async () => {
+    const one = await daemon();
+    const host = await Client.open(one.paths.socket);
+    await host.ask<{ sessionId: string }>(
+      "session.start",
+      {
+        ...sessionStart(one, "task-bridge-again"),
+        mcp: [{ name: "setsuna", bridgeId: "bridge-again" }],
+      },
+      30_000,
+    );
+    /** How many of the CLI's MCP servers have been joined to the bridge. */
+    const joined = (): number =>
+      one.log().split('[mcp] shim connected {"bridgeId":"bridge-again"')
+        .length - 1;
+    /** A server the CLI starts: it asks for its bridge, as `mcp --bridge` does. */
+    const starts = async (): Promise<Client> => {
+      const shim = await Client.open(one.paths.socket);
+      shim.socket.write(
+        encodeJson(
+          {
+            jsonrpc: "2.0",
+            method: "mcp.open",
+            params: { bridgeId: "bridge-again" },
+          },
+          1,
+          0,
+        ),
+      );
+      return shim;
+    };
+    const writes = (shim: Client, id: number, line: unknown): void => {
+      shim.socket.write(
+        encodeJson(
+          {
+            jsonrpc: "2.0",
+            method: "mcp.write",
+            params: { bridgeId: "bridge-again", data: JSON.stringify(line) },
+          },
+          id,
+          0,
+        ),
+      );
+    };
+    const answered = answerMcp(host, "bridge-again");
+    const bridges = async (): Promise<
+      { bridgeId: string; connected: boolean; shim: boolean }[]
+    > =>
+      (
+        await host.ask<{
+          bridges: { bridgeId: string; connected: boolean; shim: boolean }[];
+        }>("daemon.status")
+      ).bridges;
+    const toldItWent = async (count: number): Promise<void> =>
+      await until(
+        () =>
+          host.notes.filter((note) => note.method === "mcp.close").length ===
+          count,
+        `the host to be told ${count} of the CLI's servers went`,
+      );
+    // What a CLI starts first: a probe, which it ends as a CLI ends one (stdin's end).
+    const probe = await starts();
+    await until(() => joined() === 1, "the probe to be joined to its bridge");
+    probe.socket.write(
+      encodeJson(
+        {
+          jsonrpc: "2.0",
+          method: "mcp.close",
+          params: {
+            bridgeId: "bridge-again",
+            reason: "stdin ended: the CLI closed the MCP server",
+          },
+        },
+        2,
+        0,
+      ),
+    );
+    await toldItWent(1);
+    // The bridge is the session's still: nothing was left of the probe's, and it is served.
+    expect(await bridges()).toEqual([
+      expect.objectContaining({
+        bridgeId: "bridge-again",
+        connected: true,
+        shim: false,
+      }),
+    ]);
+    // The server the turn speaks to: the same bridge, and a call goes through it to the host.
+    const turn = await starts();
+    await until(
+      () => joined() === 2,
+      "the turn's server to be joined to the bridge",
+    );
+    writes(turn, 2, {
+      jsonrpc: "2.0",
+      id: 7,
+      method: "tools/call",
+      params: { name: "finish_task", arguments: { summary: "done" } },
+    });
+    await until(
+      () => answered.calls.length === 1,
+      "the turn's call to reach the host",
+    );
+    await until(
+      () => turn.notes.some((note) => note.method === "mcp.write"),
+      "the host's answer to come back to it",
+    );
+    // A server whose process goes without a word takes no bridge with it either.
+    turn.drop();
+    await toldItWent(2);
+    expect(await bridges()).toEqual([
+      expect.objectContaining({
+        bridgeId: "bridge-again",
+        connected: true,
+        shim: false,
+      }),
+    ]);
+    // And the one after it is served just the same.
+    const again = await starts();
+    await until(
+      () => joined() === 3,
+      "the third server to be joined to the bridge",
+    );
+    writes(again, 2, {
+      jsonrpc: "2.0",
+      id: 8,
+      method: "tools/call",
+      params: { name: "finish_task", arguments: { summary: "again" } },
+    });
+    await until(
+      () => answered.calls.length === 2,
+      "the third server's call to reach the host",
+    );
+    expect(one.log()).not.toContain("shim asked for an unknown bridge");
+    host.end();
+  });
+
   it("runs the lab's fake `claude` as the adapter runs the real one: found by its identity, asked for its models, and a turn's call to finish_task carried over the bridge by name", async () => {
     // A launcher of the fixture (`fixtures/fake-claude.mjs`), as a machine of the lab's
     // `~/.local/bin/claude` is: the machine's Node, the file, and what it was asked. The daemon
