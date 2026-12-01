@@ -7,7 +7,13 @@ import { control, icon, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useAgentMentions } from "../../services/agent-mentions";
 import { problemText } from "../../services/problem-text";
-import { clockDistance, feedTime, runHistory, scheduleLabel } from "./schedule";
+import {
+  clockDistance,
+  feedTime,
+  isCron,
+  runHistory,
+  scheduleLabel,
+} from "./schedule";
 
 export function RoutineHistory(props: {
   runs: RoutineSummary["runs"];
@@ -95,6 +101,7 @@ export function PhoneRoutineRow(props: {
             tone="muted"
             lines={1}
             style={{ flex: 1, minWidth: 0 }}
+            mono={isCron(props.item.schedule)}
           >
             {scheduleLabel(props.item.schedule)}
           </Label>

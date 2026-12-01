@@ -21,6 +21,7 @@ import {
   clockDistance,
   clockTime,
   dayWord,
+  isCron,
   scheduleFor,
   shortDate,
 } from "./schedule";
@@ -122,7 +123,12 @@ export function RoutineDetail(props: {
             <Label variant="small" tone="muted" style={{ width: labelWidth }}>
               {uiText("schedule")}
             </Label>
-            <Label variant="small" tone="mutedInk" style={{ flex: 1 }}>
+            <Label
+              variant="small"
+              tone="mutedInk"
+              mono={isCron(props.routine.schedule)}
+              style={{ flex: 1 }}
+            >
               {scheduleFor(props.routine.schedule, props.routine.timezone)}
             </Label>
           </View>
@@ -175,7 +181,12 @@ export function RoutineDetail(props: {
               <Label variant="small" tone="muted" style={{ width: space[64] }}>
                 {uiText("schedule")}
               </Label>
-              <Label variant="small" tone="mutedInk" style={{ flex: 1 }}>
+              <Label
+                variant="small"
+                tone="mutedInk"
+                mono={isCron(props.routine.schedule)}
+                style={{ flex: 1 }}
+              >
                 {scheduleFor(props.routine.schedule, props.routine.timezone)}
               </Label>
             </View>

@@ -3,7 +3,7 @@ import { View } from "nsh";
 import { colors, Label, row } from "../../components";
 import { space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
-import { clockDistance, runHistory, scheduleLabel } from "./schedule";
+import { clockDistance, isCron, runHistory, scheduleLabel } from "./schedule";
 
 /** A row of the tablet's flush list. */
 const tabletRowHeight = 60;
@@ -53,7 +53,7 @@ export function RoutineRow(props: {
         >
           {props.item.name}
         </Label>
-        <Label variant="small" tone="muted">
+        <Label variant="small" tone="muted" mono={isCron(props.item.schedule)}>
           {scheduleLabel(props.item.schedule)}
         </Label>
       </View>
