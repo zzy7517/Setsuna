@@ -15,7 +15,14 @@ import {
   sizes,
 } from "../components";
 import { pickerTarget } from "../components/element-picker";
-import { border, control, icon, space, weight } from "../components/tokens";
+import {
+  border,
+  control,
+  icon,
+  radius,
+  space,
+  weight,
+} from "../components/tokens";
 import { useText } from "../i18n";
 import { PRODUCT } from "../product";
 import { useFeatures } from "../services/features";
@@ -139,6 +146,7 @@ export function NavItem(props: {
                   textAlign: "center",
                   top: phone() ? 8 : 4,
                   left: phone() ? "56%" : "62%",
+                  borderRadius: radius.pill,
                   backgroundColor: phone() ? c().blue : c().button,
                 }
           }

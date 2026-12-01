@@ -4,7 +4,14 @@ import { Image, View } from "nsh";
 import { colors, Label, row, sizes } from "../components";
 import { pickerTarget } from "../components/element-picker";
 import { phoneTabPaths } from "../components/icons";
-import { avatar, border, icon, space, weight } from "../components/tokens";
+import {
+  avatar,
+  border,
+  icon,
+  radius,
+  space,
+  weight,
+} from "../components/tokens";
 import { useText } from "../i18n";
 import { taskNeedsAttention } from "../pages/tasks/status";
 import { useFeatures } from "../services/features";
@@ -97,6 +104,7 @@ export function PhoneTabItem(props: {
             height: badgeHeight,
             minWidth: badgeHeight,
             paddingHorizontal: space[4],
+            borderRadius: radius.pill,
             backgroundColor: c().blue,
             alignItems: "center",
             justifyContent: "center",
