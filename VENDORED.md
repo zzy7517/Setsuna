@@ -196,7 +196,10 @@ file's header says what it took.
   keeps a busy session to its next wake (`saveAgent`, `applySettings`): a task's session that a run
   is working in is left to the run when its agent's model or runtime changes, and takes the change
   when the run is over (`remodel`, `retireAgent`, `runOver`); and a task's sessions are let go and
-  stopped being shown when the task is deleted (`forgetTask`).
+  stopped being shown when the task is deleted (`forgetTask`). A session on `claude` is opened
+  without Claude Code's own `AskUserQuestion` (`disallowedToolsFor`): a task's question is
+  `ask_user`'s (`src/tasks/questions.ts`), and that tool's question would wait where nothing
+  answers it.
 - `src/sessions/context.ts` ← `packages/eta-server/src/session-context.ts`, the usage and turn-end
   cases of the translator, and `packages/eta-runtime-oar/src/claude-context.ts`.
 - `src/sessions/failure.ts` ← in its turn, `describeFailure` of
@@ -212,8 +215,9 @@ file's header says what it took.
 says what it took and what it changed. Left out of all of it: the conversation's task cards and
 their drafts, attachments (a file sent with a comment), Captain, eta's several machines, the tools
 an agent has in a conversation (so nothing proposes a task there: a task is made from the page),
-the questions an executor may ask the user, the steps block, usage by run, and an executor's
-`create_subtask`.
+the steps block, usage by run, and an executor's `create_subtask`. Not of eta's, though eta asked
+such questions too: the questions an executor asks the user, which are this host's own
+(`src/tasks/questions.ts`, below).
 
 - `src/settings.ts` ← the `SettingStore` of `apps/eta/src/settings/store.ts`: a key and a JSON
   value, in the same `setting` table the recent places are kept in; and several settings kept as
@@ -274,9 +278,11 @@ the questions an executor may ask the user, the steps block, usage by run, and a
   reasons (three of the four: the one machine here is never away or offline), the two at once on a
   machine, how a run ends and when it is reminded, how a comment reaches a run, the continuation
   against the rerun, a parent that does not run itself,
-  the gate of dependencies, the worktree that stays, and the recovery after a restart. The three
-  prompts (a first run, a continuation, an agent that was mentioned) are eta's word for word.
-  Changed: a run's session is this host's, a row owned by the task (`sessions/index.ts`) that is
+  the gate of dependencies, the worktree that stays, and the recovery after a restart. Of the
+  three prompts (a first run, a continuation, an agent that was mentioned), the third is eta's
+  word for word, and the first two differ in their reporting alone: how a run reports is this
+  host's wording, of three tools (`questions.ts`, below) where eta names two, and so is the
+  reminder. Changed: a run's session is this host's, a row owned by the task (`sessions/index.ts`) that is
   opened on the agent's runtime through oar, and told the agent's standing instructions as a
   conversation's session is; one machine, so nothing is told of a run elsewhere; one sentence is
   added to the first and the continuation prompt, under "Where you work" (a worktree is a new
@@ -291,10 +297,21 @@ the questions an executor may ask the user, the steps block, usage by run, and a
   say after the run was stopped is not written, though its last turn is still going for a moment
   (eta takes a late `finish_task`); `detach` waits no longer than a grace, as the engine's
   shutdown does; and a finished task's worktree, whose removal was asked while its machine was
-  away, is asked for again as the machine is linked (eta's one machine is never away).
+  away, is asked for again as the machine is linked (eta's one machine is never away). A run that
+  asked the user (`ask_user`) ends as a completed one that asked: nothing is reminded, where eta's
+  run waits in place for the answer.
+- `src/tasks/questions.ts` (new): the questions an executor asks the user (`ask_user`), on a table
+  of its own (`src/migrations/0011-task-questions.sql`). This host's own, where eta asks inside
+  the run: there the run waits where it is, with a deadline it does not set by default, and what
+  was still waiting when the host stopped is expired. Here the question ends the run as a
+  completed one that asked and blocks the task; the answer is a comment of the user's, which wakes
+  a run in the session that asked, or goes into the run that asked if it is still going. One
+  question waits for a task, with no deadline. What is eta's is the shape a page draws (the
+  client contracts' `inbox.ts`, and the client's cards), which this host serves as it is.
 - `src/tasks/tools.ts` ← `apps/eta/src/tasks/tools.ts` (the executor's `runTools`, a mentioned
   agent's `mentionedTools`, and the reading they share) and `packages/eta-runtime-kit/src/
-  host-tools.ts`. The words a model reads are eta's. Changed: a tool is an oar host tool, served
+  host-tools.ts`. The words a model reads are eta's, but for `ask_user`, a tool of this host's
+  own, and for what `finish_task` and `comment_task` say of it. Changed: a tool is an oar host tool, served
   with oar's `serveMcpTools`, under the name `mcp__setsuna__<tool>`; a server of its own for each
   task session; the tools that write do so only for a run that is going of its own will, since
   one that was stopped is in its last turn for a moment yet; and nothing of `create_subtask`,
