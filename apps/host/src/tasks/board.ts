@@ -37,14 +37,9 @@ import type { Agents } from "../agents";
 import type { Conversations } from "../conversations/store";
 import type { Store } from "../store";
 import { TASK_STATUSES } from "@eta/client-contracts";
+import { branchOf, taskNumberIn } from "@setsuna/reposcan";
 import { assigneeScopeFor, resolveAssignee } from "./assignee";
-import {
-  branchOf,
-  branchKnown,
-  nameOf,
-  taskNumberIn,
-  TaskGraph,
-} from "./graph";
+import { branchKnown, nameOf, TaskGraph } from "./graph";
 import type { GraphEdge, GraphTask } from "./graph";
 import { viewOf as runViewOf, type TaskRunStore } from "./runs";
 import { finished, workable } from "./status";

@@ -835,7 +835,7 @@ export class SshHosts {
     }
   }
 
-  /** A task's worktree on the machine, made by the rules the host applies here (`tasks/workspace.ts`): `worktree.create`, `worktree.remove` or `worktree.list`, as the program takes them. A refusal comes as the program's sentence, with what it said of it (`said`) apart, as `detail`. */
+  /** A task's worktree on the machine, made by the rules the host applies here (`@setsuna/reposcan`'s `worktree.ts`, run from `tasks/workspace.ts`): `worktree.create`, `worktree.remove` or `worktree.list`, as the program takes them. A refusal comes as the program's sentence, with what it said of it (`said`) apart, as `detail`. */
   async worktree(
     machineId: string,
     method: "worktree.create" | "worktree.remove" | "worktree.list",
