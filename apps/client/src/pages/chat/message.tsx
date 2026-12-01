@@ -352,10 +352,15 @@ export function Message(props: {
   const steps = () => {
     const id = target();
     if (!id) return savedSteps(item());
+    const from = runFromOf(item().data);
+    // The row says it is working before the runtime has taken the briefing, and says where the
+    // run starts in the session only then. Until it does, the newest rows in the session are the
+    // last run's: none of them is this reply's, so nothing is taken for its steps.
+    if (from === undefined) return [];
     return runBlocks(
       host.section<TranscriptSection>(id, "transcript")?.messages ?? [],
       host.section<ViewCore>(id, "core")?.streaming,
-      runFromOf(item().data),
+      from,
     );
   };
   /** While streaming, the trailing assistant text block renders directly in the answer area. */

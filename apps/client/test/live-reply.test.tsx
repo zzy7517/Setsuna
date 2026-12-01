@@ -73,6 +73,53 @@ test("running tool step shows spinner turning into check when completed", async 
   expect(app.shows("id:step-check")).toBe(true);
 });
 
+/** What the turn before the reply's said, and what the reply says once its run has begun. */
+const earlier = "Here is what I found: baseUrl lacks /v1.";
+const own = "The key is set in the environment.";
+
+/** Nothing of the turn before the reply's is drawn as the reply's: no step, no word, no answer. */
+function expectNothingOfTheRunBefore(app: App) {
+  expect(app.shows("id:process-window")).toBe(true);
+  expect(app.texts().some((text) => text.includes("Process ·"))).toBe(false);
+  expect(app.shows("label:Thinking")).toBe(false);
+  expect(app.shows("label:Note")).toBe(false);
+  expect(app.texts().some((text) => text.includes("config.json"))).toBe(false);
+  expect(app.shows(earlier)).toBe(false);
+  expect(app.shows("id:reply-answer")).toBe(false);
+  expect(app.shows("id:streaming-caret")).toBe(false);
+}
+
+// The host says a reply is working before the runtime has taken its briefing, and says where
+// its run starts in the session only then. Until it does, the session holds nothing of the
+// reply's: its newest rows are the turn before, which is not the reply's to draw.
+for (const width of [1440, 390]) {
+  test(`a reply at work whose run has not begun draws nothing of the turn before it (${width}px)`, async () => {
+    const app = await open("./fixtures/live-reply.tsx", { width, height: 900 });
+    await app.press("Not started");
+    expectNothingOfTheRunBefore(app);
+    expect(app.shows("Working…")).toBe(true);
+
+    // The run begins: the row says where it starts, and its own words are drawn as before.
+    await app.press("Run begins");
+    expect(app.shows("id:reply-answer")).toBe(true);
+    expect(app.shows("id:streaming-caret")).toBe(true);
+    expect(app.shows(own)).toBe(true);
+    expect(app.shows(earlier)).toBe(false);
+    expect(app.shows("label:Note")).toBe(false);
+    expect(app.texts().some((text) => text.includes("config.json"))).toBe(
+      false,
+    );
+  });
+
+  test(`a reply queued for its turn draws nothing of the turn before it (${width}px)`, async () => {
+    const app = await open("./fixtures/live-reply.tsx", { width, height: 900 });
+    await app.press("Not started");
+    await app.press("Queue");
+    expect(app.shows("Queued")).toBe(true);
+    expectNothingOfTheRunBefore(app);
+  });
+}
+
 test("Copy and Retry actions work on completed and failed replies", async () => {
   const app = await open("./fixtures/live-reply.tsx", {
     width: 1440,

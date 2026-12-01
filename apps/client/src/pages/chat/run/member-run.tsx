@@ -7,7 +7,12 @@ import type {
   ViewCore,
 } from "@eta/client-contracts";
 import type { JSX, ViewRef } from "nsh";
-import { logBlocks, savedSteps, savedTools } from "@eta/client-contracts";
+import {
+  logBlocks,
+  runFromOf,
+  savedSteps,
+  savedTools,
+} from "@eta/client-contracts";
 import { cleanup, computed, effect, signal, View } from "nsh";
 import {
   Button,
@@ -150,11 +155,17 @@ export function MemberRun(props: {
   /** The reply is still being written. */
   const replyLive = () =>
     props.reply !== undefined && activeReply(props.reply.status);
-  const running = () =>
-    core()?.running === true &&
-    (props.taskRun
+  /**
+   * Whether the run in flight in the session is the one this panel reads. A reply's only once the
+   * reply's own run has begun, which its row says with where it starts: a reply queued behind the
+   * run at work is not that run. A task run's only while the task says it runs.
+   */
+  const runIsRead = () =>
+    props.taskRun
       ? props.taskRun.status === "running"
-      : !props.reply || replyLive());
+      : !props.reply ||
+        (replyLive() && runFromOf(props.reply.data) !== undefined);
+  const running = () => core()?.running === true && runIsRead();
   const stream = () =>
     running() || (!props.taskRun && !props.reply)
       ? core()?.streaming

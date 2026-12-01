@@ -559,7 +559,8 @@ export class Engine {
           go: () => this.#timeline.get(replyId)?.status === "working",
           // The row says where the run starts in the session. The page cannot tell from the
           // session: its view is sent on a pace of its own, so for a moment after this push the
-          // newest things the view holds are still the last run's.
+          // newest things the view holds are still the last run's. Until then the row has said
+          // only that it is working, and the page draws nothing of the session as the reply's.
           onStart: ({ runFrom, sessionId }) => {
             running.sessionId = sessionId;
             const row = this.#timeline.get(replyId);

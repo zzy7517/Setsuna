@@ -18,6 +18,9 @@ const thought = "Look at the provider config.";
 const note = "I'll check config.json first.";
 const answer = "The baseUrl is missing /v1.";
 const plain = "Nothing to look up: the answer is 42.";
+/** What the turn before the reply's said, and what the reply says once its own turn has begun. */
+const earlier = "Here is what I found: baseUrl lacks /v1.";
+const own = "The key is set in the environment.";
 
 function row(seq: number, message: Record<string, unknown>): ViewMessageRow {
   return {
@@ -52,6 +55,43 @@ const working = [
   }),
   row(4, { role: "user", content: "Also check the key." }),
   row(5, { role: "assistant", content: [{ type: "text", text: answer }] }),
+];
+
+/**
+ * The session between two runs: the turn before the reply's, whole, and nothing of the reply's.
+ * The host says a reply is working before the runtime has taken its briefing, and says where the
+ * run starts in the session only once it has, so this is what the page holds of a reply whose run
+ * has not begun.
+ */
+const previousRun = [
+  row(1, { role: "user", content: "Why does the model return 401?" }),
+  row(2, {
+    role: "assistant",
+    content: [
+      { type: "thinking", thinking: thought },
+      { type: "text", text: note },
+      {
+        type: "toolCall",
+        id: "t1",
+        name: "read",
+        arguments: { path: "config.json" },
+      },
+    ],
+  }),
+  row(3, {
+    role: "toolResult",
+    toolCallId: "t1",
+    content: [{ type: "text", text: "baseUrl: https://example.invalid" }],
+    isError: false,
+  }),
+  row(4, { role: "assistant", content: [{ type: "text", text: earlier }] }),
+];
+
+/** The reply's run has begun: its briefing and its first words follow the turn before. */
+const startedRun = [
+  ...previousRun,
+  row(5, { role: "user", content: "And the key?" }),
+  row(6, { role: "assistant", content: [{ type: "text", text: own }] }),
 ];
 
 /** A session with a tool still running (no toolResult yet). */
@@ -154,8 +194,18 @@ function Fixture() {
   };
   const ending = signal<Ending>("working");
   const sessionMode = signal<
-    "working" | "runningTool" | "plain" | "waiting" | "firstStep"
+    | "working"
+    | "runningTool"
+    | "plain"
+    | "waiting"
+    | "firstStep"
+    | "previous"
+    | "started"
   >("working");
+  /** Whether the reply waits for its turn instead of being at work. */
+  const queued = signal(false);
+  /** Where the row says its run starts in the session; nothing until the host has said. */
+  const runFrom = signal<number | undefined>(0);
   const retried = signal(0);
   /** Rows the run wrote after the fixture's own. */
   const later = signal<ViewMessageRow[]>([]);
@@ -170,6 +220,10 @@ function Fixture() {
         return waitingRun;
       case "firstStep":
         return firstStepRun;
+      case "previous":
+        return previousRun;
+      case "started":
+        return startedRun;
       default:
         return working;
     }
@@ -196,6 +250,7 @@ function Fixture() {
       "sessions.s-ada": sessionTarget(),
     },
   }));
+  const atWork = () => ending() === "working";
   const item = (): MessageView => ({
     id: "ada-1",
     conversationId: "group",
@@ -205,23 +260,23 @@ function Fixture() {
     agentId: "ada",
     text: "",
     thinking: "",
-    status: "working",
+    status: queued() && atWork() ? "queued" : "working",
     revision: 1,
     mentions: [],
     rootMessageId: null,
     replyToId: null,
-    data: { runFrom: 0 },
+    data: runFrom() === undefined ? {} : { runFrom: runFrom() },
     createdAt: at,
     updatedAt: at,
-    ...(ending() === "working" ? {} : saved(ending())),
+    ...(atWork() ? {} : saved(ending())),
   });
   const members = (): MemberView[] => [
     {
       agentId: "ada",
       sessionId: reloaded() ? null : "s-ada",
       lastSeq: 1,
-      status: ending() === "working" ? "working" : "idle",
-      ...(ending() === "working" ? { activeReplyId: "ada-1" } : {}),
+      status: !atWork() ? "idle" : queued() ? "queued" : "working",
+      ...(atWork() ? { activeReplyId: "ada-1" } : {}),
     },
   ];
   return (
@@ -334,6 +389,39 @@ function Fixture() {
               }, 500)
             }
           />
+          <Button
+            label="Not started"
+            // The host has said the reply is working, and nothing else: the runtime has not
+            // taken the briefing, so the row does not say where the run starts.
+            onPress={() => {
+              sessionMode.set("previous");
+              runFrom.set(undefined);
+              host.state.update((state) => ({
+                ...state,
+                targets: {
+                  ...state.targets,
+                  "sessions.s-ada": sessionTarget(),
+                },
+              }));
+            }}
+          />
+          <Button
+            label="Run begins"
+            // The runtime has taken the briefing: the row says where the run starts, and the
+            // session holds the run's first words.
+            onPress={() => {
+              sessionMode.set("started");
+              runFrom.set(4);
+              host.state.update((state) => ({
+                ...state,
+                targets: {
+                  ...state.targets,
+                  "sessions.s-ada": sessionTarget(),
+                },
+              }));
+            }}
+          />
+          <Button label="Queue" onPress={() => queued.set(true)} />
           <Button
             label="Finish"
             onPress={() =>
