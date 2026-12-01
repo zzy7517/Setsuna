@@ -3,7 +3,7 @@ import type { Layout } from "../../components";
 import type { taskDropZones } from "./drag";
 import { View } from "nsh";
 import { colors, Compact, Icon, Label, row } from "../../components";
-import { dotSize } from "../../components/status-dot";
+import { dotSize, StatusDot } from "../../components/status-dot";
 import { icon, opacity, radius, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
@@ -222,15 +222,23 @@ export function BoardCard(props: {
                   </Label>
                 </If>
               </If>
-              {/* Its run while under way, in blue, marked by the line's own square; once it ended,
-                  the name of that, quietly. */}
+              {/* Its run while under way, in blue, with a dot before it; once it ended, the name of
+                  that, quietly, without one. */}
               <If when={props.task.status === "in_progress"}>
-                <Label
-                  variant="small"
-                  tone={runUnderWay(props.task) ? "blue" : "muted"}
-                >
-                  {runLine(props.task, host)}
-                </Label>
+                <View style={{ ...row, gap: space[4] }}>
+                  <If when={runUnderWay(props.task)}>
+                    <StatusDot
+                      testID={`run-dot:${props.task.id}`}
+                      color={c().blue}
+                    />
+                  </If>
+                  <Label
+                    variant="small"
+                    tone={runUnderWay(props.task) ? "blue" : "muted"}
+                  >
+                    {runLine(props.task, host)}
+                  </Label>
+                </View>
               </If>
               <If when={isWaiting(props.task)}>
                 <Icon
@@ -274,6 +282,7 @@ export function BoardCard(props: {
                     style={{
                       width: dotSize,
                       height: dotSize,
+                      borderRadius: radius.pill,
                       marginTop: space[4],
                       backgroundColor: c().blue,
                     }}

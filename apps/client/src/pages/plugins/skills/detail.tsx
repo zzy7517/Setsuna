@@ -21,7 +21,13 @@ import {
 } from "../../../components";
 import { EmptyState } from "../../../components/empty-state";
 import { dotSize } from "../../../components/status-dot";
-import { control, icon, space, weight } from "../../../components/tokens";
+import {
+  control,
+  icon,
+  radius,
+  space,
+  weight,
+} from "../../../components/tokens";
 import { uiText } from "../../../i18n";
 import { problemText } from "../../../services/problem-text";
 import { SkillFileTree } from "./file-tree";
@@ -410,6 +416,7 @@ export function SkillDetail(props: {
                 style={{
                   width: dotSize,
                   height: dotSize,
+                  borderRadius: radius.pill,
                   marginTop: space[4],
                   flexShrink: 0,
                   backgroundColor: c().warning,

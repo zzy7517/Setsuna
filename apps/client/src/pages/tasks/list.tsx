@@ -3,7 +3,7 @@ import type { Layout } from "../../components";
 import { signal, View } from "nsh";
 import { colors, grow, Icon, Label, row, SmoothScroll } from "../../components";
 import { dotSize } from "../../components/status-dot";
-import { control, icon, space, weight } from "../../components/tokens";
+import { control, icon, radius, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { relativeTime, useHost } from "../../services/host";
 import { ownerLine } from "./creator";
@@ -541,6 +541,7 @@ export function TaskTableRow(props: {
             style={{
               width: dotSize,
               height: dotSize,
+              borderRadius: radius.pill,
               backgroundColor: c().blue,
             }}
           />

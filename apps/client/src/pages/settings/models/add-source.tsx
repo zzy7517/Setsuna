@@ -34,6 +34,7 @@ import {
   border,
   control,
   icon,
+  radius,
   space,
   weight,
 } from "../../../components/tokens";
@@ -713,6 +714,7 @@ function Alert(props: { text: string }) {
         style={{
           width: dotSize,
           height: dotSize,
+          borderRadius: radius.pill,
           marginTop: space[4],
           flexShrink: 0,
           backgroundColor: c().red,
@@ -891,6 +893,7 @@ function DeviceLogin(props: { connector: LlmConnector; onDone: () => void }) {
                 style={{
                   width: dotSize,
                   height: dotSize,
+                  borderRadius: radius.pill,
                   backgroundColor: c().blue,
                 }}
               />
@@ -1030,6 +1033,7 @@ function AccountReady(props: { connector: LlmConnector }) {
           style={{
             width: dotSize,
             height: dotSize,
+            borderRadius: radius.pill,
             backgroundColor: c().green,
           }}
         />

@@ -138,6 +138,7 @@ export function RailEntry(props: {
             left: 2,
             width: dotSize,
             height: dotSize,
+            borderRadius: radius.pill,
             backgroundColor: c().green,
           }}
         />

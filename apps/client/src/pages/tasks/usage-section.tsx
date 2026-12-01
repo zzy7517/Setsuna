@@ -12,7 +12,7 @@ import { signal, View } from "nsh";
 import { Caption, colors, Icon, Label, row } from "../../components";
 import { dotSize } from "../../components/status-dot";
 import { ToggleSwitch } from "../../components/toggle-switch";
-import { control, icon, space, weight } from "../../components/tokens";
+import { control, icon, radius, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { clock, useHost } from "../../services/host";
 import {
@@ -601,7 +601,7 @@ function RunLineRow(props: {
         </If>
         <If when={going()}>
           <View style={{ ...row, gap: space[4] }}>
-            <BlueSquare />
+            <BlueDot />
             <If when={!props.tablet}>
               <Label variant="caption" tone="blue">
                 {uiText("usageRunning")}
@@ -674,11 +674,16 @@ function RunLineRow(props: {
   );
 }
 
-function BlueSquare() {
+function BlueDot() {
   const c = colors();
   return (
     <View
-      style={{ width: dotSize, height: dotSize, backgroundColor: c().blue }}
+      style={{
+        width: dotSize,
+        height: dotSize,
+        borderRadius: radius.pill,
+        backgroundColor: c().blue,
+      }}
     />
   );
 }

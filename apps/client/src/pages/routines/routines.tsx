@@ -30,7 +30,7 @@ import { chatText, shownMentions } from "../../components/eta-editor";
 import { settled } from "../../components/pending";
 import { dotSize } from "../../components/status-dot";
 import { showToast } from "../../components/toast";
-import { control, icon, space, weight } from "../../components/tokens";
+import { control, icon, radius, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useAgentMentions } from "../../services/agent-mentions";
 import { follow, useHost } from "../../services/host";
@@ -275,6 +275,7 @@ export function Routines(props: {
                 right: -space[4],
                 width: dotSize,
                 height: dotSize,
+                borderRadius: radius.pill,
                 backgroundColor: c().blue,
               }}
             />

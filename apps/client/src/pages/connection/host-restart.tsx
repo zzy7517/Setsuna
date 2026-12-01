@@ -16,7 +16,7 @@ import { startProgress } from "../../components/progress-notification";
 import { screenInsets } from "../../components/safe-area";
 import { dotSize, StatusDot } from "../../components/status-dot";
 import { showToast } from "../../components/toast";
-import { space, weight } from "../../components/tokens";
+import { radius, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
 import {
@@ -272,6 +272,7 @@ export function HostRestartScreen(props: { onConnect: () => void }) {
         style={{
           width: dotSize,
           height: dotSize,
+          borderRadius: radius.pill,
           borderWidth: 1,
           borderColor: c().strong,
         }}
