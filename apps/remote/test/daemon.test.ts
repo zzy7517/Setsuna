@@ -953,6 +953,60 @@ describe("the daemon", { timeout: 90_000 }, () => {
     client.end();
   });
 
+  it("makes a task's worktree of the project's own repository, whatever repository the machine's environment names", async () => {
+    // A machine's login shell may export a repository (`GIT_DIR`), as a wrapper of the user's
+    // sets one: the git of a worktree is not given it, and answers of the project alone.
+    const dir = mkdtempSync(join(tmpdir(), "setsuna-remote-gitdir-"));
+    dirs.push(dir);
+    const project = join(dir, "project");
+    const other = join(dir, "other");
+    repository(project);
+    repository(other);
+    const one = await daemon({
+      env: {
+        GIT_DIR: join(other, ".git"),
+        GIT_WORK_TREE: other,
+        GIT_INDEX_FILE: join(other, ".git", "index"),
+      },
+    });
+    const client = await Client.open(one.paths.socket);
+    const made = await client.ask<{
+      path: string;
+      branch: string;
+      created: boolean;
+    }>("worktree.create", {
+      projectPath: project,
+      projectId: "p1",
+      number: 7,
+    });
+    expect(made).toEqual({
+      path: join(one.paths.root, "worktrees", "p1", "task-7"),
+      cwd: join(one.paths.root, "worktrees", "p1", "task-7"),
+      branch: "setsuna/task-7",
+      created: true,
+    });
+    expect(readFileSync(join(made.path, "README.md"), "utf8")).toContain(
+      "Repo",
+    );
+    // The other repository has none of it: no worktree there, no such branch.
+    const of = (at: string, ...args: string[]): string =>
+      execFileSync("git", ["-C", at, ...args], { encoding: "utf8" }).trim();
+    expect(of(other, "worktree", "list", "--porcelain")).not.toContain(
+      made.path,
+    );
+    expect(of(other, "branch", "--list", "setsuna/task-7")).toBe("");
+    expect(
+      await client.ask("worktree.remove", {
+        projectPath: project,
+        path: made.path,
+      }),
+    ).toEqual({ result: "removed" });
+    expect(await client.ask("worktree.list", { projectPath: project })).toEqual(
+      { worktrees: [project] },
+    );
+    client.end();
+  });
+
   it("owns a session through the connection's death: the turn goes on, and the host attaches to what it missed", async () => {
     const one = await daemon({ idleMs: 60_000 });
     const first = await Client.open(one.paths.socket);

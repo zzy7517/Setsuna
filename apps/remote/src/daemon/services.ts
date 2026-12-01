@@ -5,10 +5,11 @@
  * directory by the markers (`@setsuna/reposcan`, as the host reads them); git for whatever the
  * host's own rules ask of it (a clone's target, a new repository's first commit); a task's
  * worktree, by the rules of `@setsuna/reposcan` (`worktree.ts` there), the same the host applies
- * on its own machine; and what oar finds installed, for a page to pick a runtime from. The git
- * the host's rules ask for is run here in a child process, in `@setsuna/reposcan`'s `gitEnv`: no
- * variable of the machine's environment that names another repository, and nothing that could
- * prompt.
+ * on its own machine; and what oar finds installed, for a page to pick a runtime from. Git is
+ * asked here in a child process — for a worktree too, as for the host's rules — in
+ * `@setsuna/reposcan`'s `gitEnv`: no variable of the machine's environment that names another
+ * repository (the login shell's may, a wrapper of the user's exporting `GIT_DIR`), and nothing
+ * that could prompt.
  *
  * Every process starts with the daemon's environment: the minimal one the host started it with,
  * and all that the login shell set (`login-env.ts`) — a coding CLI is signed in, and pointed at
@@ -84,8 +85,6 @@ export interface Services {
   readonly paths: Paths;
   readonly registry: Registry;
   readonly login: LoginShellCapture;
-  /** The environment everything here starts with. */
-  env(): NodeJS.ProcessEnv;
   places(
     callId: string,
     op: MachinePlaceOp | ProjectFilesOp,
@@ -148,15 +147,14 @@ export async function makeServices(options: ServiceOptions): Promise<Services> {
   const machine = new Places({ home: homedir(), os: process.platform });
   const running = new Map<string, AbortController>();
 
-  /** Everything here starts with the daemon's environment; git for the host's rules with `@setsuna/reposcan`'s `gitEnv` of it, as the host's git is given of its own. */
-  const env = (): NodeJS.ProcessEnv => process.env;
+  /** Git's environment: `@setsuna/reposcan`'s `gitEnv` of the daemon's, as the host's git is given of its own. */
   const gitEnvironment = (): NodeJS.ProcessEnv => gitEnv(process.env);
   /** Git asked for a task's worktree, the rules of `@setsuna/reposcan` reading its answers (`worktree.ts` there). */
   const worktrees: GitRunner = {
     build: "remote",
     async ask(args, cwd) {
       const run = await runProgram("git", ["-C", cwd, ...args], {
-        env: env(),
+        env: gitEnvironment(),
         limitMs: WORKTREE_MS,
       });
       if (run.missing)
@@ -196,7 +194,6 @@ export async function makeServices(options: ServiceOptions): Promise<Services> {
     paths,
     registry,
     login,
-    env,
     async places(callId, op, hooks) {
       const controller = new AbortController();
       running.set(callId, controller);
