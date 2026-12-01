@@ -4992,4 +4992,37 @@ describe("a task's question to the user", () => {
       await world.stop();
     }
   }, 30_000);
+
+  it("leaves the question waiting while finish_task is refused, and takes it only once the report is in", async () => {
+    let finish = { text: "", refused: false };
+    const ada = model(async (turn, tools) => {
+      const asked = await served(tools).call("ask_user", {
+        question: "Which name should the file have?",
+      });
+      expect(asked.refused).toBe(false);
+      finish = await served(tools).call("finish_task", { summary: "   " });
+      turn.say(finish.text);
+    });
+    const { world, task } = await yard({ runtimes: [claude(ada.turn)] });
+    try {
+      const made = await task({ title: "Greet", description: "Say hello." });
+      await page(world, made.id);
+      const run = await runIs(world, made.id, "completed");
+      await world.follow("inbox");
+      // The report was refused, so the task is not finished: the question is still what stands.
+      expect(finish.refused).toBe(true);
+      expect(finish.text).toMatch(/finish_task needs a summary/);
+      expect(questionsOf(world, made.id).map((one) => one.status)).toEqual([
+        "pending",
+      ]);
+      expect(pendingIn(world).id).toBe(questionsOf(world, made.id)[0]!.id);
+      expect(logOf(world, made.id).at(-1)).toMatchObject({
+        kind: "run_completed",
+        runId: run.id,
+        body: "The run asked the user a question and ended.",
+      });
+    } finally {
+      await world.stop();
+    }
+  }, 30_000);
 });

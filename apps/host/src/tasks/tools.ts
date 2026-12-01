@@ -688,10 +688,13 @@ function runTools(
           );
         const run = workingRun();
         runner.requireGoing(run, "there is nothing to report");
-        // A question the run asked before it went on to finish the task is over: the task is
-        // not waiting for the user any more (`R2` in `questions.ts`).
+        const said = runner.submit(run.id, { summary, status });
+        // The report is in, so a question the run asked before it went on to finish the task is
+        // over: the task is not waiting for the user any more (`R2` in `questions.ts`). Only
+        // once the report is in: one that is refused leaves the question standing, since the task
+        // is not finished.
         deps.questions.cancelPendingOf(run.taskId, "the run finished the task");
-        return runner.submit(run.id, { summary, status });
+        return said;
       } catch (error) {
         return failure(error);
       }
