@@ -65,12 +65,17 @@ import {
 import { explain } from "../sessions/failure";
 import { messageOf } from "../store";
 import { Refusal } from "../wire";
-import { depsRoot, prepareDeps } from "@setsuna/reposcan";
+import { depsRoot, prepareDeps, taskNumberIn } from "@setsuna/reposcan";
 import { workable } from "./status";
 import { executorOf, type TaskRecord, type TaskStore } from "./store";
 import type { TaskBoard, TaskRuns } from "./board";
 import { type RunFailure, type RunRecord, type TaskRunStore } from "./runs";
-import { prepareWorktree, type Worktree, WorktreeFailure } from "./workspace";
+import {
+  gitHere,
+  prepareWorktree,
+  type Worktree,
+  WorktreeFailure,
+} from "./workspace";
 import type { WorkspaceCleanup } from "./cleanup";
 
 /** What a run says when the agent that is to execute the task is not in the registry. */
@@ -651,6 +656,29 @@ export class TaskRunner implements TaskRuns {
     const open = this.#deps.runs.openOfAgent(agentId);
     for (const run of open) this.#failOpen(run, reason);
     if (open.length > 0) this.pump();
+  }
+
+  /**
+   * The base as it can be made. One that names a task (`#N`) is that task's branch — and a branch
+   * can be gone: taken with its worktree once its work landed (`cleanup.ts`, `deleteMergedBranch`),
+   * or by hand. Such a base is none at all, since the project's checkout is where that work is now:
+   * a run refused because a name it started from is gone says nothing useful. Any other base is
+   * kept as written, and its absence is the run's to report. On an SSH machine the question is the
+   * machine's own, and is left to it: its git names the branch in what it says it could not find.
+   */
+  async #baseThere(
+    base: string | null,
+    projectPath: string,
+    remote: boolean,
+  ): Promise<boolean> {
+    if (base === null || remote) return base !== null;
+    if (taskNumberIn(base) === undefined) return true;
+    const answer = await gitHere(this.#deps.git).ask(
+      ["show-ref", "--verify", "--quiet", `refs/heads/${base}`],
+      projectPath,
+      "could not read the branches of the project",
+    );
+    return answer.ok;
   }
 
   /**
@@ -1573,7 +1601,11 @@ export class TaskRunner implements TaskRuns {
         );
         // The base is worked out now: one the task depends on may be done, and its branch gone.
         // The one the task named is the first project's alone.
-        const { base, why } = board.baseFor(task, one.projectId);
+        const asked = board.baseFor(task, one.projectId);
+        const why = asked.why;
+        const base = (await this.#baseThere(asked.base, there.path, remote))
+          ? asked.base
+          : null;
         let made: Worktree;
         try {
           made = remote

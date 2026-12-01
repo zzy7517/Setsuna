@@ -3372,7 +3372,8 @@ describe("a worktree that could not be made", () => {
       );
 
       // A base derived from the one task it depends on, which is past review but whose branch
-      // is gone (merged, and cleaned up): said so, with where the base came from.
+      // is gone (merged, and taken away with its worktree): that work is in the project's
+      // checkout, so the run starts there rather than failing on a name that is gone.
       git(repo, "worktree", "remove", done.workspace!);
       git(repo, "branch", "-D", "setsuna/task-1");
       const waiting = await task({
@@ -3380,16 +3381,17 @@ describe("a worktree that could not be made", () => {
         dependsOn: [{ task: "#1" }],
       });
       await page(world, waiting.id);
-      expect(await runIs(world, waiting.id, "failed")).toMatchObject({
-        sessionId: null,
-        error:
-          "The worktree could not be made: it starts at setsuna/task-1, the branch of #1 \"First\", the one task it depends on, which is not done. Git's own words are in the host's log.",
+      expect(await runIs(world, waiting.id, "completed")).toMatchObject({
+        sessionId: expect.any(String) as unknown as string,
+        error: null,
       });
-      expect(world.logs.join("\n")).toMatch(
-        /the worktree could not be made \(it starts at setsuna\/task-1, the branch of #1 "First", the one task it depends on, which is not done\): fatal: invalid reference: setsuna\/task-1/,
-      );
-      // Only the first task's run reached a model.
-      expect(tasksTold(ada)).toEqual([1]);
+      // The same for a base the task names itself (`#1`), which is that task's branch by name.
+      const named2 = await task({ title: "On gone", base: "#1" });
+      await page(world, named2.id);
+      expect(await runIs(world, named2.id, "completed")).toMatchObject({
+        error: null,
+      });
+      expect(tasksTold(ada)).toEqual([1, 3, 4]);
     } finally {
       await world.stop();
     }
