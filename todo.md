@@ -40,6 +40,8 @@
 - 重试的次数没有分母（写「第 n 次」）。分母是主机重连梯子的长度，合约里没有。
 - `kill` 掉 `pnpm start` 那个进程停不到主机（pnpm 不转发信号）。Ctrl-C 和关终端都是发给整个前台进程组的，没问题。
 - 远端机器只支持 glibc 的 Linux x64/arm64；macOS 当远端要机器自己有 Node 24；musl（Alpine）被拒。
+- 侧边栏「群组」的手动排序（PR #9）：列表比屏幕长的时候拖着不会自动滚，一次大约挪一屏；手机上标题里那个排序按钮能点到的范围是 38（24 的按钮，四周各加 7），设计上手指至少 44。
+- 手机版布局下，用 `space-between` 排开的一行如果最后一项是排序菜单，菜单会站到行中间。`ActionMenu` 在手机上走 `MenuFrame` 的抽屉那条路（`apps/client/src/components/menu.tsx` 的 `viaSheet`），是两个节点（触发器和一个关着的 `Sheet`），会分走一份空隙。侧边栏「群组」标题里的已经包进一个 `View`；任务页签表头的还是老样子（`apps/client/src/pages/chat/panel-tasks.tsx`，600 宽时偏 114；390 宽时那一行没有空隙，看不出来）。治本是让 `viaSheet` 只返回一个节点，外面要多包一层，几十处调用要一起看。在那之前，往这种行的末尾放 `ActionMenu` 要先包进一个 `View`。
 
 ## 四、等定的
 
@@ -48,6 +50,7 @@
 - 侧边栏的群组列表要不要显示每个群组属于哪个项目（现在不显示，要到项目页的「群组」页签里看）。
 - 确认一张旧的「建子任务」草稿，会把已经完成并归档的父任务拉回来。看板本来的规则就是这样（归档的任务上有新东西就回来），要不要给草稿单独拦一下？
 - 深色主题的焦点环对比度约 3.9:1（PR #6 改的，原来约 7:1），要不要调？
+- 触屏上的「手动」排序（PR #9）：手指拖不动行，所以选了「手动」和「最近」一模一样，有新消息照常往上跳。是拖不了的设备上不放这一档，还是选它的时候把当前顺序存下来？
 
 ## 五、先不做的
 
@@ -55,3 +58,5 @@
 - 「启动时自动重连」的开关。orca 有；这里留着的连接启动时一律拉回来，除了退出前手动断开没有别的办法。
 - 触屏上禁用按钮的原因提示（桌面是悬停才出现）。
 - 自己加的 ACP 智能体（`acp.<id>`）：契约（`packages/client-contracts/src/acp.ts`）和客户端那几页（设置 → 外部智能体、`acp.test` / `acp.refresh` / `acp.deletePreview`）都是从 eta 搬来的，宿主侧一直没有实现，所以界面现在是隐藏的。Mistral Vibe 已经把 ACP 的客户端写好了（`packages/runtimes/src/acp/client.ts`），要做的时候把它接上 `~/.eta/acp.json`（每个 agent 一条 `{id, label, command, args, env}`）和宿主那几个方法即可，`vibe` 那时只是内置的一条。eta 的 `packages/eta-runtime-acp` 不能直接搬：它建在 eta 自己的 `@eta/server` 抽象上，不是 oar 的运行时。
+- 群组排序在触屏上的拖动（长按以后拖）。PR #9 只让能悬停的指针拖。
+- 群组的手动顺序跨设备同步。现在档位和顺序只存在这台设备上（`eta.groups-sort.v1`、`eta.groups-order.v1`）；要同步，主机得给对话加位置（`conversation.position`）和 `conversations.reorder`。
