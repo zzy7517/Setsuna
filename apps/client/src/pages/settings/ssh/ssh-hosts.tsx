@@ -657,10 +657,23 @@ export function SshHostsPane(props: { phone: boolean; onBack: () => void }) {
           else={
             <EmptyState
               size="row"
+              quiet
               status="empty"
               loading={null}
               error={null}
-              empty={{ title: uiText("sshNoHostsYet") }}
+              empty={{
+                title: uiText("sshNoHostsYet"),
+                // The section's own way in, where there is nothing else to press.
+                actions: host.can("sshHosts.add")
+                  ? [
+                      {
+                        label: uiText("sshHostAddSsh"),
+                        icon: "plus",
+                        onPress: () => adding.set(true),
+                      },
+                    ]
+                  : undefined,
+              }}
               style={emptyStyle}
             />
           }
@@ -668,6 +681,7 @@ export function SshHostsPane(props: { phone: boolean; onBack: () => void }) {
           <If when={shown().length === 0}>
             <EmptyState
               size="row"
+              quiet
               status="empty"
               loading={null}
               error={null}

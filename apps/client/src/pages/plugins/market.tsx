@@ -743,6 +743,7 @@ export function Market(props: {
           >
             <EmptyState
               size="page"
+              quiet
               status={catalog() ? "empty" : loading() ? "loading" : "error"}
               loading={<ListSkeleton label={uiText("marketLoading")} />}
               error={{
@@ -753,12 +754,10 @@ export function Market(props: {
               empty={
                 catalog()?.sources.length
                   ? {
-                      art: "plugins",
                       title: uiText("marketEmpty"),
                       description: uiText("marketEmptyHint"),
                     }
                   : {
-                      art: "plugins",
                       title: uiText("marketNoSources"),
                       description: uiText("marketNoSourcesHint"),
                     }
@@ -770,6 +769,7 @@ export function Market(props: {
             {(item) => (
               <EmptyState
                 size="card"
+                quiet
                 status="error"
                 loading={null}
                 error={{
@@ -781,11 +781,7 @@ export function Market(props: {
                   retry: () => void load(),
                 }}
                 empty={{ title: item().source.name || item().source.url }}
-                style={{
-                  paddingHorizontal: 0,
-                  borderBottomWidth: 1,
-                  borderColor: c().border,
-                }}
+                style={{ paddingHorizontal: 0 }}
               />
             )}
           </Each>
@@ -846,6 +842,7 @@ export function Market(props: {
             <If when={!entries().length && !toolkits().length}>
               <EmptyState
                 size="page"
+                quiet
                 status="empty"
                 loading={null}
                 error={null}

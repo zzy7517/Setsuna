@@ -33,6 +33,7 @@ export function Card(props: {
   onPress?: () => void;
   accessibilityLabel?: string;
   controlRef?: (node: ViewRef) => void;
+  testID?: string;
   style?: ViewStyle;
   children?: JSX.Element;
 }) {
@@ -54,7 +55,7 @@ export function Card(props: {
   });
   if (!props.onPress) {
     return (
-      <View ref={props.controlRef} style={baseStyle()}>
+      <View ref={props.controlRef} testID={props.testID} style={baseStyle()}>
         {props.children}
       </View>
     );
@@ -62,6 +63,7 @@ export function Card(props: {
   return (
     <View
       ref={props.controlRef}
+      testID={props.testID}
       role="button"
       accessibilityLabel={props.accessibilityLabel}
       accessibilityState={press.accessibilityState()}

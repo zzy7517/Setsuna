@@ -11,10 +11,10 @@ export const sshMessages = {
   sshHostsCount: ["{{count}} hosts", "{{count}} 台主机"],
   sshHostsCountOne: ["1 host", "1 台主机"],
   sshFilterHosts: ["Filter hosts", "筛选主机"],
-  sshNoHostsMatch: ["No hosts match.", "没有匹配的主机。"],
+  sshNoHostsMatch: ["No hosts match", "没有匹配的主机"],
   sshFromConfigGroup: ["From ~/.ssh/config", "来自 ~/.ssh/config"],
   sshManualGroup: ["Added by hand", "手动添加"],
-  sshNoHostsYet: ["No SSH hosts yet.", "还没有 SSH 主机。"],
+  sshNoHostsYet: ["No SSH hosts yet", "还没有 SSH 主机"],
 
   /* How the standing connection is, as a row says it */
   sshStatusConnected: ["Connected", "已连接"],
@@ -95,16 +95,13 @@ export const sshMessages = {
   sshDetailsHome: ["Home", "主目录"],
   sshDetailsLog: ["Log", "日志"],
   sshDetailsNoLog: [
-    "Nothing is logged for this host yet.",
-    "这台主机还没有日志。",
+    "Nothing is logged for this host yet",
+    "这台主机还没有日志",
   ],
   sshCopyLog: ["Copy log", "复制日志"],
   // The sessions the remote program has on the computer, in Details.
   sshDetailsSessions: ["Sessions on that computer", "那台机器上的会话"],
-  sshSessionsNone: [
-    "No session is running there.",
-    "那台机器上没有在跑的会话。",
-  ],
+  sshSessionsNone: ["No session is running there", "那台机器上没有在跑的会话"],
   sshSessionsShowEnded: ["Show ended ({{count}})", "显示已结束（{{count}}）"],
   sshSessionsHideEnded: ["Hide ended ({{count}})", "收起已结束（{{count}}）"],
   sshSessionsUnavailable: [
@@ -204,8 +201,8 @@ export const sshMessages = {
   sshHostAddRemote: ["Add remote host", "添加远程主机"],
   sshHostAddSsh: ["Add SSH host", "添加 SSH 主机"],
   sshHostAddSshDetail: [
-    "Use an existing machine over SSH.",
-    "通过 SSH 使用一台现成的机器。",
+    "Use an existing machine over SSH",
+    "通过 SSH 使用一台现成的机器",
   ],
 
   /* Choosing an alias of ~/.ssh/config, a page of its own */

@@ -50,8 +50,8 @@ export const workspacesMessages = {
   ],
   workspacesEmpty: ["No worktrees yet", "还没有工作区"],
   workspacesEmptyHint: [
-    "A task's worktree is made by its first run, and listed here until it is taken away.",
-    "工作区在任务第一次运行时创建，直到被删除前都会列在这里。",
+    "A task's worktree is made by its first run, and listed here until it is taken away",
+    "工作区在任务第一次运行时创建，直到被删除前都会列在这里",
   ],
   workspacesUnsupported: [
     "This host does not say what its worktrees hold",

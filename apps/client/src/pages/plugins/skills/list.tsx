@@ -404,6 +404,7 @@ export function Skills(props: {
   const emptyState = () => (
     <EmptyState
       size="page"
+      quiet
       width="narrow"
       status={
         !loaded() ? "loading" : failure() !== undefined ? "error" : "empty"
@@ -683,6 +684,7 @@ export function Skills(props: {
               >
                 <EmptyState
                   size="page"
+                  quiet
                   status="empty"
                   loading={null}
                   error={null}

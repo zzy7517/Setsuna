@@ -64,7 +64,7 @@ test("the page tells what the project is and how its tasks stand, and saves what
     hasCall(app, 'projects.update {"projectId":"p-notes","description":""}'),
   );
   await app.waitFor(
-    "text:Nothing yet. What you write here is told to the agents that take this project's tasks.",
+    "text:Write what agents should know before they start a task here",
   );
 });
 
@@ -427,7 +427,9 @@ test("on a host that runs tasks on its SSH hosts too, a remote project's page ha
     app
       .texts()
       .some((text) =>
-        text.startsWith("Nothing yet. What you write here is told"),
+        text.startsWith(
+          "Write what agents should know before they start a task here",
+        ),
       ),
   ).toBe(true);
   expect(app.texts().some((text) => text.includes("can't be started"))).toBe(

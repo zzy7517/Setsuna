@@ -229,6 +229,7 @@ export function Settings(
                   else={
                     <EmptyState
                       size="page"
+                      quiet
                       width="narrow"
                       style={emptyStyle}
                       status={agentsLoad.shown()}
@@ -240,7 +241,6 @@ export function Settings(
                         retrying: agentsLoad.retrying(),
                       }}
                       empty={{
-                        art: "agents",
                         title: uiText("settingsNoAgents"),
                         description: uiText("settingsNoAgentsHint"),
                         actions: [
@@ -278,6 +278,7 @@ export function Settings(
                       else={
                         <EmptyState
                           size="page"
+                          quiet
                           width="narrow"
                           style={emptyStyle}
                           status={sourcesLoad.shown()}
@@ -293,7 +294,6 @@ export function Settings(
                             retrying: sourcesLoad.retrying(),
                           }}
                           empty={{
-                            art: "plug",
                             title: uiText("noModelSources"),
                             description: uiText("noModelSourcesHint"),
                             actions: [
@@ -373,6 +373,7 @@ export function Settings(
                   else={
                     <EmptyState
                       size="page"
+                      quiet
                       width="narrow"
                       style={emptyStyle}
                       status={acpLoad.shown()}
@@ -386,7 +387,6 @@ export function Settings(
                         retrying: acpLoad.retrying(),
                       }}
                       empty={{
-                        art: "terminal",
                         title: uiText("settingsNoExternalAgents"),
                         description: uiText("settingsNoExternalAgentsHint"),
                         actions:

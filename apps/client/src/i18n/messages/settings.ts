@@ -105,8 +105,8 @@ export const settingsMessages = {
   ],
   settingsNoAgents: ["No agents yet", "还没有智能体"],
   settingsNoAgentsHint: [
-    "Agents do the work for you. Make one, then add it to a group.",
-    "智能体替你干活。先建一个，再把它拉进群组。",
+    "Make one, then add it to a group",
+    "先建一个，再把它拉进群组",
   ],
   newAgent: ["New agent", "新建智能体"],
   taskSettingsUnsupported: [
@@ -123,8 +123,8 @@ export const settingsMessages = {
   ],
   settingsNoExternalAgents: ["No external agents yet", "还没有外部智能体"],
   settingsNoExternalAgentsHint: [
-    "Add an agent that speaks the Agent Client Protocol (ACP) by the command that starts it.",
-    "按启动命令添加一个支持 Agent Client Protocol（ACP）的智能体。",
+    "Add an agent that speaks the Agent Client Protocol (ACP) by the command that starts it",
+    "按启动命令添加一个支持 Agent Client Protocol（ACP）的智能体",
   ],
   copyLink: ["Copy link", "复制链接"],
   signOut: ["Sign out", "退出登录"],
@@ -457,8 +457,8 @@ export const settingsMessages = {
   ],
   noModelSources: ["No model sources yet", "还没有模型来源"],
   noModelSourcesHint: [
-    "Add one so agents have a model to run on.",
-    "添加一个来源，智能体才有模型可用。",
+    "Add one so agents have a model to run on",
+    "添加一个来源，智能体才有模型可用",
   ],
   addEtaTokenPlan: ["Add Eta Token Plan", "添加 Eta Token Plan"],
   sourceModelCount: ["{{count}} models", "{{count}} 个模型"],
@@ -566,8 +566,8 @@ export const settingsMessages = {
   archivedTasks: ["Archived tasks", "已归档的任务"],
   archivedTasksEmpty: ["No archived tasks yet", "还没有已归档的任务"],
   archivedTasksEmptyHint: [
-    "Done or cancelled tasks are archived after a quiet while, and any task can be archived from its … menu.",
-    "完成或取消的任务没有动静一段时间后会自动归档，也可以在任务的「…」菜单里手动归档。",
+    "Done or cancelled tasks are archived after a quiet while, and any task can be archived from its … menu",
+    "完成或取消的任务没有动静一段时间后会自动归档，也可以在任务的「…」菜单里手动归档",
   ],
   archivedByAuto: ["Auto", "自动"],
   archivedByUser: ["You", "你"],
@@ -575,7 +575,7 @@ export const settingsMessages = {
   loadingMcpServers: ["Loading MCP servers…", "正在读取 MCP 服务器…"],
   mcpDidNotLoad: ["MCP servers didn't load", "MCP 服务器没加载出来"],
   mcpEmptyHint: [
-    "Add servers to ~/.eta/mcp.json or a project’s .mcp.json.",
-    "在 ~/.eta/mcp.json 或项目的 .mcp.json 里添加。",
+    "Add servers to ~/.eta/mcp.json or a project’s .mcp.json",
+    "在 ~/.eta/mcp.json 或项目的 .mcp.json 里添加",
   ],
 } as const;

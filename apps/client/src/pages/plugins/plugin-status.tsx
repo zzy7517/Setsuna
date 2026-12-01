@@ -148,6 +148,7 @@ export function NoPlugins(props: { onAdd: () => void; onMarket?: () => void }) {
   return (
     <EmptyState
       size="page"
+      quiet
       status={load.shown()}
       loading={<ListSkeleton label={uiText("loadingPlugins")} />}
       error={{
@@ -157,7 +158,6 @@ export function NoPlugins(props: { onAdd: () => void; onMarket?: () => void }) {
         retrying: load.retrying(),
       }}
       empty={{
-        art: "plugins",
         title: uiText("noPluginsYet"),
         description: uiText("noPluginsHint"),
         actions: [

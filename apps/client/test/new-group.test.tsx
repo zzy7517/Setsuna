@@ -132,7 +132,7 @@ test("the list is filtered as typed, and says so when nothing matches", async ()
   expect(app.shows("label:Alpha")).toBe(true);
   await app.clear("label:Filter projects");
   await app.type("label:Filter projects", "zzz");
-  await app.waitFor("text:No projects match 'zzz'.");
+  await app.waitFor("text:No projects match “zzz”");
 });
 
 test("a project on an SSH host is reached by the host picker, and its agents alone are members", async () => {
@@ -142,7 +142,7 @@ test("a project on an SSH host is reached by the host picker, and its agents alo
   await app.waitUntil(() => !app.shows("label:lab"));
   // Nothing of that host is a project yet: said, with the way to add one.
   await app.waitFor(
-    "text:No projects yet. Add one, and the group is made in it.",
+    "text:No projects yet. Add one, and the group is made in it",
   );
   await app.press("label:Add project…");
   await app.waitFor("label:Browse folder…");
@@ -227,7 +227,7 @@ test("the creator cancelled, the group's dialog is as it was, and the creator op
   await app.waitFor("text:Name and model");
   await app.press("label:Cancel");
   // Still the members, with the project picked and nothing to start a group with.
-  await app.waitFor("text:No agents on lab yet.");
+  await app.waitFor("text:No agents on lab yet");
   expect(app.texts()).toContain("X · ~/proj/x");
   expect(app.enabled("label:Start")).toBe(false);
   expect(app.shows("text:Name and model")).toBe(false);
@@ -245,7 +245,7 @@ test("a host that is not up is connected where it is chosen, and its projects ar
   await app.press("label:box");
   await app.waitUntil(() => count(app, "sshHosts.connect") === 1);
   await app.waitFor(
-    "text:No projects yet. Add one, and the group is made in it.",
+    "text:No projects yet. Add one, and the group is made in it",
   );
 });
 

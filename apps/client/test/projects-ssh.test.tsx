@@ -30,7 +30,7 @@ test("in Chinese, and on a phone", async () => {
     "暂时没有任务会读到它：SSH 主机上的项目还不能开始任务。",
   );
   expect(app.texts()).toContain(
-    "还没有内容。这里写的话会跟着项目留着，暂时没有任务会读到它。",
+    "写上这个项目的备注，跟着项目留着，暂时没有任务会读到它",
   );
   expect(app.texts()).not.toContain(
     "这个项目的任务开始时，智能体会读到这段话。",
@@ -52,7 +52,7 @@ test("a remote project's page says where it is and that nothing starts there, wi
     "No task reads this yet: tasks can't be started in a project on an SSH host.",
   );
   expect(app.texts()).toContain(
-    "Nothing yet. What you write here is kept with the project; no task reads it yet.",
+    "Write notes for this project; they are kept with it, and no task reads them yet",
   );
   expect(app.texts()).not.toContain(
     "Agents read this when a task of this project starts.",
@@ -61,7 +61,7 @@ test("a remote project's page says where it is and that nothing starts there, wi
   expect(app.texts()).toContain("Machine");
   expect(app.texts()).toContain("lab");
   expect(app.texts()).toContain(
-    "This host can't start tasks in a project on an SSH host.",
+    "This host can't start tasks in a project on an SSH host",
   );
   expect(app.texts()).not.toContain("No tasks yet.");
 
@@ -70,7 +70,7 @@ test("a remote project's page says where it is and that nothing starts there, wi
   await app.waitFor("label:New");
   expect(app.enabled("label:New")).toBe(false);
   expect(app.texts()).toContain(
-    "This host can't start tasks in a project on an SSH host.",
+    "This host can't start tasks in a project on an SSH host",
   );
   expect(app.shows("label:New task")).toBe(false);
   expect(app.texts()).toContain("Create task in: ");
@@ -90,7 +90,7 @@ test("a project on this machine still gets its tasks", async () => {
   expect(app.texts()).not.toContain(
     "No task reads this yet: tasks can't be started in a project on an SSH host.",
   );
-  expect(app.texts()).toContain("No tasks in this project yet.");
+  expect(app.texts()).toContain("No tasks in this project yet");
   await app.waitFor("label:New");
   expect(app.enabled("label:New")).toBe(true);
   expect(app.shows("label:New task")).toBe(true);

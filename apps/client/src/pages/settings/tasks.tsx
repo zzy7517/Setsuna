@@ -108,12 +108,12 @@ export function TaskSettings() {
       <If when={!host.can("tasks.setSettings")}>
         <EmptyState
           size="page"
+          quiet
           width="narrow"
           style={emptyStyle}
           status={host.state().ops.length ? "error" : "loading"}
           loading={uiText("loadingEllipsis")}
           error={{
-            art: "tasks",
             tone: "quiet",
             title: uiText("taskSettingsUnsupported"),
             description: uiText("loadFailedUnsupported"),

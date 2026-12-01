@@ -439,7 +439,7 @@ test("a host that lists the sessions but cannot end them shows no End; none runn
   await noStop.waitFor("text:Claude Code");
   expect(noStop.shows("label:End")).toBe(false);
   const empty = await details("sessions-none");
-  await empty.waitFor("text:No session is running there.");
+  await empty.waitFor("text:No session is running there");
   expect(empty.shows("label:End")).toBe(false);
   const refused = await details("sessions-refused");
   await refused.waitFor(
@@ -859,7 +859,7 @@ test("a host without the section's op shows none of it", async () => {
 test("with no host yet the page says so, and with many the count gives way to a filter", async () => {
   const app = await pane({
     urlScheme: "eta://fixture/empty",
-    ready: "text:No SSH hosts yet.",
+    ready: "text:No SSH hosts yet",
   });
   expect(app.shows("text:0 hosts")).toBe(false);
   expect(app.shows("label:Add host")).toBe(true);
@@ -868,7 +868,7 @@ test("with no host yet the page says so, and with many the count gives way to a 
   await app.type("label:Host or alias", "edge");
   await app.press(inAdd("Add host"));
   await app.waitUntil(() => count(app, "sshHosts.add") === 1);
-  await app.waitUntil(() => !app.texts().includes("No SSH hosts yet."));
+  await app.waitUntil(() => !app.texts().includes("No SSH hosts yet"));
 
   const many = await pane({
     urlScheme: "eta://fixture/many",
@@ -880,7 +880,7 @@ test("with no host yet the page says so, and with many the count gives way to a 
   await many.waitUntil(() => !many.texts().includes("box-12"));
   expect(many.texts()).toContain("box-11");
   await many.type("label:Filter hosts", "zzz");
-  await many.waitFor("text:No hosts match.");
+  await many.waitFor("text:No hosts match");
 });
 
 test("in Chinese", async () => {

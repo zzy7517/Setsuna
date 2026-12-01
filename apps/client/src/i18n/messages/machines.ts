@@ -152,12 +152,12 @@ export const machinesMessages = {
   machinesDidNotLoad: ["Machines didn't load", "机器没加载出来"],
   noMachinesYet: ["No machines yet", "还没有机器"],
   noMachinesYetHint: [
-    "Add a machine so agents can run on it.",
-    "添加一台机器，智能体就能在上面运行。",
+    "Add a machine so agents can run on it",
+    "添加一台机器，智能体就能在上面运行",
   ],
   runtimesNoneFound: [
-    "No runtimes found on {{name}}.",
-    "{{name}} 上没找到运行方式。",
+    "No runtimes found on {{name}}",
+    "{{name}} 上没找到运行方式",
   ],
   runtimesHostUnsupported: [
     "This host can't list runtimes yet. Updating the host adds it.",

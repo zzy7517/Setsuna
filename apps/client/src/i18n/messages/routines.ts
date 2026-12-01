@@ -26,8 +26,8 @@ export const routinesMessages = {
   reportsTrail: ["/ Reports", "/ 报告"],
   reportPosition: ["{{index}} of {{count}}", "{{index}} / {{count}}"],
   emptyRoutineHelp: [
-    "Have Captain do something on a schedule, such as summarizing what moved this week. Each run leaves a report here.",
-    "让 Captain 按计划执行任务，例如总结本周的进展。每次运行的报告都会出现在这里。",
+    "Have Captain do something on a schedule, such as summarizing what moved this week. Each run leaves a report here",
+    "让 Captain 按计划执行任务，例如总结本周的进展。每次运行的报告都会出现在这里",
   ],
   routineEveryDayAt: ["Daily at {{time}}", "每天 {{time}}"],
   routineDaysAt: ["{{days}} at {{time}}", "{{days}} {{time}}"],
@@ -91,8 +91,8 @@ export const routinesMessages = {
   scheduleFrequency: ["Schedule frequency", "运行频率"],
   selectARoutine: ["Select a routine", "选择一个定时任务"],
   selectOneOnTheLeftTo: [
-    "Select one on the left to view its instructions and run reports.",
-    "在左边选一个，查看它的说明和每次运行的报告。",
+    "Select one on the left to view its instructions and run reports",
+    "在左边选一个，查看它的说明和每次运行的报告",
   ],
   sendFeedback: ["Send feedback", "发送反馈"],
   theBriefCouldntBeUpdated: [
@@ -142,13 +142,13 @@ export const routinesMessages = {
   routineAgoDays: ["{{count}} days ago", "{{count}} 天前"],
   noNewReports: ["No new reports", "没有新的报告"],
   noNewReportsHint: [
-    "Reports from finished runs appear here.",
-    "运行完的报告会出现在这里。",
+    "Reports from finished runs appear here",
+    "运行完的报告会出现在这里",
   ],
   routineNoRunsYet: ["Not run yet", "还没有运行过"],
   routineNoRunsYetNext: [
-    "Not run yet. The first report comes after the run on {{time}}.",
-    "还没有运行过。{{time}} 运行后，报告会出现在这里。",
+    "Not run yet. The first report comes after the run on {{time}}",
+    "还没有运行过。{{time}} 运行后，报告会出现在这里",
   ],
   loadingRoutines: ["Loading routines…", "正在读取定时任务…"],
   routinesDidNotLoad: ["Routines didn't load", "定时任务没加载出来"],

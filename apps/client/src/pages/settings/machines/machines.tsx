@@ -386,6 +386,7 @@ export function Machines(props: {
           <If when={!visible().length}>
             <EmptyState
               size="page"
+              quiet
               width="narrow"
               style={emptyStyle}
               status={load.shown()}
@@ -397,7 +398,6 @@ export function Machines(props: {
                 retrying: load.retrying(),
               }}
               empty={{
-                art: "machines",
                 title: uiText("noMachinesYet"),
                 description: uiText("noMachinesYetHint"),
                 actions: host.can("machines.enroll")

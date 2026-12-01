@@ -203,6 +203,7 @@ export function MachineDetail(props: {
               <If when={!active().length}>
                 <EmptyState
                   size="row"
+                  quiet
                   status="empty"
                   loading={null}
                   error={null}

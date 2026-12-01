@@ -32,7 +32,7 @@
 | 列表行、段头                       | `ui/list-row.tsx` 的 `ListRow`、`SectionHeader`；设置里的实体行用 `pages/settings/section.tsx` 的 `EntityRow`                                      | §10           |
 | 设置项（名字、控件）、设置的一组   | `ui/setting.tsx` 的 `SettingRow`、`SettingGroup`（一张卡，标题在卡外）；控件用 `settingTriggerStyle`、`settingFieldStyle`                          | §10、§13      |
 | 折叠                               | `ui/disclosure.tsx` 的 `Disclosure`                                                                                                                | §12           |
-| 空状态                             | `ui/empty.tsx` 的 `Empty`；侧栏、面板里的用 `components/empty-state.tsx`                                                                           | §13           |
+| 空状态                             | `ui/empty.tsx` 的 `Empty`（一句灰字加最多一个按钮）；会加载、会失败的用 `components/empty-state.tsx` 的 `EmptyState`（带 `quiet`）                 | §10、§13      |
 | 等待                               | `components/spinner.tsx` 的 `Spinner`，或 `Button busy`；多步骤的用 `components/progress-notification.tsx`                                         | §12           |
 | 通知、撤销                         | `components/toast.tsx`（带 `action`）                                                                                                              | §12           |
 | 卡片、分隔线                       | `ui/surface.tsx` 的 `Card`、`Separator`                                                                                                            | §8            |
@@ -235,6 +235,7 @@ Setsuna 是一个多智能体工作台。界面的形状由这几件事决定，
 | `Card`、`Separator`                         | 一张卡、一条线                          | 分组                                                                                  | 卡里不再套卡                                                                              |
 | `Disclosure`                                | 折叠                                    | 任何会折起来的标题（箭在标题前，§12）                                                 | 不自己画箭头                                                                              |
 | `Empty`                                     | 空状态                                  | 一句灰字加最多一个按钮                                                                | 不放插画（§16）                                                                           |
+| `EmptyState`                                | 一块区域的空、加载中、失败              | 会加载、会失败的区域用，带 `quiet`：`page` 是 `Empty`，`card`、`row` 是带细线的卡     | 不带 `quiet` 的样子（插画、加粗标题、两个按钮）只留给对话页（§16）                        |
 | `Header`                                    | 顶栏                                    | 页面、对话框、面板                                                                    | 不在它上面叠别的东西                                                                      |
 | `ListRow`、`SectionHeader`                  | 一行、段头                              | 列表、设置的入口                                                                      | 行里不放两个以上的动作                                                                    |
 | `ActionMenu`、`ActionItem`                  | 菜单                                    | 行上的「更多」、筛选、排序、视图                                                      | 手机上是抽屉，不塞超过一屏                                                                |
@@ -326,7 +327,7 @@ Setsuna 是一个多智能体工作台。界面的形状由这几件事决定，
 - **进行时写「正在…」**：`Saving…`、`正在保存…`。省略号用字符 `…`，不用三个点。
 - **结果说清变了什么**，不写「成功」：`任务已删除`，不写「删除成功」；`Project deleted`，不写 `Deleted successfully`。
 - **错误说清是什么失败了**；建议要有依据。知道原因就给对应的办法；没有证据说明重试有用，就不加「请重试」；不知道就说诚实的「没能保存面板位置」，不编原因、不许诺恢复。建议重做一个写操作之前，先想它可能已经做了一半。
-- **空状态指向第一个动作**，不只说「没有数据」：说现在能做什么，最多一个按钮。
+- **空状态指向第一个动作**，不只说「没有数据」：说现在能做什么，最多一个按钮。标题是灰字、常规字重，不带插画；没加载出来的时候标题才是墨色（`EmptyState` 的失败），好和「还没有」分开。
 - **不卑不亢，按语言来**：英文不写 Please（界面不是在求人）；中文的「请」是自然的礼貌，保留（「请输入…」「请先授权」）。两种语言都不用营销的形容词。
 - **不夸口**（同 §12）：界面不说它没做的事。
 - **不加破折号**（U+2014，中文也一样）：要连的两句用句号分开，要插一句用括号。§15 的 `copy-em-dash` 拦这个；一个单独的破折号当空值的记号、绕着标签画的一条线不算，行上写理由。
@@ -418,7 +419,7 @@ Setsuna 是一个多智能体工作台。界面的形状由这几件事决定，
 
 **术语没统一**（§14）：conversation / 对话 和 group / 群组 指同一样东西，33 条写前者、35 条写后者，侧栏用的是「群组」；中文里写 Captain 20 条、host 18 条、agent 8 条（其中 3 条是 ssh agent，那是程序名，不算）、token 13 条（已定为保留）、worktree 1 条；「运行时」和「运行方式」各一条；「工作树」和「工作区」指同一样东西。`Inspect`、`Steps`、`artifacts` 已经都翻了（查看、步骤、产物）。
 
-**结构**：~~设置行还是 `EntityRow` 加 `StatusLane`（`pages/settings/section.tsx`），给「实体」设计的，不是「名字、控件」的设置行~~（第 7 件换成了 `ui/setting.tsx`：外观、工作区的规则、任务、网络、已归档的自动归档；列表型的节仍是 `EntityRow`，`agents/editor-row.tsx` 的编辑器行和 `machine-detail.tsx` 里叫 `SettingRow` 的入口行没动）；空状态还是 `components/empty-art.ts` 的插画；对话页的 `复制 · 重试` 常显；任务详情的右栏是页面自己按宽度判断列还是页签（`pages/tasks/task-detail*.tsx`）；悬停才出现的操作在触屏上常显没统一（20 个文件用了 `canHover`，各写各的）。
+**结构**：~~设置行还是 `EntityRow` 加 `StatusLane`（`pages/settings/section.tsx`），给「实体」设计的，不是「名字、控件」的设置行~~（第 7 件换成了 `ui/setting.tsx`：外观、工作区的规则、任务、网络、已归档的自动归档；列表型的节仍是 `EntityRow`，`agents/editor-row.tsx` 的编辑器行和 `machine-detail.tsx` 里叫 `SettingRow` 的入口行没动）；空状态：对话页（14 处加产物面板 6 处）、任务页（6 处）和侧栏（2 处）还是 `components/empty-art.ts` 的插画和加粗标题（`EmptyState` 不带 `quiet`；这几处是 A 线的地盘，换掉以后 `empty-art.ts` 和 `ArtImage` 一起删），其余 31 处和 `ui/empty.tsx` 的 `Empty` 已是不带插画的样子（第 8 件）；对话页的 `复制 · 重试` 常显；任务详情的右栏是页面自己按宽度判断列还是页签（`pages/tasks/task-detail*.tsx`）；悬停才出现的操作在触屏上常显没统一（20 个文件用了 `canHover`，各写各的）。
 
 **注释**：「the design」25 处（指 eta 的 Figma 稿，对读代码的人是死线索），`ui/tooltip.tsx` 还说「eta's square-corner surface tokens」。
 
@@ -434,7 +435,9 @@ Setsuna 是一个多智能体工作台。界面的形状由这几件事决定，
 - 有成员的回复在飞的群，归档走确认框，那一条路没有撤销。
 - 头像的图片只能取中间的正方形，没有拖动、缩放的裁剪（nsh 裁不出新的字节，裁剪的几何要一起存进那个字符串）；真机上 `Picker` 没验过。
 - 手机上颜色模式的三个小窗口只有 100 宽左右，能看但小。本地主题的导入只认文件，没有「粘贴 JSON」的入口；导出的分享面板在真机上没验过。
-- 例外的登记（§15）：`components/avatar-custom.ts` 的身份色和它上面的黑白字（按名字哈希、像 logo 一样两套主题里一样，不是界面的颜色）；`i18n/index.ts` 里两条字体说明、`i18n/messages/workspaces.ts` 的 `workspacesKeepIgnoredHint`、`settings.ts` 的 `taskAsksHint` 超过两行，改到那一页时还。
+- 例外的登记（§15）：`components/avatar-custom.ts` 的身份色和它上面的黑白字（按名字哈希、像 logo 一样两套主题里一样，不是界面的颜色）。
+- 空状态的插画还留在对话页、任务页和侧栏（28 处，A 线的地盘）：`EmptyState` 不带 `quiet` 时才画，`components/empty-art.ts` 只为它们留着。
+- 搜不到东西的空状态只有一个按钮（§13）：项目页同时有搜索词、筛选和范围时，先给「清除搜索」，清了以后才给下一个（筛选、范围的控件一直在工具栏里）。
 
 ## 17. 决定记录
 
@@ -465,6 +468,7 @@ Setsuna 是一个多智能体工作台。界面的形状由这几件事决定，
 | 2026-12-01 | 引用规范                       | 动了界面的提交，说明里带一行 `Design: docs/DESIGN.md §x`，或者写「不涉及」并说理由。**待用户确认**                                                                                                                                                                                                                                                                                                                                                                                                          | Cindy 给 PR 的同一道门：每处改动都说得出依据哪一节；Setsuna 不走 PR，放在提交说明里                                                 | 不做就是不做，没有代码要退                                                      |
 | 2026-12-02 | 设置行统一（已做）             | 新原语 `ui/setting.tsx`：`SettingRow` 是名字、名字下面最多一行的说明、行尾的控件；`SettingGroup` 是一组成的一张卡，行间一条细线、最后一条下面没有线，组的标题在卡外、标题下不画线（列表的段头仍有线）；手机上开关留在行尾，菜单和字段横过一行放在名字下面。外观页分成「字体」「聊天」两组（「颜色模式」「主题」只有标题，方块不再套在卡里），「选取元素」自己一组；工作区的规则一组，清理记录一张卡；任务两组；网络的允许列表、添加和本机开关一张卡，脚注在卡下；已归档的自动归档一行一张卡。**待用户确认** | orca 的 `SettingsGroup`、paseo、magpie、DS-Bot（报告 B6）                                                                           | 各节回到各写各的行；`ui/setting.tsx` 删掉                                       |
 | 2026-12-02 | 设置项的说明（已做）           | 每条说明压成一行，只说它是什么、范围、条件、后果；不写存在哪、怎么工作、怎么回退（占位符说了默认值）。删掉和改写的每一条记在进度文件里。顺手改了三处名字：「圈选元素」改成「选取元素」（它是点一下，不是拖一个框）；「运行时默认模型」改成「默认模型」（§14：这件东西叫「运行方式」）；自动归档那行的名字从半句话改成「自动归档」。**待用户确认**                                                                                                                                                           | §13；orca 的「说它是什么，不说它怎么工作」，DS-Bot 的「拿不准就不写」                                                               | 文案在 `i18n/index.ts`、`i18n/messages/{settings,workspaces}.ts`                |
+| 2026-12-02 | 空状态不带插画（已做）         | `EmptyState` 加 `quiet`：不画插画，标题是灰字、常规字重，只画第一个按钮；`page` 画的是 `ui/empty.tsx` 的 `Empty`（它的图标和改字重、字阶的口子删了，只剩标题、说明、一个按钮），`card` 和 `row` 是一张带细线（`border`、`radius.lg`、12 的边距）的卡，按钮是 `ghost`、在行尾；失败时标题是墨色，Retry 和 Details 留着。对话页以外 31 处都换上了；`plugins/warnings.tsx` 的「没有警告」是一行字，改成 `menu` 大小。空状态的字指向第一个动作（SSH 主机为空时卡上给「添加 SSH 主机」）。**待用户确认**         | paseo `design.md` §11（居中灰字、最多一个 ghost 按钮、侧栏里是带边框的卡）；报告 B8                                                 | 各处去掉 `quiet` 回到插画；`ui/empty.tsx` 的 `Empty` 回到带 `icon` 的样子       |
 | 2026-12-02 | 智能体页行上的模型菜单（已做） | 主机说得出一个运行方式的模型时（eta 自己的来自模型服务，别的来自那台机器的运行方式列表），行尾放 `ModelSelect`，旁边一支铅笔进编辑器，行本身也进；状态只剩圆点，不再有「空闲」「正常」那一栏。模型从行上换，当场存，思考档跟着新模型留或清（和编辑器一样），清了弹一条 toast 说。主机说不出模型的运行方式（没登录的、要手填的）行还是原来的样子：名字、状态那一栏、「···」。手机上菜单横在名字下面，进编辑器靠行和箭头。「模型在这个运行时上怎么生效」那句话等主机。**待用户确认**                          | magpie 的智能体页；`RuntimeListing` 已经问过每台机器有什么                                                                          | `pages/settings/setting-row.tsx` 的 `AgentSetting` 回到 `EntityRow`             |
 
 ## 18. 禁止项

@@ -10,7 +10,7 @@ test("Header, Empty, and keyboard-adjustable PaneHandle render and respond", asy
   expect(app.shows("text:Workspace")).toBe(true);
   expect(app.shows("text:Ready")).toBe(true);
   expect(app.shows("text:Nothing yet")).toBe(true);
-  expect(app.shows("text:Items will appear here.")).toBe(true);
+  expect(app.shows("text:Items will appear here")).toBe(true);
   expect(app.shows("label:Resize sidebar")).toBe(true);
   expect(app.shows("text:backs:0 width:288")).toBe(true);
 

@@ -77,21 +77,21 @@ test("the scope shows all, the active, or the put away", async () => {
   expect(app.shows("text:Old thing")).toBe(false);
   expect(app.shows("text:Site")).toBe(true);
 
-  // Both together can hide every project; each is cleared from where it says so.
+  // Both together can hide every project. The empty state offers one way out at a time, the
+  // search first (DESIGN §13): with it cleared the one put away is back in this scope, and the
+  // scope is then changed from its own menu.
   await app.type("label:Search projects", "notes");
   await app.press("label:Projects");
   await app.press("label:Archived");
   await app.waitFor("text:No projects match");
-  await app.press("label:Show every project");
-  await app.waitFor("text:Notes");
-  expect(app.shows("text:Old thing")).toBe(false);
-  // The search is still the search: cleared from its own place, every project is back.
-  await app.press("label:Clear search >> nth=0");
+  expect(app.count("id:projects-empty >> label:Show every project")).toBe(0);
+  await app.press("id:projects-empty >> label:Clear search");
   await app.waitFor("text:Old thing");
-  expect(app.shows("text:Site")).toBe(true);
+  expect(app.shows("text:Notes")).toBe(false);
+  expect(app.value("label:Search projects")).toBe("");
   await app.press("label:Projects");
   await app.press("label:All");
-  await app.waitFor("text:Old thing");
+  await app.waitFor("text:Notes");
   expect(app.shows("text:Site")).toBe(true);
 });
 

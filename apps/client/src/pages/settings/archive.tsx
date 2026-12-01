@@ -162,6 +162,7 @@ export function ArchiveSettings(props: { phone?: boolean }) {
           else={
             <EmptyState
               size="row"
+              quiet
               status={conversationsLoad.shown()}
               loading={uiText("loadingConversations")}
               error={{
@@ -173,8 +174,6 @@ export function ArchiveSettings(props: { phone?: boolean }) {
               style={{
                 paddingHorizontal: space[16],
                 paddingVertical: space[12],
-                borderBottomWidth: 1,
-                borderColor: c().border,
               }}
             />
           }
@@ -233,6 +232,7 @@ export function ArchiveSettings(props: { phone?: boolean }) {
           else={
             <EmptyState
               size="card"
+              quiet
               status={tasksLoad.shown()}
               loading={uiText("loadingTasks")}
               error={{
@@ -241,7 +241,6 @@ export function ArchiveSettings(props: { phone?: boolean }) {
                 retrying: tasksLoad.retrying(),
               }}
               empty={{
-                art: "archive",
                 title: uiText("archivedTasksEmpty"),
                 description: uiText("archivedTasksEmptyHint"),
               }}

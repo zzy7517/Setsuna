@@ -81,8 +81,9 @@ function WarningsText(props: { item: PluginView; inline?: boolean }) {
     <If
       when={warnings().length}
       else={
+        // One muted line among the warnings, not a card of its own.
         <EmptyState
-          size="row"
+          size="menu"
           status="empty"
           loading={null}
           error={null}

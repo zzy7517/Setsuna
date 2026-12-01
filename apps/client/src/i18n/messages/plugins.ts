@@ -238,8 +238,8 @@ export const pluginsMessages = {
   localDirectory: ["Local directory", "本地目录"],
   noPluginsInstalled: ["No plugins yet", "还没有插件"],
   noPluginsInstalledHint: [
-    "Plugins you add on the Plugins page can be ticked here.",
-    "在插件页添加插件后，就能在这里勾选。",
+    "Plugins you add on the Plugins page can be ticked here",
+    "在插件页添加插件后，就能在这里勾选",
   ],
   noPluginsYet: ["No plugins yet", "还没有插件"],
   noPluginsHint: [
