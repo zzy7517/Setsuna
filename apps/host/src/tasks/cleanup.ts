@@ -28,7 +28,6 @@ import type {
   WorkspaceCleanupSettings,
   WorkspaceCleanupTrigger,
   WorkspaceFactsView,
-  WorkspaceKeepCause,
   WorkspaceRule,
   WorkspaceSections,
   WorkspaceView,
@@ -40,10 +39,11 @@ import {
   MERGED_DAYS,
   RUNS_KEPT,
 } from "@eta/client-contracts";
-import type {
-  Leftover,
-  WorktreeFacts,
-  WorktreeTaking,
+import {
+  keptForIgnoredFiles,
+  type Leftover,
+  type WorktreeFacts,
+  type WorktreeTaking,
 } from "@setsuna/reposcan";
 import { newId, type Row, type Store } from "../store";
 import type { ProjectRecord } from "../projects";
@@ -183,30 +183,16 @@ export function verdictOf(
   if (!nothingUncommitted(input.facts.changes))
     return { action: "keep", cause: "uncommitted", rule };
 
-  const atRisk = input.facts.atRisk;
+  // The rule of the ignored files is `@setsuna/reposcan`'s (`keptForIgnoredFiles`), read here
+  // rather than again: doubt keeps the worktree in one place.
   if (
     input.settings.keepIgnoredFiles &&
-    atRisk !== null &&
-    (atRisk.count > 0 || !atRisk.complete)
+    keptForIgnoredFiles(input.facts.atRisk)
   )
     return { action: "keep", cause: "ignored-files", rule };
 
   return { action: "remove", rule };
 }
-
-/** A cause a run may write of a worktree it did not judge by the rules, in a sentence for a page. */
-export const CAUSES: readonly WorkspaceKeepCause[] = [
-  "machine-offline",
-  "missing",
-  "run-going",
-  "unreadable",
-  "rules-off",
-  "waiting",
-  "no-rule-matched",
-  "uncommitted",
-  "ignored-files",
-  "leftover",
-];
 
 /* ------------------------------------------------------------------ the machines */
 
@@ -753,34 +739,30 @@ export class WorkspaceCleanup {
           continue;
         }
         if (machine === undefined) continue;
-        const verdict = await this.#look(one, machine, settings);
-        if (verdict === null || verdict.action === "keep") {
-          rows.push(
-            verdict === null
-              ? { key, outcome: "failed", error: "unreadable" }
-              : keptRow(key, verdict),
-          );
-          continue;
+        // The rules matched: read again, judge again, and only what is still there goes. A machine
+        // that would not answer on either read keeps the worktree: nothing is taken on an older
+        // reading of it.
+        for (let read = 0; read < 2; read += 1) {
+          const looked = await this.#look(one, machine, settings);
+          if (looked === null) {
+            rows.push(keptRow(key, UNANSWERED));
+            break;
+          }
+          if (looked.verdict.action === "keep") {
+            rows.push(keptRow(key, looked.verdict));
+            break;
+          }
+          if (read === 1)
+            rows.push(
+              await this.#takeOne(
+                one,
+                machine,
+                looked.verdict.rule,
+                settings.deleteMergedBranch,
+                false,
+              ),
+            );
         }
-        // The rules matched: read again, judge again, and only what is still there goes.
-        const again = await this.#look(one, machine, settings);
-        if (again === null || again.action === "keep") {
-          rows.push(
-            again === null
-              ? { key, outcome: "failed", error: "unreadable" }
-              : keptRow(key, again),
-          );
-          continue;
-        }
-        rows.push(
-          await this.#takeOne(
-            one,
-            machine,
-            again.rule,
-            settings.deleteMergedBranch,
-            false,
-          ),
-        );
       }
     } finally {
       run.finishedAt = this.#now();
@@ -818,14 +800,17 @@ export class WorkspaceCleanup {
   }
 
   /**
-   * What a worktree is, read now and judged now; null when its machine would not say and it has
-   * never been read (which is kept: nothing is taken that is not known).
+   * What a worktree is, read now and judged now; null when its machine would not answer, which is
+   * kept: nothing is taken on what a machine said before, since what is in a worktree changes and
+   * an ignored file's copy is looked for by the read alone (`takeAwayWorktree` asks git only about
+   * work not committed). What the machine last said stays with the page (`#facts`), so a machine
+   * that is silent for a moment does not turn into a permanent "unreadable" there.
    */
   async #look(
     one: Claimed,
     machine: WorkspaceMachine,
     settings: WorkspaceCleanupSettings,
-  ): Promise<WorkspaceVerdict | null> {
+  ): Promise<{ verdict: WorkspaceVerdict; facts: WorkspaceFactsView } | null> {
     const key = taskKey(one.task.id, one.projectId);
     const project = this.#project(one.projectId);
     const facts = await machine
@@ -842,19 +827,12 @@ export class WorkspaceCleanup {
         );
         return undefined;
       });
-    if (facts !== undefined) {
-      const view = asView(facts);
-      this.#facts.set(key, { facts: view, checkedAt: this.#now() });
-      if (view.state === "missing")
-        this.#deps.clearWorktree(one.task.id, one.projectId);
-    }
-    // A machine that would not answer leaves what the last look said, so a temporary failure does
-    // not turn into a permanent "unreadable". Never-read stays unreadable, and is kept.
-    const view =
-      facts === undefined
-        ? (this.#facts.get(key)?.facts ?? null)
-        : asView(facts);
-    return verdictOf(
+    if (facts === undefined) return null;
+    const view = asView(facts);
+    this.#facts.set(key, { facts: view, checkedAt: this.#now() });
+    if (view.state === "missing")
+      this.#deps.clearWorktree(one.task.id, one.projectId);
+    const verdict = verdictOf(
       {
         kind: "task",
         machineOnline: true,
@@ -871,6 +849,7 @@ export class WorkspaceCleanup {
       },
       this.#now(),
     );
+    return { verdict, facts: view };
   }
 
   /** The verdicts that need no read of the machine: not linked, or a run in it. */
@@ -1006,14 +985,16 @@ export class WorkspaceCleanup {
       return { key, outcome: "kept", cause: "machine-offline" };
     if (this.#deps.running(one.task.id))
       return { key, outcome: "kept", cause: "run-going" };
-    const verdict = await this.#look(one, machine, settings);
-    const facts = this.#facts.get(key)?.facts ?? null;
-    if (verdict === null || facts === null)
-      return { key, outcome: "kept", cause: "unreadable" };
-    if (facts.state === "missing")
-      return { key, outcome: "kept", cause: "missing" };
-    if (facts.state === "unreadable")
-      return { key, outcome: "kept", cause: "unreadable" };
+    const looked = await this.#look(one, machine, settings);
+    // A machine that would not answer is not a removal refused: nothing is known of the worktree
+    // now, so it stays.
+    if (looked === null) return { key, outcome: "kept", cause: "unreadable" };
+    const { facts, verdict } = looked;
+    if (
+      verdict.action === "keep" &&
+      (verdict.cause === "missing" || verdict.cause === "unreadable")
+    )
+      return { key, outcome: "kept", cause: verdict.cause };
     const discard = options.discardChanges === true;
     if (!discard && !nothingUncommitted(facts.changes))
       return { key, outcome: "kept", cause: "uncommitted" };
@@ -1091,6 +1072,9 @@ export class WorkspaceCleanup {
     this.#leftovers = this.#leftovers.filter((one) => one !== leftover);
   }
 }
+
+/** What a run says of a worktree its machine would not answer of: kept, since nothing is known of it now. */
+const UNANSWERED: WorkspaceVerdict = { action: "keep", cause: "unreadable" };
 
 /** A row for a worktree a run keeps, with whatever the verdict said of why. */
 const keptRow = (
