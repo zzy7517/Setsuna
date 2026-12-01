@@ -21,8 +21,8 @@ export const settingsMessages = {
     "允许访问本机服务（localhost）",
   ],
   privateNetworkLoopbackHint: [
-    "Services on the host itself, such as Ollama or a local docs site.",
-    "主机本机上的服务，比如 Ollama 或本地文档站。",
+    "Such as Ollama or a local docs site.",
+    "比如 Ollama 或本地文档站。",
   ],
   privateNetworkNote: [
     "Cloud metadata and link-local addresses are never allowed. This is not a security boundary: agents can still reach the network from a terminal.",
@@ -54,10 +54,6 @@ export const settingsMessages = {
   privateNetworkLoopbackEntry: [
     "for localhost, use the local services switch",
     "本机地址请用「允许访问本机服务」开关",
-  ],
-  autoArchivePhoneHint: [
-    "Done or cancelled tasks whose timeline has had nothing new go to Archived. Anything new brings them back.",
-    "时间线没有新内容的已完成或已取消任务会移到「已归档」。有新内容时会自动回来。",
   ],
   autoArchiveSaving: ["Saving…", "正在保存…"],
   agentNoInstructions: ["No instructions set", "未设置指令"],
@@ -194,12 +190,7 @@ export const settingsMessages = {
   ],
   apiKeySaved: ["API key saved", "API 密钥已保存"],
   apiKeySavedOnTheHost: ["API key saved on the host", "API 密钥已保存在主机"],
-  archiveFinishedTasksAfterTheyAre: [
-    "Archive finished tasks after they are quiet for",
-    "完成的任务多久没动静后自动归档",
-  ],
   autoArchive: ["Auto-archive", "自动归档"],
-  autoArchiveQuietPeriod: ["Auto-archive quiet period", "自动归档前的静默期"],
   callbackUrl: ["Callback URL", "回调 URL"],
   confirmRemove: ["Confirm remove", "确认移除"],
   disable: ["Disable", "停用"],
@@ -494,14 +485,14 @@ export const settingsMessages = {
   settingsEdit: ["Edit", "编辑"],
   settingsDetails: ["Details", "详情"],
   autoArchiveHint: [
-    "Done or cancelled tasks whose timeline has had nothing new for this long go to Archived. Anything new brings them back.",
-    "已完成或已取消的任务，时间线在这段时间内没有新内容，就会移到「已归档」。有新内容时会自动回来。",
+    "Done or cancelled tasks; anything new brings them back.",
+    "已完成或已取消的任务；有新内容时会回来。",
   ],
   taskFollowUp: ["Task follow-up", "任务跟进"],
   reactToResults: ["Review finished tasks", "任务完成后让负责人验收"],
   reactToResultsHint: [
-    "When on, a finished task wakes the agent that made it to review the result and follow up.",
-    "开启后，任务完成时会叫醒创建任务的负责人去验收并跟进。",
+    "A finished task wakes the agent that made it to review the result.",
+    "任务完成后叫醒创建它的负责人去验收结果。",
   ],
   taskDraftTimeout: ["Task drafts", "任务草稿"],
   draftTimeoutEnabled: [
@@ -509,8 +500,8 @@ export const settingsMessages = {
     "自动处理超时未答复的草稿",
   ],
   draftTimeoutEnabledHint: [
-    "A draft nobody confirms or discards in time is handled for you, and the card says it was automatic. Drafts already waiting count from when they were written.",
-    "超过设定时间仍没有被确认或丢弃的草稿会自动处理，卡片上会标明是自动处理。已在等待的草稿按它们创建的时间计算。",
+    "Drafts already waiting count from when they were written.",
+    "已在等待的草稿按写下的时间算。",
   ],
   draftTimeoutMinutes: ["Wait before handling", "等待时间"],
   draftTimeoutMinutesHint: [
@@ -524,8 +515,8 @@ export const settingsMessages = {
   draftTimeoutMinutesUnit: ["min", "分钟"],
   draftTimeoutAction: ["When time is up", "超时后"],
   draftTimeoutActionHint: [
-    "Accepting makes the task and starts it at once, with nobody watching. Discarding makes no task.",
-    "接受会直接创建任务并立刻开始执行，期间可能没人盯着；丢弃则不创建任务。",
+    "Accept starts it at once, with nobody watching.",
+    "接受会立刻开始执行，没人盯着。",
   ],
   draftTimeoutAccept: ["Accept the draft", "接受草稿"],
   draftTimeoutDiscard: ["Discard the draft", "丢弃草稿"],
@@ -538,10 +529,9 @@ export const settingsMessages = {
     "Let the task's maker answer first",
     "先由创建任务的负责人回答",
   ],
-  // design-value: over the ceiling; shorten it when the Tasks settings' copy is next touched
   taskAsksHint: [
-    "When on, an agent's question in a task goes first to the agent that made the task. It answers if it can, and sends the rest to you. Each answer it gives is written on the task's timeline.",
-    "开启后，任务里 agent 的提问先由创建任务的负责人回答，答不了再转给你，自答会记在任务时间线。",
+    "Questions in a task go to its maker first; the rest come to you.",
+    "任务里的提问先给创建它的负责人，答不了才转给你。",
   ],
   pluginsHint: [
     "Tick the plugins this agent may use.",

@@ -10,26 +10,31 @@ import { signal, View } from "nsh";
 import {
   ActionItem,
   ActionMenu,
-  colors,
   Field,
   grow,
   Label,
   row,
+  Screen,
 } from "../../components";
 import { EmptyState } from "../../components/empty-state";
 import { ToggleSwitch } from "../../components/toggle-switch";
-import { control, space } from "../../components/tokens";
+import { space } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
-import { emptyStyle, SectionHeader } from "./section";
+import {
+  SettingGroup,
+  SettingRow,
+  settingFieldStyle,
+  settingTriggerStyle,
+} from "../../ui";
+import { emptyStyle } from "./section";
 
-/** The draft timeout's minutes field and its action menu. */
+/** The draft timeout's minutes field. */
 const minutesWidth = 72;
-const actionWidth = 160;
 
-export function TaskSettings(props: { phone?: boolean }) {
+export function TaskSettings() {
   const host = useHost();
-  const c = colors();
+  const layout = Screen();
   const saving = signal(false);
   const reacting = () =>
     host.section<TaskBoardSettings>("tasks", "settings")?.reactToResults ===
@@ -91,15 +96,13 @@ export function TaskSettings(props: { phone?: boolean }) {
   }
   const actionLabel = (action: TaskDraftTimeout["action"]) =>
     uiText(action === "accept" ? "draftTimeoutAccept" : "draftTimeoutDiscard");
-  const rowStyle = {
-    ...row,
-    minHeight: space[40],
-    gap: space[16],
-    paddingHorizontal: space[16],
-    paddingVertical: space[8],
-    borderBottomWidth: 1,
-    borderColor: c().border,
-  };
+  const minutesStyle = () => ({
+    ...settingFieldStyle(minutesWidth, minutesInvalid()),
+    // On a phone the field gives the unit its room at the row's end.
+    ...(layout() === "phone"
+      ? { width: "auto" as const, flexGrow: 1, minWidth: 0 }
+      : {}),
+  });
   return (
     <View style={grow}>
       <If when={!host.can("tasks.setSettings")}>
@@ -119,126 +122,93 @@ export function TaskSettings(props: { phone?: boolean }) {
         />
       </If>
       <If when={host.can("tasks.setSettings")}>
-        <SectionHeader title={uiText("taskFollowUp")} phone={props.phone} />
-        <View
-          style={{
-            ...row,
-            minHeight: space[40],
-            gap: space[16],
-            paddingHorizontal: space[16],
-            paddingVertical: space[8],
-            borderBottomWidth: 1,
-            borderColor: c().border,
-          }}
-        >
-          <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
-            <Label>{uiText("reactToResults")}</Label>
-            <Label variant="small" tone="muted">
-              {uiText("reactToResultsHint")}
-            </Label>
-          </View>
-          <ToggleSwitch
-            label={uiText("reactToResults")}
-            checked={reacting()}
-            disabled={saving()}
-            onChange={(checked) => void setReacting(checked)}
-          />
-        </View>
-        <View
-          style={{
-            ...row,
-            minHeight: space[40],
-            gap: space[16],
-            paddingHorizontal: space[16],
-            paddingVertical: space[8],
-            borderBottomWidth: 1,
-            borderColor: c().border,
-          }}
-        >
-          <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
-            <Label>{uiText("taskAsksMakerFirst")}</Label>
-            <Label variant="small" tone="muted">
-              {uiText("taskAsksHint")}
-            </Label>
-          </View>
-          <ToggleSwitch
-            label={uiText("taskAsksMakerFirst")}
-            checked={autoAnswer()}
-            disabled={saving()}
-            onChange={(value) => void setAutoAnswer(value)}
-          />
-        </View>
-        <SectionHeader title={uiText("taskDraftTimeout")} phone={props.phone} />
-        <View style={rowStyle}>
-          <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
-            <Label>{uiText("draftTimeoutEnabled")}</Label>
-            <Label variant="small" tone="muted">
-              {uiText("draftTimeoutEnabledHint")}
-            </Label>
-          </View>
-          <ToggleSwitch
-            label={uiText("draftTimeoutEnabled")}
-            checked={timeout().enabled}
-            disabled={saving()}
-            onChange={(value) => void saveTimeout({ enabled: value })}
-          />
-        </View>
-        <View style={rowStyle}>
-          <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
-            <Label>{uiText("draftTimeoutMinutes")}</Label>
-            <Label variant="small" tone={minutesInvalid() ? "red" : "muted"}>
-              {uiText(
-                minutesInvalid()
-                  ? "draftTimeoutMinutesInvalid"
-                  : "draftTimeoutMinutesHint",
-                range,
-              )}
-            </Label>
-          </View>
-          <Field
-            label={uiText("draftTimeoutMinutes")}
-            value={typed() ?? String(timeout().minutes)}
-            maxLength={4}
-            style={{ width: minutesWidth, height: control.md }}
-            onChange={(value) => typed.set(value)}
-            onSubmit={() => void commitMinutes()}
-            onBlur={() => void commitMinutes()}
-          />
-          <Label variant="small" tone="muted">
-            {uiText("draftTimeoutMinutesUnit")}
-          </Label>
-        </View>
-        <View style={rowStyle}>
-          <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
-            <Label>{uiText("draftTimeoutAction")}</Label>
-            <Label variant="small" tone="muted">
-              {uiText("draftTimeoutActionHint")}
-            </Label>
-          </View>
-          <ActionMenu
-            label={uiText("draftTimeoutAction")}
-            value={actionLabel(timeout().action)}
-            triggerStyle={{
-              width: actionWidth,
-              height: space[24],
-              paddingLeft: space[12],
-              paddingRight: space[8],
-            }}
+        <SettingGroup title={uiText("taskFollowUp")}>
+          <SettingRow
+            name={uiText("reactToResults")}
+            hint={uiText("reactToResultsHint")}
           >
-            <Each of={[...TASK_DRAFT_TIMEOUT_ACTIONS]}>
-              {(choice) => (
-                <ActionItem
-                  label={actionLabel(choice())}
-                  checked={choice() === timeout().action}
-                  onSelect={() => {
-                    if (choice() !== timeout().action)
-                      void saveTimeout({ action: choice() });
-                  }}
-                />
-              )}
-            </Each>
-          </ActionMenu>
-        </View>
+            <ToggleSwitch
+              label={uiText("reactToResults")}
+              checked={reacting()}
+              disabled={saving()}
+              onChange={(checked) => void setReacting(checked)}
+            />
+          </SettingRow>
+          <SettingRow
+            name={uiText("taskAsksMakerFirst")}
+            hint={uiText("taskAsksHint")}
+          >
+            <ToggleSwitch
+              label={uiText("taskAsksMakerFirst")}
+              checked={autoAnswer()}
+              disabled={saving()}
+              onChange={(value) => void setAutoAnswer(value)}
+            />
+          </SettingRow>
+        </SettingGroup>
+        <SettingGroup title={uiText("taskDraftTimeout")}>
+          <SettingRow
+            name={uiText("draftTimeoutEnabled")}
+            hint={uiText("draftTimeoutEnabledHint")}
+          >
+            <ToggleSwitch
+              label={uiText("draftTimeoutEnabled")}
+              checked={timeout().enabled}
+              disabled={saving()}
+              onChange={(value) => void saveTimeout({ enabled: value })}
+            />
+          </SettingRow>
+          <SettingRow
+            wide
+            name={uiText("draftTimeoutMinutes")}
+            hint={uiText("draftTimeoutMinutesHint", range)}
+            error={
+              minutesInvalid()
+                ? uiText("draftTimeoutMinutesInvalid", range)
+                : undefined
+            }
+          >
+            <View style={{ ...row, gap: space[8] }}>
+              <Field
+                label={uiText("draftTimeoutMinutes")}
+                value={typed() ?? String(timeout().minutes)}
+                maxLength={4}
+                invalid={minutesInvalid()}
+                style={minutesStyle()}
+                onChange={(value) => typed.set(value)}
+                onSubmit={() => void commitMinutes()}
+                onBlur={() => void commitMinutes()}
+              />
+              <Label variant="small" tone="muted">
+                {uiText("draftTimeoutMinutesUnit")}
+              </Label>
+            </View>
+          </SettingRow>
+          <SettingRow
+            wide
+            name={uiText("draftTimeoutAction")}
+            hint={uiText("draftTimeoutActionHint")}
+          >
+            <ActionMenu
+              label={uiText("draftTimeoutAction")}
+              value={actionLabel(timeout().action)}
+              triggerStyle={settingTriggerStyle()}
+            >
+              <Each of={[...TASK_DRAFT_TIMEOUT_ACTIONS]}>
+                {(choice) => (
+                  <ActionItem
+                    label={actionLabel(choice())}
+                    checked={choice() === timeout().action}
+                    onSelect={() => {
+                      if (choice() !== timeout().action)
+                        void saveTimeout({ action: choice() });
+                    }}
+                  />
+                )}
+              </Each>
+            </ActionMenu>
+          </SettingRow>
+        </SettingGroup>
       </If>
     </View>
   );

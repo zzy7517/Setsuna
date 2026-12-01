@@ -5,12 +5,11 @@ import type {
   Flavor,
   PaletteId,
 } from "../../components/palettes";
-import { colorScheme, effect, signal, View } from "nsh";
+import { effect, signal, View } from "nsh";
 import {
   ActionItem,
   ActionMenu,
   Button,
-  colors,
   Field,
   Fonts,
   grow,
@@ -18,10 +17,8 @@ import {
   palette,
   row,
   SmoothScroll,
-  textFaces,
-  textStyle,
 } from "../../components";
-import { ElementPicking, pickerTarget } from "../../components/element-picker";
+import { ElementPicking } from "../../components/element-picker";
 import {
   addLocalTheme,
   localId,
@@ -42,13 +39,18 @@ import {
   useText,
 } from "../../i18n";
 import { pictureModes, PictureModes } from "../../services/picture-mode";
-import { Card, CopyButton, Modal, SectionHeader } from "../../ui";
+import {
+  Card,
+  CopyButton,
+  Modal,
+  SettingGroup,
+  settingFieldStyle,
+  SettingRow,
+  settingTriggerStyle,
+  SettingTitle,
+} from "../../ui";
 import { pickThemeFile, rolesOf } from "./theme-file";
 import { ModePreview } from "./theme-preview";
-
-/** A choice's menu and a typed value, beside their label off phones. */
-const menuWidth = 160;
-const fieldWidth = 200;
 
 const themeLabels = {
   system: "system",
@@ -74,6 +76,8 @@ const paletteLabels = {
   rosePine: "paletteRosePine",
   one: "paletteOne",
 } as const;
+/** A font's field: a font's name is short, and the line under its name wants the rest. */
+const fontFieldWidth = 144;
 /** A theme tile's width: three of them, with their gaps, stand in a row of the theme card. */
 const tileWidth = 124;
 /** On a phone, two of them do. */
@@ -100,53 +104,103 @@ export interface AppearanceProps {
   onFonts: (fonts: { interface: string; mono: string }) => void;
 }
 
-function AppearanceRow(props: {
+/** A setting named by its `title`, choosing from `choices` with a menu that shows the chosen
+ * one; `set` is told the choice. */
+function ChoiceRow<T extends string>(props: {
   title: string;
   hint?: string;
-  error?: string;
-  stack?: boolean;
-  phone: boolean;
-  children?: JSX.Element;
+  choices: readonly T[];
+  value: T;
+  name: (choice: T) => string;
+  displayValue?: string;
+  set: (choice: T) => void;
 }) {
-  const c = colors();
-  const picker = pickerTarget(
-    "AppearanceRow",
-    "apps/client/src/pages/settings/appearance.tsx",
-  );
   return (
-    <View
-      {...picker}
-      style={{
-        ...(props.stack
-          ? { gap: space[8] }
-          : { ...row, gap: props.phone ? space[24] : space[16] }),
-        minHeight: props.phone ? control.touch : space[40],
-        paddingHorizontal: space[16],
-        paddingVertical: space[8],
-        flexShrink: 0,
-        borderBottomWidth: 1,
-        borderColor: c().border,
-      }}
-    >
-      <View
-        style={
-          props.stack ? undefined : { flex: 1, minWidth: 0, gap: space[2] }
-        }
+    <SettingRow name={props.title} hint={props.hint} wide>
+      <ActionMenu
+        label={props.title}
+        value={props.displayValue ?? props.name(props.value)}
+        triggerStyle={settingTriggerStyle()}
       >
-        <Label>{props.title}</Label>
-        <If when={props.error}>
-          <Label variant="small" tone="red">
-            {props.error}
-          </Label>
-        </If>
-        <If when={!props.error && props.hint}>
-          <Label variant="small" tone="muted">
-            {props.hint}
-          </Label>
-        </If>
-      </View>
-      {props.children}
-    </View>
+        <Each of={props.choices}>
+          {(option) => (
+            <ActionItem
+              label={props.name(option())}
+              checked={option() === props.value}
+              onSelect={() => props.set(option())}
+            />
+          )}
+        </Each>
+      </ActionMenu>
+    </SettingRow>
+  );
+}
+
+/** A font named by its `title`, typed as the name of a font on this computer; kept when the
+ * field is left or its entry sent, refused (and said so under the name) when it is not a name. */
+function FontRow(props: {
+  kind: "interface" | "mono";
+  onFonts: AppearanceProps["onFonts"];
+}) {
+  const text = useText();
+  const fonts = Fonts();
+  const name = () => fonts()[props.kind];
+  const draft = signal(name());
+  const invalid = signal(false);
+  const mono = () => props.kind === "mono";
+  const title = () => text(mono() ? "monoFont" : "interfaceFont");
+  effect(() => draft.set(name()));
+
+  function commit() {
+    const value = draft().trim();
+    if (!/^[\p{L}\p{N}\p{M} ._-]{0,64}$/u.test(value)) {
+      invalid.set(true);
+      return;
+    }
+    invalid.set(false);
+    draft.set(value);
+    if (value !== name()) props.onFonts({ ...fonts(), [props.kind]: value });
+  }
+
+  return (
+    <SettingRow
+      name={title()}
+      wide
+      hint={text(mono() ? "monoFontHint" : "interfaceFontHint")}
+      error={invalid() ? text("invalidFont") : undefined}
+    >
+      <Field
+        label={title()}
+        placeholder={text(mono() ? "shippedMonoFont" : "shippedFont")}
+        value={draft()}
+        maxLength={128}
+        invalid={invalid()}
+        onChange={(value) => {
+          draft.set(value);
+          invalid.set(false);
+        }}
+        onBlur={commit}
+        onSubmit={commit}
+        style={settingFieldStyle(fontFieldWidth, invalid())}
+      />
+    </SettingRow>
+  );
+}
+
+function ToggleRow(props: {
+  title: string;
+  hint?: string;
+  checked: boolean;
+  set: (checked: boolean) => void;
+}) {
+  return (
+    <SettingRow name={props.title} hint={props.hint} wide>
+      <ToggleSwitch
+        label={props.title}
+        checked={props.checked}
+        onChange={props.set}
+      />
+    </SettingRow>
   );
 }
 
@@ -182,131 +236,6 @@ function Swatches(props: { colors: ReturnType<typeof palette> }) {
     </View>
   );
 }
-
-function ChoiceRow<T extends string>(props: {
-  title: string;
-  hint?: string;
-  phone: boolean;
-  choices: readonly T[];
-  value: T;
-  name: (choice: T) => string;
-  displayValue?: string;
-  set: (choice: T) => void;
-}) {
-  return (
-    <AppearanceRow
-      title={props.title}
-      hint={props.phone ? undefined : props.hint}
-      phone={props.phone}
-      stack={props.phone}
-    >
-      <View style={{ ...row, gap: space[8] }}>
-        <ActionMenu
-          label={props.title}
-          value={props.displayValue ?? props.name(props.value)}
-          triggerStyle={{
-            width: props.phone ? "100%" : menuWidth,
-            height: props.phone ? space[32] : space[24],
-            paddingLeft: space[12],
-            paddingRight: props.phone ? space[12] : space[8],
-          }}
-        >
-          <Each of={props.choices}>
-            {(option) => (
-              <ActionItem
-                label={props.name(option())}
-                checked={option() === props.value}
-                onSelect={() => props.set(option())}
-              />
-            )}
-          </Each>
-        </ActionMenu>
-      </View>
-    </AppearanceRow>
-  );
-}
-
-function FontRow(props: {
-  kind: "interface" | "mono";
-  phone: boolean;
-  onFonts: AppearanceProps["onFonts"];
-}) {
-  const text = useText();
-  const c = colors();
-  const type = textFaces();
-  const fonts = Fonts();
-  const name = () => fonts()[props.kind];
-  const draft = signal(name());
-  const invalid = signal(false);
-  const mono = () => props.kind === "mono";
-  const title = () => text(mono() ? "monoFont" : "interfaceFont");
-  effect(() => draft.set(name()));
-
-  function commit() {
-    const value = draft().trim();
-    if (!/^[\p{L}\p{N}\p{M} ._-]{0,64}$/u.test(value)) {
-      invalid.set(true);
-      return;
-    }
-    invalid.set(false);
-    draft.set(value);
-    if (value !== name()) props.onFonts({ ...fonts(), [props.kind]: value });
-  }
-
-  return (
-    <AppearanceRow
-      title={title()}
-      hint={
-        props.phone
-          ? undefined
-          : text(mono() ? "monoFontHint" : "interfaceFontHint")
-      }
-      error={invalid() ? text("invalidFont") : undefined}
-      phone={props.phone}
-      stack={props.phone}
-    >
-      <Field
-        label={title()}
-        placeholder={text(mono() ? "shippedMonoFont" : "shippedFont")}
-        value={draft()}
-        maxLength={128}
-        onChange={(value) => {
-          draft.set(value);
-          invalid.set(false);
-        }}
-        onBlur={commit}
-        onSubmit={commit}
-        style={{
-          width: props.phone ? "100%" : fieldWidth,
-          height: props.phone ? space[32] : space[24],
-          ...textStyle(type("small")),
-          paddingHorizontal: space[12],
-          paddingVertical: space[2],
-          borderColor: invalid() ? c().red : c().strong,
-        }}
-      />
-    </AppearanceRow>
-  );
-}
-
-function ToggleRow(props: {
-  title: string;
-  hint?: string;
-  checked: boolean;
-  phone: boolean;
-  set: (checked: boolean) => void;
-}) {
-  return (
-    <AppearanceRow title={props.title} hint={props.hint} phone={props.phone}>
-      <ToggleSwitch
-        label={props.title}
-        checked={props.checked}
-        onChange={props.set}
-      />
-    </AppearanceRow>
-  );
-}
-
 /** One theme to choose by its colors: its swatches and name in a tile, the chosen one with the
  * ink line; a theme of the user's own also has "Remove theme" at its end. */
 function ThemeTile(props: {
@@ -365,31 +294,6 @@ function ThemeTile(props: {
         </If>
       </View>
     </Card>
-  );
-}
-
-/** A section's title, outside its card, with what it offers at its right end. */
-function AppearanceSection(props: {
-  title: string;
-  phone: boolean;
-  children?: JSX.Element;
-  actions?: JSX.Element;
-}) {
-  return (
-    <>
-      <SectionHeader title={props.title} phone={props.phone}>
-        {props.actions}
-      </SectionHeader>
-      <View
-        style={{
-          marginHorizontal: space[16],
-          marginTop: space[12],
-          marginBottom: space[16],
-        }}
-      >
-        {props.children}
-      </View>
-    </>
   );
 }
 
@@ -498,31 +402,37 @@ export function Appearance(props: AppearanceProps & { phone: boolean }) {
   };
   return (
     <SmoothScroll style={grow} scrollbar={false}>
-      <AppearanceSection title={text("colorMode")} phone={phone}>
-        <View style={{ ...row, gap: space[12], alignItems: "stretch" }}>
-          <ModePreview
-            label={text("system")}
-            selected={props.theme === "system"}
-            colors={[light(), dark()]}
-            onSelect={() => props.onTheme("system")}
-          />
-          <ModePreview
-            label={text("light")}
-            selected={props.theme === "light"}
-            colors={[light()]}
-            onSelect={() => props.onTheme("light")}
-          />
-          <ModePreview
-            label={text("dark")}
-            selected={props.theme === "dark"}
-            colors={[dark()]}
-            onSelect={() => props.onTheme("dark")}
-          />
-        </View>
-      </AppearanceSection>
-      <AppearanceSection
+      <SettingTitle title={text("colorMode")} />
+      <View
+        style={{
+          ...row,
+          gap: space[12],
+          alignItems: "stretch",
+          paddingHorizontal: space[16],
+          marginBottom: space[12],
+        }}
+      >
+        <ModePreview
+          label={text("system")}
+          selected={props.theme === "system"}
+          colors={[light(), dark()]}
+          onSelect={() => props.onTheme("system")}
+        />
+        <ModePreview
+          label={text("light")}
+          selected={props.theme === "light"}
+          colors={[light()]}
+          onSelect={() => props.onTheme("light")}
+        />
+        <ModePreview
+          label={text("dark")}
+          selected={props.theme === "dark"}
+          colors={[dark()]}
+          onSelect={() => props.onTheme("dark")}
+        />
+      </View>
+      <SettingTitle
         title={text("theme")}
-        phone={phone}
         actions={
           <View style={{ ...row, gap: space[4] }}>
             <Button
@@ -543,121 +453,121 @@ export function Appearance(props: AppearanceProps & { phone: boolean }) {
             />
           </View>
         }
+      />
+      <View
+        style={{
+          paddingHorizontal: space[16],
+          gap: space[8],
+          marginBottom: space[12],
+        }}
       >
-        <Card padding={space[12]}>
-          <View
-            style={{
-              flexDirection: "row",
-              flexWrap: "wrap",
-              gap: space[8],
-            }}
-          >
-            {tiles()}
-          </View>
-          <If when={chosenLocal()}>
-            {(theme) => (
-              <If when={oneSet(theme())}>
-                {(one) => (
-                  <Label
-                    variant="small"
-                    tone="muted"
-                    style={{ marginTop: space[12] }}
-                  >
-                    {say(text("themeOneSet"), {
-                      missing: one().missing,
-                      have: one().have,
-                    })}
-                  </Label>
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            gap: space[8],
+          }}
+        >
+          {tiles()}
+        </View>
+        <If when={chosenLocal()}>
+          {(theme) => (
+            <If when={oneSet(theme())}>
+              {(one) => (
+                <Label variant="small" tone="muted">
+                  {say(text("themeOneSet"), {
+                    missing: one().missing,
+                    have: one().have,
+                  })}
+                </Label>
+              )}
+            </If>
+          )}
+        </If>
+      </View>
+      <If when={props.paletteId === "catppuccin"}>
+        <SettingGroup>
+          <SettingRow name={text("flavor")} wide>
+            <ActionMenu
+              label={text("flavor")}
+              value={flavorNames[props.flavor]}
+              triggerStyle={settingTriggerStyle()}
+            >
+              <Each of={flavors}>
+                {(name) => (
+                  <ActionItem
+                    label={flavorNames[name()]}
+                    checked={name() === props.flavor}
+                    onSelect={() => props.onFlavor(name())}
+                  />
                 )}
-              </If>
-            )}
-          </If>
-          <If when={props.paletteId === "catppuccin"}>
-            <View style={{ ...row, gap: space[8], marginTop: space[12] }}>
-              <Label style={{ flex: 1 }}>{text("flavor")}</Label>
-              <ActionMenu
-                label={text("flavor")}
-                value={flavorNames[props.flavor]}
-                triggerStyle={{
-                  width: phone ? "100%" : menuWidth,
-                  height: phone ? space[32] : space[24],
-                  paddingLeft: space[12],
-                  paddingRight: phone ? space[12] : space[8],
-                }}
-              >
-                <Each of={flavors}>
-                  {(name) => (
-                    <ActionItem
-                      label={flavorNames[name()]}
-                      checked={name() === props.flavor}
-                      onSelect={() => props.onFlavor(name())}
-                    />
-                  )}
-                </Each>
-              </ActionMenu>
-            </View>
-          </If>
-        </Card>
-      </AppearanceSection>
+              </Each>
+            </ActionMenu>
+          </SettingRow>
+        </SettingGroup>
+      </If>
       <If when={language}>
         {(setting) => (
-          <ChoiceRow
-            title={text("language")}
-            phone={phone}
-            choices={languageChoices}
-            value={setting().preference()}
-            name={(choice) =>
-              choice === "system"
-                ? text("languageSystem")
-                : choice === "zh"
-                  ? "简体中文"
-                  : "English"
-            }
-            displayValue={
-              setting().language() === "en" ? "English" : "简体中文"
-            }
-            set={setting().set}
-          />
+          <SettingGroup>
+            <ChoiceRow
+              title={text("language")}
+              choices={languageChoices}
+              value={setting().preference()}
+              name={(choice) =>
+                choice === "system"
+                  ? text("languageSystem")
+                  : choice === "zh"
+                    ? "简体中文"
+                    : "English"
+              }
+              displayValue={
+                setting().language() === "en" ? "English" : "简体中文"
+              }
+              set={setting().set}
+            />
+          </SettingGroup>
         )}
       </If>
-      <FontRow kind="interface" phone={phone} onFonts={props.onFonts} />
-      <FontRow kind="mono" phone={phone} onFonts={props.onFonts} />
-      <ChoiceRow
-        title={text("chatWidth")}
-        hint={text("chatWidthHint")}
-        phone={phone}
-        choices={["extra-narrow", "compact", "standard", "wide"] as const}
-        value={props.chatWidth}
-        name={(width) => text(widthLabels[width])}
-        set={props.onChatWidth}
-      />
-      <ChoiceRow
-        title={text("picturesInMessages")}
-        hint={text("picturesInMessagesHint")}
-        phone={phone}
-        choices={pictureModes}
-        value={pictures.mode()}
-        name={(mode) =>
-          text(mode === "compact" ? "picturesCompact" : "picturesExpanded")
-        }
-        set={pictures.set}
-      />
-      <ToggleRow
-        title={text("conversationRail")}
-        hint={phone ? undefined : text("conversationRailHint")}
-        checked={props.chatRail}
-        phone={phone}
-        set={props.onChatRail}
-      />
+      <SettingGroup title={text("fonts")}>
+        <FontRow kind="interface" onFonts={props.onFonts} />
+        <FontRow kind="mono" onFonts={props.onFonts} />
+      </SettingGroup>
+      <SettingGroup title={text("chat")}>
+        <ChoiceRow
+          title={text("chatWidth")}
+          hint={text("chatWidthHint")}
+          choices={["extra-narrow", "compact", "standard", "wide"] as const}
+          value={props.chatWidth}
+          name={(width) => text(widthLabels[width])}
+          set={props.onChatWidth}
+        />
+        <ChoiceRow
+          title={text("picturesInMessages")}
+          hint={text("picturesInMessagesHint")}
+          choices={pictureModes}
+          value={pictures.mode()}
+          name={(mode) =>
+            text(mode === "compact" ? "picturesCompact" : "picturesExpanded")
+          }
+          set={pictures.set}
+        />
+        <ToggleRow
+          title={text("conversationRail")}
+          hint={text("conversationRailHint")}
+          checked={props.chatRail}
+          set={props.onChatRail}
+        />
+      </SettingGroup>
       <If when={picker}>
         {(setting) => (
-          <ToggleRow
-            title={text("elementPicker")}
-            hint={text("elementPickerHint")}
-            checked={setting().enabled()}
-            phone={phone}
-            set={setting().set}
-          />
+          <SettingGroup>
+            <ToggleRow
+              title={text("elementPicker")}
+              hint={text("elementPickerHint")}
+              checked={setting().enabled()}
+              set={setting().set}
+            />
+          </SettingGroup>
         )}
       </If>
       <If when={exporting()}>

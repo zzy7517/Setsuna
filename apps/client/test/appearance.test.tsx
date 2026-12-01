@@ -156,6 +156,25 @@ test("the theme file is shown to copy, and the dialog closes", async () => {
   expect(app.count("text:Export theme")).toBe(1);
 });
 
+test("the fonts and the chat's settings are each one card under a title, each line under a name one line", async () => {
+  const app = await page();
+  expect(app.shows("text:Fonts")).toBe(true);
+  expect(app.shows("text:Chat")).toBe(true);
+  // The fonts say what they are for, and where they come from; the default is the field's
+  // placeholder. The chat's settings say what follows from them.
+  for (const line of [
+    "A font installed on this computer.",
+    "For code, paths and branch names.",
+    "In a narrow window, some of these look the same.",
+    "Compact shows the file's name; expanded shows the image.",
+    "Marks for recent messages at the chat's right edge; click one to jump.",
+  ])
+    expect(app.texts()).toContain(line);
+  // Nothing is said about where a setting is kept, or how it works.
+  expect(app.texts().join(" ")).not.toContain("Saved");
+  expect(app.texts().join(" ")).not.toContain("hover");
+});
+
 test("the page says the same in Chinese, and on a phone", async () => {
   const app = await page({ phone: "1" }, "zh-CN");
   expect(app.shows("label:跟随系统")).toBe(true);
@@ -165,6 +184,9 @@ test("the page says the same in Chinese, and on a phone", async () => {
   expect(app.texts()).toContain("主题");
   expect(app.texts()).toContain("导入主题");
   expect(app.texts()).toContain("导出主题");
+  expect(app.texts()).toContain("字体");
+  expect(app.texts()).toContain("聊天");
+  expect(app.texts()).toContain("窗口窄时，几个选项看起来可能一样。");
   await app.press("label:浅色");
   await app.waitFor("text:Chosen: light default mocha");
 });

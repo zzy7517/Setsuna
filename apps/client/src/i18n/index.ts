@@ -82,13 +82,13 @@ const messages = {
   languageSystem: ["Follow system", "跟随系统"],
   chatWidth: ["Chat content width", "聊天内容宽度"],
   chatWidthHint: [
-    "Applies to the transcript and the composer together. In a narrow column, some of them can look the same.",
-    "聊天记录和输入框会一起调整。在较窄的窗口中，部分选项看起来可能一样。",
+    "In a narrow window, some of these look the same.",
+    "窗口窄时，几个选项看起来可能一样。",
   ],
   picturesInMessages: ["Images in messages", "消息里的图片"],
   picturesInMessagesHint: [
-    "Compact shows the image name where it was inserted; hover (tap on touch) to see it. Expanded shows image cards under the text. Saved on this device.",
-    "紧凑：图片名留在原位，悬停（触屏上轻点）查看图片。展开：图片以卡片排在正文下方。仅保存在此设备。",
+    "Compact shows the file's name; expanded shows the image.",
+    "紧凑只显示文件名，展开显示图片。",
   ],
   picturesCompact: ["Compact", "紧凑"],
   picturesExpanded: ["Expanded", "展开"],
@@ -96,18 +96,17 @@ const messages = {
   narrow: ["Narrow", "窄"],
   standard: ["Standard", "标准"],
   full: ["Full", "占满"],
+  fonts: ["Fonts", "字体"],
   interfaceFont: ["Interface font", "界面字体"],
-  // design-value: over the ceiling; shorten it when Appearance's copy is next touched
   interfaceFontHint: [
-    "The name of a font installed on this computer, used for the text you read: messages, titles, labels. Leave empty for Geist, the font the app ships. Saved in this browser only.",
-    "输入本机已安装的字体名称，用于你读的文字：消息、标题、标签。留空则使用应用自带的 Geist。仅保存在当前浏览器。",
+    "A font installed on this computer.",
+    "本机已安装的字体。",
   ],
   shippedFont: ["Geist", "Geist"],
   monoFont: ["Monospace font", "等宽字体"],
-  // design-value: over the ceiling; shorten it when Appearance's copy is next touched
   monoFontHint: [
-    "The name of a font installed on this computer, used for what machines name: code, paths, branches, hashes, task numbers. Leave empty for JetBrains Mono, the monospace font the app ships. Saved in this browser only.",
-    "输入本机已安装的字体名称，用于机器给出的名字：代码、路径、分支、哈希、任务编号。留空则使用应用自带的等宽字体 JetBrains Mono。仅保存在当前浏览器。",
+    "For code, paths and branch names.",
+    "用于代码、路径和分支名。",
   ],
   shippedMonoFont: ["JetBrains Mono", "JetBrains Mono"],
   invalidFont: [
@@ -116,13 +115,13 @@ const messages = {
   ],
   conversationRail: ["Conversation rail", "对话索引"],
   conversationRailHint: [
-    "When on, the chat's right edge shows a rail of replies (squares) and your messages (circles); click one to jump to it.",
-    "打开后，聊天区右侧显示回复（方块）和你的消息（圆点）。点击即可跳转。",
+    "Marks for recent messages at the chat's right edge; click one to jump.",
+    "聊天区右边给最近的消息做的记号，点了跳过去。",
   ],
-  elementPicker: ["Element picker", "圈选元素"],
+  elementPicker: ["Element picker", "选取元素"],
   elementPickerHint: [
-    "When on, you can pick an element on the page and copy its component and source location.",
-    "打开后，可以圈选页面上的元素并复制组件及源码位置。",
+    "Click any element to copy its component and source location.",
+    "点页面上的任意元素，复制它的组件和源码位置。",
   ],
   pickerCopied: ["Copied source location", "已复制源码位置"],
   pickerCopyFailed: ["Could not copy source location", "无法复制源码位置"],

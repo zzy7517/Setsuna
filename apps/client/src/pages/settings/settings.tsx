@@ -434,13 +434,13 @@ export function Settings(
                 </SmoothScroll>
               </If>
               <If when={current() === "Tasks"}>
-                <TaskSettings phone={phone()} />
+                <TaskSettings />
               </If>
               <If when={current() === "Workspaces"}>
                 <WorkspaceSettings phone={phone()} />
               </If>
               <If when={current() === "Network"}>
-                <NetworkSettings phone={phone()} />
+                <NetworkSettings />
               </If>
               <If when={current() === "Archived"}>
                 <ArchiveSettings phone={phone()} />
