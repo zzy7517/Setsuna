@@ -1,12 +1,8 @@
 /*
  * The worktrees' cleanup, as Settings says it: the rules the user switches on, why each worktree
- * is kept, and what the last looks did.
+ * is kept, what the last looks did, and taking one away by hand.
  */
 export const workspacesMessages = {
-  workspacesHint: [
-    "Every task's worktree, on this computer and on your SSH hosts",
-    "每个任务的工作区，本机和 SSH 主机上的都在这里",
-  ],
   workspacesRules: ["When a worktree goes", "工作区什么时候删"],
   workspacesList: ["Worktrees", "工作区列表"],
   workspacesReport: ["Tidying", "清理记录"],
@@ -32,8 +28,8 @@ export const workspacesMessages = {
   workspacesDays: ["{{days}} days", "{{days}} 天"],
   workspacesKeepIgnored: ["Ignored files keep it", "有被忽略的文件就保留"],
   workspacesKeepIgnoredHint: [
-    "A .env or a local config the project's own directory has no copy of: lost, it is lost for good.",
-    "项目目录里没有副本的 .env 或本地配置：删掉就找不回来了。",
+    "A .env or a local config the project's own directory has no copy of: lost, it is lost for good. This holds for a removal by hand too, until you say to take them.",
+    "项目目录里没有副本的 .env 或本地配置：删掉就找不回来了。手动删除时也照样保留，除非你说一起删。",
   ],
   workspacesDeleteMergedBranch: [
     "Take a landed branch with its worktree",
@@ -62,12 +58,23 @@ export const workspacesMessages = {
     "这台主机不提供工作区的情况",
   ],
   workspacesNotScanned: ["Not read yet", "还没读过"],
-  workspacesCheckedAt: ["Read {{when}}", "{{when}} 读过"],
   workspacesChanges: [
     "{{staged}} staged, {{unstaged}} unstaged, {{untracked}} untracked",
     "已暂存 {{staged}}，未暂存 {{unstaged}}，未跟踪 {{untracked}}",
   ],
+  workspacesChangesUnknown: [
+    "Git did not say what is uncommitted",
+    "Git 没说清有没有未提交的改动",
+  ],
   workspacesClean: ["Nothing uncommitted", "没有未提交的改动"],
+  workspacesAtRisk: [
+    "{{count}} ignored files the project has no copy of",
+    "{{count}} 个被忽略的文件在项目里没有副本",
+  ],
+  workspacesAtRiskMaybe: [
+    "Ignored files the project has no copy of, or more of them than were counted",
+    "有被忽略的文件在项目里没有副本，或者比数到的多",
+  ],
   workspacesAhead: [
     "{{ahead}} commits its base has not",
     "{{ahead}} 个提交还没合并",
@@ -78,7 +85,7 @@ export const workspacesMessages = {
     "所在机器没连上",
   ],
   workspacesKeepMissing: ["The directory is gone", "目录已经不在了"],
-  workspacesKeepRunGoing: ["A run is working in it", "有运行动在用"],
+  workspacesKeepRunGoing: ["A run is working in it", "有任务正在里面运行"],
   workspacesKeepUnreadable: ["Git would not say what is in it", "Git 读不出来"],
   workspacesKeepRulesOff: ["No rule is on", "没有开启规则"],
   workspacesKeepWaiting: [
@@ -98,27 +105,38 @@ export const workspacesMessages = {
   workspacesWouldGo: ["It goes: {{rule}}", "会被删除：{{rule}}"],
   workspacesLeftover: ["Left behind", "遗留目录"],
   workspacesRemove: ["Remove", "删除"],
-  workspacesRemoveOne: ["Remove {{path}}", "删除 {{path}}"],
+  /** What a screen reader says of a row's Remove, since every row has one: which worktree. */
+  workspacesRemoveOf: ["Remove {{name}}", "删除 {{name}}"],
   workspacesRemoveTitle: ["Remove this worktree?", "删除这个工作区？"],
-  workspacesRemoveMany: [
-    "{{count}} worktrees are taken away",
-    "将删除 {{count}} 个工作区",
-  ],
   workspacesRemoveDescription: [
-    "{{path}} is deleted from the disk. Its branch stays, unless you say to take it too.",
-    "{{path}} 会从磁盘上删掉。分支默认保留。",
+    "It is deleted from the disk and cannot be undone. Its branch stays, unless you say to take it too.",
+    "工作区会从磁盘上删掉，不能撤销。分支默认保留，除非你也选择删掉它。",
+  ],
+  workspacesRemoveManyDescription: [
+    "They are deleted from the disk and cannot be undone. Their branches stay, unless you say to take them too.",
+    "这些工作区会从磁盘上删掉，不能撤销。分支默认保留，除非你也选择删掉它们。",
   ],
   workspacesDiscardChanges: [
     "Delete it with its uncommitted work",
     "连同未提交的改动一起删除",
   ],
+  workspacesDiscardAll: [
+    "Delete everything in it, unchecked",
+    "不检查，里面的东西全部删除",
+  ],
+  workspacesDeadHint: [
+    "Git cannot read this directory, so nothing in it can be checked: everything in it goes, including anything that looks like work.",
+    "Git 读不出这个目录，里面的东西没法检查：会全部删掉，包括看着像工作成果的。",
+  ],
+  workspacesAtRiskHere: [
+    "These ignored files have no copy in the project: {{files}}",
+    "这些被忽略的文件在项目里没有副本：{{files}}",
+  ],
+  workspacesDiscardIgnored: ["Delete them too", "连这些文件一起删除"],
   workspacesDeleteBranch: [
     "Take its branch too, if it has landed",
     "分支已合并时一并删除",
   ],
-  workspacesRemoved: ["{{count}} removed", "已删除 {{count}} 个"],
-  workspacesKept: ["{{count}} kept", "保留 {{count}} 个"],
-  workspacesFailed: ["{{count}} failed", "{{count}} 个失败"],
   workspacesRemoveFailed: ["It could not be removed", "没能删掉"],
   workspacesLastLook: [
     "The last look: {{removed}} removed, {{kept}} kept",

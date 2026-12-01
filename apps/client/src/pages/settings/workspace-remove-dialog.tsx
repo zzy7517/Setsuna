@@ -1,36 +1,54 @@
 /*
- * Taking a worktree away, as the list asked: the user is told what goes, and offered the two
- * things a removal refuses without a word from them — work not committed, and the branch.
+ * Taking a worktree away, as the list asked: the user is told what goes — the directory, and the
+ * files in it that nothing else has a copy of — and offered a word on each thing a removal refuses
+ * without one: work not committed, ignored files the project has no copy of, a directory git cannot
+ * read, and the branch.
  *
  * What the host decides is `tasks/cleanup.ts`: this dialog only says which worktrees, and what the
- * user allowed. A removal that was kept says why in the dialog rather than closing it.
+ * user allowed. It reads each worktree from the host's list as the list stands, not from the row the
+ * press was made on: the host reads the worktree again before it goes, and a removal that was kept
+ * says why here, beside the question that would let it through, rather than closing.
  */
 import type {
+  WorkspaceCleanupSettings,
   WorkspaceView,
   WorkspacesRemoveResult,
 } from "@eta/client-contracts";
 import { signal, View } from "nsh";
 import { Label, row } from "../../components";
+import { atRiskOf, keptText } from "../../components/workspace-text";
 import { ToggleSwitch } from "../../components/toggle-switch";
 import { space } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
 import { ConfirmDialog } from "../../ui";
-import { causeText } from "../../components/workspace-text";
 
-/** Whether the worktree is one whose uncommitted work a removal would discard. */
-const hasChanges = (view: WorkspaceView): boolean => {
-  const changes = view.facts?.changes;
+/** How many of the files a removal would lose are named. */
+const SAMPLES = 3;
+
+/**
+ * A removal goes only with the user's word when the worktree has work not committed — or when git
+ * did not say whether it has: the host keeps one it could not read that far, and so does this.
+ */
+const needsDiscard = (view: WorkspaceView): boolean => {
+  const facts = view.facts;
+  if (facts === null || facts.state !== "present") return false;
+  const changes = facts.changes;
   return (
-    changes !== null &&
-    changes !== undefined &&
-    (changes.staged > 0 || changes.unstaged > 0 || changes.untracked > 0)
+    changes === null ||
+    changes.staged > 0 ||
+    changes.unstaged > 0 ||
+    changes.untracked > 0
   );
 };
 
+/** A directory no task claims that git cannot read: it goes as plain files, everything in it. */
+const isDead = (view: WorkspaceView): boolean =>
+  view.kind === "leftover" && view.facts?.state === "unreadable";
+
 export function WorkspaceRemoveDialog(props: {
-  /** What the user picked; empty is closed. */
-  views: readonly WorkspaceView[];
+  /** The worktrees picked, by key; none is closed. */
+  keys: readonly string[];
   phone?: boolean;
   onClose: () => void;
 }) {
@@ -38,17 +56,37 @@ export function WorkspaceRemoveDialog(props: {
   const busy = signal(false);
   const problem = signal<string | undefined>(undefined);
   const discard = signal(false);
+  const discardIgnored = signal(false);
   const deleteBranches = signal(false);
-  const one = () => (props.views.length === 1 ? props.views[0] : undefined);
-  const dirty = () => props.views.some(hasChanges);
+  const views = (): WorkspaceView[] => {
+    const list = host.section<WorkspaceView[]>("workspaces", "list") ?? [];
+    return props.keys.flatMap((key) => {
+      const found = list.find((view) => view.key === key);
+      return found === undefined ? [] : [found];
+    });
+  };
+  const protectedIgnored = (): boolean =>
+    host.section<WorkspaceCleanupSettings>("workspaces", "settings")
+      ?.keepIgnoredFiles !== false;
+  const withWork = () => views().some(needsDiscard);
+  const dead = () => views().some(isDead);
+  const losing = () => views().filter(atRiskOf);
+  const files = () =>
+    [
+      ...new Set(
+        losing().flatMap((view) => view.facts?.atRisk?.samplePaths ?? []),
+      ),
+    ].slice(0, SAMPLES);
+  const branch = () => views().some((view) => view.kind === "task");
   async function remove() {
     if (busy()) return;
     busy.set(true);
     problem.set(undefined);
     const result = await host.action(() =>
       host.call<WorkspacesRemoveResult>("workspaces", "remove", {
-        keys: props.views.map((view) => view.key),
+        keys: [...props.keys],
         ...(discard() ? { discardChanges: true } : {}),
+        ...(discardIgnored() ? { discardIgnoredFiles: true } : {}),
         ...(deleteBranches() ? { deleteBranches: true } : {}),
       }),
     );
@@ -62,18 +100,35 @@ export function WorkspaceRemoveDialog(props: {
       return;
     }
     if (kept !== undefined) {
-      problem.set(causeText(kept.cause ?? "unreadable"));
+      problem.set(keptText(kept));
       return;
     }
     props.onClose();
   }
+  const toggle = (
+    text: string,
+    checked: () => boolean,
+    set: (value: boolean) => void,
+  ) => (
+    <View style={{ ...row, gap: space[12] }}>
+      <Label variant="small" style={{ flex: 1 }}>
+        {text}
+      </Label>
+      <ToggleSwitch
+        label={text}
+        checked={checked()}
+        disabled={busy()}
+        onChange={set}
+      />
+    </View>
+  );
   return (
     <ConfirmDialog
       title={uiText("workspacesRemoveTitle")}
       description={
-        props.views.length === 1
-          ? uiText("workspacesRemoveDescription", { path: one()?.path ?? "" })
-          : uiText("workspacesRemoveMany", { count: props.views.length })
+        props.keys.length === 1
+          ? uiText("workspacesRemoveDescription")
+          : uiText("workspacesRemoveManyDescription")
       }
       confirmLabel={uiText("workspacesRemove")}
       tone="danger"
@@ -84,30 +139,44 @@ export function WorkspaceRemoveDialog(props: {
       onClose={props.onClose}
     >
       <View style={{ gap: space[12], paddingTop: space[8] }}>
-        <If when={dirty()}>
-          <View style={{ ...row, gap: space[12] }}>
-            <Label variant="small" style={{ flex: 1 }}>
-              {uiText("workspacesDiscardChanges")}
+        <Each of={views()}>
+          {(view) => (
+            <Label variant="small" tone="mutedInk" mono lines={2}>
+              {view().path}
             </Label>
-            <ToggleSwitch
-              label={uiText("workspacesDiscardChanges")}
-              checked={discard()}
-              disabled={busy()}
-              onChange={(value) => discard.set(value)}
-            />
-          </View>
+          )}
+        </Each>
+        <If when={withWork() || dead()}>
+          {toggle(
+            dead()
+              ? uiText("workspacesDiscardAll")
+              : uiText("workspacesDiscardChanges"),
+            discard,
+            (value) => discard.set(value),
+          )}
+          <If when={dead()}>
+            <Label variant="small" tone="red">
+              {uiText("workspacesDeadHint")}
+            </Label>
+          </If>
         </If>
-        <View style={{ ...row, gap: space[12] }}>
-          <Label variant="small" style={{ flex: 1 }}>
-            {uiText("workspacesDeleteBranch")}
+        <If when={losing().length > 0}>
+          <Label variant="small" tone="muted">
+            {uiText("workspacesAtRiskHere", { files: files().join(", ") })}
           </Label>
-          <ToggleSwitch
-            label={uiText("workspacesDeleteBranch")}
-            checked={deleteBranches()}
-            disabled={busy()}
-            onChange={(value) => deleteBranches.set(value)}
-          />
-        </View>
+          <If when={protectedIgnored()}>
+            {toggle(
+              uiText("workspacesDiscardIgnored"),
+              discardIgnored,
+              (value) => discardIgnored.set(value),
+            )}
+          </If>
+        </If>
+        <If when={branch()}>
+          {toggle(uiText("workspacesDeleteBranch"), deleteBranches, (value) =>
+            deleteBranches.set(value),
+          )}
+        </If>
       </View>
     </ConfirmDialog>
   );

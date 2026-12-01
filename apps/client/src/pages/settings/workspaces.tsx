@@ -45,7 +45,7 @@ export function WorkspaceSettings(props: { phone?: boolean }) {
   const c = colors();
   const saving = signal(false);
   const working = signal(false);
-  const picked = signal<readonly WorkspaceView[]>([]);
+  const picked = signal<readonly string[]>([]);
 
   const settings = (): WorkspaceCleanupSettings =>
     host.section<WorkspaceSections["settings"]>("workspaces", "settings") ?? {
@@ -260,7 +260,7 @@ export function WorkspaceSettings(props: { phone?: boolean }) {
                 {(entry) => (
                   <WorkspaceRow
                     view={entry()}
-                    onRemove={() => picked.set([entry()])}
+                    onRemove={() => picked.set([entry().key])}
                   />
                 )}
               </Each>
@@ -308,7 +308,7 @@ export function WorkspaceSettings(props: { phone?: boolean }) {
       </If>
       <If when={picked().length > 0}>
         <WorkspaceRemoveDialog
-          views={picked()}
+          keys={picked()}
           phone={props.phone}
           onClose={() => picked.set([])}
         />
@@ -317,17 +317,16 @@ export function WorkspaceSettings(props: { phone?: boolean }) {
   );
 }
 
-/** One worktree: the task it is, where it is, what it holds, and what the rules make of it. */
+/** One worktree: the task it is, where it is, what it holds, and what the rules make of it. What
+ * machines name — the task's number, the branch, the path — is monospace, as it is everywhere. */
 function WorkspaceRow(props: { view: WorkspaceView; onRemove: () => void }) {
   const c = colors();
-  const title =
-    props.view.kind === "task"
+  const task = () => props.view.kind === "task";
+  // What a screen reader says of the row's Remove, since every row has one.
+  const name = () =>
+    task()
       ? `#${props.view.number ?? "?"} ${props.view.title ?? ""}`.trim()
       : uiText("workspacesLeftover");
-  const where = () =>
-    [props.view.machineName, props.view.branch ?? ""]
-      .filter(Boolean)
-      .join(" · ");
   return (
     <View
       style={{
@@ -341,23 +340,41 @@ function WorkspaceRow(props: { view: WorkspaceView; onRemove: () => void }) {
       }}
     >
       <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
-        <Label lines={1}>{title}</Label>
+        <View style={{ ...row, gap: space[4] }}>
+          <If when={task()}>
+            <Label variant="small" tone="muted" mono lines={1}>
+              {`#${props.view.number ?? "?"}`}
+            </Label>
+          </If>
+          <Label lines={1} style={{ flex: 1, minWidth: 0 }}>
+            {task() ? (props.view.title ?? "") : uiText("workspacesLeftover")}
+          </Label>
+        </View>
         <Label variant="small" tone="muted" lines={1}>
-          {where()}
+          {props.view.machineName}
         </Label>
-        <Label variant="small" tone="muted" lines={1}>
-          {factsText(props.view)}
+        <If when={props.view.branch}>
+          {(branch) => (
+            <Label variant="small" tone="muted" mono lines={1}>
+              {branch()}
+            </Label>
+          )}
+        </If>
+        <Label variant="caption" tone="muted" mono lines={1}>
+          {props.view.path}
         </Label>
-        <Label
-          variant="small"
-          tone={props.view.verdict?.action === "remove" ? "muted" : "muted"}
-          lines={2}
-        >
+        <If when={factsText(props.view) !== ""}>
+          <Label variant="small" tone="muted" lines={2}>
+            {factsText(props.view)}
+          </Label>
+        </If>
+        <Label variant="small" tone="muted" lines={2}>
           {props.view.verdict === null ? "" : verdictText(props.view.verdict)}
         </Label>
       </View>
       <Button
         label={uiText("workspacesRemove")}
+        accessibilityLabel={uiText("workspacesRemoveOf", { name: name() })}
         size={control.sm}
         tone="plain"
         onPress={props.onRemove}
