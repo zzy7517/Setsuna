@@ -4,14 +4,7 @@ import type { taskDropZones } from "./drag";
 import { View } from "nsh";
 import { colors, Compact, Icon, Label, row } from "../../components";
 import { dotSize } from "../../components/status-dot";
-import {
-  border,
-  icon,
-  opacity,
-  radius,
-  space,
-  weight,
-} from "../../components/tokens";
+import { icon, opacity, radius, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
 import { ownerLine } from "./creator";
@@ -141,14 +134,7 @@ export function BoardCard(props: {
               : space[4],
             borderWidth: 1,
             borderRadius: radius.lg,
-            borderLeftWidth: props.task.status === "blocked" ? border.thick : 1,
             borderColor: stacked() ? c().strong : c().border,
-            borderLeftColor:
-              props.task.status === "blocked"
-                ? c().red
-                : stacked()
-                  ? c().strong
-                  : c().border,
             backgroundColor: c().canvas,
             cursor: props.draggable ? "grab" : "pointer",
             opacity: props.drag.active() === props.task.id ? opacity.muted : 1,
@@ -236,38 +222,15 @@ export function BoardCard(props: {
                   </Label>
                 </If>
               </If>
-              {/* Its run while under way, in blue; once it ended, the name of that, quietly. */}
+              {/* Its run while under way, in blue, marked by the line's own square; once it ended,
+                  the name of that, quietly. */}
               <If when={props.task.status === "in_progress"}>
-                <If
-                  when={!tablet()}
-                  else={
-                    <Label
-                      variant="small"
-                      tone={runUnderWay(props.task) ? "blue" : "muted"}
-                    >
-                      {runLine(props.task, host)}
-                    </Label>
-                  }
+                <Label
+                  variant="small"
+                  tone={runUnderWay(props.task) ? "blue" : "muted"}
                 >
-                  <View style={{ ...row, gap: space[4] }}>
-                    <If when={runUnderWay(props.task)}>
-                      <View
-                        style={{
-                          width: dotSize,
-                          height: dotSize,
-                          borderRadius: radius.pill,
-                          backgroundColor: c().blue,
-                        }}
-                      />
-                    </If>
-                    <Label
-                      variant="small"
-                      tone={runUnderWay(props.task) ? "blue" : "muted"}
-                    >
-                      {runLine(props.task, host)}
-                    </Label>
-                  </View>
-                </If>
+                  {runLine(props.task, host)}
+                </Label>
               </If>
               <If when={isWaiting(props.task)}>
                 <Icon
