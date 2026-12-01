@@ -550,6 +550,34 @@ The regular expressions and the list of git's false values are the same. Left ou
   (`process-capture/exec-file-capture.ts`): a git that does not answer in time is stopped with
   whatever it started.
 
+**The worktrees' cleanup** — `src/shared/workspace-cleanup/` and the runner that uses it, in
+`packages/reposcan/src/cleanup.ts` (what one worktree holds, and taking it away) and
+`apps/host/src/tasks/cleanup.ts` (the rules, one verdict per worktree, and the runs):
+
+| here                                         | orca                                                                                              |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `inspectWorktree`, `WorktreeFacts`           | `evaluateWorkspaceCleanup`'s reading of a workspace: its branch, the work not committed in it, how far its branch is ahead, and the ignored files a removal would lose |
+| `verdictOf`, `WorkspaceVerdict`              | `evaluateWorkspaceCleanup` (`workspace-cleanup-evaluation.ts`): the rules, the first that matches, and the reason a workspace is kept |
+| `keptForIgnoredFiles`, `AtRiskFiles`         | `WORKSPACE_CLEANUP_KEEP_WHEN_VALUES`' `any-local-files`, with the reading of what a `.env` or a local config would lose |
+| `takeAwayWorktree`, `WorktreeTaking`         | the removal a run does, and its branch policy (a merged branch goes, an unmerged one stays)       |
+| `leftoverWorktrees`, `removeDeadWorktree`    | the candidates orca lists that no session claims, and the ones whose repository is gone           |
+| `RUNS_KEPT`                                  | `WORKSPACE_CLEANUP_REPORT_RUN_LIMIT`                                                              |
+| `WorkspaceCleanupTrigger`                    | `WorkspaceCleanupRunTrigger`, without `cli`                                                       |
+
+Rules, rewritten: three of orca's five — a finished task's worktree (`inactive`, done as "the task
+is done, cancelled or archived" rather than a number of days), a branch whose work has landed
+(`merged`, counted in days the task has been quiet), and a task quiet for so long (`unchanged`) —
+and the two protections it has (work not committed, and ignored files with no copy in the project's
+checkout). A worktree's facts are asked by a scan and kept, and a run reads them again, twice for
+one it takes: what the table shows and what is on the disk are not the same thing. A day count is
+one of a fixed menu (1, 3, 7, 14; 7, 14, 30, 60, 90) rather than any number up to 3650, and a
+branch goes only when the user says so (`deleteMergedBranch`, off by default) — orca deletes a
+merged branch as it takes the worktree. Left out: orca's per-project policy (`global` /
+`project-off` / `project-custom`), the `archive` action (`WORKSPACE_ARCHIVE_SUPPORTED` is false
+there, and Setsuna archives tasks, not directories), its rules for automation runs and orchestration
+workers (Setsuna has neither), the facets, filters and sort of its cleanup table, and its `cli`
+trigger.
+
 Changed: git runs in a child process here (`runGit`, with a time limit on each question), not
 over orca's transport; what orca has for WSL paths and for a Windows host routing to another git
 is left out; and a machine whose git cannot be asked at all says so (`asked`), so “not a
