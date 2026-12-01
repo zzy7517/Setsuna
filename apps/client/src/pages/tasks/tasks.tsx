@@ -613,10 +613,8 @@ export function Tasks(props: {
                 >
                   <TaskWorkspaceBoard
                     items={filtered()}
-                    expanded={expanded()}
                     drag={boardDrag}
                     layout={props.layout}
-                    onFoldStatus={collapse}
                     onOpen={props.onOpen}
                   />
                 </If>
