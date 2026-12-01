@@ -1,0 +1,14 @@
+id: copy-em-dash
+language: tsx
+severity: error
+message: An em dash in product copy; use a period, a comma, a colon or brackets.
+note: |
+  A message of the catalogs (src/i18n/messages/*.ts) has no em dash (U+2014), in English or in
+  Chinese. What an em dash joins is two sentences, or an aside that belongs in brackets. Rewrite
+  the copy; a string that is a mark and not prose (a lone dash for an empty value, a rule of
+  dashes round a label) says why on its line: `// design-value: <reason>`.
+files:
+  - src/i18n/messages/*.ts
+rule:
+  kind: string
+  regex: —

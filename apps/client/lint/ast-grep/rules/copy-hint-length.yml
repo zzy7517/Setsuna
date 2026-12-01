@@ -1,0 +1,34 @@
+id: copy-hint-length
+language: tsx
+severity: error
+message: "A hint past two lines (80 Hanzi, or 160 other characters); cut it to what a setting's name does not say."
+note: |
+  A `…Hint` message of the catalogs (src/i18n/index.ts, src/i18n/messages/*.ts) is the line of help
+  under a setting. The settings dialog's column is 544 wide: a line of `small` text is about 40
+  Hanzi or 80 Latin characters, so two lines are 80 and 160, counted in characters. A hint should
+  be one line, and none when the name says it; this rule is the ceiling. A longer one that is kept
+  says why on its line: `// design-value: <reason>`.
+files:
+  - src/i18n/index.ts
+  - src/i18n/messages/*.ts
+rule:
+  kind: pair
+  all:
+    - has:
+        field: key
+        regex: ^[A-Za-z0-9_]*Hint[A-Za-z0-9_]*$
+    - has:
+        field: value
+        kind: array
+        has:
+          kind: string
+          any:
+            # Chinese: the string has a Hanzi, and more than 80 characters.
+            - all:
+                - regex: \p{Han}
+                - regex: '^"(?:[^"\\]|\\.){81,}"$'
+            # English: no Hanzi, and more than 160 characters.
+            - all:
+                - not:
+                    regex: \p{Han}
+                - regex: '^"(?:[^"\\]|\\.){161,}"$'

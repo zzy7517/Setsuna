@@ -77,6 +77,7 @@ export const modelSourcesMessages = {
   addSourceLoadingCode: ["Getting a code…", "正在获取验证码…"],
   addSourceLoginFailed: ["Sign-in failed. Try again.", "登录失败，请重试。"],
   addSourceRetry: ["Retry", "重试"],
+  // design-value: eta's copy on a page this host does not serve (no `models`); shorten it if the page comes back
   addSourceCodexHint: [
     "Sign in with your ChatGPT account. If the authorization page says device-code login isn't allowed, turn on device code authorization for Codex under Security in ChatGPT settings first.",
     "使用 ChatGPT 账号登录。如果授权页提示不允许设备码登录，请先在 ChatGPT 设置的“安全”中开启 Codex 的设备码授权。",

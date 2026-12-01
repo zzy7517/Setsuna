@@ -9,6 +9,7 @@
     "package": "node ../../scripts/nsh.mjs package App.tsx",
     "serve:web": "node ../../scripts/nsh.mjs package App.tsx --target web --out dist --run --port 3000",
     "client:check": "node ../../scripts/nsh.mjs check",
+    "client:lint": "node scripts/check-design-values.ts",
     "client:test": "node ../../scripts/nsh.mjs test",
     "typecheck": "node ../../scripts/nsh.mjs check",
     "test": "node ../../scripts/nsh.mjs test"
@@ -22,5 +23,8 @@
     "jsqr": "^1.4.0",
     "qrcode-generator": "^2.0.4"
   },
-  "description": "The Setsuna client: one nsh (TSX) app for web, desktop and phone."
+  "description": "The Setsuna client: one nsh (TSX) app for web, desktop and phone.",
+  "devDependencies": {
+    "@ast-grep/cli": "0.51.3"
+  }
 }

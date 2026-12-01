@@ -154,6 +154,7 @@ export const settingsMessages = {
     "Overridden by {{source}}. This plugin server is not started: the server of the same name in {{source}} is used instead.",
     "已被 {{source}} 覆盖。这个插件服务器不会启动，改用 {{source}} 中的同名服务器。",
   ],
+  // design-value: eta's copy on a page this host does not serve (no `mcp`); shorten it if the page comes back
   mcpServersHint: [
     "The tools agents reach through MCP, from their plugins, ~/.eta/mcp.json and project .mcp.json files; a later one replaces an earlier server of the same name. A project’s .mcp.json only applies in sessions in that project. Servers start on first use.",
     "智能体通过 MCP 使用插件、~/.eta/mcp.json 和项目 .mcp.json 文件中定义的工具；后定义的同名服务器会替换先前的。项目的 .mcp.json 只在该项目的会话中生效。服务器在首次使用时启动。",
@@ -305,6 +306,7 @@ export const settingsMessages = {
     "{{runtime}} 还没登录：在那台机器的终端运行 {{command}} 登录，再点重试。",
   ],
   runtimeSeeInSettings: ["See it in Runtimes", "在「运行方式」里查看"],
+  // design-value: over the ceiling; shorten it when the Runtimes page's copy is next touched
   runtimesHint: [
     "What each machine has to run an agent on: the same list the agent editor's Runtime offers. Read only: signing in, installing and upgrading happen in a terminal on that machine.",
     "每台机器上能跑智能体的运行方式，和智能体编辑器里「运行方式」是同一份清单。这里只读：登录、安装、升级都在那台机器的终端里做。",
@@ -390,6 +392,7 @@ export const settingsMessages = {
     "This runtime has no thinking level for this model.",
     "这个运行时不能给这个模型设思考档。",
   ],
+  // design-value: eta's copy on a page this host does not serve (no `externalAgents`); shorten it if the page comes back
   externalAgentsHint: [
     "An agent can run on the external agents (ACP agents) of the machine it runs on. Each is offered as the runtime acp.<id> and kept in that machine's ~/.eta/acp.json.",
     "智能体可以使用其所在机器上的外部智能体（ACP 智能体）。每个都以运行方式 acp.<id> 提供，保存在该机器的 ~/.eta/acp.json 中。",
@@ -535,6 +538,7 @@ export const settingsMessages = {
     "Let the task's maker answer first",
     "先由创建任务的负责人回答",
   ],
+  // design-value: over the ceiling; shorten it when the Tasks settings' copy is next touched
   taskAsksHint: [
     "When on, an agent's question in a task goes first to the agent that made the task. It answers if it can, and sends the rest to you. Each answer it gives is written on the task's timeline.",
     "开启后，任务里 agent 的提问先由创建任务的负责人回答，答不了再转给你，自答会记在任务时间线。",

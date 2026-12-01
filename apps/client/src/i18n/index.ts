@@ -85,12 +85,14 @@ const messages = {
   standard: ["Standard", "标准"],
   full: ["Full", "占满"],
   interfaceFont: ["Interface font", "界面字体"],
+  // design-value: over the ceiling; shorten it when Appearance's copy is next touched
   interfaceFontHint: [
     "The name of a font installed on this computer, used for the text you read: messages, titles, labels. Leave empty for Geist, the font the app ships. Saved in this browser only.",
     "输入本机已安装的字体名称，用于你读的文字：消息、标题、标签。留空则使用应用自带的 Geist。仅保存在当前浏览器。",
   ],
   shippedFont: ["Geist", "Geist"],
   monoFont: ["Monospace font", "等宽字体"],
+  // design-value: over the ceiling; shorten it when Appearance's copy is next touched
   monoFontHint: [
     "The name of a font installed on this computer, used for what machines name: code, paths, branches, hashes, task numbers. Leave empty for JetBrains Mono, the monospace font the app ships. Saved in this browser only.",
     "输入本机已安装的字体名称，用于机器给出的名字：代码、路径、分支、哈希、任务编号。留空则使用应用自带的等宽字体 JetBrains Mono。仅保存在当前浏览器。",

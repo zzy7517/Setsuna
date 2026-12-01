@@ -24,6 +24,7 @@ export const projectsMessages = {
   projectKindGit: ["Git repository", "Git 仓库"],
   projectKindFolder: ["Plain folder", "普通目录"],
   projectProgress: ["{{done}}/{{total}}", "{{done}}/{{total}}"],
+  // design-value: a lone dash is the mark of an empty value, not prose
   projectNoTasks: ["—", "—"],
   archivedLabel: ["Archived", "已归档"],
 

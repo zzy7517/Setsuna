@@ -10,9 +10,11 @@ linkWorkspacePackages: true
 # is seen before it reaches this lockfile.
 minimumReleaseAge: 1440
 
-# No dependency runs a script at install. esbuild's and protobufjs's are not needed (the
-# platform binary esbuild needs is its own package); dprint's is not what makes it run.
+# No dependency runs a script at install. esbuild's, protobufjs's and ast-grep's are not needed
+# (the platform binary esbuild and ast-grep need is its own package); dprint's is not what makes
+# it run.
 allowBuilds:
+  "@ast-grep/cli": false
   dprint: false
   esbuild: false
   protobufjs: false

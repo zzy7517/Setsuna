@@ -1,17 +1,22 @@
-// Design values (spacing, sizes, weights, colours, text sizes) come from the tokens: tokens.ts,
-// the palette in theme.ts and the type scale. The rules are ast-grep's (sgconfig.yml,
-// lint/ast-grep/rules); this script adds what ast-grep cannot say: a line may keep its own value
-// when it says why, `// design-value: <reason>` on the line, or alone on the line above. A
-// `design-value:` without a reason does not count. Every other match fails.
+// The lint of the client's interface, by ast-grep (sgconfig.yml, lint/ast-grep/rules). The rules
+// say what a value or a line of copy may be: design values come from the tokens (tokens.ts, the
+// palette in theme.ts and the type scale), and copy follows docs/DESIGN.md. This script adds what
+// ast-grep cannot say: a line may keep what it has when it says why, `// design-value: <reason>`
+// on the line, or alone on the line above. A `design-value:` without a reason does not count.
+// Every other match fails.
 //
-//   bun scripts/check-design-values.ts
+//   pnpm client:lint
+//
+// It runs under Node. First the cases of the rules themselves (lint/ast-grep/tests), then the
+// scan of src and App.tsx.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 
-const root = resolve(import.meta.dir, "..");
+const root = fileURLToPath(new URL("..", import.meta.url));
 
 interface Match {
   ruleId: string;
@@ -21,7 +26,8 @@ interface Match {
   range: { start: { line: number }; end: { line: number } };
 }
 
-/** The ast-grep binary itself, not its npm wrapper (which spawns it through Node). */
+/** The ast-grep binary itself, not its npm wrapper (which spawns it through Node). Its postinstall
+ * is not run here (pnpm-workspace.yaml `allowBuilds`); the binary is the platform package's. */
 function astGrep(): string {
   const require = createRequire(join(root, "package.json"));
   try {
@@ -34,13 +40,28 @@ function astGrep(): string {
   }
 }
 
-function scan(): Match[] {
-  const result = spawnSync(
-    astGrep(),
-    ["scan", "--json=stream", "src", "App.tsx"],
-    { cwd: root, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
-  );
+function run(args: string[]): ReturnType<typeof spawnSync> {
+  const result = spawnSync(astGrep(), args, {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: 256 * 1024 * 1024,
+  });
   if (result.error) throw result.error;
+  return result;
+}
+
+/** The cases beside the rules (`ast-grep test`); the snapshots of a rewrite are not kept. */
+function test() {
+  const result = run(["test", "--skip-snapshot-tests"]);
+  process.stdout.write(result.stdout);
+  if (result.status !== 0) {
+    process.stderr.write(result.stderr);
+    process.exit(result.status ?? 1);
+  }
+}
+
+function scan(): Match[] {
+  const result = run(["scan", "--json=stream", "src", "App.tsx"]);
   if (result.status !== 0 && result.status !== 1) {
     process.stderr.write(result.stderr);
     throw new Error(`ast-grep exited with ${result.status}`);
@@ -87,6 +108,7 @@ const linesOf = (file: string) => {
   return lines;
 };
 
+test();
 const found: Match[] = [];
 const unreasoned: string[] = [];
 for (const match of scan()) {
@@ -106,7 +128,7 @@ if (unreasoned.length || found.length) {
       `${m.file}:${m.range.start.line + 1}  ${m.ruleId}  ${m.lines.split("\n")[0]!.trim()}\n    ${m.message}`,
   );
   console.error(
-    `Design values come from tokens.ts, the palette and the type scale (src/components/theme.ts), or the line says why it keeps its own: \`// design-value: <reason>\`.\n\n${[...unreasoned, ...shown].join("\n")}`,
+    `A design value comes from tokens.ts, the palette and the type scale (src/components/theme.ts); a line of copy follows docs/DESIGN.md. Or the line says why it keeps its own: \`// design-value: <reason>\`.\n\n${[...unreasoned, ...shown].join("\n")}`,
   );
   process.exit(1);
 }

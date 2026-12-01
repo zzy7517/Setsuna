@@ -27,6 +27,7 @@ export const workspacesMessages = {
   workspacesRuleOff: ["Never", "从不"],
   workspacesDays: ["{{days}} days", "{{days}} 天"],
   workspacesKeepIgnored: ["Ignored files keep it", "有被忽略的文件就保留"],
+  // design-value: one character over the ceiling; shorten it when this page's copy is next touched
   workspacesKeepIgnoredHint: [
     "A .env or a local config the project's own directory has no copy of: lost, it is lost for good. This holds for a removal by hand too, until you say to take them.",
     "项目目录里没有副本的 .env 或本地配置：删掉就找不回来了。手动删除时也照样保留，除非你说一起删。",

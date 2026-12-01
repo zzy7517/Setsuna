@@ -64,6 +64,7 @@ export const pluginsMessages = {
     "该地址已在列表中。",
   ],
   pluginsProxyTitle: ["GitHub proxy", "GitHub 代理"],
+  // design-value: eta's copy on a page this host does not serve (no `plugins`); shorten it if the page comes back
   pluginsProxyHint: [
     "Optional. A prefix put in front of the whole address of github.com and raw.githubusercontent.com, for catalogs and git. Other hosts are never proxied. Empty means no proxy. The commit you confirm is still the one that is installed.",
     "可选。放在 github.com 和 raw.githubusercontent.com 完整地址前面的前缀，目录和 git 都会用。其他主机不会走代理。留空表示不用代理。安装的仍是你确认的那个提交。",
@@ -291,6 +292,7 @@ export const pluginsMessages = {
   ],
   valueSaved: ["Value saved", "已保存值"],
   headersTitle: ["Request headers", "请求标头"],
+  // design-value: eta's copy on a page this host does not serve (no `plugins`); shorten it if the page comes back
   headersHint: [
     "Headers sent to this server only, for authentication (for example Authorization or x-api-key). A secret is saved encrypted and not shown again; typing a new value replaces it.",
     "仅发送给该服务器的请求标头，用于认证（如 Authorization 或 x-api-key）。机密值加密保存且不会再次显示，重新输入即可替换。",
@@ -316,6 +318,7 @@ export const pluginsMessages = {
     "每个标头都需要名称和值。",
   ],
   envTitle: ["Environment variables", "环境变量"],
+  // design-value: eta's copy on a page this host does not serve (no `plugins`); shorten it if the page comes back
   envHint: [
     "Variables passed to this local server only. A secret is saved encrypted and not shown again; typing a new value replaces it. Variables the plugin fixes cannot be changed.",
     "仅传给该本地服务器的环境变量。机密值加密保存且不会再次显示，重新输入即可替换。插件固定的变量不可修改。",

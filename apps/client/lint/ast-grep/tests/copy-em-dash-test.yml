@@ -1,0 +1,10 @@
+id: copy-em-dash
+valid:
+  - 'const a = { save: ["Save the file", "保存文件"] };'
+  - 'const a = { hint: ["A name, then a colon: the value", "先名字，冒号后面是值"] };'
+  - 'const a = { range: ["1–3", "1–3"] };'
+  - 'const a = { dash: ["-42", "-42"] };'
+invalid:
+  - 'const a = { save: ["Saved — done", "保存了 — 完成"] };'
+  - 'const a = { note: ["One thing — another", "一件事，另一件事"] };'
+  - 'const a = { mark: ["—", "—"] };'
