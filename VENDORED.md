@@ -107,14 +107,18 @@ named here is as it is in eta at the commit above.
 (19 MB — Cascadia Code's Latin, Nerd Font's icons and Alibaba PuHuiTi's Chinese, merged). None of
 it is in this repository: PuHuiTi is under Alibaba's own legal notice, which is not the OFL and
 does not grant redistributing it; and the three files were most of what a page waited for before
-anything showed. The app is drawn in JetBrains Mono instead (its own section below), with the
-system's fonts after it for what that face has not.
+anything showed. The app is drawn in two shipped faces instead (each has its own section below):
+Geist for the text people read, JetBrains Mono for what machines name, with the system's fonts
+after them for what those faces have not.
 
-- `src/components/theme.ts`: the font imports are JetBrains Mono's, and `systemFont` there (that
-  face, then a monospace stack, then the system's Chinese face) is the one place a shipped face
-  goes first. Its comment says how.
+- `src/components/theme.ts`: the font imports are Geist's and JetBrains Mono's. `systemFont` there
+  (Geist, then the system's faces for Latin, then the system's Chinese face) is behind the text
+  people read, and `monospaceFont` (JetBrains Mono, then a monospace stack, then the system's
+  Chinese face) behind what machines name: each is the one place its shipped face goes first. Its
+  comment says how.
 - `assets/`: `AKRDWGSCNFM-{Regular,Light,Bold}.woff2` and their three notices, `InterVariable.woff2`
-  and `Inter-OFL.txt` were removed; the three JetBrains Mono files are there instead.
+  and `Inter-OFL.txt` were removed; the three JetBrains Mono files and the four Geist files are
+  there instead.
 - `src/pages/chat/widgets/widget.tsx`: the font imports and the loop that sent their bytes to an
   embedded widget. The frame is still drawn in the system's fonts: nothing sends it the face.
 - `src/components/index.ts`: `appFont` went with the face.
@@ -388,10 +392,45 @@ eta's scripts need bun; these do the same work in Node, for a checkout with pnpm
 - `scripts/client-assets.mjs` ← `scripts/client-icons.ts` and the asset copies of
   `scripts/nsh-client.ts`: the icons `nsh.json` names, written from Setsuna's own logo.
 
+## Geist — vercel/geist-font, SIL OFL 1.1
+
+Vendored: the face of the text people read in the client, first in `systemFont`
+(`apps/client/src/components/theme.ts`). Version `1.9.2`, the `geist` package of the npm registry
+(<https://www.npmjs.com/package/geist/v/1.9.2>; its source is <https://github.com/vercel/geist-font>),
+and kept as it is, byte for byte: no glyph added, taken out or changed, so nothing here is a
+Modified Version and the name is kept. Four files, and nothing else of the package:
+
+- `apps/client/assets/Geist-Regular.woff2` ← `dist/fonts/geist-sans/Geist-Regular.woff2`:
+  45,188 bytes, sha256
+  `9b2554b1bab7a16b7e592f24a2928776ee337c1038739f6d09be95e16afcd5aa`.
+- `apps/client/assets/Geist-Medium.woff2` ← `dist/fonts/geist-sans/Geist-Medium.woff2`:
+  46,444 bytes, sha256
+  `5f0af5c55a6853b550e5b70bac054fb70aca977a1d7a3195f5c6953b6b19d553`.
+- `apps/client/assets/Geist-SemiBold.woff2` ← `dist/fonts/geist-sans/Geist-SemiBold.woff2`:
+  46,420 bytes, sha256
+  `adde6a779fb07a4fd4b52bc93d61cdcc8e3a466e6216de8ba7a84ff93fe02068`.
+- `apps/client/assets/Geist-OFL.txt` ← `LICENSE.txt`: the licence whole, with the copyright
+  notice ("Copyright (c) 2023 Vercel, in collaboration with basement.studio"), 4,368 bytes, sha256
+  `930853ee1daa68554d9e35c8a9175affb74f699fad9a5da6ee5ebe76379d9137`.
+
+The licence is the SIL Open Font License 1.1, on the terms the JetBrains Mono section below
+says of its own. It names no Reserved Font Name.
+
+What it has: Latin in both of its ranges, the punctuation and the signs of prose, arrows and
+mathematical signs (728 codepoints). What it has not: Greek and Cyrillic, the keyboard's signs
+(⌘ ⏎), the marks of an interface (✓ ✗ ■ □), Chinese, Japanese and Korean, and emoji. The
+client's stack names the system's faces after it and those fill each missing glyph in. Three
+weights, Regular (400), Medium (500) and SemiBold (600), each its own file: nsh registers an
+imported font under the family name of the file, and all three say `Geist`. It is a proportional
+face, with no fixed advance: what has to line up in a column is set in JetBrains Mono instead.
+One place is not drawn in it: the frame a widget runs in is a document of its own (under "The
+client" above).
+
 ## JetBrains Mono — JetBrains/JetBrainsMono, SIL OFL 1.1
 
-Vendored: the font the client is drawn in, first in `systemFont`
-(`apps/client/src/components/theme.ts`). Version `2.304`, from the archive of its release
+Vendored: the face of what machines name in the client (code, a path, a branch, a hash, a
+shortcut), first in `monospaceFont` (`apps/client/src/components/theme.ts`). Version `2.304`,
+from the archive of its release
 (<https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip>),
 and kept as it is, byte for byte: no glyph added, taken out or changed, so nothing here is a
 Modified Version and the name is kept. Three files, and nothing else of the project:
@@ -417,11 +456,13 @@ and mathematical operators a terminal shows; the keyboard's signs (⌘ ⌥ ⇧ �
 line up wherever it is drawn. What it has not: Chinese, Japanese and
 Korean, their punctuation included (，。：「」 are not in it), and emoji. The client's stack names
 the system's fonts after it and those fill each missing glyph in, so Chinese and emoji are each
-system's own. Two weights only, Regular (400) and Bold (700): the client asks for 400 and 600,
-and 600 is drawn with the Bold file. No italics, nothing lighter or heavier. Its code ligatures
+system's own. Two weights only, Regular (400) and Bold (700): where the client asks for 600 in
+monospace, 600 is drawn with the Bold file. No italics, nothing lighter or heavier. Its code
+ligatures
 (`calt`: `=>`, `!=`, `>=`, `->` are each one glyph) are in the files and on wherever the face is
-drawn; nsh has no setting to switch them off. One place is not drawn in it: the frame a widget
-runs in is a document of its own (under "The client" above).
+drawn; nsh has no setting to switch them off. Two places are not drawn in it: the text people
+read, which is Geist's (the section above), and the frame a widget runs in, a document of its own
+(under "The client" above).
 
 ## orca — stablyai/orca, MIT
 

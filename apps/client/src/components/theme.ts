@@ -2,13 +2,17 @@ import type { TextStyle, ViewStyle } from "nsh";
 import type { Flavor, PaletteId } from "./palettes";
 import type { DensityName } from "./tokens";
 import { context } from "nsh";
+import geist from "../../assets/Geist-Regular.woff2";
+// Two families, five faces: an imported font registers under the family name and the weight
+// inside its file. Geist's Medium (500) and SemiBold (600) join the Regular above, as JetBrains
+// Mono's Bold (700) joins its Regular; so a `fontWeight` of 500 or 600 draws a face of its own
+// in the interface, and 600 draws Bold in monospace, never a bold the platform synthesizes.
+import "../../assets/Geist-Medium.woff2";
+import "../../assets/Geist-SemiBold.woff2";
 import jetbrains from "../../assets/JetBrainsMono-Regular.woff2";
+import "../../assets/JetBrainsMono-Bold.woff2";
 import { catppuccin, shared } from "./palettes";
 import { densities, focus } from "./tokens";
-// One family, two faces: an imported font registers under the family name and the weight
-// inside its file, so this adds Bold (700) to the Regular above, and a `fontWeight` of 600
-// draws Bold instead of a bold the platform synthesizes.
-import "../../assets/JetBrainsMono-Bold.woff2";
 
 export const light = {
   canvas: "#ffffff",
@@ -17,9 +21,9 @@ export const light = {
   /** The line of a focused or chosen thing: the box being typed in, the selected chip. Never a
    * resting line (that is `border`). */
   ink: "#09090b",
-  muted: "#71717a",
+  muted: "#66666f",
   mutedInk: "#3f3f46",
-  faint: "#7b7b85",
+  faint: "#71717a",
   /** The resting line of a container: a box, a row, a chip. One line round the surfaces of a group,
    * so they read as one column and not as unrelated boxes. */
   border: "#e4e4e7",
@@ -65,8 +69,8 @@ const dark: typeof light = {
   ink: "#fafafa",
   muted: "#a1a1aa",
   mutedInk: "#d4d4d8",
-  faint: "#71717b",
-  border: "#ffffff24",
+  faint: "#85858f",
+  border: "#ffffff1a",
   strong: "#3f3f46",
   button: "#fafafa",
   buttonInk: "#18181b",
@@ -137,29 +141,35 @@ export const fill: ViewStyle = {
 };
 
 /*
- * What the app is drawn in.
+ * What the app is drawn in: two voices.
  *
- * The app ships JetBrains Mono, two faces of it: Regular and Bold, 187 KB together, under the
- * SIL Open Font License (VENDORED.md). It is a monospace face, for interface text and for
- * monospace surfaces alike, as eta's face was for eta. eta's own is not here: 19 MB, and its
- * Chinese side is under a notice that does not let this repository redistribute it.
+ * What people read is set in Geist (three faces, Regular, Medium and SemiBold, 138 KB together),
+ * and what machines name is set in JetBrains Mono (Regular and Bold, 187 KB): code, a path, a
+ * branch, a hash, a shortcut. Both are under the SIL Open Font License (VENDORED.md). Neither
+ * has Chinese, Chinese punctuation or emoji: a glyph the first face lacks comes from the system,
+ * one at a time, from the system's own faces next, then from what the system draws Chinese with.
+ * So Latin is the same on every machine, and Chinese is each system's.
  *
- * It has Latin, Greek and Cyrillic, arrows, box-drawing and the other signs of a terminal
- * (1,363 codepoints). It has no Chinese, no Chinese punctuation and no emoji: a glyph it lacks
- * comes from the system, one at a time, from the system's monospace faces next, then from what
- * the system draws Chinese with. So Latin is the same on every machine, and Chinese is each
- * system's.
+ * Geist has Latin in both of its ranges and the signs prose uses (728 codepoints). JetBrains
+ * Mono has Latin, Greek and Cyrillic, arrows, box-drawing and the other signs of a terminal
+ * (1,363 codepoints), and its code ligatures (`calt`) are on: `=>`, `!=`, `>=` and `->` are each
+ * drawn as one glyph. nsh has no setting to turn them off.
  *
- * Its code ligatures (`calt`) are on: `=>`, `!=`, `>=` and `->` are each drawn as one glyph.
- * nsh has no setting to turn them off.
+ * The interface itself is not monospace, as eta's was: in Chinese that is two faces in every
+ * sentence, a monospace one for Latin and the system's for Han, and two weights (Regular and
+ * Bold) for all of a page's hierarchy. A proportional face with three reads as one.
  *
  * To ship another face: put a font file that may be redistributed (with its licence) under
  * `assets/`, import it above as these are (`import face from "../../assets/<file>.woff2"` names
- * its family), and name that family first in `systemFont`. Nothing else has to change, except
- * the frame a widget is drawn in (`pages/chat/widgets/widget.tsx`): it is a document of its own
- * and cannot load a font itself. Nothing sends it the face, so a widget is drawn in the system's
- * fonts.
+ * its family), and name that family first in `systemFont` or `defaultMonoFont`. Nothing else has
+ * to change, except the frame a widget is drawn in (`pages/chat/widgets/widget.tsx`): it is a
+ * document of its own and cannot load a font itself. Nothing sends it the faces, so a widget is
+ * drawn in the system's fonts.
  */
+
+/** The system's own face for Latin, by what it is called where it exists. */
+const systemSans =
+  '-apple-system, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 
 /** The system's monospace faces, by what they are called where one exists. */
 const systemMono =
@@ -172,13 +182,17 @@ const systemMono =
 const systemCjk =
   '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif';
 
-/** The stack behind every text: the shipped face, then the system's (`systemMono`, `systemCjk`). */
-export const systemFont = `${jetbrains}, ${systemMono}, ${systemCjk}`;
+/** The stack behind what people read: the shipped face, the system's (`systemSans`), then
+ * `systemCjk`. */
+export const systemFont = `${geist}, ${systemSans}, ${systemCjk}`;
 
 const defaultFont = systemFont;
 
-/** The fallback of every monospace surface: the same stack, as monospace as the interface is. */
-const defaultMonoFont = systemFont;
+/** The stack behind what machines name, where nothing was chosen in Appearance: the shipped
+ * monospace face, the system's (`systemMono`), then `systemCjk`. */
+export const monospaceFont = `${jetbrains}, ${systemMono}, ${systemCjk}`;
+
+const defaultMonoFont = monospaceFont;
 
 export const Fonts = context<() => { interface: string; mono: string }>(() => ({
   interface: "",
@@ -190,11 +204,11 @@ export function fontFamily(family: string, fallback = defaultFont) {
   return `${JSON.stringify(family.trim())}, ${fallback}`;
 }
 
-/** A monospace surface's stack: the monospace font chosen in Appearance, then the interface font
- * (an empty monospace setting follows it, as Settings says and as the web app does), then
- * `defaultMonoFont`. */
-export function monoFontFamily(fonts: { interface: string; mono: string }) {
-  return fontFamily(fonts.mono, fontFamily(fonts.interface, defaultMonoFont));
+/** A monospace surface's stack: the monospace font chosen in Appearance, then, for an empty
+ * setting, `monospaceFont`. It does not follow the interface font: what is set in monospace is
+ * so for its width, and the interface font may not have one. */
+export function monoFontFamily(fonts: { mono: string }) {
+  return fontFamily(fonts.mono, defaultMonoFont);
 }
 
 export type Layout = "desktop" | "tablet" | "phone";
@@ -241,28 +255,32 @@ const face = (size: number, line: number, prose: number): TextFace => ({
   prose,
 });
 
-/** The type scale. Phones read one step larger in the three smallest roles.
+/**
+ * The type scale. Each step is readable as a step from the one before it: a caption is a step
+ * under a row's text, a title two over it. Running text in Chinese has the roomier `prose` line
+ * (1.7), Hanzi needing more than the 1.4 that suits Latin. Phones read one step larger in the
+ * two smallest roles.
  * - caption: times, counts, badges, metadata
- * - small: list rows, secondary text, help
- * - body: running text, buttons, inputs
+ * - small: list rows, buttons, secondary text, help
+ * - body: running text, inputs
  * - subtitle: section and dialog titles, Markdown headings
  * - title: page and detail titles
  * - display: only the connection page's and empty states' artwork */
 const typeScale: Record<TextVariant, Record<Layout, TextFace>> = {
   caption: {
-    desktop: face(11, 15, 17),
-    tablet: face(11, 15, 17),
-    phone: face(12, 16, 17),
+    desktop: face(12, 16, 18),
+    tablet: face(12, 16, 18),
+    phone: face(12, 16, 18),
   },
   small: {
-    desktop: face(13, 18, 20),
-    tablet: face(13, 18, 20),
-    phone: face(14, 19, 21),
+    desktop: face(13, 18, 22),
+    tablet: face(13, 18, 22),
+    phone: face(14, 20, 24),
   },
   body: {
-    desktop: face(14, 20, 22),
-    tablet: face(14, 20, 22),
-    phone: face(15, 21, 22),
+    desktop: face(14, 20, 24),
+    tablet: face(14, 20, 24),
+    phone: face(15, 22, 26),
   },
   subtitle: {
     desktop: face(16, 24, 26),
@@ -270,9 +288,9 @@ const typeScale: Record<TextVariant, Record<Layout, TextFace>> = {
     phone: face(16, 24, 26),
   },
   title: {
-    desktop: face(18, 26, 28),
-    tablet: face(18, 26, 28),
-    phone: face(18, 26, 28),
+    desktop: face(20, 28, 30),
+    tablet: face(20, 28, 30),
+    phone: face(20, 28, 30),
   },
   display: {
     desktop: face(30, 36, 36),

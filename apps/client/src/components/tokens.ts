@@ -34,8 +34,11 @@ export const icon = { sm: 12, md: 16, lg: 20, xl: 32 } as const;
 /** An avatar's size; `xl` is Captain's card and the avatar editor. */
 export const avatar = { sm: 16, md: 24, lg: 32, xl: 40 } as const;
 
-/** The two weights the shipped face draws: Regular, and Bold for 600. */
-export const weight = { regular: 400, strong: 600 } as const;
+/** The weights the shipped faces draw: Regular; `medium` for what is named inside a row or a
+ * list, a group's name, a value beside its label; `strong` for what heads something (a title, a
+ * section, a Markdown heading) and for a chosen thing's label. Geist has SemiBold for 600 and
+ * JetBrains Mono Bold (700). */
+export const weight = { regular: 400, medium: 500, strong: 600 } as const;
 
 /** Letter spacing, in em of the text's size: `caps` for uppercase captions, `tight` for display
  * text. */
@@ -50,10 +53,12 @@ export const border = { hair: 1, thick: 2 } as const;
 
 /**
  * Corner radii (the design's own ladder, 4/6/8/12 — the one scale here that is not on the 4 grid,
- * because a corner reads as a corner at these steps and not at the next one up): for what floats
- * — a card, a board's column and its cards, a menu, a band, a capsule, the box of an input — and
- * not for a row or a table's column head, whose corner would say "this sits above the page" when
- * it does not. `pill` is half the height of what it wraps.
+ * because a corner reads as a corner at this step and not at the next one up): for what floats
+ * — a card, a board's column and its cards, a menu, a band — and for the box of a control (a
+ * button, an input, a select), never for a row or a table's column head, whose corner would say
+ * "this sits above the page" when it does not. A step each: `sm` for a tag and a checkbox's
+ * square, `md` for a control, `lg` for a card and what floats over the page, `xl` for a dialog.
+ * `pill` is half the height of what it wraps: a status badge, a switch, a radio.
  */
 export const radius = { sm: 4, md: 6, lg: 8, xl: 12, pill: 999 } as const;
 

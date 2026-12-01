@@ -85,16 +85,16 @@ const messages = {
   full: ["Full", "占满"],
   interfaceFont: ["Interface font", "界面字体"],
   interfaceFontHint: [
-    "The name of a font installed on this computer, used for everything in the app. Leave empty for JetBrains Mono, the font the app ships. Saved in this browser only.",
-    "输入本机已安装的字体名称，用于界面上的所有文字。留空则使用应用自带的 JetBrains Mono。仅保存在当前浏览器。",
+    "The name of a font installed on this computer, used for the text you read: messages, titles, labels. Leave empty for Geist, the font the app ships. Saved in this browser only.",
+    "输入本机已安装的字体名称，用于你读的文字：消息、标题、标签。留空则使用应用自带的 Geist。仅保存在当前浏览器。",
   ],
-  shippedFont: ["JetBrains Mono", "JetBrains Mono"],
+  shippedFont: ["Geist", "Geist"],
   monoFont: ["Monospace font", "等宽字体"],
   monoFontHint: [
-    "Used where the app lines things up: times, code, tool-call heads, labels. Leave empty to follow the interface font. Saved in this browser only.",
-    "用于时间、代码、工具调用标题及其他需要对齐的标签。留空则跟随界面字体。仅保存在当前浏览器。",
+    "The name of a font installed on this computer, used for what machines name: code, paths, branches, hashes. Leave empty for JetBrains Mono, the monospace font the app ships. Saved in this browser only.",
+    "输入本机已安装的字体名称，用于机器给出的名字：代码、路径、分支、哈希。留空则使用应用自带的等宽字体 JetBrains Mono。仅保存在当前浏览器。",
   ],
-  sameAsInterface: ["Same as interface", "跟随界面字体"],
+  shippedMonoFont: ["JetBrains Mono", "JetBrains Mono"],
   invalidFont: [
     "Enter a single font name with at most 64 characters.",
     "请输入一个字体名称，最多 64 个字符。",
