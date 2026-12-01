@@ -49,7 +49,7 @@ export function ListRow(props: {
     <>
       {props.leading}
       <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
-        <Label weight={weight.regular}>{props.title}</Label>
+        <Label weight={weight.medium}>{props.title}</Label>
         <If when={props.detail}>
           <Label variant="small" tone="muted" lines={props.detailLines ?? 2}>
             {props.detail}

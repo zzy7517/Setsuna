@@ -1,7 +1,7 @@
 import type { JSX } from "nsh";
 import { View } from "nsh";
 import { Button, colors, Label, row } from "../../components";
-import { control, sizes, space } from "../../components/tokens";
+import { control, sizes, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 
 /** A Context-tab section's heading: its name, and whatever it offers at the right end. */
@@ -22,7 +22,7 @@ export function SectionHeading(props: {
         borderColor: c().border,
       }}
     >
-      <Label variant="small" tone="muted">
+      <Label variant="small" tone="muted" weight={weight.medium}>
         {props.count !== undefined
           ? `${props.label} ${props.count}`
           : props.label}
