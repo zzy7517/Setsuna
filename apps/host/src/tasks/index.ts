@@ -31,9 +31,26 @@ import type {
   TaskArchivedFilter,
   TaskResults,
   TaskWorkspaceMode,
+  WorkspaceCleanupSettings,
+  WorkspaceSections,
+  WorkspacesRemoveResult,
+  WorkspacesRunNowResult,
+  WorkspacesScanResult,
+  WorkspacesSetSettingsResult,
 } from "@eta/client-contracts";
 import { TASK_ARCHIVED_FILTERS } from "@eta/client-contracts";
-import { DepsTidy, depsRoot, gitEnv } from "@setsuna/reposcan";
+import {
+  DepsTidy,
+  depsRoot,
+  gitEnv,
+  inspectWorktree,
+  leftoverWorktrees,
+  removeDeadWorktree,
+  takeAwayWorktree,
+  type Leftover,
+  type WorktreeFacts,
+  type WorktreeTaking,
+} from "@setsuna/reposcan";
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import { access } from "node:fs/promises";
@@ -61,15 +78,43 @@ import {
 import { boardSettings, saveBoardSettings, TaskArchiver } from "./archiver";
 import { assigneeScopeFor, resolveAssignee } from "./assignee";
 import { landingStatus, TaskDrafts } from "./drafts";
+import { anyRuleOn, WorkspaceCleanup, type WorkspaceMachine } from "./cleanup";
 import { TaskQuestions } from "./questions";
 import { TaskStore } from "./store";
 import { TaskRunStore, viewOf as runViewOf } from "./runs";
 import { TaskRunner } from "./runner";
+import { gitHere } from "./workspace";
 import { serveTaskTools } from "./tools";
 
 const run = promisify(execFile);
 
 const USER: TaskActor = { kind: "user", agentId: null };
+
+/**
+ * What a `workspaces.setSettings` call changes, as sent: a field left out is one left as it is.
+ * Whether a day count is one of the offered ones is `cleanup.ts`'s to say, since the same check
+ * guards what a site sets.
+ */
+const workspaceSettingsOf = (args: Args): Partial<WorkspaceCleanupSettings> => {
+  const patch: Partial<WorkspaceCleanupSettings> = {};
+  const finished = args.optionalBoolean("finished");
+  if (finished !== undefined) patch.finished = finished;
+  const merged = args.nullableInteger("merged");
+  if (merged !== undefined)
+    patch.merged = merged as WorkspaceCleanupSettings["merged"];
+  const idle = args.nullableInteger("idle");
+  if (idle !== undefined) patch.idle = idle as WorkspaceCleanupSettings["idle"];
+  const keepIgnoredFiles = args.optionalBoolean("keepIgnoredFiles");
+  if (keepIgnoredFiles !== undefined) patch.keepIgnoredFiles = keepIgnoredFiles;
+  const deleteMergedBranch = args.optionalBoolean("deleteMergedBranch");
+  if (deleteMergedBranch !== undefined)
+    patch.deleteMergedBranch = deleteMergedBranch;
+  return patch;
+};
+
+/** What went wrong, in a sentence for the log. */
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -237,7 +282,7 @@ export interface TasksDeps {
   store: Store;
   wire: Wire;
   agents: Agents;
-  projects: Pick<Projects, "get">;
+  projects: Pick<Projects, "get" | "list">;
   conversations: Pick<Conversations, "get" | "participants">;
   /** The drafts an agent proposes, and what becomes of them (`drafts.ts`). */
   drafts: TaskDrafts;
@@ -265,6 +310,7 @@ export interface TasksDeps {
     | "rejoin"
     | "detachRemote"
     | "forgetTask"
+    | "letGoTask"
   >;
   /** What a runtime is, by id: what a run's session is opened on, and what it is called in a sentence. */
   runtimes: {
@@ -291,6 +337,7 @@ export interface TasksDeps {
         | "worktree"
         | "noteMachine"
         | "probe"
+        | "list"
       >
     | undefined;
   /**
@@ -326,6 +373,7 @@ export class Tasks {
   readonly #archiver: TaskArchiver;
   readonly #runner: TaskRunner;
   readonly #questions: TaskQuestions;
+  readonly #cleanup: WorkspaceCleanup;
 
   constructor(deps: TasksDeps) {
     this.#deps = deps;
@@ -391,6 +439,24 @@ export class Tasks {
       warn: deps.warn,
       ...(deps.now === undefined ? {} : { now: deps.now }),
       onChange: () => deps.wire.pushNow("inbox"),
+    });
+    // The worktrees of every machine, and the rules that take them away (`cleanup.ts`): what was
+    // the runner's own cleanup, now on the wire, with the rules the user switches on.
+    this.#cleanup = new WorkspaceCleanup({
+      machines: () => this.#machines(),
+      tasks: () => tasks.list(),
+      projects: () => deps.projects.list(),
+      running: (taskId) => this.#runner.active(taskId),
+      hasChildren: (taskId) => tasks.hasChildren(taskId),
+      letGo: (taskId) => deps.sessions.letGoTask(taskId),
+      clearWorktree: (taskId, projectId) =>
+        tasks.clearWorktree(taskId, projectId),
+      settings: deps.settings,
+      store: deps.store,
+      localRoot: deps.worktreesDir,
+      warn: deps.warn,
+      onChange: () => deps.wire.pushNow("workspaces"),
+      ...(deps.now === undefined ? {} : { now: deps.now }),
     });
     this.#archiver = new TaskArchiver({
       board: this.board,
@@ -494,6 +560,99 @@ export class Tasks {
   }
 
   /**
+   * The machines the worktrees are on, as the cleanup asks of them: this one, whose git is asked
+   * here in a child process, and every SSH host, whose git its remote program asks by the same
+   * rules (`apps/remote`). A host that is not linked says so, and nothing is asked of it.
+   */
+  #machines(): WorkspaceMachine[] {
+    const git = gitHere(this.#deps.git ?? GIT);
+    const root = this.#deps.worktreesDir;
+    const out: WorkspaceMachine[] = [
+      {
+        id: this.#deps.primary.id,
+        name: this.#deps.primary.name,
+        online: true,
+        inspect: (input) =>
+          inspectWorktree(git, {
+            path: input.path,
+            ...(input.projectPath === undefined
+              ? {}
+              : { projectPath: input.projectPath }),
+            ...(input.base === undefined ? {} : { base: input.base }),
+          }),
+        leftovers: (claimed) => leftoverWorktrees(root, claimed),
+        take: (input) =>
+          takeAwayWorktree(git, {
+            path: input.path,
+            ...(input.projectPath === undefined
+              ? {}
+              : { projectPath: input.projectPath }),
+            ...(input.branch == null ? {} : { branch: input.branch }),
+            ...(input.base == null ? {} : { base: input.base }),
+            ...(input.discardChanges === true ? { discardChanges: true } : {}),
+            ...(input.deleteBranch === true ? { deleteBranch: true } : {}),
+          }),
+        removeDead: (path) => removeDeadWorktree(root, path),
+      },
+    ];
+    const ssh = this.#deps.ssh;
+    if (ssh === undefined) return out;
+    for (const record of ssh.list()) {
+      const view = ssh.machineView(record);
+      const id = view.id;
+      out.push({
+        id,
+        name: view.name,
+        online: view.status === "online",
+        inspect: async (input) =>
+          (await ssh.worktree(id, "worktree.inspect", {
+            path: input.path,
+            ...(input.projectPath === undefined
+              ? {}
+              : { projectPath: input.projectPath }),
+            ...(input.base === undefined ? {} : { base: input.base }),
+          })) as WorktreeFacts,
+        leftovers: async (claimed) => {
+          const answer = (await ssh.worktree(id, "worktree.leftovers", {
+            claimed: [...claimed],
+          })) as { leftovers?: Leftover[] };
+          return answer.leftovers ?? [];
+        },
+        take: async (input) => {
+          const answer = (await ssh.worktree(id, "worktree.remove", {
+            path: input.path,
+            ...(input.projectPath === undefined
+              ? {}
+              : { projectPath: input.projectPath }),
+            ...(input.branch == null ? {} : { branch: input.branch }),
+            ...(input.base == null ? {} : { base: input.base }),
+            ...(input.discardChanges === true ? { discardChanges: true } : {}),
+            ...(input.deleteBranch === true ? { deleteBranch: true } : {}),
+          })) as { result?: string; branch?: string };
+          // The wire keeps the word the host has always read of a worktree kept for work not
+          // committed (`unclean`), as `apps/remote` says of it.
+          if (answer.result === "unclean")
+            return { result: "kept", why: "uncommitted" };
+          if (answer.result === "absent") return { result: "absent" };
+          if (answer.result !== "removed")
+            throw new Error(`${view.name} did not take ${input.path} away`);
+          return {
+            result: "removed",
+            branch:
+              answer.branch === "deleted" || answer.branch === "kept"
+                ? answer.branch
+                : "none",
+          };
+        },
+        removeDead: async (path) => {
+          await ssh.worktree(id, "worktree.removeDead", { path });
+        },
+      });
+    }
+    return out;
+  }
+
+  /**
    * An agent as a model named it: an id first, then a name (exact, else case-insensitive), the way
    * `resolveAssignee` reads one. A draft must name an agent that exists before the user is asked
    * to confirm it, so the tool resolves it here rather than at the board.
@@ -585,6 +744,29 @@ export class Tasks {
     this.#runner.recover();
     // Done and cancelled tasks left quiet are put away, now and every hour.
     this.#archiver.start();
+    // The worktrees are looked at once at startup, and every hour after, as orca does: a host with
+    // every rule off keeps no timer, and one told not to (`timer: false`, a test) never looks on
+    // its own. A look that fails is a line in the log: nothing here is needed to run.
+    let hourly: ReturnType<typeof setInterval> | undefined;
+    if (this.#deps.timer !== false) {
+      void this.#cleanup.run("startup").catch((error: unknown) => {
+        this.#deps.warn(
+          `[workspaces] the startup look failed: ${messageOf(error)}`,
+        );
+      });
+      hourly = setInterval(
+        () => {
+          if (!anyRuleOn(this.#cleanup.settings())) return;
+          void this.#cleanup.run("hourly").catch((error: unknown) => {
+            this.#deps.warn(
+              `[workspaces] the hourly look failed: ${messageOf(error)}`,
+            );
+          });
+        },
+        60 * 60 * 1000,
+      );
+      hourly.unref();
+    }
 
     /** A task's page, from its creation (or the startup) until it is deleted. */
     const shown = new Map<string, () => void>();
@@ -932,6 +1114,63 @@ export class Tasks {
         },
       ),
 
+      // The worktrees of every machine and the rules that take them away (`cleanup.ts`). Eager, so
+      // a page draws the list and the settings from `hello`; what a worktree holds is asked by a
+      // scan (`workspaces.scan`), which pushes the list as each machine answers.
+      publish(
+        wire,
+        "workspaces",
+        {
+          list: (): WorkspaceSections["list"] => this.#cleanup.list(),
+          settings: (): WorkspaceSections["settings"] =>
+            this.#cleanup.settings(),
+          report: (): WorkspaceSections["report"] => this.#cleanup.report(),
+        },
+        { eager: true },
+      ),
+
+      op(
+        wire,
+        "workspaces",
+        "scan",
+        (): Promise<WorkspacesScanResult> => this.#cleanup.scan(),
+      ),
+
+      op(
+        wire,
+        "workspaces",
+        "setSettings",
+        (args): WorkspacesSetSettingsResult => {
+          const settings = this.#cleanup.setSettings(workspaceSettingsOf(args));
+          wire.pushNow("workspaces");
+          return { settings };
+        },
+      ),
+
+      op(
+        wire,
+        "workspaces",
+        "runNow",
+        (): Promise<WorkspacesRunNowResult> => this.#cleanup.runNow(),
+      ),
+
+      // The worktrees the user picked out of the list: each is read again, and judged again,
+      // before it goes (`cleanup.ts`).
+      op(
+        wire,
+        "workspaces",
+        "remove",
+        (args): Promise<WorkspacesRemoveResult> =>
+          this.#cleanup.remove(args.strings("keys"), {
+            ...(args.optionalBoolean("discardChanges") === true
+              ? { discardChanges: true }
+              : {}),
+            ...(args.optionalBoolean("deleteBranches") === true
+              ? { deleteBranches: true }
+              : {}),
+          }),
+      ),
+
       // The user answers a question a task's executor asked. What it means for the task and for
       // the run that asked is `questions.ts`; answering one that is over changes nothing, says so.
       op(wire, "inbox", "answer", (args): InboxResults["answer"] =>
@@ -946,6 +1185,7 @@ export class Tasks {
     if (this.#deps.runs !== false) this.#runner.attach();
 
     return () => {
+      if (hourly !== undefined) clearInterval(hourly);
       this.#archiver.stop();
       this.#runner.detach();
       for (const off of offs.reverse()) off();

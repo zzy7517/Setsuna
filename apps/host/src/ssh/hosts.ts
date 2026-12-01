@@ -831,10 +831,23 @@ export class SshHosts {
     }
   }
 
-  /** A task's worktree on the machine, made by the rules the host applies here (`@setsuna/reposcan`'s `worktree.ts`, run from `tasks/workspace.ts`): `worktree.create`, `worktree.remove` or `worktree.list`, as the program takes them. A refusal comes as the program's sentence, with what it said of it (`said`) apart, as `detail`. */
+  /**
+   * A task's worktree on the machine, by the rules the host applies here (`@setsuna/reposcan`'s
+   * `worktree.ts` and `cleanup.ts`): `worktree.create`, `worktree.remove` or `worktree.list`, and
+   * what the cleanup asks of it — `worktree.inspect` (what one holds), `worktree.leftovers` (those
+   * under the root that no task claims) and `worktree.removeDead` (one of those whose repository is
+   * gone, as plain files). A refusal comes as the program's sentence, with what it said of it
+   * (`said`) apart, as `detail`.
+   */
   async worktree(
     machineId: string,
-    method: "worktree.create" | "worktree.remove" | "worktree.list",
+    method:
+      | "worktree.create"
+      | "worktree.remove"
+      | "worktree.list"
+      | "worktree.inspect"
+      | "worktree.leftovers"
+      | "worktree.removeDead",
     params: Record<string, unknown>,
   ): Promise<unknown> {
     const program = this.requireProgram(machineId);

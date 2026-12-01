@@ -586,6 +586,19 @@ export class TaskStore {
   }
 
   /**
+   * Whether anything is a subtask of this one: a task done because its subtasks are waits for its
+   * archive before its worktree goes (`tasks/cleanup.ts`).
+   */
+  hasChildren(taskId: string): boolean {
+    return (
+      this.#store.get<Row>(
+        "SELECT 1 AS one FROM task WHERE parent_id = ? LIMIT 1",
+        taskId,
+      ) !== undefined
+    );
+  }
+
+  /**
    * The tasks that are done, cancelled or archived and still have a worktree's path somewhere:
    * its removal was asked for and did not happen (the machine was away, or the worktree was not
    * clean then).

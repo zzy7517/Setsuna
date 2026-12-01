@@ -1505,6 +1505,16 @@ export class Sessions {
   }
 
   /**
+   * The worktree the task's sessions were working in is gone: they are let go, since a process
+   * whose working directory is not there any more has nowhere to be. The rows stay, and a client
+   * keeps reading them — the task itself is untouched (`tasks/cleanup.ts`).
+   */
+  letGoTask(taskId: string): void {
+    for (const one of [...this.#live.values()])
+      if (one.record.taskId === taskId) void this.#letGo(one);
+  }
+
+  /**
    * The task's sessions of an agent that have a turn under way: a run is working in each. What is
    * done to the agent's other sessions waits for these until the run is over, since it would cut
    * the run short.
