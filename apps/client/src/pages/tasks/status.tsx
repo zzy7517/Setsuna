@@ -1,10 +1,10 @@
 import type { BoardTaskStatus, BoardTaskView } from "@eta/client-contracts";
 import type { ViewRef } from "nsh";
 import { Image, View } from "nsh";
-import { Caption, colors, focusRing, Icon, Label, row } from "../../components";
+import { Caption, colors, focusRing, Label, row } from "../../components";
 import { icon, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
-import { Badge, Card } from "../../ui";
+import { Badge, Card, Disclosure } from "../../ui";
 import { UsageLine } from "./usage";
 
 export const statusKeys = {
@@ -302,121 +302,112 @@ export function TaskSummary(props: {
     uiText("taskCardOpenTask", { number: props.task.number });
   return (
     <Card style={{ alignSelf: "stretch" }}>
-      <View
-        ref={(node) => props.controlRef?.(node)}
-        role="button"
-        accessibilityLabel={`${kind()} #${props.task.number} ${props.task.title}`}
-        accessibilityState={{ expanded: props.open }}
-        onPress={() => props.onToggle()}
-        hoverStyle={{ backgroundColor: c().selected }}
-        focusVisibleStyle={focusRing(c())}
-        style={{
-          ...row,
-          paddingHorizontal: space[12],
-          paddingVertical: space[8],
-          gap: space[8],
-          cursor: "pointer",
-        }}
-      >
-        <Icon
-          name={props.open ? "down" : "right"}
-          size={icon.sm}
-          tone={props.open ? "muted" : "faint"}
-        />
-        <TaskGlyph status={props.task.status} size={icon.sm} />
-        <Caption text={kind()} style={{ color: c().faint, flexShrink: 0 }} />
-        <View
-          role="link"
-          accessibilityLabel={openTask()}
-          onPress={() => props.onPress()}
-          focusVisibleStyle={focusRing(c())}
+      <Disclosure.Root open={() => props.open} onOpenChange={props.onToggle}>
+        {/* The card's head folds its body: a disclosure, arrow first (docs/DESIGN.md §12). */}
+        <Disclosure.Trigger
+          controlRef={props.controlRef}
+          label={`${kind()} #${props.task.number} ${props.task.title}`}
           style={{
-            ...row,
+            paddingHorizontal: space[12],
+            paddingVertical: space[8],
             gap: space[8],
-            flex: 1,
-            minWidth: openMinWidth,
-            cursor: "pointer",
           }}
         >
-          <Label variant="small" tone="muted" mono>
-            {`#${props.task.number}`}
-          </Label>
-          <Label
-            variant="small"
-            weight={weight.regular}
-            lines={1}
-            style={{ flex: 1, minWidth: 0 }}
+          <TaskGlyph status={props.task.status} size={icon.sm} />
+          <Caption text={kind()} style={{ color: c().faint, flexShrink: 0 }} />
+          <View
+            role="link"
+            accessibilityLabel={openTask()}
+            onPress={() => props.onPress()}
+            focusVisibleStyle={focusRing(c())}
+            style={{
+              ...row,
+              gap: space[8],
+              flex: 1,
+              minWidth: openMinWidth,
+              cursor: "pointer",
+            }}
           >
-            {props.task.title}
-          </Label>
-        </View>
-        <TaskCardStatus task={props.task} />
-      </View>
-      <If when={props.open}>
-        <View
-          onPress={() => props.onPress()}
-          focusable={false}
-          hoverStyle={{ backgroundColor: c().selected }}
-          style={{
-            borderTopWidth: 1,
-            borderColor: c().border,
-            cursor: "pointer",
-          }}
-        >
-          <If
-            when={subtasks().length}
-            else={
-              <View
-                style={{
-                  ...row,
-                  paddingVertical: space[8],
-                  paddingHorizontal: space[12],
-                  gap: space[12],
-                  justifyContent: "space-between",
-                }}
-              >
-                <Label variant="small" tone="muted" style={{ flexShrink: 0 }}>
-                  {runText(props.task)}
-                </Label>
-                <UsageLine
-                  task={props.task}
-                  model={!props.phone}
-                  rate
-                  tone="mutedInk"
-                />
-              </View>
-            }
+            <Label variant="small" tone="muted" mono>
+              {`#${props.task.number}`}
+            </Label>
+            <Label
+              variant="small"
+              weight={weight.regular}
+              lines={1}
+              style={{ flex: 1, minWidth: 0 }}
+            >
+              {props.task.title}
+            </Label>
+          </View>
+          <TaskCardStatus task={props.task} />
+        </Disclosure.Trigger>
+        <Disclosure.Content>
+          <View
+            onPress={() => props.onPress()}
+            focusable={false}
+            hoverStyle={{ backgroundColor: c().selected }}
+            style={{
+              borderTopWidth: 1,
+              borderColor: c().border,
+              cursor: "pointer",
+            }}
           >
-            <View
-              style={{
-                paddingVertical: space[8],
-                paddingHorizontal: space[12],
-                gap: space[4],
-              }}
+            <If
+              when={subtasks().length}
+              else={
+                <View
+                  style={{
+                    ...row,
+                    paddingVertical: space[8],
+                    paddingHorizontal: space[12],
+                    gap: space[12],
+                    justifyContent: "space-between",
+                  }}
+                >
+                  <Label variant="small" tone="muted" style={{ flexShrink: 0 }}>
+                    {runText(props.task)}
+                  </Label>
+                  <UsageLine
+                    task={props.task}
+                    model={!props.phone}
+                    rate
+                    tone="mutedInk"
+                  />
+                </View>
+              }
             >
               <View
                 style={{
-                  ...row,
-                  gap: space[12],
-                  justifyContent: "space-between",
+                  paddingVertical: space[8],
+                  paddingHorizontal: space[12],
+                  gap: space[4],
                 }}
               >
-                <SubtaskSegments
-                  subtasks={subtasks()}
-                  width={segmentWidth}
-                  gap={space[4]}
-                />
-                <UsageLine task={props.task} tone="mutedInk" />
+                <View
+                  style={{
+                    ...row,
+                    gap: space[12],
+                    justifyContent: "space-between",
+                  }}
+                >
+                  <SubtaskSegments
+                    subtasks={subtasks()}
+                    width={segmentWidth}
+                    gap={space[4]}
+                  />
+                  <UsageLine task={props.task} tone="mutedInk" />
+                </View>
+                <If when={plan()}>
+                  <Label variant="caption" tone="muted">
+                    {plan()}
+                  </Label>
+                </If>
               </View>
-              <If when={plan()}>
-                <Label variant="caption" tone="muted">
-                  {plan()}
-                </Label>
-              </If>
-            </View>
-          </If>
-        </View>
-      </If>
+            </If>
+          </View>
+        </Disclosure.Content>
+      </Disclosure.Root>
     </Card>
   );
 }

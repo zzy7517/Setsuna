@@ -516,12 +516,12 @@ export function ProjectDetail(props: {
             triggerHoverStyle={{ backgroundColor: c().selected }}
           >
             <ActionItem label={uiText("projectRename")} onSelect={askRename} />
+            {/* Red is the confirmation's, not the way to it (docs/DESIGN.md §12). */}
             <If
               when={project().archived}
               else={
                 <ActionItem
                   label={uiText("projectRemove")}
-                  tone="red"
                   onSelect={() => dialog.set("remove")}
                 />
               }

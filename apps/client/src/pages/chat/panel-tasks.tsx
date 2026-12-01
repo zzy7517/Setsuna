@@ -11,12 +11,12 @@ import {
   Screen,
 } from "../../components";
 import { EmptyState } from "../../components/empty-state";
-import { foldNext } from "../../components/motion";
 import { dotSize, StatusDot } from "../../components/status-dot";
 import { control, icon, sizes, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
 import { useLoadState } from "../../services/load-status";
+import { Disclosure } from "../../ui";
 import { taskTime } from "../tasks/facts";
 import { Segmented } from "../tasks/segmented";
 import {
@@ -380,41 +380,39 @@ export function TasksTab(props: {
           const expanded = () => open().includes(group()[0]);
           return (
             <If when={items().length}>
-              <View
-                role="button"
-                accessibilityState={{ expanded: expanded() }}
-                onPress={() => {
-                  foldNext();
+              <Disclosure.Root
+                open={expanded}
+                animated
+                onOpenChange={(next) =>
                   open.set(
-                    expanded()
-                      ? open().filter((status) => status !== group()[0])
-                      : [...open(), group()[0]],
-                  );
-                }}
-                style={{
-                  ...row,
-                  height: control.md,
-                  gap: space[8],
-                  paddingTop: index() ? 0 : space[8],
-                  paddingHorizontal: inset,
-                  cursor: "pointer",
-                }}
+                    next
+                      ? [...open(), group()[0]]
+                      : open().filter((status) => status !== group()[0]),
+                  )
+                }
               >
-                <Icon
-                  name={expanded() ? "down" : "right"}
-                  size={icon.sm}
-                  tone="muted"
-                />
-                <TaskGlyph status={group()[0]} size={icon.sm} />
-                <Label variant="small">
-                  {uiText(group()[1], { count: items().length })}
-                </Label>
-              </View>
-              <If when={expanded()}>
-                <Each of={items()} key={(task) => task.id}>
-                  {(task) => branch(task(), taskPanelSort() === "updated")}
-                </Each>
-              </If>
+                <Disclosure.Trigger
+                  label={uiText(group()[1], {
+                    count: items().length,
+                  })}
+                  style={{
+                    height: control.md,
+                    gap: space[8],
+                    paddingTop: index() ? 0 : space[8],
+                    paddingHorizontal: inset,
+                  }}
+                >
+                  <TaskGlyph status={group()[0]} size={icon.sm} />
+                  <Label variant="small">
+                    {uiText(group()[1], { count: items().length })}
+                  </Label>
+                </Disclosure.Trigger>
+                <Disclosure.Content>
+                  <Each of={items()} key={(task) => task.id}>
+                    {(task) => branch(task(), taskPanelSort() === "updated")}
+                  </Each>
+                </Disclosure.Content>
+              </Disclosure.Root>
             </If>
           );
         }}

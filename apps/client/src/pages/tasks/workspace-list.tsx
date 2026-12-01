@@ -3,18 +3,17 @@ import type { Signal } from "nsh";
 import type { Layout } from "../../components";
 import { computed, View } from "nsh";
 import {
-  Button,
   colors,
+  focusRing,
   grow,
-  Icon,
   Label,
   row,
   SmoothScroll,
 } from "../../components";
-import { foldNext } from "../../components/motion";
-import { icon, space, weight } from "../../components/tokens";
+import { control, icon, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
+import { Disclosure } from "../../ui";
 import { TaskTableRow } from "./list";
 import { TaskPlanBoard } from "./plan";
 import { progressColor, statusName, TaskGlyph } from "./status";
@@ -114,129 +113,108 @@ export function TaskWorkspaceList(props: {
             {(group) => {
               const isFolded = () =>
                 props.foldedParents().includes(group().parent.id);
-              const fold = () => {
-                foldNext();
-                props.foldedParents.update((ids) =>
-                  isFolded()
-                    ? ids.filter((id) => id !== group().parent.id)
-                    : [...ids, group().parent.id],
-                );
-              };
-              const foldLabel = () =>
-                `${isFolded() ? "Expand" : "Collapse"} ${group().parent.title}`;
               return (
                 <View>
-                  <View
-                    style={{
-                      ...row,
-                      paddingLeft: tablet() ? space[16] : space[8],
-                      gap: tablet() ? space[8] : 0,
-                      borderBottomWidth: 1,
-                      borderColor: c().border,
-                      backgroundColor: tablet() ? c().selected : c().surface,
-                    }}
+                  <Disclosure.Root
+                    open={() => !isFolded()}
+                    animated
+                    onOpenChange={(next) =>
+                      props.foldedParents.update((ids) =>
+                        next
+                          ? ids.filter((id) => id !== group().parent.id)
+                          : [...ids, group().parent.id],
+                      )
+                    }
                   >
-                    <If
-                      when={!tablet()}
-                      else={
-                        <View
-                          role="button"
-                          accessibilityLabel={foldLabel()}
-                          onPress={fold}
-                          style={{ cursor: "pointer" }}
-                        >
-                          <Icon
-                            name={isFolded() ? "right" : "down"}
-                            size={icon.sm}
-                          />
-                        </View>
-                      }
-                    >
-                      <Button
-                        label={foldLabel()}
-                        icon={isFolded() ? "right" : "down"}
-                        iconOnly
-                        tone="ghost"
-                        onPress={fold}
-                      />
-                    </If>
-                    <View
-                      role="button"
-                      accessibilityLabel={group().parent.title}
-                      onPress={() => props.onOpen(group().parent.id)}
+                    {/* The group's head folds its subtasks: a disclosure, arrow first; the
+                        title still opens the parent task. */}
+                    <Disclosure.Trigger
+                      label={group().parent.title}
                       style={{
-                        ...row,
-                        flex: 1,
-                        height: tablet()
-                          ? groupHeight.tablet
-                          : groupHeight.desktop,
-                        paddingRight: space[16],
-                        gap: space[8],
-                        cursor: "pointer",
+                        paddingLeft: tablet() ? space[16] : space[8],
+                        gap: tablet() ? space[8] : 0,
+                        borderBottomWidth: 1,
+                        borderColor: c().border,
+                        backgroundColor: tablet() ? c().selected : c().surface,
                       }}
                     >
-                      <TaskGlyph
-                        status={group().parent.status}
-                        size={icon.sm}
-                      />
-                      <Label variant="small" weight={weight.strong} lines={1}>
-                        {group().parent.title}
-                      </Label>
-                      <Label
-                        variant="caption"
-                        tone="muted"
-                        lines={1}
-                        style={{ flex: 1 }}
-                      >
-                        {uiText("subtasksDone", {
-                          number: group().parent.number,
-                          value2: group().parent.subtasks?.total ?? 0,
-                          value3: group().parent.subtasks?.done ?? 0,
-                          value4: group().parent.subtasks?.total ?? 0,
-                        })}
-                      </Label>
-                      <UsageLine
-                        task={group().parent}
-                        variant="caption"
-                        style={{ flexShrink: 0, marginRight: space[8] }}
-                      />
                       <View
+                        role="link"
+                        accessibilityLabel={group().parent.title}
+                        onPress={() => props.onOpen(group().parent.id)}
+                        focusVisibleStyle={focusRing(c())}
                         style={{
                           ...row,
-                          gap: space[2],
-                          width:
-                            props.layout === "desktop"
-                              ? progressWidth.desktop
-                              : progressWidth.tablet,
+                          flex: 1,
+                          height: tablet()
+                            ? groupHeight.tablet
+                            : groupHeight.desktop,
+                          paddingRight: space[16],
+                          gap: space[8],
+                          cursor: "pointer",
                         }}
                       >
-                        <Each
-                          of={host
-                            .tasks()
-                            .filter(
-                              (child) => child.parentId === group().parent.id,
-                            )
-                            .sort((a, b) => a.number - b.number)}
-                          key={(child) => child.id}
+                        <TaskGlyph
+                          status={group().parent.status}
+                          size={icon.sm}
+                        />
+                        <Label variant="small" weight={weight.strong} lines={1}>
+                          {group().parent.title}
+                        </Label>
+                        <Label
+                          variant="caption"
+                          tone="muted"
+                          lines={1}
+                          style={{ flex: 1 }}
                         >
-                          {(child) => (
-                            <View
-                              style={{
-                                height: space[4],
-                                flex: 1,
-                                backgroundColor: progressColor(
-                                  child().status,
-                                  c(),
-                                ),
-                              }}
-                            />
-                          )}
-                        </Each>
+                          {uiText("subtasksDone", {
+                            number: group().parent.number,
+                            value2: group().parent.subtasks?.total ?? 0,
+                            value3: group().parent.subtasks?.done ?? 0,
+                            value4: group().parent.subtasks?.total ?? 0,
+                          })}
+                        </Label>
+                        <UsageLine
+                          task={group().parent}
+                          variant="caption"
+                          style={{ flexShrink: 0, marginRight: space[8] }}
+                        />
+                        <View
+                          style={{
+                            ...row,
+                            gap: space[2],
+                            width:
+                              props.layout === "desktop"
+                                ? progressWidth.desktop
+                                : progressWidth.tablet,
+                          }}
+                        >
+                          <Each
+                            of={host
+                              .tasks()
+                              .filter(
+                                (child) => child.parentId === group().parent.id,
+                              )
+                              .sort((a, b) => a.number - b.number)}
+                            key={(child) => child.id}
+                          >
+                            {(child) => (
+                              <View
+                                style={{
+                                  height: space[4],
+                                  flex: 1,
+                                  backgroundColor: progressColor(
+                                    child().status,
+                                    c(),
+                                  ),
+                                }}
+                              />
+                            )}
+                          </Each>
+                        </View>
                       </View>
-                    </View>
-                  </View>
-                  <If when={!isFolded()}>
-                    <View>
+                    </Disclosure.Trigger>
+                    <Disclosure.Content>
                       <Each of={group().children} key={(one) => one.task.id}>
                         {(one) => (
                           <TaskTableRow
@@ -247,8 +225,8 @@ export function TaskWorkspaceList(props: {
                           />
                         )}
                       </Each>
-                    </View>
-                  </If>
+                    </Disclosure.Content>
+                  </Disclosure.Root>
                 </View>
               );
             }}
@@ -288,14 +266,15 @@ export function TaskWorkspaceList(props: {
         <If when={(props.view !== "Plan" || phone()) && !props.groupByParent}>
           <Each of={visibleStatuses}>
             {(status) => (
-              <View style={{ gap: space[4] }}>
-                <Button
+              <Disclosure.Root
+                open={() => !props.expanded.includes(status())}
+                onOpenChange={() => props.onFoldStatus(status())}
+              >
+                <Disclosure.Trigger
                   label={`${statusName(status())} ${column(status()).length}`}
-                  tone="ghost"
-                  end={props.expanded.includes(status()) ? "right" : "down"}
-                  onPress={() => props.onFoldStatus(status())}
+                  style={{ alignSelf: "flex-start", minHeight: control.md }}
                 />
-                <If when={!props.expanded.includes(status())}>
+                <Disclosure.Content>
                   <Each of={column(status())} key={(task) => task.id}>
                     {(task) => (
                       <TaskTableRow
@@ -305,8 +284,8 @@ export function TaskWorkspaceList(props: {
                       />
                     )}
                   </Each>
-                </If>
-              </View>
+                </Disclosure.Content>
+              </Disclosure.Root>
             )}
           </Each>
         </If>

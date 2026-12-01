@@ -14,7 +14,6 @@ import {
   colors,
   dialogWidth,
   Field,
-  focusRing,
   grow,
   Icon,
   Label,
@@ -23,7 +22,6 @@ import {
   SmoothScroll,
 } from "../../components";
 import { EmptyState } from "../../components/empty-state";
-import { foldNext } from "../../components/motion";
 import { control, icon, opacity, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
@@ -37,6 +35,7 @@ import {
   taskDay,
   taskHint,
 } from "./facts";
+import { Disclosure } from "../../ui";
 import { statusName, TaskGlyph } from "./status";
 
 /** A dependency line's sample in the legend; the strip at a card's right edge that starts one;
@@ -984,52 +983,45 @@ export function TaskPlanBoard(props: {
         </Each>
         <If when={groups().completedChains.length > 0}>
           <View style={{ gap: props.tablet ? space[12] : space[16] }}>
-            <View
-              role="button"
-              accessibilityLabel={completedLabel()}
-              accessibilityState={{ expanded: completedExpanded() }}
-              onPress={() => {
-                foldNext();
-                completedOverride.set(!completedExpanded());
-              }}
-              hoverStyle={{ backgroundColor: c().selected }}
-              focusVisibleStyle={focusRing(c())}
-              style={{
-                ...row,
-                height: control.lg,
-                paddingHorizontal: space[12],
-                gap: space[8],
-                borderWidth: 1,
-                borderColor: c().border,
-                backgroundColor: c().surface,
-                cursor: "pointer",
-              }}
+            <Disclosure.Root
+              open={completedExpanded}
+              animated
+              onOpenChange={(next) =>
+                completedOverride.set(next === !hasActive() ? undefined : next)
+              }
             >
-              <Icon
-                name={completedExpanded() ? "down" : "right"}
-                size={icon.sm}
-                tone="muted"
-              />
-              <TaskGlyph status="done" size={icon.sm} />
-              <Label variant="small" tone="mutedInk" weight={weight.strong}>
-                {completedLabel()}
-              </Label>
-            </View>
-            <If when={completedExpanded()}>
-              <Each of={groups().completedChains} key={(chain) => chain.key}>
-                {(chain) => (
-                  <ChainPlanFrame
-                    chain={chain}
-                    tablet={props.tablet}
-                    onOpen={props.onOpen}
-                    onConnect={(from, to) => void editing.connect(from, to)}
-                    onConnectFrom={(tasks, id) =>
-                      editing.startConnecting(tasks, id)
-                    }
-                  />
-                )}
-              </Each>
-            </If>
+              <Disclosure.Trigger
+                label={completedLabel()}
+                style={{
+                  height: control.lg,
+                  paddingHorizontal: space[12],
+                  gap: space[8],
+                  borderWidth: 1,
+                  borderColor: c().border,
+                  backgroundColor: c().surface,
+                }}
+              >
+                <TaskGlyph status="done" size={icon.sm} />
+                <Label variant="small" tone="mutedInk" weight={weight.strong}>
+                  {completedLabel()}
+                </Label>
+              </Disclosure.Trigger>
+              <Disclosure.Content>
+                <Each of={groups().completedChains} key={(chain) => chain.key}>
+                  {(chain) => (
+                    <ChainPlanFrame
+                      chain={chain}
+                      tablet={props.tablet}
+                      onOpen={props.onOpen}
+                      onConnect={(from, to) => void editing.connect(from, to)}
+                      onConnectFrom={(tasks, id) =>
+                        editing.startConnecting(tasks, id)
+                      }
+                    />
+                  )}
+                </Each>
+              </Disclosure.Content>
+            </Disclosure.Root>
           </View>
         </If>
         <If when={props.tablet}>

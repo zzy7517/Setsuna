@@ -11,7 +11,6 @@ import {
   Field,
   focusRing,
   grow,
-  Icon,
   Label,
   row,
   SmoothScroll,
@@ -24,6 +23,7 @@ import { StatusDot } from "../../components/status-dot";
 import { control, icon, opacity, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { relativeTime, useHost } from "../../services/host";
+import { Disclosure } from "../../ui";
 import { bindCardKeys, CardKeys } from "./card-keys";
 
 /** A free answer's field; a proposal card's header and its fields' label column. */
@@ -837,141 +837,137 @@ function ProposalCard(props: {
   });
   return (
     <View style={{ borderWidth: 1, borderColor: c().border }}>
-      <View
-        role="button"
-        accessibilityLabel={title()}
-        accessibilityState={{ expanded: expanded() }}
-        onPress={() => open.set(!expanded())}
-        style={{
-          ...row,
-          height: cardHeaderHeight,
-          gap: space[4],
-          paddingHorizontal: space[8],
-          cursor: "pointer",
-        }}
-      >
-        <Icon
-          name={expanded() ? "down" : "right"}
-          size={icon.sm}
-          tone="muted"
-        />
-        <Label
-          tracking="caps"
-          variant="caption"
-          tone="muted"
-          style={{ textTransform: "uppercase" }}
-        >
-          {kindName(op().kind)}
-        </Label>
-        <Label
-          variant="small"
-          weight={weight.strong}
-          lines={1}
-          style={{ flex: 1 }}
-        >
-          {title()}
-        </Label>
-        <View
+      <Disclosure.Root open={expanded} onOpenChange={open.set}>
+        <Disclosure.Trigger
+          label={title()}
           style={{
-            ...row,
+            height: cardHeaderHeight,
             gap: space[4],
-            paddingHorizontal: pending() ? space[4] : 0,
-            borderWidth: pending() ? 1 : 0,
-            borderColor: c().strong,
-            flexShrink: 0,
+            paddingHorizontal: space[8],
           }}
         >
-          <StatusDot
-            testID={`proposal-status:${op().id}`}
-            color={c()[badge()[1]]}
-          />
-          <Label variant="caption" tone={badge()[1]}>
-            {uiText(badge()[0])}
+          <Label
+            tracking="caps"
+            variant="caption"
+            tone="muted"
+            style={{ textTransform: "uppercase" }}
+          >
+            {kindName(op().kind)}
           </Label>
-        </View>
-      </View>
-      <If when={expanded() && hasBody()}>
-        <View
-          style={{
-            padding: space[12],
-            gap: space[4],
-            borderTopWidth: 1,
-            borderColor: c().border,
-          }}
-        >
-          <Each of={shownFields()}>
-            {(field) => (
-              <View style={{ ...row, alignItems: "flex-start", gap: space[8] }}>
-                <Label
-                  tracking="caps"
-                  variant="caption"
-                  tone="muted"
-                  style={{
-                    width: fieldLabelWidth,
-                    flexShrink: 0,
-                    textTransform: "uppercase",
-                  }}
-                >
-                  {uiText(field()[0])}
-                </Label>
-                <Label variant="small" style={{ flex: 1 }}>
-                  {field()[1]}
-                </Label>
-              </View>
-            )}
-          </Each>
-          <If when={pending()}>
-            <View style={{ ...row, gap: space[8], paddingTop: space[4] }}>
-              <Button
-                label={uiText("proposalCreate")}
-                tone="primary"
-                size={control.sm}
-                labelVariant="caption"
-                style={{ paddingHorizontal: space[12] }}
-                disabled={working() === "reject"}
-                busy={working() === "approve"}
-                onPress={() => void decide("approve")}
-              />
-              <View
-                role="button"
-                accessibilityLabel={uiText("reject")}
-                onPress={() => {
-                  if (!working()) void decide("reject");
-                }}
-                hoverStyle={{ backgroundColor: c().selected }}
-                style={{
-                  ...row,
-                  height: control.sm,
-                  paddingHorizontal: space[12],
-                  cursor: "pointer",
-                }}
-              >
-                <Label variant="caption" tone="muted">
-                  {uiText("reject")}
-                </Label>
-              </View>
-            </View>
-          </If>
-          <If when={!pending() && result()}>
+          <Label
+            variant="small"
+            weight={weight.strong}
+            lines={1}
+            style={{ flex: 1 }}
+          >
+            {title()}
+          </Label>
+          <View
+            style={{
+              ...row,
+              gap: space[4],
+              paddingHorizontal: pending() ? space[4] : 0,
+              borderWidth: pending() ? 1 : 0,
+              borderColor: c().strong,
+              flexShrink: 0,
+            }}
+          >
+            <StatusDot
+              testID={`proposal-status:${op().id}`}
+              color={c()[badge()[1]]}
+            />
+            <Label variant="caption" tone={badge()[1]}>
+              {uiText(badge()[0])}
+            </Label>
+          </View>
+        </Disclosure.Trigger>
+        <Disclosure.Content>
+          <If when={hasBody()}>
             <View
-              role={failed() ? "alert" : undefined}
-              style={
-                shownFields().length
-                  ? {
-                      paddingTop: space[8],
-                      borderTopWidth: 1,
-                      borderColor: c().border,
-                    }
-                  : undefined
-              }
+              style={{
+                padding: space[12],
+                gap: space[4],
+                borderTopWidth: 1,
+                borderColor: c().border,
+              }}
             >
-              <Label variant="small" tone={failed() ? "red" : "ink"}>
-                {result()}
-              </Label>
+              <Each of={shownFields()}>
+                {(field) => (
+                  <View
+                    style={{ ...row, alignItems: "flex-start", gap: space[8] }}
+                  >
+                    <Label
+                      tracking="caps"
+                      variant="caption"
+                      tone="muted"
+                      style={{
+                        width: fieldLabelWidth,
+                        flexShrink: 0,
+                        textTransform: "uppercase",
+                      }}
+                    >
+                      {uiText(field()[0])}
+                    </Label>
+                    <Label variant="small" style={{ flex: 1 }}>
+                      {field()[1]}
+                    </Label>
+                  </View>
+                )}
+              </Each>
+              <If when={pending()}>
+                <View style={{ ...row, gap: space[8], paddingTop: space[4] }}>
+                  <Button
+                    label={uiText("proposalCreate")}
+                    tone="primary"
+                    size={control.sm}
+                    labelVariant="caption"
+                    style={{ paddingHorizontal: space[12] }}
+                    disabled={working() === "reject"}
+                    busy={working() === "approve"}
+                    onPress={() => void decide("approve")}
+                  />
+                  <View
+                    role="button"
+                    accessibilityLabel={uiText("reject")}
+                    onPress={() => {
+                      if (!working()) void decide("reject");
+                    }}
+                    hoverStyle={{ backgroundColor: c().selected }}
+                    style={{
+                      ...row,
+                      height: control.sm,
+                      paddingHorizontal: space[12],
+                      cursor: "pointer",
+                    }}
+                  >
+                    <Label variant="caption" tone="muted">
+                      {uiText("reject")}
+                    </Label>
+                  </View>
+                </View>
+              </If>
+              <If when={!pending() && result()}>
+                <View
+                  role={failed() ? "alert" : undefined}
+                  style={
+                    shownFields().length
+                      ? {
+                          paddingTop: space[8],
+                          borderTopWidth: 1,
+                          borderColor: c().border,
+                        }
+                      : undefined
+                  }
+                >
+                  <Label variant="small" tone={failed() ? "red" : "ink"}>
+                    {result()}
+                  </Label>
+                </View>
+              </If>
             </View>
           </If>
-        </View>
-      </If>
+        </Disclosure.Content>
+      </Disclosure.Root>
     </View>
   );
 }

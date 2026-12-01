@@ -20,6 +20,7 @@ import { useContextUsage } from "../../../components/context-ring";
 import { control, icon, space } from "../../../components/tokens";
 import { uiText } from "../../../i18n";
 import { follow, followSession, useHost } from "../../../services/host";
+import { Disclosure } from "../../../ui";
 import { ToolOutput } from "./tool-code";
 
 /** A prompt block's or a tool's row, folded. */
@@ -191,102 +192,92 @@ export function MemberContext(props: {
           borderColor: c().border,
         }}
       >
-        <View
-          role="button"
-          accessibilityLabel={item().name}
-          accessibilityState={{ expanded: opened() }}
-          onPress={() =>
-            open.update((items) => ({
-              ...items,
-              [item().key]: !items[item().key],
-            }))
+        <Disclosure.Root
+          open={opened}
+          onOpenChange={(next) =>
+            open.update((items) => ({ ...items, [item().key]: next }))
           }
-          hoverStyle={{ backgroundColor: c().selected }}
-          focusVisibleStyle={focusRing(c(), "inset")}
-          style={{
-            ...row,
-            height: props.phone ? foldRowHeight.phone : foldRowHeight.desktop,
-            paddingHorizontal: space[12],
-            gap: space[4],
-            cursor: "pointer",
-            backgroundColor: c().canvas,
-          }}
         >
-          <Icon
-            name={opened() ? "down" : "right"}
-            size={icon.sm}
-            tone="muted"
-          />
-          <Label variant="small" lines={1} style={{ flexShrink: 0 }}>
-            {item().name}
-          </Label>
-          <Label
-            variant="small"
-            tone="muted"
-            lines={1}
-            style={{ flex: 1, minWidth: 0 }}
-          >
-            {item().brief ? `· ${item().brief}` : ""}
-          </Label>
-          <If when={item().meta}>
-            <Label variant="caption" tone="muted" style={{ flexShrink: 0 }}>
-              {item().meta}
-            </Label>
-          </If>
-        </View>
-        <If when={opened()}>
-          <View
+          <Disclosure.Trigger
+            label={item().name}
             style={{
-              padding: space[12],
-              paddingTop: space[8],
+              height: props.phone ? foldRowHeight.phone : foldRowHeight.desktop,
+              paddingHorizontal: space[12],
               gap: space[4],
-              backgroundColor: c().surface,
+              backgroundColor: c().canvas,
             }}
           >
-            <View style={{ ...row, justifyContent: "flex-end" }}>
-              <View
-                role="button"
-                accessibilityLabel={copyLabel()}
-                onPress={() => {
-                  const { key, body } = item();
-                  void host.action(async () => {
-                    await Clipboard.writeText(body);
-                    copied.set(key);
-                    setTimeout(() => {
-                      if (copied() === key) copied.set("");
-                    }, 2500);
-                  });
-                }}
-                focusVisibleStyle={focusRing(c())}
-                style={{
-                  ...row,
-                  gap: space[4],
-                  height: control.sm,
-                  cursor: "pointer",
-                }}
-              >
-                <Icon
-                  name={copied() === item().key ? "check" : "copy"}
-                  size={icon.sm}
-                  tone="muted"
+            <Label variant="small" lines={1} style={{ flexShrink: 0 }}>
+              {item().name}
+            </Label>
+            <Label
+              variant="small"
+              tone="muted"
+              lines={1}
+              style={{ flex: 1, minWidth: 0 }}
+            >
+              {item().brief ? `· ${item().brief}` : ""}
+            </Label>
+            <If when={item().meta}>
+              <Label variant="caption" tone="muted" style={{ flexShrink: 0 }}>
+                {item().meta}
+              </Label>
+            </If>
+          </Disclosure.Trigger>
+          <Disclosure.Content>
+            <View
+              style={{
+                padding: space[12],
+                paddingTop: space[8],
+                gap: space[4],
+                backgroundColor: c().surface,
+              }}
+            >
+              <View style={{ ...row, justifyContent: "flex-end" }}>
+                <View
+                  role="button"
+                  accessibilityLabel={copyLabel()}
+                  onPress={() => {
+                    const { key, body } = item();
+                    void host.action(async () => {
+                      await Clipboard.writeText(body);
+                      copied.set(key);
+                      setTimeout(() => {
+                        if (copied() === key) copied.set("");
+                      }, 2500);
+                    });
+                  }}
+                  focusVisibleStyle={focusRing(c())}
+                  style={{
+                    ...row,
+                    gap: space[4],
+                    height: control.sm,
+                    cursor: "pointer",
+                  }}
+                >
+                  <Icon
+                    name={copied() === item().key ? "check" : "copy"}
+                    size={icon.sm}
+                    tone="muted"
+                  />
+                  <Label variant="caption" tone="muted">
+                    {copied() === item().key
+                      ? uiText("copied")
+                      : uiText("copyAction")}
+                  </Label>
+                </View>
+              </View>
+              <View selectable>
+                <ToolOutput
+                  text={
+                    item().body.replace(/^\s*\n|\s+$/g, "") ||
+                    uiText("noRunDetails")
+                  }
                 />
-                <Label variant="caption" tone="muted">
-                  {copied() === item().key
-                    ? uiText("copied")
-                    : uiText("copyAction")}
-                </Label>
               </View>
             </View>
-            <View selectable>
-              <ToolOutput
-                text={
-                  item().body.replace(/^\s*\n|\s+$/g, "") ||
-                  uiText("noRunDetails")
-                }
-              />
-            </View>
-          </View>
-        </If>
+          </Disclosure.Content>
+        </Disclosure.Root>
       </View>
     );
   }

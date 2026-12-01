@@ -9,6 +9,7 @@ import type {
 import type { TextStyle } from "nsh";
 import type { Layout } from "../../components";
 import { signal, View } from "nsh";
+import { Disclosure } from "../../ui";
 import { Caption, colors, Icon, Label, row } from "../../components";
 import { dotSize } from "../../components/status-dot";
 import { ToggleSwitch } from "../../components/toggle-switch";
@@ -245,197 +246,195 @@ function WideUsage(props: {
     <View
       style={{ gap: space[12], paddingBottom: props.parent ? 0 : space[20] }}
     >
-      <View style={{ ...row, gap: space[8] }}>
-        <View
-          role="button"
-          accessibilityLabel={uiText("usageTitle")}
-          accessibilityState={{ expanded: props.open }}
-          onPress={() => props.onOpen(!props.open)}
-          style={{ ...row, gap: space[8], cursor: "pointer" }}
-        >
-          <Icon
-            name={props.open ? "down" : "right"}
-            size={icon.sm}
-            tone="muted"
-          />
-          <Label
-            variant={props.tablet ? "body" : "subtitle"}
-            weight={weight.strong}
+      <Disclosure.Root open={() => props.open} onOpenChange={props.onOpen}>
+        <View style={{ ...row, gap: space[8] }}>
+          <Disclosure.Trigger
+            label={uiText("usageTitle")}
+            style={{ gap: space[8] }}
           >
-            {uiText("usageTitle")}
-          </Label>
-        </View>
-        <If
-          when={props.parent}
-          else={
-            <>
-              <View style={{ flex: 1 }} />
-              <Label variant="caption" tone="muted">
-                {props.summary}
-              </Label>
-            </>
-          }
-        >
-          <Label variant="caption" tone="muted" lines={1} style={{ flex: 1 }}>
-            {props.summary}
-          </Label>
-          <Label variant="small">{uiText("usageIncludeSubtasks")}</Label>
-          <ToggleSwitch
-            compact
-            label={uiText("usageIncludeSubtasks")}
-            checked={props.include}
-            onChange={props.onInclude}
-          />
-        </If>
-      </View>
-      <If when={props.open}>
-        <View style={{ gap: space[16], paddingLeft: space[20] }}>
+            <Label
+              variant={props.tablet ? "body" : "subtitle"}
+              weight={weight.strong}
+            >
+              {uiText("usageTitle")}
+            </Label>
+          </Disclosure.Trigger>
           <If
-            when={totals()}
+            when={props.parent}
             else={
-              <View style={{ gap: space[2] }}>
-                <Label tone="faint">
-                  {props.view.totals.runs
-                    ? uiText("usageNoData")
-                    : uiText("usageNoOwnRuns")}
+              <>
+                <View style={{ flex: 1 }} />
+                <Label variant="caption" tone="muted">
+                  {props.summary}
                 </Label>
-                <If when={props.view.totals.runs}>
-                  <Label variant="caption" tone="muted">
-                    {uiText("usageNoDataWhy", {
-                      runs: runsText(props.view.totals.runs),
-                    })}
-                  </Label>
-                </If>
-              </View>
+              </>
             }
           >
-            {(sum) => (
-              <View style={{ ...row, gap: space[24], alignItems: "flex-end" }}>
-                <Figure
-                  label={uiText("usageTotal")}
-                  value={tokens(sum().total)}
-                  hint={[
-                    uiText("usageExact", { count: exactTokens(sum().total) }),
-                    breakdown(sum(), true),
-                  ]}
-                  strong
-                />
-                <Figure
-                  label={uiText("usageInput")}
-                  value={tokens(sum().input)}
-                />
-                <Figure
-                  label={uiText("usageOutput")}
-                  value={tokens(sum().output)}
-                  after={
-                    sum().reasoning && !props.tablet
-                      ? uiText("usageReasoning", {
-                          count: tokens(sum().reasoning!),
-                        })
-                      : undefined
-                  }
-                />
-                <If
-                  when={props.tablet}
-                  else={
-                    <>
-                      <Figure
-                        label={uiText("usageCacheRead")}
-                        value={tokens(sum().cacheRead)}
-                      />
-                      <Figure
-                        label={uiText("usageCacheWrite")}
-                        value={tokens(sum().cacheWrite)}
-                      />
-                    </>
-                  }
+            <Label variant="caption" tone="muted" lines={1} style={{ flex: 1 }}>
+              {props.summary}
+            </Label>
+            <Label variant="small">{uiText("usageIncludeSubtasks")}</Label>
+            <ToggleSwitch
+              compact
+              label={uiText("usageIncludeSubtasks")}
+              checked={props.include}
+              onChange={props.onInclude}
+            />
+          </If>
+        </View>
+        <Disclosure.Content>
+          <View style={{ gap: space[16], paddingLeft: space[20] }}>
+            <If
+              when={totals()}
+              else={
+                <View style={{ gap: space[2] }}>
+                  <Label tone="faint">
+                    {props.view.totals.runs
+                      ? uiText("usageNoData")
+                      : uiText("usageNoOwnRuns")}
+                  </Label>
+                  <If when={props.view.totals.runs}>
+                    <Label variant="caption" tone="muted">
+                      {uiText("usageNoDataWhy", {
+                        runs: runsText(props.view.totals.runs),
+                      })}
+                    </Label>
+                  </If>
+                </View>
+              }
+            >
+              {(sum) => (
+                <View
+                  style={{ ...row, gap: space[24], alignItems: "flex-end" }}
                 >
                   <Figure
-                    label={uiText("usageCache")}
-                    value={tokens(sum().cacheRead + sum().cacheWrite)}
+                    label={uiText("usageTotal")}
+                    value={tokens(sum().total)}
+                    hint={[
+                      uiText("usageExact", { count: exactTokens(sum().total) }),
+                      breakdown(sum(), true),
+                    ]}
+                    strong
                   />
-                </If>
-                <If when={props.live}>
-                  {(rate) => (
+                  <Figure
+                    label={uiText("usageInput")}
+                    value={tokens(sum().input)}
+                  />
+                  <Figure
+                    label={uiText("usageOutput")}
+                    value={tokens(sum().output)}
+                    after={
+                      sum().reasoning && !props.tablet
+                        ? uiText("usageReasoning", {
+                            count: tokens(sum().reasoning!),
+                          })
+                        : undefined
+                    }
+                  />
+                  <If
+                    when={props.tablet}
+                    else={
+                      <>
+                        <Figure
+                          label={uiText("usageCacheRead")}
+                          value={tokens(sum().cacheRead)}
+                        />
+                        <Figure
+                          label={uiText("usageCacheWrite")}
+                          value={tokens(sum().cacheWrite)}
+                        />
+                      </>
+                    }
+                  >
                     <Figure
-                      label={uiText("usageNow")}
-                      value={uiText("usageRate", { rate: rate().toFixed(1) })}
-                      tone="green"
+                      label={uiText("usageCache")}
+                      value={tokens(sum().cacheRead + sum().cacheWrite)}
                     />
+                  </If>
+                  <If when={props.live}>
+                    {(rate) => (
+                      <Figure
+                        label={uiText("usageNow")}
+                        value={uiText("usageRate", { rate: rate().toFixed(1) })}
+                        tone="green"
+                      />
+                    )}
+                  </If>
+                </View>
+              )}
+            </If>
+            <If when={byModel()}>
+              <Table
+                columns={[
+                  { title: uiText("usageByModel"), flex: true },
+                  { title: uiText("usageRunsColumn"), width: columnWidth.runs },
+                  { title: uiText("usageInput"), width: columnWidth.tokens },
+                  { title: uiText("usageOutput"), width: columnWidth.tokens },
+                  { title: uiText("usageCache"), width: columnWidth.tokens },
+                  { title: uiText("usageTotal"), width: columnWidth.tokens },
+                ]}
+              >
+                <Each of={models()} key={(m) => `${m.provider}/${m.model}`}>
+                  {(model) => (
+                    <TableRow>
+                      <View
+                        style={{
+                          ...row,
+                          flex: 1,
+                          flexBasis: 0,
+                          minWidth: 0,
+                          gap: space[4],
+                        }}
+                      >
+                        <Label variant="small" lines={1}>
+                          {model().model}
+                        </Label>
+                        <Label variant="caption" tone="muted" lines={1}>
+                          {model().provider}
+                        </Label>
+                      </View>
+                      <Cell width={columnWidth.runs}>
+                        {String(model().runs)}
+                      </Cell>
+                      <Cell width={columnWidth.tokens}>
+                        {tokens(model().tokens?.input)}
+                      </Cell>
+                      <Cell width={columnWidth.tokens}>
+                        {tokens(model().tokens?.output)}
+                      </Cell>
+                      <Cell width={columnWidth.tokens}>
+                        {tokens(
+                          model().tokens
+                            ? model().tokens!.cacheRead +
+                                model().tokens!.cacheWrite
+                            : undefined,
+                        )}
+                      </Cell>
+                      <Cell width={columnWidth.tokens} strong>
+                        {tokens(model().tokens?.total)}
+                      </Cell>
+                    </TableRow>
                   )}
-                </If>
-              </View>
-            )}
-          </If>
-          <If when={byModel()}>
-            <Table
-              columns={[
-                { title: uiText("usageByModel"), flex: true },
-                { title: uiText("usageRunsColumn"), width: columnWidth.runs },
-                { title: uiText("usageInput"), width: columnWidth.tokens },
-                { title: uiText("usageOutput"), width: columnWidth.tokens },
-                { title: uiText("usageCache"), width: columnWidth.tokens },
-                { title: uiText("usageTotal"), width: columnWidth.tokens },
-              ]}
-            >
-              <Each of={models()} key={(m) => `${m.provider}/${m.model}`}>
-                {(model) => (
-                  <TableRow>
-                    <View
-                      style={{
-                        ...row,
-                        flex: 1,
-                        flexBasis: 0,
-                        minWidth: 0,
-                        gap: space[4],
-                      }}
-                    >
-                      <Label variant="small" lines={1}>
-                        {model().model}
-                      </Label>
-                      <Label variant="caption" tone="muted" lines={1}>
-                        {model().provider}
-                      </Label>
-                    </View>
-                    <Cell width={columnWidth.runs}>{String(model().runs)}</Cell>
-                    <Cell width={columnWidth.tokens}>
-                      {tokens(model().tokens?.input)}
-                    </Cell>
-                    <Cell width={columnWidth.tokens}>
-                      {tokens(model().tokens?.output)}
-                    </Cell>
-                    <Cell width={columnWidth.tokens}>
-                      {tokens(
-                        model().tokens
-                          ? model().tokens!.cacheRead +
-                              model().tokens!.cacheWrite
-                          : undefined,
-                      )}
-                    </Cell>
-                    <Cell width={columnWidth.tokens} strong>
-                      {tokens(model().tokens?.total)}
-                    </Cell>
-                  </TableRow>
-                )}
-              </Each>
-            </Table>
-          </If>
-          <RunsTable
-            view={props.view}
-            item={props.item}
-            tablet={props.tablet}
-            parent={props.parent && props.include}
-            sessionOf={props.sessionOf}
-          />
-          <Label variant="caption" tone="muted">
-            {props.parent && props.include
-              ? uiText("usageFootnoteFold")
-              : anyGoing()
-                ? uiText("usageFootnoteLive")
-                : uiText("usageFootnote")}
-          </Label>
-        </View>
-      </If>
+                </Each>
+              </Table>
+            </If>
+            <RunsTable
+              view={props.view}
+              item={props.item}
+              tablet={props.tablet}
+              parent={props.parent && props.include}
+              sessionOf={props.sessionOf}
+            />
+            <Label variant="caption" tone="muted">
+              {props.parent && props.include
+                ? uiText("usageFootnoteFold")
+                : anyGoing()
+                  ? uiText("usageFootnoteLive")
+                  : uiText("usageFootnote")}
+            </Label>
+          </View>
+        </Disclosure.Content>
+      </Disclosure.Root>
     </View>
   );
 }

@@ -1,17 +1,11 @@
 import type { MessageView } from "@eta/client-contracts";
 import type { light } from "../../components/theme";
 import { signal, View } from "nsh";
-import {
-  colors,
-  Fonts,
-  Icon,
-  Label,
-  monoFontFamily,
-  row,
-} from "../../components";
+import { colors, Fonts, Label, monoFontFamily, row } from "../../components";
 import { StatusDot } from "../../components/status-dot";
-import { icon, space, weight } from "../../components/tokens";
+import { space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
+import { Disclosure } from "../../ui";
 import { useHost } from "../../services/host";
 
 interface CaptainReviewItem {
@@ -235,15 +229,11 @@ function Observation(props: {
         </View>
       </If>
       <If when={props.item.detail}>
-        <View style={{ paddingTop: space[2], alignItems: "flex-start" }}>
-          <View
-            role="button"
-            accessibilityLabel={uiText("reviewRawDetails")}
-            accessibilityState={{ expanded: raw() }}
-            onPress={() => raw.set(!raw())}
-            style={{ ...row, gap: space[4], cursor: "pointer" }}
+        <Disclosure.Root open={raw} onOpenChange={raw.set}>
+          <Disclosure.Trigger
+            label={uiText("reviewRawDetails")}
+            style={{ alignSelf: "flex-start", paddingTop: space[2] }}
           >
-            <Icon name={raw() ? "down" : "right"} size={icon.sm} tone="faint" />
             <Label
               tracking="caps"
               variant="caption"
@@ -252,21 +242,21 @@ function Observation(props: {
             >
               {uiText("reviewRawDetails")}
             </Label>
-          </View>
-        </View>
-        <If when={raw()}>
-          <Label
-            variant="small"
-            tone="muted"
-            style={{
-              padding: space[8],
-              backgroundColor: c().surface,
-              fontFamily: monoFontFamily(fonts()),
-            }}
-          >
-            {props.item.detail}
-          </Label>
-        </If>
+          </Disclosure.Trigger>
+          <Disclosure.Content>
+            <Label
+              variant="small"
+              tone="muted"
+              style={{
+                padding: space[8],
+                backgroundColor: c().surface,
+                fontFamily: monoFontFamily(fonts()),
+              }}
+            >
+              {props.item.detail}
+            </Label>
+          </Disclosure.Content>
+        </Disclosure.Root>
       </If>
     </View>
   );

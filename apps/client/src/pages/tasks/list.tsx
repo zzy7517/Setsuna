@@ -1,6 +1,7 @@
 import type { BoardTaskView } from "@eta/client-contracts";
 import type { Layout } from "../../components";
 import { signal, View } from "nsh";
+import { Disclosure } from "../../ui";
 import { colors, grow, Icon, Label, row, SmoothScroll } from "../../components";
 import { dotSize } from "../../components/status-dot";
 import { control, icon, radius, space, weight } from "../../components/tokens";
@@ -88,190 +89,199 @@ export function PhoneTaskList(props: {
           const entries = () =>
             props.tasks.filter((task) => phoneTaskGroup(task) === group().name);
           const open = () => !group().fold || expanded().includes(group().name);
-          return (
-            <If when={group().fold || entries().length > 0}>
-              <View
-                role={group().fold ? "button" : undefined}
-                accessibilityLabel={`${uiText(group().label)} ${entries().length}`}
-                accessibilityState={
-                  group().fold ? { expanded: open() } : undefined
-                }
-                onPress={
-                  group().fold
-                    ? () =>
-                        expanded.update((names) =>
-                          open()
-                            ? names.filter((name) => name !== group().name)
-                            : [...names, group().name],
-                        )
-                    : undefined
-                }
-                style={{
-                  ...row,
-                  height: group().fold ? space[32] : space[24],
-                  paddingLeft: space[16],
-                  paddingRight: group().fold ? space[12] : space[16],
-                  borderBottomWidth: 1,
-                  borderColor: c().border,
-                  backgroundColor: group().fold ? c().canvas : c().surface,
-                  gap: space[4],
-                }}
+          const heading = () => (
+            <>
+              <Label
+                tracking="caps"
+                variant="caption"
+                weight={weight.strong}
+                tone={group().name === "Needs you" ? "warning" : "mutedInk"}
+                style={{ textTransform: "uppercase" }}
               >
-                <Label
-                  tracking="caps"
-                  variant="caption"
-                  weight={weight.strong}
-                  tone={group().name === "Needs you" ? "warning" : "mutedInk"}
-                  style={{ textTransform: "uppercase" }}
-                >
-                  {uiText(group().label)}
-                </Label>
-                <Label
-                  variant="caption"
-                  tone={group().name === "Needs you" ? "warning" : "muted"}
-                >
-                  {entries().length}
-                </Label>
-                <If when={group().fold}>
-                  <View style={{ flex: 1 }} />
-                  <Icon
-                    name={open() ? "down" : "right"}
-                    size={icon.md}
-                    tone="muted"
-                  />
-                </If>
-              </View>
-              <If when={open()}>
-                <Each of={entries()} key={(entry) => entry.id}>
-                  {(entry) => {
-                    const owner = () => ownerLine(entry(), host.agent);
-                    const state = () => {
-                      const task = entry();
-                      if (task.status === "in_review")
-                        return uiText("forYouToCheck2");
-                      if (task.status === "blocked")
-                        return uiText("taskNeedsDecision");
-                      if (task.subtasks?.total)
-                        return uiText("parentTaskProgress", task.subtasks);
-                      const wait = task.waitingOn?.[0];
-                      if (wait) {
-                        return uiText("waitsForTask", {
-                          title: wait.title || `#${wait.number}`,
-                        });
-                      }
-                      if (task.status === "in_progress")
-                        return runLine(task, host);
-                      return statusName(task.status);
-                    };
-                    /** Only the state is toned, after the muted number and owner; a blocked row is muted ink throughout. */
-                    const stateTone = () => {
-                      const task = entry();
-                      if (task.subtasks?.total) return undefined;
-                      if (task.status === "in_review") return "warning";
-                      if (
-                        task.status === "in_progress" &&
-                        task.runStatus !== "queued" &&
-                        !task.waitingOn?.length
-                      )
-                        return "blue";
-                      return undefined;
-                    };
-                    const lead = () =>
-                      `${[
-                        `#${entry().number}`,
-                        entry().subtasks?.total ? undefined : owner(),
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")} · `;
-                    return (
+                {uiText(group().label)}
+              </Label>
+              <Label
+                variant="caption"
+                tone={group().name === "Needs you" ? "warning" : "muted"}
+              >
+                {entries().length}
+              </Label>
+            </>
+          );
+          const headingStyle = (fold: boolean) => ({
+            height: fold ? space[32] : space[24],
+            paddingLeft: space[16],
+            paddingRight: fold ? space[12] : space[16],
+            borderBottomWidth: 1,
+            borderColor: c().border,
+            backgroundColor: fold ? c().canvas : c().surface,
+          });
+          const body = () => (
+            <>
+              <Each of={entries()} key={(entry) => entry.id}>
+                {(entry) => {
+                  const owner = () => ownerLine(entry(), host.agent);
+                  const state = () => {
+                    const task = entry();
+                    if (task.status === "in_review")
+                      return uiText("forYouToCheck2");
+                    if (task.status === "blocked")
+                      return uiText("taskNeedsDecision");
+                    if (task.subtasks?.total)
+                      return uiText("parentTaskProgress", task.subtasks);
+                    const wait = task.waitingOn?.[0];
+                    if (wait) {
+                      return uiText("waitsForTask", {
+                        title: wait.title || `#${wait.number}`,
+                      });
+                    }
+                    if (task.status === "in_progress")
+                      return runLine(task, host);
+                    return statusName(task.status);
+                  };
+                  /** Only the state is toned, after the muted number and owner; a blocked row is muted ink throughout. */
+                  const stateTone = () => {
+                    const task = entry();
+                    if (task.subtasks?.total) return undefined;
+                    if (task.status === "in_review") return "warning";
+                    if (
+                      task.status === "in_progress" &&
+                      task.runStatus !== "queued" &&
+                      !task.waitingOn?.length
+                    )
+                      return "blue";
+                    return undefined;
+                  };
+                  const lead = () =>
+                    `${[
+                      `#${entry().number}`,
+                      entry().subtasks?.total ? undefined : owner(),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")} · `;
+                  return (
+                    <View
+                      role="button"
+                      accessibilityLabel={entry().title}
+                      onPress={() => props.onOpen(entry().id)}
+                      activeStyle={{ backgroundColor: c().selectedSoft }}
+                      style={{
+                        ...row,
+                        height: phoneRowHeight,
+                        paddingLeft: space[16],
+                        paddingRight: space[12],
+                        borderBottomWidth: 1,
+                        borderColor: c().border,
+                        gap: space[12],
+                      }}
+                    >
                       <View
-                        role="button"
-                        accessibilityLabel={entry().title}
-                        onPress={() => props.onOpen(entry().id)}
-                        activeStyle={{ backgroundColor: c().selectedSoft }}
                         style={{
-                          ...row,
-                          height: phoneRowHeight,
-                          paddingLeft: space[16],
-                          paddingRight: space[12],
-                          borderBottomWidth: 1,
-                          borderColor: c().border,
-                          gap: space[12],
+                          width: control.md,
+                          alignItems: "center",
                         }}
                       >
-                        <View
-                          style={{ width: control.md, alignItems: "center" }}
-                        >
-                          <TaskGlyph
-                            status={
-                              group().name === "Running"
-                                ? "in_progress"
-                                : entry().status
-                            }
-                            size={icon.md}
-                          />
-                        </View>
-                        <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
-                          <Label lines={1}>{entry().title}</Label>
-                          {/* The owner gives way when the line is short; the state, the word that
-                              matters, stays whole (it was cut to "Fo…" after a long owner). */}
-                          <View style={{ ...row, minWidth: 0 }}>
-                            <Label
-                              variant="caption"
-                              lines={1}
-                              tone={
-                                entry().status === "blocked"
-                                  ? "mutedInk"
-                                  : "muted"
-                              }
-                              style={{ flexShrink: 1, minWidth: 0 }}
-                            >
-                              {lead()}
-                            </Label>
-                            <Label
-                              variant="caption"
-                              lines={1}
-                              tone={
-                                stateTone() ??
-                                (entry().status === "blocked"
-                                  ? "mutedInk"
-                                  : "muted")
-                              }
-                              style={{ flexShrink: 0 }}
-                            >
-                              {state()}
-                            </Label>
-                          </View>
-                        </View>
-                        <PhoneRowEnd
-                          task={entry()}
-                          time={relativeTime(entry().updatedAt)}
+                        <TaskGlyph
+                          status={
+                            group().name === "Running"
+                              ? "in_progress"
+                              : entry().status
+                          }
+                          size={icon.md}
                         />
-                        <Icon name="right" size={icon.md} tone="muted" />
                       </View>
-                    );
+                      <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
+                        <Label lines={1}>{entry().title}</Label>
+                        {/* The owner gives way when the line is short; the state, the word that
+                          matters, stays whole (it was cut to "Fo…" after a long owner). */}
+                        <View style={{ ...row, minWidth: 0 }}>
+                          <Label
+                            variant="caption"
+                            lines={1}
+                            tone={
+                              entry().status === "blocked"
+                                ? "mutedInk"
+                                : "muted"
+                            }
+                            style={{ flexShrink: 1, minWidth: 0 }}
+                          >
+                            {lead()}
+                          </Label>
+                          <Label
+                            variant="caption"
+                            lines={1}
+                            tone={
+                              stateTone() ??
+                              (entry().status === "blocked"
+                                ? "mutedInk"
+                                : "muted")
+                            }
+                            style={{ flexShrink: 0 }}
+                          >
+                            {state()}
+                          </Label>
+                        </View>
+                      </View>
+                      <PhoneRowEnd
+                        task={entry()}
+                        time={relativeTime(entry().updatedAt)}
+                      />
+                      <Icon name="right" size={icon.md} tone="muted" />
+                    </View>
+                  );
+                }}
+              </Each>
+              <If when={entries().length === 0}>
+                <View
+                  style={{
+                    ...row,
+                    height: space[40],
+                    paddingLeft: space[16],
+                    paddingRight: space[12],
+                    borderBottomWidth: 1,
+                    borderColor: c().border,
                   }}
-                </Each>
-                <If when={entries().length === 0}>
-                  <View
-                    style={{
-                      ...row,
-                      height: space[40],
-                      paddingLeft: space[16],
-                      paddingRight: space[12],
-                      borderBottomWidth: 1,
-                      borderColor: c().border,
-                    }}
-                  >
-                    <Label variant="small" tone="muted">
-                      {uiText("noTasksInGroup", {
-                        group: uiText(group().label),
-                      })}
-                    </Label>
-                  </View>
-                </If>
+                >
+                  <Label variant="small" tone="muted">
+                    {uiText("noTasksInGroup", {
+                      group: uiText(group().label),
+                    })}
+                  </Label>
+                </View>
               </If>
-            </If>
+            </>
+          );
+          // A group that folds is a disclosure, its arrow before its name (docs/DESIGN.md §12); the others have a plain heading.
+          const section = () =>
+            group().fold ? (
+              <Disclosure.Root
+                open={open}
+                onOpenChange={(next) =>
+                  expanded.update((names) =>
+                    next
+                      ? [...names, group().name]
+                      : names.filter((name) => name !== group().name),
+                  )
+                }
+              >
+                <Disclosure.Trigger
+                  label={`${uiText(group().label)} ${entries().length}`}
+                  style={headingStyle(true)}
+                >
+                  {heading()}
+                </Disclosure.Trigger>
+                <Disclosure.Content>{body()}</Disclosure.Content>
+              </Disclosure.Root>
+            ) : (
+              <>
+                <View style={{ ...row, gap: space[4], ...headingStyle(false) }}>
+                  {heading()}
+                </View>
+                {body()}
+              </>
+            );
+          return (
+            <If when={group().fold || entries().length > 0}>{section()}</If>
           );
         }}
       </Each>

@@ -13,6 +13,7 @@ import {
 import { Spinner } from "../../components/spinner";
 import { icon, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
+import { Disclosure } from "../../ui";
 import { ToolOutput } from "./run/tool-code";
 import { toolTitle } from "./run/transcript-line";
 
@@ -137,30 +138,22 @@ function TextStep(props: {
   // Toggled away from how it starts, for the step it was toggled on.
   const toggled = signal<string | undefined>(undefined);
   const open = () => (props.kind === "note") !== (toggled() === props.id);
+  const setOpen = (next: boolean) =>
+    toggled.set(next === (props.kind === "note") ? undefined : props.id);
   const label = () =>
     uiText(props.kind === "thinking" ? "runThinking" : "processNote");
   return (
     <View style={{ borderBottomWidth: 1, borderColor: c().border }}>
-      <View
-        role="button"
-        accessibilityLabel={label()}
-        accessibilityState={{ expanded: open() }}
-        onPress={() =>
-          toggled.set(toggled() === props.id ? undefined : props.id)
-        }
-        style={{
-          ...row,
-          gap: space[4],
-          paddingVertical: space[4],
-          paddingHorizontal: space[12],
-          cursor: "pointer",
-        }}
-      >
-        <Icon name={open() ? "down" : "right"} size={icon.sm} tone="faint" />
-        <Caption text={label()} style={{ color: c().faint }} />
-      </View>
-      <If when={open()}>
-        <View style={{ paddingHorizontal: space[12], paddingBottom: space[8] }}>
+      <Disclosure.Root open={open} onOpenChange={setOpen}>
+        <Disclosure.Trigger
+          label={label()}
+          style={{ paddingVertical: space[4], paddingHorizontal: space[12] }}
+        >
+          <Caption text={label()} style={{ color: c().faint }} />
+        </Disclosure.Trigger>
+        <Disclosure.Content
+          style={{ paddingHorizontal: space[12], paddingBottom: space[8] }}
+        >
           <If
             when={props.kind === "note"}
             else={
@@ -181,8 +174,8 @@ function TextStep(props: {
               streaming
             />
           </If>
-        </View>
-      </If>
+        </Disclosure.Content>
+      </Disclosure.Root>
     </View>
   );
 }

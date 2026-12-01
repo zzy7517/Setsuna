@@ -36,7 +36,6 @@ import {
   Compact,
   focusRing,
   grow,
-  Icon,
   Label,
   row,
 } from "../../components";
@@ -578,6 +577,85 @@ export function Message(props: {
   // confirmed it, is open. Either way the reader's own choice stands, through a reload.
   const cardIsOpen = () => cardOpen(item().id, isTaskCard());
   const toggleCard = () => setCardOpen(item().id, !cardIsOpen());
+  /** The draft's folded line, with and without a description to open to. */
+  const draftHeadStyle = {
+    flexWrap: props.phone ? ("wrap" as const) : ("nowrap" as const),
+    columnGap: space[8],
+    rowGap: space[4],
+    paddingVertical: space[8],
+    paddingHorizontal: space[12],
+  };
+  const draftHead = () => (
+    <>
+      <Label
+        tracking="caps"
+        variant="caption"
+        tone="faint"
+        style={{
+          flexShrink: 0,
+          textTransform: "uppercase",
+        }}
+      >
+        {uiText("taskDraft")}
+      </Label>
+      <Label
+        variant="small"
+        weight={weight.regular}
+        lines={1}
+        style={{ flex: 1, minWidth: props.phone ? draftTitleWidth : 0 }}
+      >
+        {draftTitle(item())}
+      </Label>
+      <If
+        when={!discarded() && host.can("tasks.confirmDraft")}
+        else={
+          <View
+            style={{
+              flexShrink: 0,
+              paddingHorizontal: space[4],
+              borderWidth: 1,
+              borderColor: c().border,
+            }}
+          >
+            <Label variant="caption" tone="faint">
+              {uiText("draftDiscarded")}
+            </Label>
+          </View>
+        }
+      >
+        <View
+          style={{
+            flexShrink: 0,
+            paddingHorizontal: space[4],
+            borderWidth: 1,
+            borderColor: c().warning,
+          }}
+        >
+          <Label variant="caption" tone="warningInk">
+            {uiText("draftNeedsConfirming")}
+          </Label>
+        </View>
+        {/* The draft's actions, as in the design: one
+         * opens the form, and only the form's own confirm creates the
+         * task; the other discards the draft, as the proposals' does. */}
+        <Button
+          label={uiText("editAndConfirm")}
+          size={control.sm}
+          controlRef={(node) => {
+            action = node;
+          }}
+          onPress={() => props.onReadDraft(item())}
+        />
+        <Button
+          label={uiText("discard")}
+          size={control.sm}
+          disabled={host.state().status !== "open"}
+          busy={busy()}
+          onPress={() => void discard()}
+        />
+      </If>
+    </>
+  );
   return (
     <View
       onMouseEnter={reveal.onMouseEnter}
@@ -766,119 +844,38 @@ export function Message(props: {
           {/* Folded to one line, as a turn's process is: what it is, its
            * title, that it waits for you and the way to the form. */}
           <Card style={{ alignSelf: "stretch" }}>
-            <View
-              role={draftDescription() ? "button" : undefined}
-              accessibilityLabel={uiText("taskDraft")}
-              accessibilityState={
-                draftDescription() ? { expanded: cardIsOpen() } : undefined
-              }
-              onPress={draftDescription() ? toggleCard : undefined}
-              hoverStyle={
-                draftDescription()
-                  ? { backgroundColor: c().selected }
-                  : undefined
-              }
-              focusVisibleStyle={focusRing(c())}
-              style={{
-                ...row,
-                flexWrap: props.phone ? "wrap" : "nowrap",
-                columnGap: space[8],
-                rowGap: space[4],
-                paddingVertical: space[8],
-                paddingHorizontal: space[12],
-                cursor: draftDescription() ? "pointer" : undefined,
-              }}
-            >
-              <If when={draftDescription()}>
-                <Icon
-                  name={cardIsOpen() ? "down" : "right"}
-                  size={icon.sm}
-                  tone="faint"
-                />
-              </If>
-              <Label
-                tracking="caps"
-                variant="caption"
-                tone="faint"
-                style={{
-                  flexShrink: 0,
-                  textTransform: "uppercase",
-                }}
-              >
-                {uiText("taskDraft")}
-              </Label>
-              <Label
-                variant="small"
-                weight={weight.regular}
-                lines={1}
-                style={{ flex: 1, minWidth: props.phone ? draftTitleWidth : 0 }}
-              >
-                {draftTitle(item())}
-              </Label>
-              <If
-                when={!discarded() && host.can("tasks.confirmDraft")}
-                else={
+            <Disclosure.Root open={cardIsOpen} onOpenChange={toggleCard}>
+              {draftDescription() ? (
+                <Disclosure.Trigger
+                  label={uiText("taskDraft")}
+                  style={draftHeadStyle}
+                >
+                  {draftHead()}
+                </Disclosure.Trigger>
+              ) : (
+                <View style={{ ...row, ...draftHeadStyle }}>{draftHead()}</View>
+              )}
+              <Disclosure.Content>
+                <If when={draftDescription()}>
                   <View
                     style={{
-                      flexShrink: 0,
-                      paddingHorizontal: space[4],
-                      borderWidth: 1,
+                      padding: space[12],
+                      borderTopWidth: 1,
                       borderColor: c().border,
                     }}
                   >
-                    <Label variant="caption" tone="faint">
-                      {uiText("draftDiscarded")}
-                    </Label>
+                    <chatText.View
+                      text={{
+                        text: draftDescription(),
+                        mentions: mentionRefs(),
+                      }}
+                      plugins={shown}
+                      label={uiText("taskDraft")}
+                    />
                   </View>
-                }
-              >
-                <View
-                  style={{
-                    flexShrink: 0,
-                    paddingHorizontal: space[4],
-                    borderWidth: 1,
-                    borderColor: c().warning,
-                  }}
-                >
-                  <Label variant="caption" tone="warningInk">
-                    {uiText("draftNeedsConfirming")}
-                  </Label>
-                </View>
-                {/* The draft's actions, as in the design: one
-                 * opens the form, and only the form's own confirm creates the
-                 * task; the other discards the draft, as the proposals' does. */}
-                <Button
-                  label={uiText("editAndConfirm")}
-                  size={control.sm}
-                  controlRef={(node) => {
-                    action = node;
-                  }}
-                  onPress={() => props.onReadDraft(item())}
-                />
-                <Button
-                  label={uiText("discard")}
-                  size={control.sm}
-                  disabled={host.state().status !== "open"}
-                  busy={busy()}
-                  onPress={() => void discard()}
-                />
-              </If>
-            </View>
-            <If when={cardIsOpen() && draftDescription()}>
-              <View
-                style={{
-                  padding: space[12],
-                  borderTopWidth: 1,
-                  borderColor: c().border,
-                }}
-              >
-                <chatText.View
-                  text={{ text: draftDescription(), mentions: mentionRefs() }}
-                  plugins={shown}
-                  label={uiText("taskDraft")}
-                />
-              </View>
-            </If>
+                </If>
+              </Disclosure.Content>
+            </Disclosure.Root>
           </Card>
         </If>
       </If>
@@ -1038,87 +1035,77 @@ export function Message(props: {
               overflow: "hidden",
             }}
           >
-            <View
-              style={{
-                ...row,
-                alignItems: "stretch",
-                height: space[24],
-                paddingLeft: space[12],
-                justifyContent: "space-between",
-                borderBottomWidth: !processCollapsed() ? 1 : 0,
-                borderColor: c().border,
-              }}
+            <Disclosure.Root
+              open={() => !processCollapsed()}
+              onOpenChange={(next) => processCollapsed.set(!next)}
             >
               <View
-                role="button"
-                accessibilityLabel={uiText("thinkingProcess")}
-                accessibilityState={{ expanded: !processCollapsed() }}
-                onPress={() => processCollapsed.set(!processCollapsed())}
                 style={{
                   ...row,
-                  gap: space[4],
-                  paddingRight: space[8],
-                  flex: 1,
-                  minWidth: 0,
-                  cursor: "pointer",
-                }}
-              >
-                <Icon
-                  name={processCollapsed() ? "right" : "down"}
-                  size={icon.sm}
-                  tone="muted"
-                />
-                <Label variant="caption" tone="muted" lines={1}>
-                  {stepCount()
-                    ? stepCount() === 1
-                      ? uiText("processOneStep")
-                      : uiText("processSteps", { length: stepCount() })
-                    : item().status === "queued"
-                      ? uiText("queued")
-                      : item().status === "stopping"
-                        ? uiText("stopping")
-                        : uiText("working")}
-                </Label>
-              </View>
-              <Button
-                label={uiText("stop")}
-                tone="ghost"
-                size={control.sm}
-                labelVariant="caption"
-                labelWeight={weight.strong}
-                focusRingKind="inset"
-                style={{
-                  alignSelf: "stretch",
-                  height: "auto",
-                  paddingHorizontal: space[8],
-                  borderWidth: 0,
-                  borderLeftWidth: 1,
+                  alignItems: "stretch",
+                  height: space[24],
+                  paddingLeft: space[12],
+                  justifyContent: "space-between",
+                  borderBottomWidth: !processCollapsed() ? 1 : 0,
                   borderColor: c().border,
                 }}
-                disabled={item().status === "stopping"}
-                busy={stopping() && item().status !== "stopping"}
-                onPress={() => {
-                  stopping.set(true);
-                  void host
-                    .action(() =>
-                      host.call("conversations", "stop", {
-                        conversationId: item().conversationId,
-                        messageId: item().id,
-                      }),
-                    )
-                    .then((result) => {
-                      if (result === undefined) stopping.set(false);
-                    });
-                }}
-              />
-            </View>
-            <If when={!processCollapsed()}>
-              <ProcessWindow height={processWindowHeight}>
-                <Each of={processSteps()} key={(step) => step.id}>
-                  {(step) => <ProcessStep value={step()} />}
-                </Each>
-              </ProcessWindow>
-            </If>
+              >
+                <Disclosure.Trigger
+                  label={uiText("thinkingProcess")}
+                  style={{ paddingRight: space[8], flex: 1, minWidth: 0 }}
+                >
+                  <Label variant="caption" tone="muted" lines={1}>
+                    {stepCount()
+                      ? stepCount() === 1
+                        ? uiText("processOneStep")
+                        : uiText("processSteps", { length: stepCount() })
+                      : item().status === "queued"
+                        ? uiText("queued")
+                        : item().status === "stopping"
+                          ? uiText("stopping")
+                          : uiText("working")}
+                  </Label>
+                </Disclosure.Trigger>
+                <Button
+                  label={uiText("stop")}
+                  tone="ghost"
+                  size={control.sm}
+                  labelVariant="caption"
+                  labelWeight={weight.strong}
+                  focusRingKind="inset"
+                  style={{
+                    alignSelf: "stretch",
+                    height: "auto",
+                    paddingHorizontal: space[8],
+                    borderWidth: 0,
+                    borderLeftWidth: 1,
+                    borderColor: c().border,
+                  }}
+                  disabled={item().status === "stopping"}
+                  busy={stopping() && item().status !== "stopping"}
+                  onPress={() => {
+                    stopping.set(true);
+                    void host
+                      .action(() =>
+                        host.call("conversations", "stop", {
+                          conversationId: item().conversationId,
+                          messageId: item().id,
+                        }),
+                      )
+                      .then((result) => {
+                        if (result === undefined) stopping.set(false);
+                      });
+                  }}
+                />
+              </View>
+              <Disclosure.Content>
+                <ProcessWindow height={processWindowHeight}>
+                  <Each of={processSteps()} key={(step) => step.id}>
+                    {(step) => <ProcessStep value={step()} />}
+                  </Each>
+                </ProcessWindow>
+              </Disclosure.Content>
+            </Disclosure.Root>
           </View>
           {/* The whole run, in the panel a task run is read in. Before the
            * first step there is nothing more to see: kept, so the first step

@@ -38,6 +38,7 @@ import { PRODUCT } from "../../product";
 import { problemReason } from "../../services/problem-text";
 import { taskMoment } from "./facts";
 import { isActiveRunStatus } from "./run-log";
+import { Disclosure } from "../../ui";
 import { statusKeys, statusName } from "./status";
 
 /** The kinds said the same way whatever their data. */
@@ -540,32 +541,21 @@ export function TaskActivity(props: {
       <View
         style={{ gap: space[4], paddingTop: space[8], paddingLeft: indent() }}
       >
-        <View
-          role="button"
-          accessibilityLabel={label()}
-          accessibilityState={{ expanded: open() }}
-          onPress={() => open.set(!open())}
-          style={{
-            ...row,
-            gap: space[4],
-            alignSelf: "flex-start",
-            cursor: "pointer",
-          }}
-        >
-          <Icon
-            name={open() ? "down" : "right"}
-            size={icon.sm}
-            tone={open() ? "ink" : "muted"}
-          />
-          <Label variant="caption" tone={open() ? "ink" : "muted"}>
-            {label()}
-          </Label>
-        </View>
-        <If when={open()}>
-          <Each of={fold.entries} key={(entry) => entry.id}>
-            {(entry) => <Line entry={entry()} />}
-          </Each>
-        </If>
+        <Disclosure.Root open={open} onOpenChange={open.set}>
+          <Disclosure.Trigger
+            label={label()}
+            style={{ alignSelf: "flex-start" }}
+          >
+            <Label variant="caption" tone={open() ? "ink" : "muted"}>
+              {label()}
+            </Label>
+          </Disclosure.Trigger>
+          <Disclosure.Content>
+            <Each of={fold.entries} key={(entry) => entry.id}>
+              {(entry) => <Line entry={entry()} />}
+            </Each>
+          </Disclosure.Content>
+        </Disclosure.Root>
       </View>
     );
   };
