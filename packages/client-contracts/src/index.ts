@@ -36,6 +36,7 @@ export * from "./system-notice";
 export * from "./task-order";
 export * from "./tasks";
 export * from "./thinking";
+export * from "./workspaces";
 export type * from "./types";
 export { SERVICE_PROTOCOL } from "./types";
 export * from "./usage";
