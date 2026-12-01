@@ -395,9 +395,30 @@ export class Tasks {
       executorFits: (agentId, projectId) =>
         this.#executorOn(agentId, projectId),
     });
+    // The worktrees of every machine, and the rules that take them away (`cleanup.ts`): what was
+    // the runner's own cleanup, now on the wire, with the rules the user switches on.
+    this.#cleanup = new WorkspaceCleanup({
+      machines: () => this.#machines(),
+      tasks: () => tasks.list(),
+      projects: () => deps.projects.list(),
+      running: (taskId) => this.#runner.active(taskId),
+      hasChildren: (taskId) => tasks.hasChildren(taskId),
+      letGo: (taskId) => deps.sessions.letGoTask(taskId),
+      clearWorktree: (taskId, projectId) =>
+        tasks.clearWorktree(taskId, projectId),
+      settings: deps.settings,
+      store: deps.store,
+      localRoot: deps.worktreesDir,
+      warn: deps.warn,
+      onChange: () => deps.wire.pushNow("workspaces"),
+      ...(deps.now === undefined ? {} : { now: deps.now }),
+    });
     this.#runner = new TaskRunner({
       board: this.board,
       tasks,
+      // Handed the worktrees' cleanup as it is built: a finished task's worktree is the rules'
+      // to take away, not this file's (`runner.ts`).
+      cleanup: this.#cleanup,
       runs,
       agents: deps.agents,
       machine: () => deps.primary,
@@ -439,24 +460,6 @@ export class Tasks {
       warn: deps.warn,
       ...(deps.now === undefined ? {} : { now: deps.now }),
       onChange: () => deps.wire.pushNow("inbox"),
-    });
-    // The worktrees of every machine, and the rules that take them away (`cleanup.ts`): what was
-    // the runner's own cleanup, now on the wire, with the rules the user switches on.
-    this.#cleanup = new WorkspaceCleanup({
-      machines: () => this.#machines(),
-      tasks: () => tasks.list(),
-      projects: () => deps.projects.list(),
-      running: (taskId) => this.#runner.active(taskId),
-      hasChildren: (taskId) => tasks.hasChildren(taskId),
-      letGo: (taskId) => deps.sessions.letGoTask(taskId),
-      clearWorktree: (taskId, projectId) =>
-        tasks.clearWorktree(taskId, projectId),
-      settings: deps.settings,
-      store: deps.store,
-      localRoot: deps.worktreesDir,
-      warn: deps.warn,
-      onChange: () => deps.wire.pushNow("workspaces"),
-      ...(deps.now === undefined ? {} : { now: deps.now }),
     });
     this.#archiver = new TaskArchiver({
       board: this.board,

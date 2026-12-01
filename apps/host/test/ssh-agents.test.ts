@@ -1475,7 +1475,14 @@ describe("agents and tasks on an SSH machine", { timeout: 180_000 }, () => {
       await world.call("tasks", "update", { taskId: task.id, status: "done" });
       await new Promise((resolve) => setTimeout(resolve, 1_500));
       expect(existsSync(worktree)).toBe(true);
-      expect(world.logs.join("\n")).toMatch(/could not remove the worktree/);
+      // Nothing is asked of a machine that is away — the rules keep it without a word to it —
+      // and the path stays with the task, to be asked for again once it is linked.
+      expect(
+        world.host.store.value<string>(
+          "SELECT worktree_path FROM task WHERE id = ?",
+          task.id,
+        ),
+      ).toBe(worktree);
       // Linked again: taken away, and the task has no path any more (its branch stays).
       await lab.connect(host.id);
       await lab.standing(host.id, "connected");

@@ -38,7 +38,7 @@
  *   run's session to the run (`sessions/index.ts`).
  * - `detach` waits no longer than a grace, as the engine's shutdown does.
  * - A finished task's worktree, whose removal was asked while its machine was away, is asked for
- *   again as the machine is linked (`#releaseLeft`): eta's one machine is never away.
+ *   again as the machine is linked (`#lookAtWorktrees`): eta's one machine is never away.
  */
 import type {
   BoardTaskDetail,
@@ -70,16 +70,8 @@ import { workable } from "./status";
 import { executorOf, type TaskRecord, type TaskStore } from "./store";
 import type { TaskBoard, TaskRuns } from "./board";
 import { type RunFailure, type RunRecord, type TaskRunStore } from "./runs";
-import {
-  prepareWorktree,
-  removeWorktree,
-  type Worktree,
-  WorktreeFailure,
-} from "./workspace";
-
-/** What one project's kept worktree of a task is known by. */
-const releaseKey = (taskId: string, projectId: string): string =>
-  `${taskId}:${projectId}`;
+import { prepareWorktree, type Worktree, WorktreeFailure } from "./workspace";
+import type { WorkspaceCleanup } from "./cleanup";
 
 /** What a run says when the agent that is to execute the task is not in the registry. */
 function executorGoneText(task: {
@@ -343,7 +335,9 @@ type Task = TaskRecord;
 
 export interface TaskRunnerDeps {
   board: TaskBoard;
-  tasks: Pick<TaskStore, "find" | "get" | "withWorktrees" | "clearWorktree">;
+  tasks: Pick<TaskStore, "find" | "get">;
+  /** The worktrees of every machine, and the rules that take them away (`cleanup.ts`). */
+  cleanup: Pick<WorkspaceCleanup, "releaseTask" | "run">;
   runs: TaskRunStore;
   agents: { get(agentId: string): AgentSnapshot | undefined };
   /** This machine, the primary: where a run of a project on it works. */
@@ -491,7 +485,7 @@ export class TaskRunner implements TaskRuns {
     this.#offSsh?.();
     this.#offSsh = this.#deps.ssh?.onChange(() => this.#lookAgain());
     this.#lookAgain();
-    this.#releaseLeft();
+    this.#lookAtWorktrees();
     this.pump();
   }
 
@@ -537,7 +531,7 @@ export class TaskRunner implements TaskRuns {
       this.#work.add(work);
     }
     // A machine linked now can be asked for the worktrees taken away while it was away.
-    this.#releaseLeft();
+    this.#lookAtWorktrees();
     this.pump();
   }
 
@@ -660,15 +654,15 @@ export class TaskRunner implements TaskRuns {
   }
 
   /**
-   * The task is finished, archived or deleted: take its worktrees away, in every project it has
-   * one in, each if it is clean. A run still winding down is waited for (a minute at most); a
-   * failure is only logged, since the files are only tidied, never needed, and leaves the path
-   * with the task, to be asked for again as its machine is linked (`#releaseLeft`). The host going
-   * away gives up on the wait: nothing is asked of the board after it.
+   * The task is finished, archived or deleted: the worktrees it has, in any of its projects, are
+   * for the cleanup to judge and take away (`cleanup.ts`), by the user's rules rather than by this
+   * file's "a finished task's clean worktree goes". A run still winding down in it is waited for
+   * (a minute at most): the directory must not be taken away while something is working in it, and
+   * the rules would keep it anyway. The host going away gives up on the wait: nothing is asked of
+   * the board after it.
    *
-   * Every worktree the task still has is asked for, a kept one too: a task finished anew, archived
-   * or deleted asks here, and what was kept for work in it may be committed by then. It is the
-   * sweep (`#releaseLeft`) that leaves a kept one alone.
+   * Every worktree the task still has is handed over, a kept one too: a task finished anew,
+   * archived or deleted asks here, and what was kept for work in it may be committed by then.
    */
   release(
     task: {
@@ -679,70 +673,32 @@ export class TaskRunner implements TaskRuns {
   ): void {
     if (this.#closing) return;
     // Which worktrees there are still to take away: one taken away has no path any more.
-    const left = task.workspaces.filter((one) => one.path !== null);
-    if (left.length === 0) return;
+    if (!task.workspaces.some((one) => one.path !== null)) return;
     if (this.active(task.id) && attempt < 12) {
       // Asked again in a moment, unless the host went away in it.
       setTimeout(() => this.release(task, attempt + 1), 5000).unref();
       return;
     }
-    for (const one of left) this.#releaseOne(task.id, one.projectId, one.path!);
-  }
-
-  /** Take one project's worktree of the task away, by the rules of the machine it is on. */
-  #releaseOne(taskId: string, projectId: string, path: string): void {
-    const project = this.#deps.projects.get(projectId);
-    if (project === undefined) return;
-    // On an SSH machine the remote program takes it away, by the same rules.
-    const taken: Promise<string | undefined> =
-      project.machineId === this.#deps.machine().id ||
-      this.#deps.ssh === undefined
-        ? removeWorktree(this.#deps.git, { projectPath: project.path, path })
-        : this.#deps.ssh
-            .worktree(project.machineId, "worktree.remove", {
-              projectPath: project.path,
-              path,
-            })
-            .then((one) => (one as { result?: string } | null)?.result);
-    taken
-      .then((result) => {
-        if (result === "removed" || result === "absent")
-          this.#deps.tasks.clearWorktree(taskId, projectId);
-        // Kept for work not committed: not asked for again until the task is finished anew.
-        if (result === "kept" || result === "unclean")
-          this.#kept.add(releaseKey(taskId, projectId));
-      })
-      .catch((error: unknown) => {
-        this.#deps.warn(
-          `[tasks] could not remove the worktree of task ${taskId} in ${project.path}: ${messageOf(error)}`,
-        );
-      });
-  }
-
-  /**
-   * Worktrees kept for work in them, by task and project. Only the sweep (`#releaseLeft`) reads
-   * them, so one is not asked for again at every start and link while the task stays as it is; the
-   * task's other worktrees are asked for all the same. A task finished anew asks `release` itself.
-   */
-  readonly #kept = new Set<string>();
-
-  /**
-   * The worktrees of tasks that are done, cancelled or archived and still have one's path, asked
-   * for now: when the host starts, and whenever a machine is linked, for a removal asked while
-   * the machine was away did not happen. A worktree kept for work in it is passed over; a
-   * worktree of another host's, or of a project no host lists any more, is nobody's here to take
-   * away: it stays, and a task finding its name taken takes another of its names.
-   */
-  #releaseLeft(): void {
-    if (this.#closing) return;
-    for (const task of this.#deps.tasks.withWorktrees()) {
-      const left = task.workspaces.filter(
-        (one) =>
-          one.path !== null &&
-          !this.#kept.has(releaseKey(task.id, one.projectId)),
+    void this.#deps.cleanup.releaseTask(task.id).catch((error: unknown) => {
+      this.#deps.warn(
+        `[tasks] could not tidy the worktrees of task ${task.id}: ${messageOf(error)}`,
       );
-      if (left.length > 0) this.release({ id: task.id, workspaces: left });
-    }
+    });
+  }
+
+  /**
+   * The worktrees of every task, looked at now: when the host starts, and whenever a machine is
+   * linked — a removal asked while the machine was away did not happen, and a left-alone directory
+   * of a machine that is back is listed again (`cleanup.ts`). Which of them goes is the rules'
+   * to say, so an unfinished task's worktree is never taken here.
+   */
+  #lookAtWorktrees(): void {
+    if (this.#closing) return;
+    void this.#deps.cleanup.run("linked").catch((error: unknown) => {
+      this.#deps.warn(
+        `[tasks] could not look at the worktrees: ${messageOf(error)}`,
+      );
+    });
   }
 
   withdraw(taskId: string, which: "start" | "executor" = "start"): void {

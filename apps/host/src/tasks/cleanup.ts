@@ -708,11 +708,15 @@ export class WorkspaceCleanup {
     only?: readonly string[],
   ): Promise<WorkspaceCleanupRun> {
     if (this.#runGoing) {
-      // One at a time: a second pass would read the same worktrees and decide the same.
+      // One at a time: a second pass would read the same worktrees and decide the same. It waits
+      // for the one going instead of answering with its result, since what this call is about —
+      // one task's finished run, a user's press — is not what that one looked at.
       for (let waited = 0; waited < 60_000 && this.#runGoing; waited += 100)
         await new Promise((resolve) => setTimeout(resolve, 100));
-      const last = this.#runs()[0];
-      if (last !== undefined) return last;
+      if (this.#runGoing) {
+        const last = this.#runs()[0];
+        if (last !== undefined) return last;
+      }
     }
     this.#runGoing = true;
     const startedAt = this.#now();

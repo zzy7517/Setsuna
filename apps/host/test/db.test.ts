@@ -162,6 +162,7 @@ describe("migrations", () => {
     expect(applyMigrations(db, all)).toEqual([
       "0010-multi-project-groups",
       "0011-task-questions",
+      "0012-workspace-cleanup",
     ]);
     // The group works in the one project its own column names, the first of its rows.
     expect(
@@ -217,6 +218,7 @@ describe("migrations", () => {
       "0009-drop-machine-max-active-runs",
       "0010-multi-project-groups",
       "0011-task-questions",
+      "0012-workspace-cleanup",
     ]);
     // The per-machine limit on runs is gone: `machine` no longer carries its column.
     expect(
