@@ -13,7 +13,11 @@ import type {
   WorkspaceSections,
   WorkspaceView,
 } from "@eta/client-contracts";
-import { IDLE_DAYS, MERGED_DAYS } from "@eta/client-contracts";
+import {
+  DEFAULT_WORKSPACE_CLEANUP_SETTINGS,
+  IDLE_DAYS,
+  MERGED_DAYS,
+} from "@eta/client-contracts";
 import { signal, View } from "nsh";
 import {
   ActionItem,
@@ -28,11 +32,7 @@ import { EmptyState } from "../../components/empty-state";
 import { ToggleSwitch } from "../../components/toggle-switch";
 import { control, space } from "../../components/tokens";
 import { WorkspaceRemoveDialog } from "./workspace-remove-dialog";
-import {
-  factsText,
-  ruleText,
-  verdictText,
-} from "../../components/workspace-text";
+import { factsText, verdictText } from "../../components/workspace-text";
 import { formatLocale, uiText } from "../../i18n";
 import { useHost } from "../../services/host";
 import { emptyStyle, SectionHeader } from "./section";
@@ -47,14 +47,10 @@ export function WorkspaceSettings(props: { phone?: boolean }) {
   const working = signal(false);
   const picked = signal<readonly string[]>([]);
 
+  // Until the host's settings arrive, the ones it starts with (`DEFAULT_WORKSPACE_CLEANUP_SETTINGS`).
   const settings = (): WorkspaceCleanupSettings =>
-    host.section<WorkspaceSections["settings"]>("workspaces", "settings") ?? {
-      finished: true,
-      merged: 1,
-      idle: null,
-      keepIgnoredFiles: true,
-      deleteMergedBranch: false,
-    };
+    host.section<WorkspaceSections["settings"]>("workspaces", "settings") ??
+    DEFAULT_WORKSPACE_CLEANUP_SETTINGS;
   const report = (): WorkspaceSections["report"] | undefined =>
     host.section<WorkspaceSections["report"]>("workspaces", "report");
   const list = (): WorkspaceView[] =>
