@@ -220,7 +220,7 @@ function SheetQuestion(props: {
           />
         </If>
         <Button
-          label={props.sheet ? uiText("sendAnswer") : uiText("answer")}
+          label={uiText("sendAnswer")}
           tone="primary"
           size={props.sheet ? control.touch : undefined}
           labelWeight={props.sheet ? weight.strong : undefined}

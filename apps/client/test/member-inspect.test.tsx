@@ -82,7 +82,7 @@ test("a member on another runtime says it has no breakdown instead of eta's side
   await app.press(inspect(1));
   await app.press(tab("Context"));
   expect(app.texts()).toContain(
-    "Cody runs on Claude Code, which keeps its own system prompt and tools. Setsuna cannot see what it sends, so there is no breakdown here.",
+    "Cody runs on Claude Code, which keeps its own system prompt and tools. Setsuna cannot see what it sends, so there is no breakdown here",
   );
   expect(app.texts()).not.toContain("base");
   expect(app.texts()).not.toContain("esmrun");
@@ -110,9 +110,9 @@ test("a session with no prompt yet says so, and is not an error", async () => {
   await app.press(inspect(3));
   await app.press(tab("Context"));
   expect(app.texts()).toContain(
-    "No prompt yet: it is composed once the member has a session.",
+    "No prompt yet: it is composed once the member has a session",
   );
-  expect(app.texts()).toContain("No tools.");
+  expect(app.texts()).toContain("No tools");
   expect(app.texts()).not.toContain("Could not read this session's context.");
 });
 

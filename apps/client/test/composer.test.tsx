@@ -102,7 +102,7 @@ test("a copied folder is refused, and its block says why", async () => {
   // As Finder copies a folder: its URL ends with a slash.
   const folder = `file://${new URL("fixtures/", import.meta.url).pathname}`;
   await app.paste(input, { uris: [folder] });
-  const why = "fixtures is a folder. Attach the files in it instead.";
+  const why = "fixtures is a folder. Attach the files in it instead";
   const block = `label:Can't attach fixtures: ${why}`;
   await app.waitFor(block);
   await app.press(block);
