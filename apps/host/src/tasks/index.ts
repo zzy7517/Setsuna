@@ -24,6 +24,9 @@
  */
 import type { Runtime } from "@botiverse/oar";
 import type {
+  InboxResponse,
+  InboxResults,
+  InboxSections,
   TaskActor,
   TaskArchivedFilter,
   TaskResults,
@@ -57,6 +60,7 @@ import {
 import { boardSettings, saveBoardSettings, TaskArchiver } from "./archiver";
 import { assigneeScopeFor, resolveAssignee } from "./assignee";
 import { landingStatus, TaskDrafts } from "./drafts";
+import { TaskQuestions } from "./questions";
 import { TaskStore } from "./store";
 import { TaskRunStore, viewOf as runViewOf } from "./runs";
 import { TaskRunner } from "./runner";
@@ -110,6 +114,38 @@ function archivedFilterOf(value: unknown): TaskArchivedFilter | undefined {
       `tasks.list: archived is ${TASK_ARCHIVED_FILTERS.join(" or ")}`,
     );
   return value as TaskArchivedFilter;
+}
+
+/** `inbox.answer`'s response, as the contract has it; a shape it does not have is refused. */
+function responseOf(value: unknown): InboxResponse {
+  if (!isObject(value))
+    throw new TypeError("inbox.answer: response must be an object");
+  if (value.kind === "none") return { kind: "none" };
+  if (value.kind === "freeform") {
+    if (typeof value.text !== "string")
+      throw new TypeError("inbox.answer: response.text must be a string");
+    return { kind: "freeform", text: value.text };
+  }
+  if (value.kind !== "selection")
+    throw new TypeError(
+      "inbox.answer: response.kind is selection, freeform or none",
+    );
+  const selections = value.selections;
+  if (
+    !Array.isArray(selections) ||
+    !selections.every((one) => typeof one === "string")
+  )
+    throw new TypeError(
+      "inbox.answer: response.selections must be a list of strings",
+    );
+  const comment = value.comment;
+  if (comment !== undefined && typeof comment !== "string")
+    throw new TypeError("inbox.answer: response.comment must be a string");
+  return {
+    kind: "selection",
+    selections: selections as string[],
+    ...(comment === undefined ? {} : { comment }),
+  };
 }
 
 /** The fields a call may carry, as strings: the board says which are valid. */
@@ -283,6 +319,7 @@ export class Tasks {
   readonly #isRepository: (path: string) => Promise<boolean>;
   readonly #archiver: TaskArchiver;
   readonly #runner: TaskRunner;
+  readonly #questions: TaskQuestions;
 
   constructor(deps: TasksDeps) {
     this.#deps = deps;
@@ -338,8 +375,19 @@ export class Tasks {
           }),
       ...(deps.toolsFor === undefined ? {} : { tools: deps.toolsFor }),
     });
+    // The questions tasks ask their user (`questions.ts`): the table, the rules that keep one
+    // waiting, and what a page reads.
+    this.#questions = new TaskQuestions({
+      store: deps.store,
+      board: this.board,
+      runner: this.#runner,
+      warn: deps.warn,
+      ...(deps.now === undefined ? {} : { now: deps.now }),
+      onChange: () => deps.wire.pushNow("inbox"),
+    });
     this.#archiver = new TaskArchiver({
       board: this.board,
+      questions: this.#questions,
       settings: deps.settings,
       ...(deps.timer === undefined ? {} : { timer: deps.timer }),
       ...(deps.now === undefined ? {} : { now: deps.now }),
@@ -484,6 +532,7 @@ export class Tasks {
         runner: this.#runner,
         agentOf: (id) => this.#deps.agents.get(id),
         drafts: this.#deps.drafts,
+        questions: this.#questions,
         agentNamed: (name) => this.#agentNamed(name),
         assigneeFits: (taskId, agentId, subtask) =>
           this.#assigneeFits(taskId, agentId, subtask),
@@ -548,6 +597,18 @@ export class Tasks {
           list: () => board.list(),
           archived: () => board.list({ archived: "only" }),
           settings: () => boardSettings(this.#deps.settings),
+        },
+        { eager: true },
+      ),
+      // The questions the tasks ask their user, in one place (`questions.ts`): what waits for an
+      // answer, and what became of the ones that were answered. Eager, so a client draws the
+      // count from `hello`. Nothing asks for approval here, so that section is empty for good.
+      publish(
+        wire,
+        "inbox",
+        {
+          list: (): InboxSections["list"] => this.#questions.list(),
+          approvals: (): InboxSections["approvals"] => ({ tools: [] }),
         },
         { eager: true },
       ),
@@ -857,6 +918,15 @@ export class Tasks {
             throw new Error("this conversation is gone");
           return { mode: await this.workspaceFor(conversation.projectIds) };
         },
+      ),
+
+      // The user answers a question a task's executor asked. What it means for the task and for
+      // the run that asked is `questions.ts`; answering one that is over changes nothing, says so.
+      op(wire, "inbox", "answer", (args): InboxResults["answer"] =>
+        this.#questions.answer(
+          args.string("id"),
+          responseOf(args.raw("response")),
+        ),
       ),
     ];
 

@@ -159,7 +159,10 @@ describe("migrations", () => {
       "INSERT INTO task (id, title, status, created_at, updated_at) VALUES ('t2', 'A note', 'todo', 0, 0)",
     ).run();
 
-    expect(applyMigrations(db, all)).toEqual(["0010-multi-project-groups"]);
+    expect(applyMigrations(db, all)).toEqual([
+      "0010-multi-project-groups",
+      "0011-task-questions",
+    ]);
     // The group works in the one project its own column names, the first of its rows.
     expect(
       db
@@ -213,6 +216,7 @@ describe("migrations", () => {
       "0008-remote-agents",
       "0009-drop-machine-max-active-runs",
       "0010-multi-project-groups",
+      "0011-task-questions",
     ]);
     // The per-machine limit on runs is gone: `machine` no longer carries its column.
     expect(

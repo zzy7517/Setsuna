@@ -40,6 +40,11 @@ export interface RunRecord extends TaskRunView {
   waitsForDeps: boolean;
   /** It reported on its task (`finish_task`, or a mentioned agent's answer): kept, as a run on an SSH machine outlives the host that reads it. */
   reported: boolean;
+  /**
+   * It asked the user a question (`ask_user`), and the run ends as one that waits for them: also
+   * kept, for the same reason as `reported`.
+   */
+  asked: boolean;
 }
 
 interface RunRow extends Row {
@@ -59,6 +64,7 @@ interface RunRow extends Row {
   last_event_at: number | null;
   waits_for_deps: number;
   reported: number;
+  asked: number;
   created_at: number;
   started_at: number | null;
   finished_at: number | null;
@@ -87,6 +93,7 @@ const recordOf = (row: RunRow): RunRecord => ({
       : Number(row.last_event_at),
   waitsForDeps: row.waits_for_deps === 1,
   reported: row.reported === 1,
+  asked: row.asked === 1,
 });
 
 /** A run as a task's page shows it: the record without what only the runner reads. */
@@ -97,6 +104,7 @@ export const viewOf = ({
   lastEventAt: _lastEventAt,
   waitsForDeps: _waitsForDeps,
   reported: _reported,
+  asked: _asked,
   ...view
 }: RunRecord): TaskRunView => view;
 
@@ -283,6 +291,18 @@ export class TaskRunStore {
 
   nudged(id: string): void {
     this.#store.run("UPDATE task_run SET nudged = 1 WHERE id = ?", id);
+  }
+
+  /**
+   * The run asked the user a question (`runner.ts`, at the `ask_user` that was written), or was
+   * answered and goes on: the run it belongs to ends differently either way.
+   */
+  setAsked(id: string, asked: boolean): void {
+    this.#store.run(
+      "UPDATE task_run SET asked = ? WHERE id = ?",
+      asked ? 1 : 0,
+      id,
+    );
   }
 
   /** The run reported on its task (`runner.ts`, at the `finish_task` that was written). */

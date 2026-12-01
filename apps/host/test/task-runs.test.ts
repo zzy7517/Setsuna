@@ -15,6 +15,9 @@ import type {
   BoardTaskView,
   ConversationResults,
   ConversationSummary,
+  InboxResponse,
+  InboxResults,
+  InteractionView,
   ProjectResults,
   ProjectView,
   TaskActivityView,
@@ -36,6 +39,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { disallowedToolsFor } from "../src/sessions";
 import { section, until } from "./client";
 import { reads } from "./sentence";
 import {
@@ -73,6 +77,8 @@ interface Told {
   steered: readonly string[];
   /** Whether the session was opened with the host's tools. */
   served: boolean;
+  /** The tools the session was opened without, if it was. */
+  disallowed: readonly string[] | undefined;
 }
 
 async function toolsOf(turn: ScriptedTurn): Promise<Tools | undefined> {
@@ -132,6 +138,7 @@ function model(...acts: Act[]): { turn: Turn; told: Told[] } {
       cwd: turn.options.cwd,
       steered: [...turn.steered],
       served: tools !== undefined,
+      disallowed: turn.options.disallowedTools,
     };
     told.push(entry);
     try {
@@ -426,9 +433,12 @@ async function yard(options: {
   runtime?: string;
   /** More agents, each in the group with the first. */
   others?: { name: string; runtime: string }[];
+  /** The time the host reads, for a test that moves a clock. */
+  now?: WorldOptions["now"];
 }): Promise<Yard> {
   const world = await World.start({
     runtimes: registryOf(...options.runtimes),
+    ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.dataDir === undefined ? {} : { dataDir: options.dataDir }),
     ...(options.isRepository === undefined
       ? {}
@@ -489,7 +499,7 @@ function brief(
       ? undefined
       : `## The project\n\nThe user's own description of the project you are working in, written for the agents that take its tasks:\n\n${project}`,
     `## Where you work\n\n${workingIn(cwd, branch)}`,
-    `## Reporting\n\n- comment_task posts a progress note or a question on the task.\n- When the work is done, or you cannot go on without the user, call finish_task with a summary: what you did, the result, and what the user should check. It moves the task to review and posts the summary in the conversation. A run that stops without calling it is reminded once, then fails.\n- The user may comment on the task while you work; their comments reach you as messages, and a comment left once this run has ended wakes another one, in this session. Other agents the user mentions on the task answer in its thread; their answers reach you while you work.\n- Merging (opening a pull request) is decided after review: do not merge into the main branch unless the task says to.\n- get_task shows the whole task with its timeline.`,
+    `## Reporting\n\n${REPORTING}\n- The user may comment on the task while you work; their comments reach you as messages, and a comment left once this run has ended wakes another one, in this session. Other agents the user mentions on the task answer in its thread; their answers reach you while you work.\n- Merging (opening a pull request) is decided after review: do not merge into the main branch unless the task says to.\n- get_task shows the whole task with its timeline.`,
   ]
     .filter((part) => part !== undefined)
     .join("\n\n");
@@ -516,7 +526,7 @@ function carryOn(
     `You are the executor of task #${task.number}, "${task.title}", again. This is the session your earlier run worked in: what you read, changed and reported above is your own work, and the task came back to you because something was said on it.`,
     `## Where the task stands\n\n${said[standing]}\n\nRead what is above before you read the project again, and do not redo what you already did. get_task shows the whole task with its timeline, including anything changed since you were first briefed.`,
     `## Where you work\n\n${workingIn(cwd, branch)}`,
-    `## Reporting\n\n- comment_task posts a progress note or a question on the task.\n- When this round is done, or you cannot go on without the user, call finish_task with a summary: what you did, the result, and what the user should check. It moves the task to review and posts the summary in the conversation. A run that stops without calling it is reminded once, then fails.\n- Merging (opening a pull request) is decided after review: do not merge into the main branch unless the task says to.`,
+    `## Reporting\n\n${ROUND_REPORTING}\n- Merging (opening a pull request) is decided after review: do not merge into the main branch unless the task says to.`,
     hasWords
       ? "What was said on the task is below."
       : "Nothing was left for you to read below it: open get_task, and answer what its timeline last asked of the task.",
@@ -543,8 +553,30 @@ function mentioned(
 
 /** What a run that stops without reporting is told. */
 const NUDGE =
-  "You stopped without calling finish_task. If the task is done, or you cannot go on without " +
-  "the user, call finish_task now with a summary of where it stands; otherwise carry on.";
+  "You stopped without calling finish_task. If the task is done, call finish_task now with a " +
+  "summary of where it stands. If you need the user to decide something, call ask_user: it ends " +
+  "this run and the task waits for their answer. Otherwise carry on.";
+
+/** How a run is told to report, in its brief (`runner.ts`). */
+const REPORTING =
+  "- comment_task posts a progress note on the task.\n" +
+  "- To have the user decide something, call ask_user with the question: this run ends, the task " +
+  "waits blocked until they answer, and their answer starts your next run in this session. Ask " +
+  "only when the answer changes the work, and you cannot pick a reasonable default yourself.\n" +
+  "- When the work is done, or you cannot go on for a reason other than a question, call " +
+  "finish_task with a summary: what you did, the result, and what the user should check. It moves " +
+  "the task to review and posts the summary in the conversation. A run that stops without calling " +
+  "it is reminded once, then fails.";
+
+/** The same, for a run that carries the task on. */
+const ROUND_REPORTING =
+  "- comment_task posts a progress note on the task.\n" +
+  "- To have the user decide something, call ask_user with the question: this run ends, the task " +
+  "waits blocked until they answer, and their answer starts your next run in this session.\n" +
+  "- When this round is done, or you cannot go on for a reason other than a question, call " +
+  "finish_task with a summary: what you did, the result, and what the user should check. It moves " +
+  "the task to review and posts the summary in the conversation. A run that stops without calling " +
+  "it is reminded once, then fails.";
 
 /** What a run the restart left going is said to have ended with. */
 const REMEMBERED = "The host restarted before this run finished.";
@@ -2025,6 +2057,7 @@ describe("the host's tools", () => {
       const path = join(world.dataDir, "worktrees", project.id, "task-1");
 
       expect(listed).toEqual([
+        "ask_user",
         "comment_task",
         "create_subtask",
         "draft_task",
@@ -4086,6 +4119,711 @@ describe("a task in several projects", { timeout: 30_000 }, () => {
           join(world.dataDir, "worktrees", api.id, "task-1"),
         ].sort(),
       );
+    } finally {
+      await world.stop();
+    }
+  });
+});
+
+/* ---------------------------------------------------------------- a task's question to the user */
+
+/** The questions the client holds from the inbox target, once it follows it. */
+const inboxOf = (world: World): InteractionView[] =>
+  section<InteractionView[]>(world.client, "inbox", "list") ?? [];
+
+/** The one question waiting, as the inbox hands it to a client. */
+function pendingIn(world: World): InteractionView {
+  const waiting = inboxOf(world).filter((one) => one.status === "pending");
+  expect(waiting).toHaveLength(1);
+  return waiting[0]!;
+}
+
+/** The questions of a task as the table keeps them, oldest first. */
+const questionsOf = (world: World, taskId: string) =>
+  world.host.store.all<{
+    id: string;
+    run_id: string | null;
+    session_id: string | null;
+    status: string;
+    answer: string | null;
+    prompt: string;
+  }>(
+    "SELECT id, run_id, session_id, status, answer, prompt FROM task_question WHERE task_id = ? ORDER BY created_at, rowid",
+    taskId,
+  );
+
+/** What a question puts on a task's timeline, in the executor's name. */
+function askedOn(
+  prompt: string,
+  context?: string,
+  options: readonly string[] = [],
+  multi = false,
+): string {
+  return [
+    `Question for the user: ${prompt}`,
+    ...(context === undefined ? [] : [`Why: ${context}`]),
+    ...(options.length === 0
+      ? []
+      : [
+          `Options: ${options.join(" / ")}${
+            multi ? " (you may pick more than one)" : ""
+          }`,
+        ]),
+    "",
+    "The task waits for the answer, and it goes on once the user gives one.",
+  ].join("\n");
+}
+
+/** Asks the user one question, as an executor does. */
+const asks =
+  (question: string, more: Record<string, unknown> = {}): Act =>
+  async (turn, tools) => {
+    const said = await served(tools).call("ask_user", {
+      question,
+      ...more,
+    });
+    turn.say(said.text);
+  };
+
+/** Wait until the task has this many runs and the newest is in a status, and give it. */
+async function runsAre(
+  world: World,
+  id: string,
+  count: number,
+  status: string,
+): Promise<TaskRunView> {
+  await until(
+    () =>
+      runsOf(world, id).length === count && runOf(world, id)?.status === status,
+    `run ${count} of task ${id} to be ${status} (there are ${runsOf(world, id).length}, the last reads ${runOf(world, id)?.status ?? "nothing"})`,
+  );
+  return runOf(world, id)!;
+}
+
+/** Answer a question as the user does, from the inbox. */
+const answer = (
+  world: World,
+  id: string,
+  response: InboxResponse,
+): Promise<InboxResults["answer"]> =>
+  world.call<InboxResults["answer"]>("inbox", "answer", { id, response });
+
+describe("a task's question to the user", () => {
+  it("puts it on the task and in the inbox, ends the run, and the task waits for the answer", async () => {
+    const ada = model(
+      asks("Which name should the file have?", {
+        context: "The task names hello.txt, and the project has one already.",
+        options: ["hello.txt", "greeting.txt"],
+      }),
+    );
+    const { world, agent, conversation, task } = await yard({
+      runtimes: [claude(ada.turn)],
+    });
+    try {
+      await world.follow("inbox");
+      const made = await task({ title: "Greet", description: "Say hello." });
+      await page(world, made.id);
+      const run = await runIs(world, made.id, "completed");
+      // The run is over, and it ended as one that asked: not failed, and not reminded.
+      expect(run.error).toBe(null);
+      expect(ada.told).toHaveLength(1);
+      expect(await taskIs(world, made.id, "blocked")).toMatchObject({
+        runStatus: "completed",
+      });
+      const log = logOf(world, made.id);
+      expect(log.map((entry) => entry.kind)).toEqual([
+        "created",
+        "run_queued",
+        "status",
+        "run_started",
+        "comment",
+        "status",
+        "run_completed",
+      ]);
+      expect(log[4]).toMatchObject({
+        body: askedOn(
+          "Which name should the file have?",
+          "The task names hello.txt, and the project has one already.",
+          ["hello.txt", "greeting.txt"],
+        ),
+        actor: { kind: "agent", agentId: agent.id },
+      });
+      expect(log[5]).toMatchObject({
+        data: { from: "in_progress", to: "blocked" },
+        actor: { kind: "agent", agentId: agent.id },
+      });
+      // The run's end says why "completed" stands next to "blocked" (`runner.ts`).
+      expect(log[6]).toMatchObject({
+        runId: run.id,
+        body: "The run asked the user a question and ended.",
+      });
+
+      // The row, and the card a page draws from the inbox target.
+      expect(questionsOf(world, made.id)).toEqual([
+        {
+          id: expect.any(String),
+          run_id: run.id,
+          session_id: run.sessionId,
+          status: "pending",
+          answer: null,
+          prompt: "Which name should the file have?",
+        },
+      ]);
+      expect(
+        Number(
+          world.host.store.value(
+            "SELECT asked FROM task_run WHERE id = ?",
+            run.id,
+          ),
+        ),
+      ).toBe(1);
+      expect(pendingIn(world)).toMatchObject({
+        sessionId: run.sessionId,
+        questionId: expect.any(String),
+        agentId: agent.id,
+        conversationId: conversation.id,
+        replyId: null,
+        prompt: "Which name should the file have?",
+        context: "The task names hello.txt, and the project has one already.",
+        options: ["hello.txt", "greeting.txt"],
+        multi: false,
+        status: "pending",
+        answer: null,
+        revision: 1,
+      });
+      expect(inboxOf(world)[0]!.id).toBe(pendingIn(world).id);
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("goes on with the option the user picks, in the session that asked", async () => {
+    const ada = model(
+      asks("Which name should the file have?", {
+        options: ["hello.txt", "greeting.txt"],
+      }),
+      finishes("Added greeting.txt."),
+    );
+    const { world, task } = await yard({ runtimes: [claude(ada.turn)] });
+    try {
+      const made = await task({ title: "Greet", description: "Say hello." });
+      await page(world, made.id);
+      const first = await runIs(world, made.id, "completed");
+      await world.follow("inbox");
+      const card = pendingIn(world);
+
+      const answered = await answer(world, card.id, {
+        kind: "selection",
+        selections: ["greeting.txt"],
+      });
+      expect(answered.answered).toBe(true);
+      expect(answered.interaction).toMatchObject({
+        status: "answered",
+        answer: { kind: "selection", selections: ["greeting.txt"] },
+        revision: 2,
+      });
+      // Answering it again changes nothing, and says so.
+      expect(
+        await answer(world, card.id, { kind: "freeform", text: "Later." }),
+      ).toMatchObject({ answered: false });
+
+      // The task is worked on again, in the session the question came from.
+      const second = await runsAre(world, made.id, 2, "completed");
+      expect(second).toMatchObject({
+        agentId: null,
+        continuesRunId: first.id,
+        sessionId: first.sessionId,
+        error: null,
+      });
+      expect(await taskIs(world, made.id, "in_review")).toMatchObject({
+        runStatus: "completed",
+      });
+      // The answer is the user's comment on the task, and nothing waits any more.
+      expect(logOf(world, made.id)).toContainEqual(
+        expect.objectContaining({
+          kind: "comment",
+          body: "greeting.txt",
+          actor: { kind: "user", agentId: null },
+        }),
+      );
+      expect(inboxOf(world).filter((one) => one.status === "pending")).toEqual(
+        [],
+      );
+      // What the run after it was told: where the task stands, and the answer below it.
+      const path = heldTask(world, made.id)!.workspace.path!;
+      expect(ada.told).toHaveLength(2);
+      expect(ada.told[1]!.input).toBe(
+        `${carryOn({ ...made, status: "in_progress" }, path, "setsuna/task-1", "other", true)}\n\n${commentFrom("the user", 1, "greeting.txt")}`,
+      );
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("takes a few words as the answer", async () => {
+    const ada = model(
+      asks("Which name should the file have?"),
+      finishes("Added greeting.txt, as asked."),
+    );
+    const { world, task } = await yard({ runtimes: [claude(ada.turn)] });
+    try {
+      const made = await task({ title: "Greet", description: "Say hello." });
+      await page(world, made.id);
+      const first = await runIs(world, made.id, "completed");
+      await world.follow("inbox");
+      const answered = await answer(world, pendingIn(world).id, {
+        kind: "freeform",
+        text: "Call it greeting.txt.",
+      });
+      expect(answered.interaction).toMatchObject({
+        status: "answered",
+        answer: { kind: "freeform", text: "Call it greeting.txt." },
+      });
+      const second = await runsAre(world, made.id, 2, "completed");
+      expect(second).toMatchObject({
+        continuesRunId: first.id,
+        sessionId: first.sessionId,
+      });
+      expect(await taskIs(world, made.id, "in_review")).toMatchObject({
+        runStatus: "completed",
+      });
+      expect(logOf(world, made.id)).toContainEqual(
+        expect.objectContaining({
+          kind: "comment",
+          body: "Call it greeting.txt.",
+          actor: { kind: "user", agentId: null },
+        }),
+      );
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("goes on alone when the user says they will not answer", async () => {
+    const ada = model(
+      asks("Which name should the file have?"),
+      finishes("Went with hello.txt."),
+    );
+    const { world, agent, task } = await yard({ runtimes: [claude(ada.turn)] });
+    try {
+      const made = await task({ title: "Greet", description: "Say hello." });
+      await page(world, made.id);
+      const first = await runIs(world, made.id, "completed");
+      await world.follow("inbox");
+      const answered = await answer(world, pendingIn(world).id, {
+        kind: "none",
+      });
+      expect(answered.answered).toBe(true);
+      expect(answered.interaction).toMatchObject({
+        status: "canceled",
+        answer: { kind: "none" },
+      });
+      // The executor is told, on no timeline: the user wrote nothing there.
+      const second = await runsAre(world, made.id, 2, "completed");
+      expect(second).toMatchObject({
+        continuesRunId: first.id,
+        sessionId: first.sessionId,
+      });
+      expect(
+        logOf(world, made.id).filter(
+          (entry) => entry.kind === "comment" && entry.actor.kind === "user",
+        ),
+      ).toEqual([]);
+      const path = heldTask(world, made.id)!.workspace.path!;
+      expect(ada.told[1]!.input).toBe(
+        `${carryOn(made, path, "setsuna/task-1", "blocked", true)}\n\nThe user did not answer your question: "Which name should the file have?". Go on as you think best. If you cannot, call finish_task with status blocked.`,
+      );
+      expect(await taskIs(world, made.id, "in_review")).toMatchObject({
+        runStatus: "completed",
+      });
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("gives the answer to the run that is still going, and refuses a question from a task with subtasks", async () => {
+    const held = latch();
+    let asked = 0;
+    let under: ScriptedTurn | undefined;
+    let again = { text: "", refused: false };
+    const ada = model(async (turn, tools) => {
+      under = turn;
+      const said = await served(tools).call("ask_user", {
+        question: "Which name should the file have?",
+        options: ["hello.txt"],
+      });
+      expect(said.refused).toBe(false);
+      asked += 1;
+      await waitFor(turn, held.wait);
+      again = await served(tools).call("ask_user", {
+        question: "And the folder?",
+      });
+      await finishes("Done.")(turn, tools);
+    });
+    const { world, agent, task } = await yard({ runtimes: [claude(ada.turn)] });
+    try {
+      const made = await task({ title: "Greet", description: "Say hello." });
+      await page(world, made.id);
+      const run = await runIs(world, made.id, "running");
+      await world.follow("inbox");
+      await until(() => asked === 1, "the question to be asked");
+      const card = pendingIn(world);
+
+      // Answered while its turn is under way: the answer goes into that turn, and the run is a
+      // run like any other again — the question is not what ends it.
+      const answered = await answer(world, card.id, {
+        kind: "selection",
+        selections: ["hello.txt"],
+      });
+      expect(answered.answered).toBe(true);
+      await until(
+        () => under!.steered.some((words) => words.includes("hello.txt")),
+        "the answer to reach the run",
+      );
+      expect(await taskIs(world, made.id, "in_progress")).toMatchObject({
+        runStatus: "running",
+      });
+      expect(
+        Number(
+          world.host.store.value(
+            "SELECT asked FROM task_run WHERE id = ?",
+            run.id,
+          ),
+        ),
+      ).toBe(0);
+
+      // A subtask under it: it does not run its own work any more, and cannot ask for it either.
+      await world.call<TaskResults["create"]>("tasks", "create", {
+        parent: made.id,
+        tasks: [{ title: "A step", assignee: agent.id }],
+      });
+      held.open();
+      await until(() => again.text !== "", "the second question to be refused");
+      expect(again.refused).toBe(true);
+      expect(again.text).toMatch(/#1 has subtasks/);
+      expect((await runIs(world, made.id, "completed")).error).toBe(null);
+    } finally {
+      held.open();
+      await world.stop();
+    }
+  }, 30_000);
+
+  it("asks once a run, and again once the first question is answered", async () => {
+    let second = { text: "", refused: false };
+    const ada = model(async (turn, tools) => {
+      const first = await served(tools).call("ask_user", {
+        question: "Which name should the file have?",
+      });
+      expect(first.refused).toBe(false);
+      second = await served(tools).call("ask_user", {
+        question: "And another?",
+      });
+      turn.say(second.text);
+    }, asks("And the folder?"));
+    const { world, task } = await yard({ runtimes: [claude(ada.turn)] });
+    try {
+      const made = await task({ title: "Greet", description: "Say hello." });
+      await page(world, made.id);
+      await runIs(world, made.id, "completed");
+      // The second question of one turn is refused: the first is still waiting.
+      expect(second.refused).toBe(true);
+      expect(second.text).toMatch(/this run has already asked the user/);
+      expect(questionsOf(world, made.id)).toHaveLength(1);
+
+      // Answered, it may ask again: the run it wakes asks a new question and waits for that.
+      await world.follow("inbox");
+      await answer(world, pendingIn(world).id, {
+        kind: "freeform",
+        text: "hello.txt",
+      });
+      await runsAre(world, made.id, 2, "completed");
+      expect(questionsOf(world, made.id).map((one) => one.status)).toEqual([
+        "answered",
+        "pending",
+      ]);
+      expect(await taskIs(world, made.id, "blocked")).toMatchObject({
+        runStatus: "completed",
+      });
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("cancels the question it left behind when it asks another", async () => {
+    const ada = model(asks("Which name?"), asks("Which folder?"));
+    const { world, task } = await yard({ runtimes: [claude(ada.turn)] });
+    try {
+      const made = await task({ title: "Greet", description: "Say hello." });
+      await page(world, made.id);
+      await runIs(world, made.id, "completed");
+      // A rerun asks again: one question waits per task, so the one it left is over.
+      const rerun = await world.call<TaskResults["rerun"]>("tasks", "rerun", {
+        taskId: made.id,
+      });
+      expect(rerun.run.continuesRunId).toBe(null);
+      await runsAre(world, made.id, 2, "completed");
+      expect(questionsOf(world, made.id).map((one) => one.status)).toEqual([
+        "canceled",
+        "pending",
+      ]);
+      await world.follow("inbox");
+      expect(
+        inboxOf(world).filter((one) => one.status === "pending"),
+      ).toHaveLength(1);
+      expect(pendingIn(world).prompt).toBe("Which folder?");
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("takes its question away when the task is done, cancelled, archived or deleted", async () => {
+    const ada = model(asks("Which name?"));
+    const { world, task } = await yard({ runtimes: [claude(ada.turn)] });
+    try {
+      const works = [
+        {
+          title: "Done",
+          end: (id: string) =>
+            world.call("tasks", "update", { taskId: id, status: "done" }),
+        },
+        {
+          title: "Cancelled",
+          end: (id: string) =>
+            world.call("tasks", "update", { taskId: id, status: "cancelled" }),
+        },
+        {
+          title: "Archived",
+          end: (id: string) => world.call("tasks", "archive", { taskId: id }),
+        },
+        {
+          title: "Deleted",
+          end: (id: string) => world.call("tasks", "delete", { taskId: id }),
+        },
+      ];
+      const made: { id: string; title: string }[] = [];
+      for (const work of works) {
+        const one = await task({ title: work.title });
+        await page(world, one.id);
+        await runIs(world, one.id, "completed");
+        expect(questionsOf(world, one.id)[0]).toMatchObject({
+          status: "pending",
+        });
+        made.push(one);
+      }
+      await world.follow("inbox");
+      expect(
+        inboxOf(world).filter((one) => one.status === "pending"),
+      ).toHaveLength(4);
+
+      for (const [at, work] of works.entries()) await work.end(made[at]!.id);
+      // The task says it is not being worked on any more, and the question goes with it.
+      expect(questionsOf(world, made[0]!.id).map((one) => one.status)).toEqual([
+        "canceled",
+      ]);
+      expect(questionsOf(world, made[1]!.id).map((one) => one.status)).toEqual([
+        "canceled",
+      ]);
+      expect(questionsOf(world, made[2]!.id).map((one) => one.status)).toEqual([
+        "canceled",
+      ]);
+      // A deleted task takes its questions with it (the row cascades).
+      expect(questionsOf(world, made[3]!.id)).toEqual([]);
+      await until(
+        () =>
+          inboxOf(world).filter((one) => one.status === "pending").length === 0,
+        "the inbox to be empty of questions",
+      );
+    } finally {
+      await world.stop();
+    }
+  }, 30_000);
+
+  it("takes a comment for the answer", async () => {
+    const ada = model(
+      asks("Which name should the file have?"),
+      finishes("Went with greeting.txt."),
+    );
+    const { world, task } = await yard({ runtimes: [claude(ada.turn)] });
+    try {
+      const made = await task({ title: "Greet", description: "Say hello." });
+      await page(world, made.id);
+      const first = await runIs(world, made.id, "completed");
+      await world.follow("inbox");
+      expect(pendingIn(world)).toMatchObject({ status: "pending" });
+
+      // The user answers in the comment box instead of on the card: the card is over, and the
+      // comment wakes the executor as any comment does.
+      await world.call("tasks", "comment", {
+        taskId: made.id,
+        body: "Use greeting.txt.",
+      });
+      expect(questionsOf(world, made.id).map((one) => one.status)).toEqual([
+        "canceled",
+      ]);
+      const second = await runsAre(world, made.id, 2, "completed");
+      expect(second).toMatchObject({
+        continuesRunId: first.id,
+        sessionId: first.sessionId,
+      });
+      expect(ada.told[1]!.input).toBe(
+        `${carryOn({ ...made, status: "blocked" }, heldTask(world, made.id)!.workspace.path!, "setsuna/task-1", "blocked", true)}\n\n${commentFrom("the user", 1, "Use greeting.txt.")}`,
+      );
+      expect(await taskIs(world, made.id, "in_review")).toMatchObject({
+        runStatus: "completed",
+      });
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("cancels the question when the run finishes the task after asking it", async () => {
+    const ada = model(async (turn, tools) => {
+      const said = await served(tools).call("ask_user", {
+        question: "Which name should the file have?",
+      });
+      expect(said.refused).toBe(false);
+      await finishes("Went on with hello.txt.")(turn, tools);
+    });
+    const { world, task } = await yard({ runtimes: [claude(ada.turn)] });
+    try {
+      const made = await task({ title: "Greet", description: "Say hello." });
+      await page(world, made.id);
+      const run = await runIs(world, made.id, "completed");
+      expect(run.error).toBe(null);
+      // One run, and the task is in review: nothing waits for the user.
+      expect(runsOf(world, made.id)).toHaveLength(1);
+      expect(await taskIs(world, made.id, "in_review")).toMatchObject({
+        runStatus: "completed",
+      });
+      expect(questionsOf(world, made.id).map((one) => one.status)).toEqual([
+        "canceled",
+      ]);
+      await world.follow("inbox");
+      expect(inboxOf(world).filter((one) => one.status === "pending")).toEqual(
+        [],
+      );
+      // The end of the run says it reported, not that it asked: `finish_task` had it.
+      expect(logOf(world, made.id).at(-1)).toMatchObject({
+        kind: "run_completed",
+        runId: run.id,
+        body: null,
+      });
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("keeps the question across a restart, and its answer wakes the session that asked", async () => {
+    const ada = model(asks("Which name?"), finishes("Went with hello.txt."));
+    const runtimes = [claude(ada.turn)];
+    const before = await yard({ runtimes });
+    const end = endOf(before.world);
+    try {
+      const made = await before.task({
+        title: "Greet",
+        description: "Say hello.",
+      });
+      await page(before.world, made.id);
+      const run = await runIs(before.world, made.id, "completed");
+      await end();
+
+      const after = await yard({
+        runtimes,
+        dataDir: before.world.dataDir,
+        name: "Bob",
+      });
+      try {
+        await page(after.world, made.id);
+        await after.world.follow("inbox");
+        const card = pendingIn(after.world);
+        expect(card).toMatchObject({
+          status: "pending",
+          prompt: "Which name?",
+          sessionId: run.sessionId,
+        });
+        expect(await taskIs(after.world, made.id, "blocked")).toMatchObject({
+          runStatus: "completed",
+        });
+        // The run that asked ended as one that asked, not as the restart's failure.
+        expect(runsOf(after.world, made.id)[0]).toMatchObject({
+          status: "completed",
+          error: null,
+        });
+        await answer(after.world, card.id, {
+          kind: "freeform",
+          text: "hello.txt",
+        });
+        const second = await runsAre(after.world, made.id, 2, "completed");
+        expect(second).toMatchObject({
+          continuesRunId: run.id,
+          sessionId: run.sessionId,
+        });
+        expect(await taskIs(after.world, made.id, "in_review")).toMatchObject({
+          runStatus: "completed",
+        });
+      } finally {
+        await after.world.stop();
+      }
+    } finally {
+      await end(true);
+    }
+  }, 30_000);
+
+  it("opens a claude session without Claude Code's own question tool", async () => {
+    const ada = model(finishes("Done."));
+    const { world, task } = await yard({ runtimes: [claude(ada.turn)] });
+    try {
+      const made = await task({ title: "Greet", description: "Say hello." });
+      await page(world, made.id);
+      await runIs(world, made.id, "completed");
+      expect(ada.told[0]!.disallowed).toEqual(["AskUserQuestion"]);
+      // A runtime that says it cannot filter its tools is given none of this.
+      expect(disallowedToolsFor("claude", {})).toEqual(["AskUserQuestion"]);
+      expect(
+        disallowedToolsFor("claude", { disallowedTools: "no filter" }),
+      ).toBeUndefined();
+      expect(disallowedToolsFor("codex", {})).toBeUndefined();
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("takes away the questions that are over a month later, and none that waits", async () => {
+    let clock = 1_700_000_000_000;
+    const ada = model(asks("Which name?"));
+    const { world, task } = await yard({
+      runtimes: [claude(ada.turn)],
+      now: () => clock,
+    });
+    try {
+      const answered = await task({ title: "Answered" });
+      await page(world, answered.id);
+      await runIs(world, answered.id, "completed");
+      await world.follow("inbox");
+      await answer(
+        world,
+        inboxOf(world).find((one) => one.status === "pending")!.id,
+        {
+          kind: "freeform",
+          text: "hello.txt",
+        },
+      );
+      const waiting = await task({ title: "Waiting" });
+      await page(world, waiting.id);
+      await runIs(world, waiting.id, "completed");
+
+      // A month and a day later, with archiving off: the tidy runs all the same.
+      clock += 31 * 24 * 60 * 60 * 1000;
+      const settings = await world.call<TaskResults["setSettings"]>(
+        "tasks",
+        "setSettings",
+        { archiveAfterDays: null },
+      );
+      expect(settings.settings.archiveAfterDays).toBe(null);
+      expect(questionsOf(world, answered.id)).toEqual([]);
+      expect(questionsOf(world, waiting.id)).toEqual([
+        expect.objectContaining({ status: "pending" }),
+      ]);
     } finally {
       await world.stop();
     }

@@ -22,6 +22,7 @@ import type {
 } from "@eta/client-contracts";
 import type { Settings } from "../settings";
 import type { TaskBoard } from "./board";
+import type { TaskQuestions } from "./questions";
 import {
   DEFAULT_TASK_ARCHIVE_DAYS,
   TASK_ARCHIVE_DAYS,
@@ -182,6 +183,8 @@ export function saveBoardSettings(
 
 export interface TaskArchiverDeps {
   board: Pick<TaskBoard, "archiveStale">;
+  /** The questions that are over, which are taken away with the same tidy (`questions.ts`). */
+  questions: Pick<TaskQuestions, "prune">;
   settings: Pick<Settings, "get">;
   /** False leaves the hourly look off, and the one at startup: a change of the settings is then what makes it look. */
   timer?: boolean;
@@ -211,15 +214,24 @@ export class TaskArchiver {
     this.#interval = undefined;
   }
 
-  /** Archive what is due now, as the setting says; the ids it archived. */
+  /**
+   * Archive what is due now, as the setting says; the ids it archived. The questions that were
+   * answered or cancelled a month ago go first: they are tidied whether or not tasks are archived
+   * at all, so this is before the setting is read.
+   */
   sweep(): string[] {
+    const now = this.#deps.now?.() ?? Date.now();
+    try {
+      this.#deps.questions.prune(now);
+    } catch (error) {
+      this.#deps.warn?.(
+        `[tasks] taking away questions that are over failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
     const { archiveAfterDays } = boardSettings(this.#deps.settings);
     if (archiveAfterDays === null) return [];
     try {
-      return this.#deps.board.archiveStale(
-        archiveAfterDays,
-        this.#deps.now?.() ?? Date.now(),
-      );
+      return this.#deps.board.archiveStale(archiveAfterDays, now);
     } catch (error) {
       this.#deps.warn?.(
         `[tasks] archiving quiet tasks failed: ${error instanceof Error ? error.message : String(error)}`,

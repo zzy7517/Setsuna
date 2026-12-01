@@ -342,6 +342,21 @@ function refusalsOf(
 }
 
 /**
+ * The tools a session is not given: a task's executor asks the user its own way (`ask_user`,
+ * `tasks/questions.ts`), and Claude Code's own question tool would end a turn with nothing to
+ * answer it — refused before it is called, as eta refused it. A runtime that declares it refuses
+ * `disallowedTools` is given none of this: what it does with its own question tool is its own.
+ */
+export function disallowedToolsFor(
+  runtime: string,
+  refused: RefusedSessionOptions,
+): readonly string[] | undefined {
+  if (runtime !== "claude") return undefined;
+  if (refused.disallowedTools !== undefined) return undefined;
+  return ["AskUserQuestion"];
+}
+
+/**
  * A runtime session that is open: one turn at a time. What the runtime says is folded into rows
  * as it arrives and handed to `onCommit`; the turn's end is what `prompt` waits for.
  */
@@ -1825,6 +1840,7 @@ export class Sessions {
     tools: TaskToolServer | undefined,
   ): { build: (withEffort: boolean) => SessionOptions; instructed: boolean } {
     const refused = refusalsOf(runtime, installation);
+    const disallowed = disallowedToolsFor(record.runtime, refused);
     // A task's session that would be opened without its tools could never report: it is not opened.
     if (record.taskId !== null && tools === undefined)
       throw new Unavailable(
@@ -1846,6 +1862,7 @@ export class Sessions {
         ...(instructed ? { appendSystemPrompt: instructions } : {}),
         ...(label === undefined ? {} : { name: label }),
         ...(tools === undefined ? {} : { mcpServers: [tools.server] }),
+        ...(disallowed === undefined ? {} : { disallowedTools: disallowed }),
       }),
     };
   }

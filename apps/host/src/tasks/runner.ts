@@ -149,6 +149,8 @@ interface Live {
   read: boolean;
   /** The executor called `finish_task`; a mentioned agent answered in the thread. */
   reported: boolean;
+  /** The executor asked the user a question: this turn ends the run, and the task waits. */
+  asked: boolean;
   /** The session is an SSH machine's: as the host stops, the run is left going there, not ended. */
   remote: boolean;
   /** Why the session was stopped from outside, if it was. */
@@ -166,8 +168,37 @@ interface Ended {
 }
 
 const NUDGE =
-  "You stopped without calling finish_task. If the task is done, or you cannot go on without " +
-  "the user, call finish_task now with a summary of where it stands; otherwise carry on.";
+  "You stopped without calling finish_task. If the task is done, call finish_task now with a " +
+  "summary of where it stands. If you need the user to decide something, call ask_user: it ends " +
+  "this run and the task waits for their answer. Otherwise carry on.";
+
+/** What a run that asked the user a question says of its end, next to the task's `blocked`. */
+const ASKED_ENDED_TEXT = "The run asked the user a question and ended.";
+
+/**
+ * How an executor reports, told in its first brief: three tools, and which is for what. `ask_user`
+ * is the one that ends the run without the work being done, so it is the one a model reaches for
+ * last, and only when the answer changes the work.
+ */
+const REPORTING =
+  "- comment_task posts a progress note on the task.\n" +
+  "- To have the user decide something, call ask_user with the question: this run ends, the task " +
+  "waits blocked until they answer, and their answer starts your next run in this session. Ask " +
+  "only when the answer changes the work, and you cannot pick a reasonable default yourself.\n" +
+  "- When the work is done, or you cannot go on for a reason other than a question, call " +
+  "finish_task with a summary: what you did, the result, and what the user should check. It moves " +
+  "the task to review and posts the summary in the conversation. A run that stops without calling " +
+  "it is reminded once, then fails.";
+
+/** The same, for a run that carries the task on: this round, in the session it already has. */
+const ROUND_REPORTING =
+  "- comment_task posts a progress note on the task.\n" +
+  "- To have the user decide something, call ask_user with the question: this run ends, the task " +
+  "waits blocked until they answer, and their answer starts your next run in this session.\n" +
+  "- When this round is done, or you cannot go on for a reason other than a question, call " +
+  "finish_task with a summary: what you did, the result, and what the user should check. It moves " +
+  "the task to review and posts the summary in the conversation. A run that stops without calling " +
+  "it is reminded once, then fails.";
 
 /**
  * How many comments wait for a run that has not started. A comment is a turn of the task, not a
@@ -405,6 +436,11 @@ export interface TaskRunnerDeps {
  *   review (or `blocked`), its summary is a comment, and the same words are posted in the
  *   conversation the task came from, as the agent. A run that goes quiet without it is reminded
  *   once, then fails. A failure and an interruption move the task's status not at all.
+ * - **A run can ask the user** (`tasks/questions.ts`). `ask_user` puts the task in `blocked` and
+ *   ends the run as a completed one, with no reminder; the answer comes back as a comment of the
+ *   user's, into that run if it is still going, else into a run of the same session. The run's
+ *   row says it asked (`asked`), and the words for an answer nobody gave (`tell`) go to the agent
+ *   alone, on no timeline.
  * - **A comment is always read.** A run that is going gets it as a user message and carries on;
  *   between two turns it waits in the run and goes in with the next. With no run going the comment
  *   is a prompt: it wakes the executor with another run, in the session the task already has, so it
@@ -902,6 +938,35 @@ export class TaskRunner implements TaskRuns {
   }
 
   /**
+   * The run asked the user a question (`tasks/questions.ts`): marked on the row, since a run on an
+   * SSH machine outlives the host that read it, so that the host that starts after ends it as a
+   * run that asked rather than as one that went quiet.
+   */
+  asked(runId: string): void {
+    this.#deps.runs.setAsked(runId, true);
+    const live = this.#live.get(runId);
+    if (live !== undefined) live.asked = true;
+  }
+
+  /**
+   * The user answered (or said they would not): the run that asked is a run like any other again,
+   * and what it does next is its own — `finish_task`, another question, or more work.
+   */
+  answered(runId: string): void {
+    this.#deps.runs.setAsked(runId, false);
+    const live = this.#live.get(runId);
+    if (live !== undefined) live.asked = false;
+  }
+
+  /**
+   * Words for the executor's next run, on no timeline: what the user said when they did not answer
+   * a question goes to the agent alone, since the task's timeline has nothing new to show for it.
+   */
+  tell(taskId: string, text: string): void {
+    this.#hand({ taskId, agentId: null }, { text }, true);
+  }
+
+  /**
    * A mentioned agent answers in the thread. The answer is a comment in its name that the
    * executor reads if it is working, and that wakes nobody. Returns what to tell the model.
    */
@@ -1260,6 +1325,7 @@ export class TaskRunner implements TaskRuns {
       steering: Promise.resolve(),
       read: false,
       reported: false,
+      asked: false,
       stopped: undefined,
       said: "",
       remote: false,
@@ -1297,6 +1363,7 @@ export class TaskRunner implements TaskRuns {
       steering: Promise.resolve(),
       read: true,
       reported: run.reported,
+      asked: run.asked,
       stopped: undefined,
       said: "",
       remote: true,
@@ -1422,9 +1489,13 @@ export class TaskRunner implements TaskRuns {
           | "run_interrupted",
         runId: run.id,
         ...(actorOf(run) === undefined ? {} : { actor: actorOf(run) }),
-        ...(ended.error === undefined || ended.status === "completed"
-          ? {}
-          : { body: ended.error }),
+        ...(ended.status === "completed"
+          ? live.asked && !live.reported
+            ? { body: ASKED_ENDED_TEXT }
+            : {}
+          : ended.error === undefined
+            ? {}
+            : { body: ended.error }),
       });
     }
     // What was said on the task and this run never told to anyone. A stop is a full stop, and a run
@@ -1778,6 +1849,9 @@ export class TaskRunner implements TaskRuns {
         return { ended: { status: "completed" } };
       }
       if (live.reported) return { ended: { status: "completed" } };
+      // It asked the user and the turn ended: the run is done, and the task waits for them
+      // (`questions.ts` put it in `blocked`). Nothing is reminded, and nothing failed.
+      if (live.asked) return { ended: { status: "completed" } };
       const current = runs.get(run.id);
       if (current?.nudged !== true) {
         runs.nudged(run.id);
@@ -1871,7 +1945,7 @@ export class TaskRunner implements TaskRuns {
         : `It came from the conversation "${conversation.name}" (id ${conversation.id}); your result is posted there.`,
       aboutProject(where),
       `## Where you work\n\n${workingInAll(where)}`,
-      `## Reporting\n\n- comment_task posts a progress note or a question on the task.\n- When the work is done, or you cannot go on without the user, call finish_task with a summary: what you did, the result, and what the user should check. It moves the task to review and posts the summary in the conversation. A run that stops without calling it is reminded once, then fails.\n- The user may comment on the task while you work; their comments reach you as messages, and a comment left once this run has ended wakes another one, in this session. Other agents the user mentions on the task answer in its thread; their answers reach you while you work.\n- Merging (opening a pull request) is decided after review: do not merge into the main branch unless the task says to.\n- get_task shows the whole task with its timeline.`,
+      `## Reporting\n\n${REPORTING}\n- The user may comment on the task while you work; their comments reach you as messages, and a comment left once this run has ended wakes another one, in this session. Other agents the user mentions on the task answer in its thread; their answers reach you while you work.\n- Merging (opening a pull request) is decided after review: do not merge into the main branch unless the task says to.\n- get_task shows the whole task with its timeline.`,
     ]
       .filter((part) => part !== undefined)
       .join("\n\n");
@@ -1900,7 +1974,7 @@ export class TaskRunner implements TaskRuns {
         `It is [${task.status}] and being worked on: what follows is what people on the task want of it now.`
       }\n\nRead what is above before you read the project again, and do not redo what you already did. get_task shows the whole task with its timeline, including anything changed since you were first briefed.`,
       `## Where you work\n\n${workingInAll(where)}`,
-      `## Reporting\n\n- comment_task posts a progress note or a question on the task.\n- When this round is done, or you cannot go on without the user, call finish_task with a summary: what you did, the result, and what the user should check. It moves the task to review and posts the summary in the conversation. A run that stops without calling it is reminded once, then fails.\n- Merging (opening a pull request) is decided after review: do not merge into the main branch unless the task says to.`,
+      `## Reporting\n\n${ROUND_REPORTING}\n- Merging (opening a pull request) is decided after review: do not merge into the main branch unless the task says to.`,
       hasWords
         ? "What was said on the task is below."
         : "Nothing was left for you to read below it: open get_task, and answer what its timeline last asked of the task.",

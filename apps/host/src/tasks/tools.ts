@@ -26,6 +26,9 @@
  *   leaves the task, and the user confirms it (`drafts.ts`, `tasks.confirmDraft`). Still absent:
  *   `list_tasks`, which nothing tells of, and the tools for a session that is an agent in a
  *   conversation (eta's `conversationTools`): a task is made from the page, or from a draft.
+ * - `ask_user` is here, and it is the executor's alone: a mentioned agent answers in the thread
+ *   and asks nothing (`tasks/questions.ts`). Claude Code's own question tool is not given to a
+ *   session at all (`sessions/index.ts`, `disallowedToolsFor`).
  * - Nothing is said of published artifacts, in a description or on a timeline: this host has none.
  */
 import type {
@@ -48,6 +51,7 @@ import type { HostTool, HostToolResult, ServedMcpTools } from "@botiverse/oar";
 import type { TaskBoard } from "./board";
 import { ARCHIVED_RULE, archivedNote, archivedSaid } from "./archived";
 import type { TaskDrafts } from "./drafts";
+import type { TaskQuestions } from "./questions";
 import type { TaskRunner } from "./runner";
 import { branchOf } from "./graph";
 import { executorOf, type TaskRecord } from "./store";
@@ -65,6 +69,8 @@ export interface TaskToolDeps {
   agentOf: (agentId: string) => { name: string } | undefined;
   /** Where a proposal goes: the conversation's timeline (`drafts.ts`). */
   drafts: Pick<TaskDrafts, "propose">;
+  /** The questions an executor asks the user, and the rules of who is waiting (`questions.ts`). */
+  questions: Pick<TaskQuestions, "ask" | "cancelPendingOf">;
   /**
    * An agent as a model named it, an id first and then a name, as `tasks.create` reads an
    * assignee: what a proposal that hands the work to someone else resolves before it is drafted,
@@ -394,8 +400,9 @@ function runTools(
   const comment: HostTool = {
     name: "comment_task",
     description:
-      `Post a comment on this task: a progress note or a question for the user. It is on the ` +
-      `task's timeline. It does not end your run; finish_task does. ${ARCHIVED_RULE}`,
+      `Post a progress note on this task, on its timeline. It does not end your run. To have the ` +
+      `user decide something, use ask_user: a question in a comment does not stop you, and ` +
+      `nobody is told to answer it. ${ARCHIVED_RULE}`,
     inputSchema: schema({
       body: { type: "string", description: "What to say" },
     }),
@@ -559,14 +566,101 @@ function runTools(
     },
   });
 
+  /**
+   * The question the user answers, and the run that waits: the whole of the turn's work stops
+   * here (`questions.ts`). A turn asks once: a second question while the first waits is refused,
+   * and the run is told to end instead.
+   */
+  const ask: HostTool = {
+    name: "ask_user",
+    description:
+      "Ask the user one question and end this run. The question appears in the user's inbox and " +
+      "on the task, the task is blocked until they answer, and their answer starts your next run " +
+      "in this session. Use it only when the answer changes the work and you cannot pick a " +
+      "reasonable default yourself; offer options when there are a few obvious ones.",
+    inputSchema: schema(
+      {
+        question: {
+          type: "string",
+          description: "What you need to know, asked in one sentence",
+        },
+        context: {
+          type: "string",
+          description:
+            "Why it matters, and what you already decided, so the user can answer without reading everything",
+        },
+        options: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "The answers to pick from, when there are a few obvious ones; the user may also write their own",
+        },
+        allowMultiple: {
+          type: "boolean",
+          description: "Whether the user may pick more than one of the options",
+        },
+      },
+      ["question"],
+      true,
+    ),
+    handler(input) {
+      try {
+        const question = stringOf(input, "question")?.trim() ?? "";
+        if (question === "") throw new Error("ask_user needs a question");
+        const run = workingRun();
+        runner.requireGoing(run, "the question was not asked");
+        const options = [] as string[];
+        const raw = input.options;
+        if (raw !== undefined) {
+          if (
+            !Array.isArray(raw) ||
+            !raw.every((one) => typeof one === "string")
+          )
+            throw new Error("ask_user options are a list of strings");
+          for (const one of raw as string[]) {
+            const option = one.trim();
+            if (option === "")
+              throw new Error("ask_user options cannot be empty");
+            options.push(option);
+          }
+        }
+        const multi = input.allowMultiple;
+        if (multi !== undefined && typeof multi !== "boolean")
+          throw new Error("ask_user allowMultiple is true or false");
+        const archived = archivedNotice.before(who.taskId);
+        const on = task();
+        deps.questions.ask({
+          taskId: on.id,
+          runId: run.id,
+          agentId: who.agentId,
+          sessionId: run.sessionId,
+          conversationId: on.originConversationId,
+          prompt: question,
+          context: stringOf(input, "context"),
+          options,
+          multi: multi === true,
+        });
+        return (
+          `Your question is waiting for the user. Task #${on.number} is [blocked]. End your ` +
+          `turn now: do no more work until their answer starts your next run.` +
+          (archived?.after() ?? "")
+        );
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  };
+
   const finish: HostTool = {
     name: "finish_task",
     description:
-      "Say that you are done with this task, or that you cannot go on without the user. The " +
-      "summary becomes a comment on the task and is posted in the conversation the task came " +
-      "from, in your name, and the task moves to review for the user to accept. Say what you " +
-      "did, the result (the branch, files, anything to look at) and what the user should check. " +
-      "Call it when you are done: a run that stops without it is reminded once, then fails.",
+      "Say that you are done with this task, or that you cannot go on for a reason that is not a " +
+      "question for the user (something they must do elsewhere, say). The summary becomes a " +
+      "comment on the task and is posted in the conversation the task came from, in your name, " +
+      "and the task moves to review for the user to accept. Say what you did, the result (the " +
+      "branch, files, anything to look at) and what the user should check. To have the user " +
+      "decide something, use ask_user instead. Call it when you are done: a run that stops " +
+      "without it is reminded once, then fails.",
     inputSchema: schema(
       {
         summary: {
@@ -577,7 +671,7 @@ function runTools(
           type: "string",
           enum: ["in_review", "blocked"],
           description:
-            "in_review (the default) when the work is done; blocked when you cannot go on without the user",
+            "in_review (the default) when the work is done; blocked when you cannot go on and you are not asking the user anything (ask_user is for that)",
         },
       },
       ["summary"],
@@ -592,7 +686,12 @@ function runTools(
           throw new Error(
             `finish_task status is in_review or blocked, not ${JSON.stringify(input.status)}`,
           );
-        return runner.submit(workingRun().id, { summary, status });
+        const run = workingRun();
+        runner.requireGoing(run, "there is nothing to report");
+        // A question the run asked before it went on to finish the task is over: the task is
+        // not waiting for the user any more (`R2` in `questions.ts`).
+        deps.questions.cancelPendingOf(run.taskId, "the run finished the task");
+        return runner.submit(run.id, { summary, status });
       } catch (error) {
         return failure(error);
       }
@@ -605,6 +704,7 @@ function runTools(
     comment,
     proposal(false),
     proposal(true),
+    ask,
     finish,
   ];
 }

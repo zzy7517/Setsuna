@@ -1,0 +1,415 @@
+/*
+ * The questions a task's executor asks the user (`ask_user`). A question is a row: what was asked,
+ * what the user answered, and what became of it when nobody answered. The rules that keep one
+ * waiting at a time live here, with the table, since nothing else decides them:
+ *
+ * - **One question waits per task.** The table's partial unique index says so (`0011`); a new one
+ *   cancels the one before it.
+ * - **A question is cancelled** when the task is done, cancelled, archived or deleted, when the
+ *   user writes a comment instead of answering (their words are the answer), when the run that
+ *   asked goes on to `finish_task`, and when the user says they will not answer. The board's
+ *   changes are what tells this file (`board.onChange`), so a task moved by any means takes its
+ *   question with it.
+ * - **An answer goes back where the question came from**: the same session, in the run that asked
+ *   if it is still going, else in a run of the same session that the user's words wake (the
+ *   board's own rule for a comment, `runner.ts`).
+ *
+ * eta asked the same questions of its Captain (`interaction`), and the shapes on the wire are
+ * still the ones its clients draw (`@eta/client-contracts`, `inbox.ts`); what is not here is what
+ * had no place in this host: approvals (`inbox.setApprovals`), deadlines, and the answer an agent
+ * whose task was made by another agent gives (`tasks.autoAnswerAsks`).
+ */
+import type {
+  InboxResponse,
+  InteractionView,
+  TaskActor,
+} from "@eta/client-contracts";
+import { type Row, type Store, newId } from "../store";
+import type { TaskBoard } from "./board";
+import type { TaskRunner } from "./runner";
+
+/** How long a question that is over stays, as eta keeps one settled: a month. */
+const KEEP_SETTLED_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** How many questions the inbox hands a client: the waiting ones first, then the newest over. */
+const INBOX_LIMIT = 100;
+
+/** The user, whose answers and comments these are. */
+const USER: TaskActor = { kind: "user", agentId: null };
+
+/** A question as a call asks it. */
+export interface Asked {
+  taskId: string;
+  /** The run asking: one question waits for it, and its words end it. */
+  runId: string;
+  agentId: string;
+  /** The run's session, which is where the answer wakes it. */
+  sessionId: string | null;
+  /** The conversation the task came from, when it has one. */
+  conversationId?: string | null;
+  prompt: string;
+  context?: string | undefined;
+  options?: readonly string[] | undefined;
+  /** The user may pick more than one of the options. */
+  multi?: boolean | undefined;
+}
+
+export interface TaskQuestionDeps {
+  store: Store;
+  board: Pick<
+    TaskBoard,
+    "find" | "isParent" | "comment" | "update" | "onChange"
+  >;
+  runner: Pick<TaskRunner, "asked" | "answered" | "tell">;
+  /** Told when a question is asked, answered or cancelled: what the inbox shows moved. */
+  onChange?: (() => void) | undefined;
+  /** The time the rows are kept by; the machine's unless a test sets it. */
+  now?: (() => number) | undefined;
+  warn?: ((message: string) => void) | undefined;
+}
+
+/** A question's row, as the table keeps it. */
+interface QuestionRow extends Row {
+  id: string;
+  task_id: string;
+  run_id: string | null;
+  session_id: string | null;
+  agent_id: string;
+  conversation_id: string | null;
+  prompt: string;
+  context: string | null;
+  options: string;
+  multi: number;
+  status: string;
+  answer: string | null;
+  revision: number;
+  created_at: number;
+  updated_at: number;
+}
+
+/** The question a task's timeline carries, in the executor's name: what, why, and to pick from. */
+function askedText(
+  prompt: string,
+  context: string | undefined,
+  options: readonly string[],
+  multi: boolean,
+): string {
+  return [
+    `Question for the user: ${prompt}`,
+    ...(context === undefined || context.trim() === ""
+      ? []
+      : [`Why: ${context.trim()}`]),
+    ...(options.length === 0
+      ? []
+      : [
+          `Options: ${options.join(" / ")}${
+            multi ? " (you may pick more than one)" : ""
+          }`,
+        ]),
+    "",
+    "The task waits for the answer, and it goes on once the user gives one.",
+  ].join("\n");
+}
+
+/** What the user said, as a comment on the task: what they picked, and what they added to it. */
+function answerText(response: InboxResponse): string {
+  if (response.kind === "selection") {
+    const picked = response.selections.join(", ");
+    const comment = response.comment?.trim() ?? "";
+    if (comment === "") return picked;
+    return picked === "" ? comment : `${picked}\n\n${comment}`;
+  }
+  return response.kind === "freeform" ? response.text.trim() : "";
+}
+
+/** What an executor is told when the user does not answer: go on as it thinks best. */
+const notAnsweredText = (prompt: string): string =>
+  `The user did not answer your question: "${prompt}". Go on as you think best. If you cannot, call finish_task with status blocked.`;
+
+/** A question as the inbox hands it to a client. */
+const viewOf = (row: QuestionRow): InteractionView => ({
+  id: row.id,
+  sessionId: row.session_id ?? "",
+  // A task's question is the run's, on no reply of a conversation: the row is its own id.
+  questionId: row.id,
+  agentId: row.agent_id,
+  conversationId: row.conversation_id,
+  replyId: null,
+  prompt: row.prompt,
+  ...(row.context === null ? {} : { context: row.context }),
+  options: JSON.parse(row.options) as string[],
+  multi: row.multi === 1,
+  status: row.status as InteractionView["status"],
+  answer:
+    row.answer === null ? null : (JSON.parse(row.answer) as InboxResponse),
+  revision: row.revision,
+  createdAt: Number(row.created_at),
+  updatedAt: Number(row.updated_at),
+});
+
+export class TaskQuestions {
+  readonly #deps: TaskQuestionDeps;
+  /**
+   * The tasks that had a question waiting, so that a board change of any other task costs nothing.
+   * Also how a question that went with its task is noticed: the rows cascade, so the table alone
+   * cannot say that the inbox moved (`#reconsider`).
+   */
+  readonly #pending: Set<string>;
+
+  constructor(deps: TaskQuestionDeps) {
+    this.#deps = deps;
+    this.#pending = new Set(
+      deps.store
+        .all<{ task_id: string }>(
+          "SELECT task_id FROM task_question WHERE status = 'pending'",
+        )
+        .map((row) => row.task_id),
+    );
+    // The board says when a task moved or was commented on; what that means for a question that
+    // waits on it is this file's (`#reconsider`).
+    deps.board.onChange(({ taskId }) => this.#reconsider(taskId));
+  }
+
+  /** The question waiting on a task, if one is. */
+  #pendingOf(taskId: string): QuestionRow | undefined {
+    return this.#deps.store.get<QuestionRow>(
+      "SELECT * FROM task_question WHERE task_id = ? AND status = 'pending'",
+      taskId,
+    );
+  }
+
+  #row(id: string): QuestionRow | undefined {
+    return this.#deps.store.get<QuestionRow>(
+      "SELECT * FROM task_question WHERE id = ?",
+      id,
+    );
+  }
+
+  #now(): number {
+    return this.#deps.now?.() ?? Date.now();
+  }
+
+  #changed(): void {
+    this.#deps.onChange?.();
+  }
+
+  /**
+   * Ask the user a question, in the name of the agent whose run asked it: the question is on the
+   * task's timeline, the task is blocked until it is answered, and the run is told so it stops.
+   * One question waits per task, so one left from an earlier run is cancelled.
+   */
+  ask(input: Asked): InteractionView {
+    const { board, runner, store } = this.#deps;
+    const task = board.find(input.taskId);
+    if (task === undefined) throw new Error(`no such task: ${input.taskId}`);
+    if (board.isParent(task.id))
+      throw new Error(
+        `#${task.number} has subtasks: it takes its status from them, so it cannot ask the user itself. Ask on a subtask instead`,
+      );
+    if (input.sessionId === null || input.sessionId === "")
+      throw new Error(
+        "this run has no session to be woken in, so it cannot ask the user",
+      );
+    const prompt = input.prompt.trim();
+    if (prompt === "") throw new Error("a question needs some words");
+    const options = (input.options ?? [])
+      .map((one) => one.trim())
+      .filter((one) => one !== "");
+    const context = input.context?.trim() ?? "";
+    const pending = this.#pendingOf(task.id);
+    if (pending !== undefined && pending.run_id === input.runId)
+      throw new Error(
+        "this run has already asked the user: end your turn, and go on once they answer",
+      );
+    if (pending !== undefined)
+      this.cancelPendingOf(task.id, "the run asked again");
+    const id = newId();
+    const now = this.#now();
+    store.run(
+      `INSERT INTO task_question
+         (id, task_id, run_id, session_id, agent_id, conversation_id, prompt, context, options, multi, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+      id,
+      task.id,
+      input.runId,
+      input.sessionId,
+      input.agentId,
+      input.conversationId ?? task.originConversationId ?? null,
+      prompt,
+      context === "" ? null : context,
+      JSON.stringify(options),
+      input.multi === true ? 1 : 0,
+      now,
+      now,
+    );
+    this.#pending.add(task.id);
+    const actor: TaskActor = { kind: "agent", agentId: input.agentId };
+    try {
+      // In the executor's own words on the timeline, and not handed back to it: it is the one
+      // that asked. The run that asked is reminded to stop by what the tool tells it.
+      board.comment(
+        task.id,
+        askedText(prompt, context, options, input.multi === true),
+        actor,
+        { deliver: false },
+      );
+      board.update(task.id, { status: "blocked" }, actor);
+    } catch (error) {
+      this.cancelPendingOf(
+        task.id,
+        "the question could not be put on the task",
+      );
+      throw error;
+    }
+    runner.asked(input.runId);
+    this.#changed();
+    return viewOf(this.#row(id)!);
+  }
+
+  /**
+   * Answer a waiting question. What the user said goes on the task's timeline in their name,
+   * which is what carries the executor on: it is steered into the run that asked if that run is
+   * still going, and wakes a run of the same session if it has ended. Answering one that is not
+   * waiting any more changes nothing, and says so.
+   */
+  answer(
+    id: string,
+    response: InboxResponse,
+  ): { interaction: InteractionView; answered: boolean } {
+    const { board, runner, store } = this.#deps;
+    const row = this.#row(id);
+    if (row === undefined) throw new Error(`no such question: ${id}`);
+    if (row.status !== "pending")
+      return { interaction: viewOf(row), answered: false };
+    const now = this.#now();
+    if (response.kind === "none") {
+      // Nobody is waiting any more, and nothing goes on the timeline: the executor is told
+      // instead, and decides what to do.
+      if (!this.#settle(row, "canceled", response, now))
+        return { interaction: viewOf(this.#row(id)!), answered: false };
+      if (row.run_id !== null) runner.answered(row.run_id);
+      this.#changed();
+      const task = board.find(row.task_id);
+      if (task !== undefined) runner.tell(task.id, notAnsweredText(row.prompt));
+      return { interaction: viewOf(this.#row(id)!), answered: true };
+    }
+    const text = answerText(response);
+    if (text === "")
+      throw new Error(
+        "an answer is one of the options, or some words: neither was given",
+      );
+    if (!this.#settle(row, "answered", response, now))
+      return { interaction: viewOf(this.#row(id)!), answered: false };
+    if (row.run_id !== null) runner.answered(row.run_id);
+    this.#changed();
+    const task = board.find(row.task_id);
+    if (task === undefined)
+      return { interaction: viewOf(this.#row(id)!), answered: true };
+    // The task is worked on again before the words arrive, so a run woken by them finds it so.
+    if (task.status === "blocked" && !board.isParent(task.id))
+      board.update(task.id, { status: "in_progress" }, USER);
+    board.comment(task.id, text, USER);
+    return { interaction: viewOf(this.#row(id)!), answered: true };
+  }
+
+  /** Write the end of a question; false when it was not waiting any more (a race answers once). */
+  #settle(
+    row: QuestionRow,
+    status: "answered" | "canceled",
+    answer: InboxResponse,
+    now: number,
+  ): boolean {
+    this.#pending.delete(row.task_id);
+    return (
+      this.#deps.store.run(
+        `UPDATE task_question SET status = ?, answer = ?, revision = revision + 1, updated_at = ?
+          WHERE id = ? AND status = 'pending'`,
+        status,
+        JSON.stringify(answer),
+        now,
+        row.id,
+      ).changes > 0
+    );
+  }
+
+  /** The question waiting on a task is over, saying why: the task moved, or the user answered it. */
+  cancelPendingOf(taskId: string, why: string): number {
+    const changed = this.#deps.store.run(
+      `UPDATE task_question SET status = 'canceled', revision = revision + 1, updated_at = ?
+        WHERE task_id = ? AND status = 'pending'`,
+      this.#now(),
+      taskId,
+    ).changes;
+    this.#pending.delete(taskId);
+    if (changed === 0) return 0;
+    this.#deps.warn?.(
+      `[tasks] the question on task ${taskId} was cancelled: ${why}`,
+    );
+    this.#changed();
+    return changed;
+  }
+
+  /**
+   * The inbox: the questions waiting for an answer first, newest first, then the ones that are
+   * over, newest first, bounded (`INBOX_LIMIT`).
+   */
+  list(): InteractionView[] {
+    return this.#deps.store
+      .all<QuestionRow>(
+        `SELECT * FROM task_question
+          ORDER BY (status = 'pending') DESC, created_at DESC, rowid DESC
+          LIMIT ?`,
+        INBOX_LIMIT,
+      )
+      .map(viewOf);
+  }
+
+  /** Take away the questions that are over and older than a month; the waiting ones stay. */
+  prune(now: number = this.#now()): number {
+    const gone = this.#deps.store.run(
+      "DELETE FROM task_question WHERE status <> 'pending' AND updated_at < ?",
+      now - KEEP_SETTLED_MS,
+    ).changes;
+    if (gone > 0) this.#changed();
+    return gone;
+  }
+
+  /**
+   * The board changed: a question waiting on the task may be over. The task done, cancelled,
+   * archived or gone is the task saying it is not being worked on any more; a comment of the
+   * user's after the question is their answer, in their own words.
+   */
+  #reconsider(taskId: string): void {
+    if (!this.#pending.has(taskId)) return;
+    const pending = this.#pendingOf(taskId);
+    if (pending === undefined) {
+      // The question went with its task (the rows cascade), and the inbox has not been told.
+      this.#pending.delete(taskId);
+      this.#changed();
+      return;
+    }
+    const task = this.#deps.board.find(taskId);
+    if (task === undefined) {
+      this.cancelPendingOf(taskId, "the task was deleted");
+      return;
+    }
+    if (task.status === "done" || task.status === "cancelled") {
+      this.cancelPendingOf(taskId, `the task is ${task.status}`);
+      return;
+    }
+    if (task.archivedAt !== null && task.archivedAt !== undefined) {
+      this.cancelPendingOf(taskId, "the task was archived");
+      return;
+    }
+    const answered = Number(
+      this.#deps.store.value(
+        `SELECT COUNT(*) FROM task_activity
+          WHERE task_id = ? AND kind = 'comment' AND actor = 'user' AND created_at >= ?`,
+        taskId,
+        Number(pending.created_at),
+      ),
+    );
+    if (answered > 0)
+      this.cancelPendingOf(taskId, "the user answered with a comment");
+  }
+}
