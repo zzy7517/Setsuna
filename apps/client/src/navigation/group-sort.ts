@@ -103,29 +103,43 @@ export function arrangeGroups(
 
 /**
  * `ids` with `id` standing at `to`, 0 first: the id leaves where it was and the rows around it
- * close up, so `to` counts the places of the rows that stay.
+ * close up, so `to` counts the places of the rows that stay. They are the rows of `among` when it
+ * is given, as a drop counts only the rows the list shows: the other ids keep their places, and
+ * `id` goes just before the `to`-th of them, or last.
  */
 export function moveGroupTo(
   ids: readonly string[],
   id: string,
   to: number,
+  among: readonly string[] = ids,
 ): string[] {
   const without = ids.filter((each) => each !== id);
-  const at = Math.max(0, Math.min(to, without.length));
+  const counted = new Set(among);
+  const staying = without.filter((each) => counted.has(each));
+  const next = staying[Math.max(0, Math.min(to, staying.length))];
+  const at = next === undefined ? without.length : without.indexOf(next);
   return [...without.slice(0, at), id, ...without.slice(at)];
 }
 
 /**
- * The arrangement to keep after `ids` came out in this order: the ids this device does not list
- * now (an archived group, one whose machine is away) keep the place they had, after them, so it is
- * still there when it comes back.
+ * The arrangement to keep after `id`, one of `listed` (the list as it was drawn), was dropped at
+ * `to`. An id the list does not show now (an archived group, one whose machine is away) keeps the
+ * place it had, so it is still there when it comes back; a listed id the arrangement does not name
+ * yet (a group made since) is kept where the list shows it.
  */
-export function withGroupsOrder(
+export function arrangeAfterDrop(
   order: readonly string[],
-  ids: readonly string[],
+  listed: readonly string[],
+  id: string,
+  to: number,
 ): string[] {
-  const placed = new Set(ids);
-  return [...ids, ...order.filter((id) => !placed.has(id))];
+  const named = new Set(order);
+  return moveGroupTo(
+    [...order, ...listed.filter((each) => !named.has(each))],
+    id,
+    to,
+    listed,
+  );
 }
 
 /** A row as the drop reads it: the row's id, and its box down the list. */

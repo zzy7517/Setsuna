@@ -1,10 +1,10 @@
 import type { ConversationSummary } from "@eta/client-contracts";
 import { expect, test } from "nsh/test";
 import {
+  arrangeAfterDrop,
   arrangeGroups,
   dropIndexAt,
   moveGroupTo,
-  withGroupsOrder,
 } from "../src/navigation/group-sort";
 
 const now = 1_700_000_000_000;
@@ -91,11 +91,52 @@ test("a moved id leaves its place and takes the one it was dropped in", () => {
   expect(moveGroupTo(["a", "b", "c"], "a", 2)).toEqual(["b", "c", "a"]);
   expect(moveGroupTo(["a", "b", "c"], "b", 1)).toEqual(["a", "b", "c"]);
   expect(moveGroupTo(["a", "b", "c"], "a", 99)).toEqual(["b", "c", "a"]);
+  // Only the rows of `among` are counted, as a drop counts only the rows the list shows; the
+  // other ids keep their places.
+  expect(moveGroupTo(["a", "x", "b", "c"], "c", 0, ["a", "b", "c"])).toEqual([
+    "c",
+    "a",
+    "x",
+    "b",
+  ]);
+  expect(moveGroupTo(["a", "x", "b", "c"], "a", 1, ["a", "b", "c"])).toEqual([
+    "x",
+    "b",
+    "a",
+    "c",
+  ]);
 });
 
-test("the arrangement keeps the ids the list does not show now, after it", () => {
-  // An archived group keeps the place it had, for when it comes back.
+test("a drop keeps the ids the list does not show now in their places", () => {
+  // Pricing page is archived: Docs dropped above Launch, it is still first for when it comes back.
   expect(
-    withGroupsOrder(["pricing", "launch", "docs"], ["launch", "pricing"]),
-  ).toEqual(["launch", "pricing", "docs"]);
+    arrangeAfterDrop(
+      ["pricing", "launch", "docs"],
+      ["launch", "docs"],
+      "docs",
+      0,
+    ),
+  ).toEqual(["pricing", "docs", "launch"]);
+  // Each stays after the row it was after: `away` after a, `gone` after b.
+  expect(
+    arrangeAfterDrop(["a", "away", "b", "gone", "c"], ["a", "b", "c"], "c", 1),
+  ).toEqual(["a", "away", "c", "b", "gone"]);
+  // A group the arrangement does not name yet is kept where the list shows it.
+  expect(
+    arrangeAfterDrop(
+      ["launch", "docs"],
+      ["launch", "docs", "fresh"],
+      "fresh",
+      0,
+    ),
+  ).toEqual(["fresh", "launch", "docs"]);
+  // Nothing away: the list's own order.
+  expect(
+    arrangeAfterDrop(
+      ["pricing", "launch", "docs"],
+      ["pricing", "launch", "docs"],
+      "pricing",
+      9,
+    ),
+  ).toEqual(["launch", "docs", "pricing"]);
 });

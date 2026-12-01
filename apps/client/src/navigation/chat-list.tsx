@@ -31,12 +31,7 @@ import {
   RenameGroup,
   ResetGroupContext,
 } from "./group-actions";
-import {
-  arrangeGroups,
-  groupSortModes,
-  moveGroupTo,
-  withGroupsOrder,
-} from "./group-sort";
+import { arrangeAfterDrop, arrangeGroups, groupSortModes } from "./group-sort";
 import {
   groupsOrder,
   groupsSortMode,
@@ -102,10 +97,15 @@ export function ChatList(
     groupsSortMode() === "manual" && canHover && !query().trim();
   const drag = groupRowsDrag(
     () => groups().map((group) => group.id),
-    (id, to) => {
-      const ids = groups().map((group) => group.id);
-      setGroupsOrder(withGroupsOrder(groupsOrder(), moveGroupTo(ids, id, to)));
-    },
+    (id, to) =>
+      setGroupsOrder(
+        arrangeAfterDrop(
+          groupsOrder(),
+          groups().map((group) => group.id),
+          id,
+          to,
+        ),
+      ),
   );
   const sortLabels: Record<GroupSortMode, Parameters<typeof uiText>[0]> = {
     manual: "groupsSortManual",
@@ -267,7 +267,11 @@ export function ChatList(
               }}
             >
               <Caption text={text("groups")} />
-              {sortMenu()}
+              {/* In a view of its own. As a sheet (on a phone) the menu is two nodes, its trigger
+                  and the sheet while it is closed: set beside the caption in this row, they would
+                  share the row's space out between them, and the control would stand in its
+                  middle. */}
+              <View>{sortMenu()}</View>
             </View>
           </If>
           <Each of={groups()} key={(group) => group.id}>
