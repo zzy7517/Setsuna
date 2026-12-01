@@ -1188,6 +1188,32 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
       expect(listed.entries.map((one) => one.name)).toContain("repo");
       expect(lab.ssh.over().length).toBeGreaterThan(before);
       expect(lab.ssh.alone()).toHaveLength(0);
+      // What a script cannot answer is refused as it was, with the sentence and the step: the
+      // same refusal of one place op as of the scan above, the machine being asked the one way.
+      for (const [action, args] of [
+        ["search", { query: "repo" }],
+        ["mkdir", { parent: "~", name: "made" }],
+        ["repos", { query: "" }],
+      ] as const) {
+        const error = await world
+          .call("places", action, { machineId: host.machineId, ...args })
+          .then(
+            () => {
+              throw new Error(`${action} was answered`);
+            },
+            (refused: unknown) => refused as Refused,
+          );
+        expect(error.problem.code).toBe("unsupported");
+        expect(error.message).toBe(text);
+        expect(error.problem.params?.detail).toBe(next);
+        expect(error.problem.params?.machineId).toBe(host.machineId);
+      }
+      // What a machine that cannot run the program can do is said of the walk alone, as before.
+      expect(
+        await world.call<PlaceCapabilities>("places", "capabilities", {
+          machineId: host.machineId,
+        }),
+      ).toMatchObject({ mkdir: false, gh: "missing" });
     } finally {
       await lab.close();
       m.close();
