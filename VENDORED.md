@@ -498,7 +498,8 @@ repository” is told from “nobody knows yet”. Setsuna's own, beyond orca's:
 brought back from the put away rather than refused; the user's description of a project, which
 orca does not have; git's environment has nothing that would point it at another repository
 (`GIT_DIR`, `GIT_WORK_TREE`, …), which orca's does not strip — `@setsuna/reposcan`'s `gitEnv`,
-given to the git of a task's worktree too, here and on an SSH machine; a name that is `.git` or has a
+which every other git of the host's is given too (the one asked whether a project is a repository,
+the one of a task's worktree), and the git of a worktree on an SSH machine; a name that is `.git` or has a
 control character in it is refused; and `places.clone` (eta's op) refuses a `name` that is not one
 folder's, as orca's clone does.
 
