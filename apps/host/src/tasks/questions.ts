@@ -307,6 +307,22 @@ export class TaskQuestions {
       runner.tell(task.id, notAnsweredText(row.prompt));
       return { interaction: viewOf(this.#row(id)!), answered: true };
     }
+    if (response.kind === "selection") {
+      // What is picked is what was offered, and one of it where the question allows one. The
+      // words go on the timeline as the user's own, so none is put there for them.
+      const offered = JSON.parse(row.options) as string[];
+      const outside = response.selections.filter(
+        (one) => !offered.includes(one),
+      );
+      if (outside.length > 0)
+        throw new Error(
+          `an answer is one of the options offered, or some words: ${outside.join(", ")} ${outside.length === 1 ? "was" : "were"} not offered`,
+        );
+      if (row.multi === 0 && response.selections.length > 1)
+        throw new Error(
+          "one option may be picked for this question: pick one, or answer in your own words",
+        );
+    }
     const text = answerText(response);
     if (text === "")
       throw new Error(

@@ -5025,4 +5025,50 @@ describe("a task's question to the user", () => {
       await world.stop();
     }
   }, 30_000);
+
+  it("refuses an answer that picks what was not offered, or several where one was allowed", async () => {
+    const ada = model(
+      asks("Which name should the file have?", {
+        options: ["hello.txt", "greeting.txt"],
+      }),
+    );
+    const { world, task } = await yard({ runtimes: [claude(ada.turn)] });
+    try {
+      const made = await task({ title: "Greet", description: "Say hello." });
+      await page(world, made.id);
+      await runIs(world, made.id, "completed");
+      await world.follow("inbox");
+      const card = pendingIn(world);
+      expect(card.multi).toBe(false);
+      // Nothing of the user's is written on the timeline for them.
+      await expect(
+        answer(world, card.id, {
+          kind: "selection",
+          selections: ["farewell.txt"],
+        }),
+      ).rejects.toMatchObject({ code: "server" });
+      await expect(
+        answer(world, card.id, {
+          kind: "selection",
+          selections: ["hello.txt", "greeting.txt"],
+        }),
+      ).rejects.toMatchObject({ code: "server" });
+      expect(
+        logOf(world, made.id).filter(
+          (entry) => entry.kind === "comment" && entry.actor.kind === "user",
+        ),
+      ).toEqual([]);
+      expect(pendingIn(world).id).toBe(card.id);
+      expect(
+        (
+          await answer(world, card.id, {
+            kind: "selection",
+            selections: ["greeting.txt"],
+          })
+        ).answered,
+      ).toBe(true);
+    } finally {
+      await world.stop();
+    }
+  }, 30_000);
 });
