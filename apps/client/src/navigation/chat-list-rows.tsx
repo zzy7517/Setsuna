@@ -6,7 +6,7 @@ import { colors, focusRing, Label, row, RowChevron } from "../components";
 import { AgentFace } from "../components/agent-face";
 import { touchScreen } from "../components/menu";
 import { StatusDot } from "../components/status-dot";
-import { avatar, opacity, space } from "../components/tokens";
+import { avatar, opacity, space, weight } from "../components/tokens";
 import { relativeTime, useHost } from "../services/host";
 import { RailEntry } from "./rail-controls";
 
@@ -104,7 +104,9 @@ export function GroupRow(props: {
           </Each>
         </View>
         <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
-          <Label lines={1}>{props.group.name}</Label>
+          <Label lines={1} weight={weight.medium}>
+            {props.group.name}
+          </Label>
           <Label variant="caption" tone="muted" lines={1}>
             {props.group.preview}
           </Label>

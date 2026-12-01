@@ -54,6 +54,7 @@ import {
   control,
   icon,
   opacity,
+  radius,
   space,
   weight,
 } from "../../components/tokens";
@@ -866,7 +867,7 @@ export function Message(props: {
               id={item().agentId}
               size={props.phone ? avatar.sm : avatar.sm}
             />
-            <Label variant="small" weight={weight.strong}>
+            <Label variant="small" weight={weight.medium}>
               {host.agent(item().agentId)?.name ??
                 (item().author === "captain" ? "Captain" : uiText("agent"))}
             </Label>
@@ -889,6 +890,7 @@ export function Message(props: {
                   paddingHorizontal: space[12],
                   borderWidth: 1,
                   borderColor: c().border,
+                  borderRadius: radius.md,
                   cursor: "pointer",
                 }}
               >
@@ -918,7 +920,13 @@ export function Message(props: {
            * not jump the streaming answer or composer below it. */}
           <View
             testID="process-window"
-            style={{ borderWidth: 1, borderColor: c().border }}
+            style={{
+              borderWidth: 1,
+              borderColor: c().border,
+              borderRadius: radius.lg,
+              backgroundColor: c().surface,
+              overflow: "hidden",
+            }}
           >
             <View
               style={{
