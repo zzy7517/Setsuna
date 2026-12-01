@@ -470,24 +470,29 @@ export class WorkspaceCleanup {
         branch: one.branch,
         updatedAt: one.task.updatedAt,
         ...this.#remembered(key),
-        verdict: verdictOf(
-          {
-            kind: "task",
-            machineOnline: machine?.online === true,
-            facts: this.#facts.get(key)?.facts ?? null,
-            task: {
-              status: one.task.status,
-              archived:
-                one.task.archivedAt !== null &&
-                one.task.archivedAt !== undefined,
-              updatedAt: one.task.updatedAt,
-              hasChildren: this.#deps.hasChildren(one.task.id),
-              running: this.#deps.running(one.task.id),
-            },
-            settings,
-          },
-          now,
-        ),
+        // Nothing is said of a worktree nothing has read: the page says it has not been read
+        // yet, where a verdict here would be a guess (`workspacesNotScanned`).
+        verdict:
+          this.#facts.get(key) === undefined
+            ? null
+            : verdictOf(
+                {
+                  kind: "task",
+                  machineOnline: machine?.online === true,
+                  facts: this.#facts.get(key)?.facts ?? null,
+                  task: {
+                    status: one.task.status,
+                    archived:
+                      one.task.archivedAt !== null &&
+                      one.task.archivedAt !== undefined,
+                    updatedAt: one.task.updatedAt,
+                    hasChildren: this.#deps.hasChildren(one.task.id),
+                    running: this.#deps.running(one.task.id),
+                  },
+                  settings,
+                },
+                now,
+              ),
       });
     }
     for (const leftover of this.#leftovers) {
@@ -510,16 +515,19 @@ export class WorkspaceCleanup {
         branch: this.#facts.get(key)?.facts.branch ?? null,
         updatedAt: null,
         ...this.#remembered(key),
-        verdict: verdictOf(
-          {
-            kind: "leftover",
-            machineOnline: machine?.online === true,
-            facts: this.#facts.get(key)?.facts ?? null,
-            task: null,
-            settings,
-          },
-          now,
-        ),
+        verdict:
+          this.#facts.get(key) === undefined
+            ? null
+            : verdictOf(
+                {
+                  kind: "leftover",
+                  machineOnline: machine?.online === true,
+                  facts: this.#facts.get(key)?.facts ?? null,
+                  task: null,
+                  settings,
+                },
+                now,
+              ),
       });
     }
     return out;
