@@ -488,11 +488,17 @@ export function TaskTableRow(props: {
       <Label
         variant="caption"
         tone="muted"
+        mono
         style={{
           width: desktop() ? columnWidth.number : columnWidth.numberTablet,
         }}
       >{`#${props.item.number}`}</Label>
-      <Label variant="small" lines={1} style={{ flex: 1 }}>
+      <Label
+        variant="small"
+        weight={weight.medium}
+        lines={1}
+        style={{ flex: 1 }}
+      >
         {props.item.title}
       </Label>
       <If when={usageShown() && !phone()}>
