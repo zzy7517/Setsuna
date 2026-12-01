@@ -1,18 +1,23 @@
 import type { TextStyle } from "nsh";
-import type { light, TextVariant } from "./theme";
-import { cleanup, effect, reduceMotion, signal, untracked, View } from "nsh";
+import type { TextFace, TextVariant, light } from "./theme";
+import {
+  cleanup,
+  computed,
+  createAnimatedValue,
+  effect,
+  reduceMotion,
+  signal,
+  untracked,
+  View,
+} from "nsh";
 import { motion } from "./motion";
 import { Label } from "./text";
 import { textFaces } from "./theme";
 
-// The spring is integrated in steps of at most this many seconds, and a frame counts for at most
-// `longestFrame` seconds: after a stall the wheels go on from where they were instead of jumping.
-const substep = 1 / 240;
-const longestFrame = 0.05;
-// A wheel is at rest once it is this close to its target, in digits, and this slow, in digits a
-// second.
-const restDistance = 0.002;
-const restSpeed = 0.02;
+// The wheels turn on the engine (docs/DESIGN.md §12): each wheel's position is an animated value
+// on a spring, and each digit's place and fade are nodes derived from it, so nothing runs per
+// frame in the app for as long as a number keeps changing. The app only says where a wheel turns
+// to, and when; the engine keeps a turning wheel's speed when its target changes under it.
 
 /** `x` brought into [-5, 5): how far a digit is from a wheel's position, the short way round. */
 export function wrap(x: number) {
@@ -29,69 +34,42 @@ export function turn(from: number, to: number, up: boolean) {
   return up ? forward : forward - 10;
 }
 
-/** A value springing to its target: `period` in milliseconds, critically damped, so it never
- * passes it. */
-interface Spring {
-  pos: number;
-  vel: number;
-}
-
-function step(spring: Spring, target: number, period: number, dt: number) {
-  const omega = (2 * Math.PI) / (period / 1000);
-  spring.vel +=
-    (-omega * omega * (spring.pos - target) - 2 * omega * spring.vel) * dt;
-  spring.pos += spring.vel * dt;
-}
-
-const resting = (spring: Spring, target: number) =>
-  Math.abs(spring.pos - target) < restDistance &&
-  Math.abs(spring.vel) < restSpeed;
-
 /** One digit of a rolling number: the wheel at `place` (0 for the ones), turning to `target` (a
- * digit count that keeps growing or shrinking as the wheel turns, not only 0–9) from `startAt`
- * on, and its presence (its width and opacity, 0 to 1) springing to `present`. */
+ * digit count that keeps growing or shrinking as the wheel turns, not only 0–9) once `delay` has
+ * passed, and whether its place is shown (`present`). */
 export interface Wheel {
   place: number;
-  roll: Spring;
   target: number;
-  /** The target it turns to once `startAt` comes, staggered from the ones up. */
-  next: number;
-  startAt: number;
-  presence: Spring;
+  /** How long to wait before turning to `target`: the ones at once, each higher place
+   * `motion.counter.stagger` later. */
+  delay: number;
   present: 0 | 1;
+  /** The number has just gained this place: its digit fades in from nothing. */
+  entering: boolean;
 }
 
 /** Wheels showing `value` at rest, the highest place first. */
 export function wheelsAt(value: number): Wheel[] {
   const digits = String(value);
-  return [...digits].map((digit, index) => {
-    const d = Number(digit);
-    return {
-      place: digits.length - 1 - index,
-      roll: { pos: d, vel: 0 },
-      target: d,
-      next: d,
-      startAt: 0,
-      presence: { pos: 1, vel: 0 },
-      present: 1,
-    };
-  });
+  return [...digits].map((digit, index) => ({
+    place: digits.length - 1 - index,
+    target: Number(digit),
+    delay: 0,
+    present: 1 as const,
+    entering: false,
+  }));
 }
 
 /**
- * The wheels turning from `from` to `to` at `now`, the highest place first: every digit that
- * changes turns the way the value went (up when it grew, down when it shrank) straight to its
- * new digit, the ones first and each higher one `motion.counter.stagger` later. A wheel turning
- * keeps its position and speed and only changes where it is going. A place `to` gains comes in
- * from 0 as it grows; one it loses turns back to 0 as it shrinks, and stays in the list until
- * `roll` drops it.
+ * Where the wheels turn to for `to` from `from`, the highest place first: every digit that
+ * changes turns the way the value went (up when it grew, down when it shrank) straight to its new
+ * digit, the ones first and each higher one `motion.counter.stagger` later. A wheel still turning
+ * only changes where it is going. A place `to` gains comes in from nothing as the number grows;
+ * one it loses fades away, and stays in the list until it has. A wheel that is told something
+ * new is a new object, so the row that draws it follows; one told the same as before is the same
+ * object, and its row is left alone.
  */
-export function retarget(
-  wheels: Wheel[],
-  from: number,
-  to: number,
-  now: number,
-): Wheel[] {
+export function retarget(wheels: Wheel[], from: number, to: number): Wheel[] {
   const up = to > from;
   const digits = String(to);
   const byPlace = new Map(wheels.map((wheel) => [wheel.place, wheel]));
@@ -99,84 +77,45 @@ export function retarget(
   const next: Wheel[] = [];
   let rank = 0;
   for (let place = 0; place < places; place++) {
-    const wheel = byPlace.get(place) ?? {
-      place,
-      roll: { pos: 0, vel: 0 },
-      target: 0,
-      next: 0,
-      startAt: 0,
-      presence: { pos: 0, vel: 0 },
-      present: 1 as const,
-    };
+    const had = byPlace.get(place);
     const shown = place < digits.length;
+    const present = shown ? 1 : 0;
     const digit = shown ? Number(digits[digits.length - 1 - place]) : 0;
-    wheel.present = shown ? 1 : 0;
-    const steps = turn(mod10(Math.round(wheel.next)), digit, up);
-    if (steps !== 0) {
-      wheel.next += steps;
-      wheel.startAt = now + rank * motion.counter.stagger;
-      rank++;
+    const steps = had ? turn(mod10(had.target), digit, up) : digit;
+    if (had && steps === 0 && had.present === present && had.delay === 0) {
+      next.unshift(had);
+      continue;
     }
+    const wheel: Wheel = had
+      ? { ...had, entering: false }
+      : { place, target: 0, delay: 0, present: 1, entering: true };
+    wheel.target += steps;
+    wheel.delay = steps !== 0 ? rank++ * motion.counter.stagger : 0;
+    wheel.present = present;
     next.unshift(wheel);
   }
   return next;
 }
 
-/** The wheels advanced from `last` to `now` (milliseconds), and whether any still moves; a wheel
- * whose presence came to 0 is dropped. */
-export function roll(wheels: Wheel[], last: number, now: number) {
-  const dt = Math.min(Math.max(now - last, 0) / 1000, longestFrame);
-  const steps = Math.ceil(dt / substep);
-  let moving = false;
-  const kept = wheels.filter((wheel) => {
-    if (now >= wheel.startAt) wheel.target = wheel.next;
-    for (let i = 0; i < steps; i++) {
-      step(wheel.roll, wheel.target, motion.counter.period, dt / steps);
-      step(wheel.presence, wheel.present, motion.counter.presence, dt / steps);
-    }
-    if (resting(wheel.roll, wheel.target) && wheel.target === wheel.next) {
-      const digit = mod10(Math.round(wheel.target));
-      wheel.roll = { pos: digit, vel: 0 };
-      wheel.target = digit;
-      wheel.next = digit;
-    } else moving = true;
-    if (resting(wheel.presence, wheel.present))
-      wheel.presence = { pos: wheel.present, vel: 0 };
-    else moving = true;
-    return wheel.present === 1 || wheel.presence.pos > 0;
-  });
-  return { wheels: kept, moving };
+/** A spring that settles in about `period` milliseconds without passing its target: critically
+ * damped, in `Animated.spring`'s `stiffness`, `damping` and `mass`. */
+function settlesIn(period: number) {
+  const omega = (2 * Math.PI) / (period / 1000);
+  return { stiffness: omega * omega, damping: 2 * omega, mass: 1 };
 }
-
-/** What a wheel draws: its position and presence, and whether it is at rest. */
-interface WheelFrame {
-  place: number;
-  pos: number;
-  presence: number;
-  still: boolean;
-}
-
-const frameOf = (wheel: Wheel): WheelFrame => ({
-  place: wheel.place,
-  pos: wheel.roll.pos,
-  presence: wheel.presence.pos,
-  still:
-    wheel.roll.vel === 0 &&
-    wheel.target === wheel.next &&
-    wheel.roll.pos === wheel.target &&
-    wheel.presence.vel === 0 &&
-    wheel.presence.pos === wheel.present,
-});
+const rollSpring = settlesIn(motion.counter.period);
+const fadeSpring = settlesIn(motion.counter.presence);
 
 const ring = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 
 /**
  * A non-negative whole number whose digits roll like a counter's when it changes: each digit is
  * a 0–9 wheel springing to its new digit, the way the value went, the ones first. A digit the
- * number gains grows in from the left, one it loses shrinks away. Digits fade as they pass the
- * wheel's edges, `motion.counter.fade` em beyond the line. It first shows at its value, without
- * turning; with less motion asked for, it changes at once. Every digit is one monospace character
- * wide, so the number's width moves only as digits come and go.
+ * number gains fades in, one it loses fades away; the number's width changes with the digit, at
+ * once. Digits fade as they pass the wheel's edges, `motion.counter.fade` em beyond the line. It
+ * first shows at its value, without turning; with less motion asked for, it changes at once.
+ * Every digit is one monospace character wide, so the number's width moves only as digits come
+ * and go.
  *
  * It is hidden from assistive technologies: the view around it labels the whole value.
  */
@@ -186,117 +125,164 @@ export function RollingNumber(props: {
   variant?: TextVariant;
   tone?: keyof typeof light;
 }) {
-  const type = textFaces();
+  const faces = textFaces();
   const variant = () => props.variant ?? "caption";
-  const face = () => type(variant());
-  const glyph = (digit: () => number, style?: TextStyle) => (
-    <Label variant={variant()} tone={props.tone} mono style={style}>
-      {String(digit())}
-    </Label>
-  );
-
-  let wheels = wheelsAt(untracked(() => props.value));
-  let shown = untracked(() => props.value);
-  let last = 0;
-  let frame: number | undefined;
-  const frames = signal(wheels.map(frameOf));
-  const width = signal<number | undefined>(undefined);
-
-  const tick = () => {
-    const now = performance.now();
-    const next = roll(wheels, last, now);
-    last = now;
-    wheels = next.wheels;
-    frames.set(wheels.map(frameOf));
-    frame = next.moving ? requestAnimationFrame(tick) : undefined;
-  };
-
+  const face = () => faces(variant());
+  const wheels = signal<Wheel[]>([]);
+  /** The value the wheels are at, or are turning to. */
+  let shown = -1;
+  wheels.set(wheelsAt(untracked(() => props.value)));
+  shown = untracked(() => props.value);
   effect(() => {
     const value = props.value;
     if (value === shown) return;
     const from = shown;
     shown = value;
-    if (reduceMotion()) {
-      if (frame !== undefined) cancelAnimationFrame(frame);
-      frame = undefined;
-      wheels = wheelsAt(value);
-      frames.set(wheels.map(frameOf));
-      return;
-    }
-    const now = performance.now();
-    wheels = retarget(wheels, from, value, now);
-    if (frame === undefined) {
-      last = now;
-      frame = requestAnimationFrame(tick);
-    }
+    wheels.set(retarget(untracked(wheels), from, value));
   });
-  cleanup(() => cancelAnimationFrame(frame));
-
-  // A digit fades out once it is half a line plus `fade` em from the middle, in lines.
-  const reach = () => 0.5 + (motion.counter.fade * face().size) / face().line;
-  const overhang = () => motion.counter.fade * face().size;
-
+  /** A wheel that faded away leaves the list. */
+  const drop = (place: number) =>
+    wheels.update((all) => all.filter((wheel) => wheel.place !== place));
   return (
     <View
       accessibilityElementsHidden
       style={{ flexDirection: "row", flexShrink: 0 }}
     >
-      <Each of={frames()} key={(wheel) => wheel.place}>
+      <Each of={wheels()} key={(wheel) => wheel.place}>
         {(wheel) => (
-          <View
-            onLayout={(e) => {
-              // A whole wheel is one digit wide: the width a coming or going one grows from or
-              // shrinks to.
-              if (wheel().presence === 1) width.set(e.bounds.size.width);
-            }}
-            style={{
-              // The wheel reaches `overhang` above and below the line, for the digits fading
-              // past its edges, without making the line taller.
-              marginVertical: -overhang(),
-              paddingVertical: overhang(),
-              overflow: "hidden",
-              ...(wheel().presence < 1 && width() !== undefined
-                ? {
-                    width: wheel().presence * width()!,
-                    opacity: wheel().presence,
-                  }
-                : {}),
-            }}
-          >
-            <If
-              when={!wheel().still}
-              else={glyph(() => Math.round(wheel().pos) % 10)}
-            >
-              {glyph(() => 0, { opacity: 0 })}
-              <Each
-                of={ring.filter(
-                  (digit) => Math.abs(wrap(digit - wheel().pos)) < reach(),
-                )}
-              >
-                {(digit) => {
-                  const offset = () => wrap(digit() - wheel().pos);
-                  return (
-                    <View
-                      style={{
-                        position: "absolute",
-                        top: overhang(),
-                        left: 0,
-                        opacity: Math.min(
-                          1,
-                          Math.max(0, 1 - Math.abs(offset()) / reach()),
-                        ),
-                        transform: [{ translateY: offset() * face().line }],
-                      }}
-                    >
-                      {glyph(digit)}
-                    </View>
-                  );
-                }}
-              </Each>
-            </If>
-          </View>
+          <DigitWheel
+            wheel={wheel}
+            tone={props.tone}
+            face={face}
+            variant={variant}
+            onGone={drop}
+          />
         )}
       </Each>
+    </View>
+  );
+}
+
+/** One wheel: its position and presence on the engine, the ring of digits while it turns and
+ * the one digit when it rests. */
+function DigitWheel(props: {
+  wheel: () => Wheel;
+  tone?: keyof typeof light;
+  face: () => TextFace;
+  variant: () => TextVariant;
+  onGone: (place: number) => void;
+}) {
+  const data = props.wheel;
+  /** The wheel's position, in digits: 3.4 is a little past the 3. */
+  const pos = createAnimatedValue(data().target);
+  /** How much of its place it takes: a digit coming in grows from 0, one going fades to it. */
+  const presence = createAnimatedValue(data().entering ? 0 : data().present);
+  let shownPresence = data().entering ? 0 : data().present;
+  const rolling = signal(false);
+  const fading = signal(false);
+  let runs = 0;
+  let delay: ReturnType<typeof setTimeout> | undefined;
+  effect(() => {
+    const mine = ++runs;
+    const target = data().target;
+    const present = data().present;
+    clearTimeout(delay);
+    // Less motion asked for: the wheel is where it is going, at once.
+    if (reduceMotion()) {
+      pos.set(target);
+      presence.set(present);
+      rolling.set(false);
+      fading.set(false);
+      shownPresence = present;
+      if (present === 0) untracked(() => props.onGone(data().place));
+      return;
+    }
+    const turn = () => {
+      if (mine !== runs) return;
+      rolling.set(true);
+      void pos.spring(target, rollSpring).then(({ finished }) => {
+        if (mine === runs && finished) rolling.set(false);
+      });
+    };
+    if (data().delay > 0) delay = setTimeout(turn, data().delay);
+    else turn();
+    if (present !== shownPresence) {
+      shownPresence = present;
+      fading.set(true);
+      void presence.spring(present, fadeSpring).then(({ finished }) => {
+        if (mine !== runs || !finished) return;
+        fading.set(false);
+        // Faded away whole: its place is gone.
+        if (present === 0) props.onGone(data().place);
+      });
+    }
+  });
+  cleanup(() => {
+    runs++;
+    clearTimeout(delay);
+    void pos.stop();
+    void presence.stop();
+  });
+
+  const glyph = (digit: () => number, style?: TextStyle) => (
+    <Label variant={props.variant()} tone={props.tone} mono style={style}>
+      {String(digit())}
+    </Label>
+  );
+  // A digit fades out once it is half a line plus `fade` em from the middle, in lines.
+  const reach = () =>
+    0.5 + (motion.counter.fade * props.face().size) / props.face().line;
+  const overhang = () => motion.counter.fade * props.face().size;
+  /** Each digit's place and fade, derived from the wheel's position where they are drawn. */
+  const offsets = computed(() => {
+    const line = props.face().line;
+    const edge = reach();
+    return ring.map((digit) => {
+      // wrap(digit - pos): the engine's modulo is never negative, so +5 first, as `wrap` does.
+      const offset = pos.mul(-1).add(digit).add(5).mod(10).add(-5);
+      return {
+        translateY: offset.mul(line),
+        opacity: offset.interpolate({
+          inputRange: [-edge, 0, edge],
+          outputRange: [0, 1, 0],
+        }),
+      };
+    });
+  });
+  return (
+    <View
+      style={{
+        // The wheel reaches `overhang` above and below the line, for the digits fading past its
+        // edges, without making the line taller.
+        marginVertical: -overhang(),
+        paddingVertical: overhang(),
+        overflow: "hidden",
+        // A bound value, even at rest, would have the browser draw the text in a layer of its
+        // own: the presence is bound only while it changes.
+        ...(fading()
+          ? { opacity: presence }
+          : { opacity: data().present ? 1 : 0 }),
+      }}
+    >
+      <If when={rolling()} else={glyph(() => mod10(Math.round(data().target)))}>
+        {/* The wheel's size, from a digit of its own: the ring is placed over it. */}
+        {glyph(() => 0, { opacity: 0 })}
+        <Each of={offsets()}>
+          {(offset, at) => (
+            <View
+              style={{
+                position: "absolute",
+                top: overhang(),
+                left: 0,
+                transform: [{ translateY: offset().translateY }],
+                opacity: offset().opacity,
+              }}
+            >
+              {glyph(() => ring[at()])}
+            </View>
+          )}
+        </Each>
+      </If>
     </View>
   );
 }

@@ -2,10 +2,13 @@ import type { JSX, ViewStyle } from "nsh";
 import type { EmptyArt } from "./empty-art";
 import type { IconName } from "./icons";
 import {
+  cleanup,
   computed,
   createMotion,
+  effect,
   Image,
   motions,
+  reduceMotion,
   signal,
   untracked,
   View,
@@ -360,9 +363,21 @@ function ActionButton(props: {
 
 /** Retry while it runs: its icon turns beside "Retrying…" where the button was. */
 function Retrying(props: { label: string }) {
-  const turn = createMotion({
-    enter: { ...motions.spin, duration: motion.spin, iterations: "infinite" },
+  const turn = createMotion();
+  // On the engine, for as long as it is drawn; still under reduced motion, asked for whenever.
+  effect(() => {
+    if (reduceMotion()) {
+      turn.stop();
+      turn.reset();
+      return;
+    }
+    void turn.play({
+      ...motions.spin,
+      duration: motion.spin,
+      iterations: "infinite",
+    });
   });
+  cleanup(() => turn.stop());
   return (
     <View
       role="progressbar"

@@ -117,7 +117,7 @@ pnpm dev:client                                 # 客户端 dev server → http:
 ```sh
 pnpm check          # 类型检查：主机 tsc + 客户端 nsh check
 pnpm test           # vitest：主机、远端程序与五个包（60 个文件，787 个用例；对着实验环境的 2 个文件、14 个用例没有环境变量时跳过）
-pnpm test:client    # 客户端：nsh test（1133 个用例，约 45 秒）
+pnpm test:client    # 客户端：nsh test（1134 个用例，约 45 秒）
 pnpm format         # dprint
 ```
 

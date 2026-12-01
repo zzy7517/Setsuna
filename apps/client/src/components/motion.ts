@@ -59,11 +59,15 @@ export const motion = {
   /** How long an agent face's idle motion takes to come in or die away, as
    * `@blobatar/react-native` ramps it. */
   faceRamp: 400,
+  /** How often a moving agent face is drawn (`AnimatedAgentFace`): a canvas is drawn from the
+   * app, so it steps at about 24 frames a second instead of taking every display frame. */
+  faceStep: 42,
   /** A rolling number (`RollingNumber`). Each digit's wheel springs to its new digit over about
-   * `period` (critically damped, so it never passes it); a digit the number gains or loses grows
-   * or shrinks over about `presence`; the digits that turn start `stagger` apart, the ones
-   * first; a digit fades out `fade` em (not points) past the wheel's edge. `appear` is the fade
-   * of the number coming in, and of a mark beside it (the `≈` of an estimate). */
+   * `period` (critically damped, so it never passes it), on the engine; a digit the number gains
+   * fades in and one it loses fades away over about `presence` (the number's width changes at
+   * once); the digits that turn start `stagger` apart, the ones first; a digit fades out `fade`
+   * em (not points) past the wheel's edge. `appear` is the fade of the number coming in, and of a
+   * mark beside it (the `≈` of an estimate). */
   counter: { period: 700, presence: 600, stagger: 40, fade: 0.3, appear: 120 },
 } as const;
 

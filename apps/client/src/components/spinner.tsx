@@ -13,8 +13,10 @@ import {
 import { motion } from "./motion";
 import { Icon } from "./text";
 
-// The app's one spinner (#380): the icon set's `spinner`, turning. When the user asks for less
-// motion it stands still; what it says (busy) is still said to a screen reader by its owner.
+// The app's one spinner (#380): the icon set's `spinner`, turning on the engine for as long as
+// it is drawn (docs/DESIGN.md §12: nothing perpetual runs per frame in the app). When the user
+// asks for less motion it stands still; what it says (busy) is still said to a screen reader by
+// its owner.
 
 /** One turn, at an even speed. */
 const turn: MotionSpec = {
@@ -64,7 +66,15 @@ const spinRampDown: MotionSpec = {
 /** A spinner: turns for as long as it is drawn. Draw it through `shownWhile` (pending.ts). */
 export function Spinner(props: { size?: number; tone?: keyof typeof light }) {
   const spin = createMotion();
-  void spin.play({ ...turn, iterations: "infinite" });
+  // Asked for while it is drawn, too: it stops where it is and stands still.
+  effect(() => {
+    if (reduceMotion()) {
+      spin.stop();
+      spin.reset();
+      return;
+    }
+    void spin.play({ ...turn, iterations: "infinite" });
+  });
   cleanup(() => spin.stop());
   return (
     <View style={spin.style} accessibilityElementsHidden>

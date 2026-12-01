@@ -7,6 +7,7 @@ import {
   cleanup,
   computed,
   effect,
+  lifecycle,
   Path2D,
   reduceMotion,
   signal,
@@ -48,8 +49,9 @@ function apply(cx: CanvasRenderingContext2D, list: string) {
  * numbers replayed level by level (root, breathe, bob, the eye pair, each eye, each eye's path).
  *
  * `animate` turns the motion on and off, ramping over 400ms rather than cutting, and lands on the
- * still face. With reduced motion asked for there is no motion and no frame loop at all. Not used
- * on any screen yet: which faces should move is still to be decided.
+ * still face. With reduced motion asked for there is no motion and no frame loop at all, nor
+ * while the app is in the background. Not used on any screen yet: which faces should move is
+ * still to be decided.
  * @public
  */
 export function AnimatedAgentFace(props: {
@@ -91,21 +93,24 @@ export function AnimatedAgentFace(props: {
   };
 
   effect(() => {
-    const target = on() ? 1 : 0;
+    // Not in the background either: a face nobody sees draws nothing.
+    const target = on() && lifecycle() !== "background" ? 1 : 0;
     if (target === from.target) return;
     const t = performance.now();
     from = { at: t, level: amplitude(t), target };
-    let frame: number | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     // The frame's own time is not used: its origin is the platform's, and the ramp is on this one.
     const tick = () => {
       const time = performance.now();
       now.set(time);
       // Off and settled: the face is still, and nothing is scheduled.
       if (from.target === 0 && amplitude(time) <= 0) return;
-      frame = requestAnimationFrame(tick);
+      timer = setTimeout(tick, motion.faceStep);
     };
-    frame = requestAnimationFrame(tick);
-    cleanup(() => cancelAnimationFrame(frame));
+    // A canvas has to be drawn from the app, so this one cannot be handed to the engine; it is
+    // drawn in steps instead of on every display frame (docs/DESIGN.md §12).
+    timer = setTimeout(tick, motion.faceStep);
+    cleanup(() => clearTimeout(timer));
   });
 
   return (
