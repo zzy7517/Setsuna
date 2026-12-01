@@ -343,6 +343,78 @@ describe("a task's worktree", () => {
     expect(worktreesOf(project)).toEqual([project, first.path]);
   });
 
+  it("starts from the project's checkout when the base it names is a task's branch that is gone, and says so; any other missing base is refused as before", async () => {
+    // A task's base is often another task's branch (`#N`), and a branch goes with its worktree
+    // once its work has landed (`cleanup.ts`, `deleteMergedBranch`) or by hand. The checkout is
+    // where that work is now, so the worktree starts there — the same rule on a machine reached
+    // over ssh, since it is asked of the machine's own git here.
+    const dir = scratch();
+    const project = repository(join(dir, "project"));
+    writeFileSync(join(project, "later.txt"), "later\n");
+    execFileSync("git", ["-C", project, ...WHO, "add", "."]);
+    execFileSync("git", [
+      "-C",
+      project,
+      ...WHO,
+      "commit",
+      "--quiet",
+      "-m",
+      "Later",
+    ]);
+    const runner = runnerOf("host");
+    const input = {
+      projectPath: project,
+      root: join(dir, "worktrees"),
+      projectId: "p1",
+    };
+    const made = await prepareWorktree(runner, {
+      ...input,
+      number: 3,
+      base: "setsuna/task-2",
+    });
+    expect(made).toEqual({
+      path: join(dir, "worktrees", "p1", "task-3"),
+      cwd: join(dir, "worktrees", "p1", "task-3"),
+      branch: "setsuna/task-3",
+      created: true,
+      baseGone: true,
+    });
+    // At the checkout's HEAD, which is the later commit.
+    expect(existsSync(join(made.path, "later.txt"))).toBe(true);
+    expect(
+      execFileSync("git", ["-C", made.path, "rev-parse", "HEAD"], {
+        encoding: "utf8",
+      }).trim(),
+    ).toBe(
+      execFileSync("git", ["-C", project, "rev-parse", "HEAD"], {
+        encoding: "utf8",
+      }).trim(),
+    );
+    // A base that names no task and is not there is refused, naming it, as it always was.
+    expect(
+      await sentenceOf(
+        prepareWorktree(runner, {
+          ...input,
+          number: 4,
+          base: "feature/gone",
+        }),
+      ),
+    ).toMatch(/what it starts at, feature\/gone, is not in the repository/);
+    // The task's own branch there (its worktree made again on it): no base is asked of, and
+    // nothing is said of one.
+    expect(
+      await removeWorktree(runner, { projectPath: project, path: made.path }),
+    ).toBe("removed");
+    expect(
+      await prepareWorktree(runner, {
+        ...input,
+        number: 3,
+        base: "setsuna/task-2",
+        known: "setsuna/task-3",
+      }),
+    ).toEqual({ ...made, baseGone: undefined });
+  });
+
   it("is said by the host as the remote program says it, and read the same way", async () => {
     const dir = scratch();
     const project = repository(join(dir, "project"));

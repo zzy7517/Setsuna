@@ -65,17 +65,12 @@ import {
 import { explain } from "../sessions/failure";
 import { messageOf } from "../store";
 import { Refusal } from "../wire";
-import { depsRoot, prepareDeps, taskNumberIn } from "@setsuna/reposcan";
+import { depsRoot, prepareDeps } from "@setsuna/reposcan";
 import { workable } from "./status";
 import { executorOf, type TaskRecord, type TaskStore } from "./store";
 import type { TaskBoard, TaskRuns } from "./board";
 import { type RunFailure, type RunRecord, type TaskRunStore } from "./runs";
-import {
-  gitHere,
-  prepareWorktree,
-  type Worktree,
-  WorktreeFailure,
-} from "./workspace";
+import { prepareWorktree, type Worktree, WorktreeFailure } from "./workspace";
 import type { WorkspaceCleanup } from "./cleanup";
 
 /** What a run says when the agent that is to execute the task is not in the registry. */
@@ -667,26 +662,20 @@ export class TaskRunner implements TaskRuns {
   }
 
   /**
-   * The base as it can be made. One that names a task (`#N`) is that task's branch — and a branch
-   * can be gone: taken with its worktree once its work landed (`cleanup.ts`, `deleteMergedBranch`),
-   * or by hand. Such a base is none at all, since the project's checkout is where that work is now:
-   * a run refused because a name it started from is gone says nothing useful. Any other base is
-   * kept as written, and its absence is the run's to report. On an SSH machine the question is the
-   * machine's own, and is left to it: its git names the branch in what it says it could not find.
+   * The worktree was made from the project's checkout though the task named a base: the base was
+   * a task's branch that is gone (`@setsuna/reposcan`, `Worktree.baseGone`), whose work is where
+   * the checkout is if it landed. Said on the task's timeline, as a line of the host's own that
+   * no run reads and no run is woken by: the task was to start from something else, and a run
+   * that quietly starts elsewhere is a thing a person should be told.
    */
-  async #baseThere(
-    base: string | null,
-    projectPath: string,
-    remote: boolean,
-  ): Promise<boolean> {
-    if (base === null || remote) return base !== null;
-    if (taskNumberIn(base) === undefined) return true;
-    const answer = await gitHere(this.#deps.git).ask(
-      ["show-ref", "--verify", "--quiet", `refs/heads/${base}`],
-      projectPath,
-      "could not read the branches of the project",
+  #noteBaseGone(task: Task, base: string, project?: string): void {
+    const inProject = project === undefined ? "" : `${project}: `;
+    this.#deps.board.comment(
+      task.id,
+      `${inProject}This run starts from the project's checkout: the base it was to start from, ${base}, is no longer in the repository.`,
+      SYSTEM,
+      { deliver: false },
     );
-    return answer.ok;
   }
 
   /**
@@ -1611,12 +1600,12 @@ export class TaskRunner implements TaskRuns {
           (row) => row.projectId === one.projectId,
         );
         // The base is worked out now: one the task depends on may be done, and its branch gone.
-        // The one the task named is the first project's alone.
+        // The one the task named is the first project's alone. A base that names a task's branch
+        // that is gone is no base, by the rule of the machine's own git (`@setsuna/reposcan`,
+        // `prepareWorktree`), the same here and over ssh; the worktree says when it was so.
         const asked = board.baseFor(task, one.projectId);
         const why = asked.why;
-        const base = (await this.#baseThere(asked.base, there.path, remote))
-          ? asked.base
-          : null;
+        const base = asked.base;
         let made: Worktree;
         try {
           made = remote
@@ -1655,6 +1644,8 @@ export class TaskRunner implements TaskRuns {
             },
           };
         }
+        if (made.baseGone === true && base !== null)
+          this.#noteBaseGone(task, base, at === 0 ? undefined : one.name);
         one.cwd = made.cwd;
         one.branch = made.branch;
         if (before?.path !== made.path)

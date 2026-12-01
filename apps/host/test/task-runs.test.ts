@@ -3391,6 +3391,19 @@ describe("a worktree that could not be made", () => {
       expect(await runIs(world, named2.id, "completed")).toMatchObject({
         error: null,
       });
+      // Said on each timeline, in the host's own name: the run was to start from a branch that
+      // is gone, and a run that quietly starts elsewhere is a thing a person should be told.
+      for (const gone of [waiting, named2])
+        expect(
+          logOf(world, gone.id)
+            .filter(
+              (entry) =>
+                entry.kind === "comment" && entry.actor.kind === "system",
+            )
+            .map((entry) => entry.body),
+        ).toEqual([
+          "This run starts from the project's checkout: the base it was to start from, setsuna/task-1, is no longer in the repository.",
+        ]);
       expect(tasksTold(ada)).toEqual([1, 3, 4]);
     } finally {
       await world.stop();

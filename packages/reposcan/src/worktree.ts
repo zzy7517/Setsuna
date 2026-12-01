@@ -33,7 +33,7 @@
  */
 import { mkdir, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { branchNames, branchOf } from "./branches";
+import { branchNames, branchOf, taskNumberIn } from "./branches";
 
 /** Which program is asking: the two differ by where a page reads git's own words. */
 export type Build = "host" | "remote";
@@ -143,6 +143,13 @@ export interface Worktree {
   readonly branch: string;
   /** Made by this call, and not found from an earlier run. */
   readonly created: boolean;
+  /**
+   * Made from the project's checkout though the task named a base: the base was a task's branch
+   * (`taskNumberIn`) that is no longer in the repository — taken with its worktree once its work
+   * landed (`cleanup.ts`, `deleteMergedBranch`), or by hand — and the checkout is where that work
+   * is now. Said so the task's timeline can say it; any other base that is not there is refused.
+   */
+  readonly baseGone?: true | undefined;
 }
 
 /** The failure of a question git did not answer as asked, in the sentence of its kind. */
@@ -282,6 +289,25 @@ export async function prepareWorktree(
       .then(() => true)
       .catch(() => false);
     if (exists && branch !== known) continue;
+    // The path comes before the base only once the branch is new (`worktree add -b <branch>
+    // <path> <base>`), so a base is asked of only here. One that names a task's branch may be
+    // gone, and is then no base: the worktree starts where that task's work is, the checkout's
+    // HEAD. A run refused on a name that is gone says nothing useful, and a dependency's work
+    // being in the checkout is exactly why its branch went. Asked of the machine's own git, so
+    // it is one rule on a machine reached over ssh as well.
+    let from = base;
+    let baseGone: true | undefined;
+    if (!exists && base !== undefined && taskNumberIn(base) !== undefined) {
+      const there = await runner.ask(
+        ["show-ref", "--verify", "--quiet", `refs/heads/${base}`],
+        input.projectPath,
+        `could not make the worktree (show-ref --verify --quiet refs/heads/${base})`,
+      );
+      if (!there.ok) {
+        from = undefined;
+        baseGone = true;
+      }
+    }
     const made = await runner.ask(
       exists
         ? ["worktree", "add", path, branch]
@@ -291,13 +317,19 @@ export async function prepareWorktree(
             "-b",
             branch,
             path,
-            ...(base === undefined || base === "" ? [] : [base]),
+            ...(from === undefined || from === "" ? [] : [from]),
           ],
       input.projectPath,
       `could not make the worktree (worktree add ${branch})`,
     );
     if (!made.ok) throw refusedBy(runner, made, { branch, base });
-    return { path, cwd, branch, created: true };
+    return {
+      path,
+      cwd,
+      branch,
+      created: true,
+      ...(baseGone === undefined ? {} : { baseGone }),
+    };
   }
   throw new WorktreeFailure(
     namesTaken(build, names),
