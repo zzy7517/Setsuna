@@ -218,6 +218,8 @@ export function viewLook(
     borderRightColor: theme.colors.border,
     borderBottomColor: theme.colors.border,
   };
+  // The marker of a list's item is quieter than the item's text: it says where the item starts.
+  styles.listMarker = { color: theme.colors.muted };
   if (codeBlock) {
     const { box, text } = splitText(codeBlock);
     styles.codeBlock = box;

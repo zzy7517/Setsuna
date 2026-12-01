@@ -87,6 +87,8 @@ export function Markdown(props: {
           color: c().ink,
         },
         paragraph: { marginTop: 0, marginBottom: 0 },
+        // The item's marker is quieter than its text: it says where an item starts, not what it says.
+        listMarker: { color: c().muted },
         codeBlockCode: { ...code(), ...fit() },
         code: code(),
         heading1: headings() ? heading() : undefined,
