@@ -33,11 +33,13 @@ import {
   type Runtime,
 } from "@botiverse/oar";
 import {
+  depsRoot,
   type GitRunner,
   gitEnv,
   listWorktrees,
   markerRoot,
   markedRepository,
+  prepareDeps,
   prepareWorktree,
   removeWorktree,
   scanNested,
@@ -109,6 +111,8 @@ export interface ServiceOptions {
   readonly login: LoginShellCapture;
   /** A module of runtimes to add to oar's own (a test's scripted CLI); given the oar namespace, returning runtimes. */
   readonly withRuntimes?: string | undefined;
+  /** Where a line about the work goes (the daemon's log). Nothing here fails a request because of one. */
+  readonly warn?: ((message: string) => void) | undefined;
   readonly oar: typeof import("@botiverse/oar");
   readonly kernel: typeof import("@botiverse/oar/kernel");
 }
@@ -122,6 +126,8 @@ function directory(raw: unknown, name: string): string {
 
 export async function makeServices(options: ServiceOptions): Promise<Services> {
   const { paths, login } = options;
+  const warn =
+    options.warn ?? ((message: string) => console.warn(`[remote] ${message}`));
   // The daemon's environment is what it starts everything with: the login shell's PATH and
   // variables are applied to it once, here.
   for (const [name, value] of Object.entries(login.overlay))
@@ -276,8 +282,8 @@ export async function makeServices(options: ServiceOptions): Promise<Services> {
           ? params.root
           : paths.worktrees;
       try {
-        if (method === "worktree.create")
-          return await prepareWorktree(worktrees, {
+        if (method === "worktree.create") {
+          const made = await prepareWorktree(worktrees, {
             projectPath: directory(params.projectPath, "projectPath"),
             projectId: String(params.projectId ?? ""),
             number: Number(params.number),
@@ -289,6 +295,19 @@ export async function makeServices(options: ServiceOptions): Promise<Services> {
               ? {}
               : { known: String(params.known) }),
           });
+          // The dependencies the project installs, cloned from what an earlier task of the same
+          // lockfile left rather than installed over again (`deps.ts`), kept beside the worktrees
+          // so the clone shares their filesystem. Nothing of it fails the creation: an install this
+          // machine cannot do is a line in the daemon's log, and the executor installs as before.
+          await prepareDeps({
+            projectPath: directory(params.projectPath, "projectPath"),
+            worktreePath: made.cwd,
+            cacheRoot: depsRoot(paths.worktrees),
+            projectId: String(params.projectId ?? ""),
+            warn,
+          });
+          return made;
+        }
         if (method === "worktree.remove") {
           // The wire keeps the word the host has always read of a worktree kept for work not
           // committed (`unclean`); the rule's own word (`kept`) is the host's at home.

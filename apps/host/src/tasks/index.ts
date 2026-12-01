@@ -33,7 +33,7 @@ import type {
   TaskWorkspaceMode,
 } from "@eta/client-contracts";
 import { TASK_ARCHIVED_FILTERS } from "@eta/client-contracts";
-import { gitEnv } from "@setsuna/reposcan";
+import { DepsTidy, depsRoot, gitEnv } from "@setsuna/reposcan";
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import { access } from "node:fs/promises";
@@ -300,8 +300,10 @@ export interface TasksDeps {
   toolsFor?:
     | ((agentId: string, taskId: string) => Promise<TaskToolServer | undefined>)
     | undefined;
-  /** The host's data directory: where the worktrees live. */
+  /** The host's data directory. */
   dataDir: string;
+  /** Where the worktrees and their dependency clones go: `<data dir>/worktrees` unless told otherwise. */
+  worktreesDir: string;
   /**
    * A run's result goes where the task came from, in the executor's name, at every `finish_task`.
    * (The setting to react to results says only whether the agent that made the task is woken to
@@ -357,6 +359,7 @@ export class Tasks {
       runtimes: deps.runtimes,
       git,
       dataDir: deps.dataDir,
+      worktreesDir: deps.worktreesDir,
       post: deps.post,
       warn: deps.warn,
       reactToResults: () => boardSettings(deps.settings).reactToResults,
@@ -392,6 +395,11 @@ export class Tasks {
     this.#archiver = new TaskArchiver({
       board: this.board,
       questions: this.#questions,
+      // The dependencies kept for the tasks after this one, taken away by the same hourly look.
+      keptDeps: new DepsTidy({
+        root: depsRoot(deps.worktreesDir),
+        warn: deps.warn,
+      }),
       settings: deps.settings,
       ...(deps.timer === undefined ? {} : { timer: deps.timer }),
       ...(deps.now === undefined ? {} : { now: deps.now }),

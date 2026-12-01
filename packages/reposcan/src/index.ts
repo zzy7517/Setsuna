@@ -10,6 +10,18 @@
 export { compareKey, markerRoot, markedRepository, realPath } from "./markers";
 export { branchNames, branchOf, projectMark, taskNumberIn } from "./branches";
 export { gitEnv } from "./git";
+export {
+  type DepsInput,
+  type DepsOutcome,
+  DepsTidy,
+  depsRoot,
+  evictStale,
+  findInstallPoints,
+  insideWorktree,
+  type InstallPoint,
+  lockfileKey,
+  prepareDeps,
+} from "./deps";
 export { MAX_DEPTH, MAX_REPOSITORIES, scanNested } from "./scan";
 export {
   type Build,

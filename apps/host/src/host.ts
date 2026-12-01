@@ -43,6 +43,12 @@ export const DEFAULT_PORT = 8788;
 export interface HostOptions {
   /** Everything the host keeps is in this directory. */
   dataDir: string;
+  /**
+   * Where the task worktrees go, and with them the dependency clones they are made from. Defaults
+   * to `<data dir>/worktrees`; the flag is for putting them on a disk with room, since the two are
+   * only cheap together on one filesystem.
+   */
+  worktreesDir?: string | undefined;
   /** A built web client to serve at `/`; `undefined` serves nothing but `/up` and `/version`. */
   webDir?: string | undefined;
   /** The interface to listen on. Loopback by default: the pipe runs commands and reads files. */
@@ -130,6 +136,12 @@ export async function startHost(options: HostOptions): Promise<Host> {
   // What it keeps. The directory is the user's alone: it holds the token too.
   const dataDir = resolve(options.dataDir);
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  // Where the worktrees would go, read from the data directory when the host was not told a place
+  // of its own. Not made here: a host whose projects are no repositories makes no worktree, and
+  // the directory appearing anyway is a thing a test of that reads (`task-runs.test.ts`).
+  const worktreesDir = resolve(
+    options.worktreesDir ?? join(dataDir, "worktrees"),
+  );
   const agentsHome = join(dataDir, "agents");
   mkdirSync(agentsHome, { recursive: true });
   const access = createAccess({
@@ -254,6 +266,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
     ...(options.timer === undefined ? {} : { timer: options.timer }),
     ...(options.now === undefined ? {} : { now: options.now }),
     dataDir,
+    worktreesDir,
     ...(options.taskRuns === undefined ? {} : { taskRuns: options.taskRuns }),
     taskTools,
     ssh,

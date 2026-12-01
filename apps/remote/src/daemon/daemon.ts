@@ -398,6 +398,11 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
     paths: at,
     login,
     withRuntimes: options.withRuntimes,
+    // What the dependencies of a worktree came to (`reposcan/deps.ts`): a line in the daemon's log
+    // and nothing more, since a machine that cannot install them leaves the executor to it.
+    warn: (message) => {
+      void log("deps", message);
+    },
     oar,
     kernel,
   });
