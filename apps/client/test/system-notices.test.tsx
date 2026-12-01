@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { avatar, space } from "../src/components/tokens";
 
 // A group's system rows say what happened in the reader's language, naming agents as they are
 // called now; an event the client does not know keeps the host's words; Captain's proposal stays a
@@ -69,4 +70,39 @@ test("Captain's proposal stays a card, not a notice", async () => {
       'text:Captain proposed the group "Docs revamp". It is made when the user confirms it.',
     ),
   ).toBe(false);
+});
+
+test("a notice is one centred line with the face of the member it is about, and takes less room than a message", async () => {
+  const app = await open(fixture, {
+    width: 1440,
+    height: 1400,
+    locale: "en-US",
+  });
+  const centre = (box: { x: number; width: number }) => box.x + box.width / 2;
+  /** The notice's own middle, and that of its words, as drawn. */
+  const middles = (index: number, words: string) => {
+    const notice = app.layout(`id:system-notice >> nth=${index}`)!;
+    const text = app.layout(`text:${words}`)!;
+    return { notice, text, offset: centre(text) - centre(notice) };
+  };
+  // A short notice is one line tall. With a face before its words, they sit half a face and
+  // its gap right of the middle; without one, on it.
+  const aside = (avatar.sm + space[8]) / 2;
+  const about = middles(0, "Ada is now the steward.");
+  expect(about.notice.height).toBeLessThanOrEqual(space[24]);
+  expect(Math.abs(about.offset - aside)).toBeLessThanOrEqual(1);
+  const plain = middles(6, "The launch checklist was archived by the host.");
+  expect(plain.notice.height).toBeLessThanOrEqual(space[24]);
+  expect(Math.abs(plain.offset)).toBeLessThanOrEqual(1);
+  // A long one wraps, and its words are centred in the lines.
+  const long = middles(
+    4,
+    "This message has used its 5 wake-ups; later @mentions stay in the conversation and wake nobody until you write again.",
+  );
+  expect(long.notice.height).toBeGreaterThan(space[24]);
+  expect(Math.abs(long.offset)).toBeLessThanOrEqual(1);
+  // A notice about a member shows its small face; one about nobody shows none.
+  expect(app.count("id:notice-face")).toBe(4);
+  expect(app.shows("id:system-notice >> nth=4 >> id:notice-face")).toBe(false);
+  expect(app.shows("id:system-notice >> nth=0 >> id:notice-face")).toBe(true);
 });

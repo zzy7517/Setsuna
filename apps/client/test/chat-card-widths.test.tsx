@@ -12,7 +12,8 @@ function assertAligned(
   expectedColumnWidth?: number,
 ) {
   const column = app.layout("id:conversation-messages")!;
-  const process = app.layout("label:Thinking process")!;
+  // A reply's own row, with its name and time: as wide as the reply's blocks.
+  const meta = app.layout("id:reply-meta >> nth=0")!;
   const draftHead = app.layout("label:Task draft")!;
   const cardHead = app.layout(cardSelector)!;
 
@@ -21,13 +22,13 @@ function assertAligned(
     expect(column.width).toBe(expectedColumnWidth);
 
   // Both cards draw a 1px border around their head button; outer edges match
-  // the reply column's blocks (Thinking process / reply prose) to the pixel.
+  // the reply column's blocks (a reply's own row / reply prose) to the pixel.
   const draftLeft = draftHead.x - 1;
   const draftRight = draftHead.x + draftHead.width + 1;
   const cardLeft = cardHead.x - 1;
   const cardRight = cardHead.x + cardHead.width + 1;
-  const processLeft = process.x;
-  const processRight = process.x + process.width;
+  const processLeft = meta.x;
+  const processRight = meta.x + meta.width;
 
   expect(draftLeft).toBe(processLeft);
   expect(draftRight).toBe(processRight);

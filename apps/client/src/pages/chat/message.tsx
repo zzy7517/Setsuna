@@ -4,6 +4,7 @@ import type {
   CaptainOperationView,
   MemberView,
   MessageView,
+  RunBlock,
   TranscriptSection,
   ViewCore,
 } from "@eta/client-contracts";
@@ -31,16 +32,17 @@ import {
 } from "nsh";
 import {
   Button,
-  Caption,
   colors,
   Compact,
   focusRing,
+  grow,
   Icon,
   Label,
   row,
 } from "../../components";
 import { AgentFace } from "../../components/agent-face";
 import { EmptyState } from "../../components/empty-state";
+import { faceColor } from "../../components/face-color";
 import {
   chatText,
   chipMaxWidth,
@@ -62,7 +64,7 @@ import { uiText } from "../../i18n";
 import { clock, follow, useHost } from "../../services/host";
 import { PictureModes } from "../../services/picture-mode";
 import { problemReason } from "../../services/problem-text";
-import { Card, Popover } from "../../ui";
+import { Card, Disclosure, Popover } from "../../ui";
 import { subtasksOf, TaskSummary } from "../tasks/status";
 import { Proposal, Question } from "./approvals";
 import { ArtifactRow } from "./artifacts/row";
@@ -72,9 +74,11 @@ import { DeliveryLine } from "./composer-delivery";
 import { activeReply } from "./member-status";
 import { messageTime } from "./message-time";
 import { ProcessStep, ProcessWindow } from "./process-step";
+import { createReveal, hiddenUntilRevealed } from "./reveal";
 import { MemberRun } from "./run/member-run";
 import { RunPanel } from "./run/run-panel";
 import { runInView } from "./run/run-timing";
+import { callsLine } from "./run/tool-line";
 import { draftTitle } from "./task-draft-detail";
 import { Widget, widgetFrom } from "./widgets/widget";
 
@@ -267,6 +271,59 @@ function InsertedBlock(props: {
   );
 }
 
+/**
+ * What a finished reply did on its way, as one gray line: each call as its verb and its object
+ * ("Read config.json · Ran pnpm test"), folded. Opened, it is every step of the turn, as the log
+ * draws them, and the way to the whole run.
+ */
+function TurnSteps(props: { steps: RunBlock[]; onViewMore: () => void }) {
+  const c = colors();
+  const line = () => callsLine(props.steps);
+  return (
+    <Disclosure.Root>
+      <Disclosure.Trigger
+        label={uiText("turnSteps")}
+        style={{
+          alignSelf: "flex-start",
+          minHeight: control.md,
+          // Over the answer's own inset, so the arrow and the prose's left edge are one line.
+          marginHorizontal: -space[2],
+          paddingHorizontal: space[2],
+        }}
+      >
+        <Label variant="small" tone="muted" lines={1} style={grow}>
+          {line() ?? uiText("runThinking")}
+        </Label>
+      </Disclosure.Trigger>
+      <Disclosure.Content
+        style={{ gap: space[4], paddingVertical: space[4], ...grow }}
+      >
+        <Each of={props.steps} key={(step) => step.id}>
+          {(step) => <ProcessStep value={step()} />}
+        </Each>
+        <View
+          role="button"
+          accessibilityLabel={uiText("processViewMore")}
+          onPress={props.onViewMore}
+          hoverStyle={{ backgroundColor: c().selected }}
+          focusVisibleStyle={focusRing(c())}
+          style={{
+            ...row,
+            alignSelf: "flex-start",
+            minHeight: control.md,
+            paddingHorizontal: space[12],
+            cursor: "pointer",
+          }}
+        >
+          <Label variant="caption" tone="muted">
+            {uiText("processViewMore")}
+          </Label>
+        </View>
+      </Disclosure.Content>
+    </Disclosure.Root>
+  );
+}
+
 export function Message(props: {
   item: MessageView;
   additions: MessageView[];
@@ -340,6 +397,16 @@ export function Message(props: {
     previousId = id;
   });
   const active = () => activeReply(item().status);
+  /** The row's actions (insert, copy, retry) show on hover, on focus inside, and always where
+   * the pointer cannot hover or the layout is narrow (reveal.ts). */
+  const reveal = createReveal({ narrow: () => props.phone });
+  const actionsShown = () => reveal.shown() || !!props.inserting;
+  /** The member's name in the hue of its face (components/face-color.ts). */
+  const nameColor = () =>
+    faceColor(
+      host.agent(item().agentId)?.avatarSeed ?? item().agentId ?? "agent",
+      c().canvas,
+    );
   const session = () =>
     activeReply(item().status)
       ? props.members.find((member) => member.agentId === item().agentId)
@@ -513,6 +580,10 @@ export function Message(props: {
   const toggleCard = () => setCardOpen(item().id, !cardIsOpen());
   return (
     <View
+      onMouseEnter={reveal.onMouseEnter}
+      onMouseLeave={reveal.onMouseLeave}
+      onFocusIn={reveal.onFocusIn}
+      onFocusOut={reveal.onFocusOut}
       style={{
         alignSelf: "stretch",
         gap: item().author === "user" || card() ? space[4] : replyBlockGap,
@@ -592,25 +663,27 @@ export function Message(props: {
             )}
           </If>
           <If when={!props.delivery}>
-            <View style={{ ...row, gap: space[8] }}>
-              <Label
-                variant="caption"
-                tone={props.phone ? "muted" : "faint"}
-                tracking={props.phone ? undefined : "caps"}
-                style={{
-                  textTransform: props.phone ? "none" : "uppercase",
-                }}
-              >
+            <View style={{ ...row, minHeight: control.md, gap: space[8] }}>
+              <Label variant="caption" tone="muted" lines={1}>
                 {stamp()}
               </Label>
-              <InsertTrigger
-                canInsert={props.canInsert}
-                inserting={props.inserting}
-                align="end"
-                onInsert={props.onInsert}
-                onInsertClose={props.onInsertClose}
-                insertPanel={props.insertPanel}
-              />
+              <View
+                testID="message-actions"
+                style={{
+                  ...row,
+                  gap: space[4],
+                  ...hiddenUntilRevealed(actionsShown()),
+                }}
+              >
+                <InsertTrigger
+                  canInsert={props.canInsert}
+                  inserting={props.inserting}
+                  align="end"
+                  onInsert={props.onInsert}
+                  onInsertClose={props.onInsertClose}
+                  insertPanel={props.insertPanel}
+                />
+              </View>
             </View>
           </If>
         </View>
@@ -823,24 +896,19 @@ export function Message(props: {
               <View
                 style={{ ...row, justifyContent: "flex-end", gap: space[8] }}
               >
-                <Label
-                  variant="caption"
-                  tone={props.phone ? "muted" : "faint"}
-                  tracking={props.phone ? undefined : "caps"}
-                  style={{
-                    textTransform: props.phone ? "none" : "uppercase",
-                  }}
-                >
+                <Label variant="caption" tone="muted" lines={1}>
                   {stamp()}
                 </Label>
-                <InsertTrigger
-                  canInsert={props.canInsert}
-                  inserting={props.inserting}
-                  align="end"
-                  onInsert={props.onInsert}
-                  onInsertClose={props.onInsertClose}
-                  insertPanel={props.insertPanel}
-                />
+                <View style={hiddenUntilRevealed(actionsShown())}>
+                  <InsertTrigger
+                    canInsert={props.canInsert}
+                    inserting={props.inserting}
+                    align="end"
+                    onInsert={props.onInsert}
+                    onInsertClose={props.onInsertClose}
+                    insertPanel={props.insertPanel}
+                  />
+                </View>
               </View>
             </If>
           </View>
@@ -854,64 +922,106 @@ export function Message(props: {
           !operation()
         }
       >
-        <If when={!props.captain && item().agentId}>
-          <View
-            style={{
-              ...row,
-              gap: props.phone && !active() ? space[4] : space[8],
-              // The name sits 10 from the first block on wider screens.
-              marginBottom: props.phone ? 0 : 10 - replyBlockGap,
-            }}
-          >
-            <AgentFace
-              id={item().agentId}
-              size={props.phone ? avatar.sm : avatar.sm}
-            />
-            <Label variant="small" weight={weight.medium}>
+        {/* Who said it and when, and what can be done with it: one light row. The actions
+         * show on hover, always on touch and in a narrow layout, and the keyboard reaches
+         * them (reveal.ts); a failed reply has its own retry under why it failed. */}
+        <View
+          testID="reply-meta"
+          style={{ ...row, minHeight: control.md, gap: space[8] }}
+        >
+          <If when={!props.captain && item().agentId}>
+            <AgentFace id={item().agentId} size={avatar.sm} />
+            <Label
+              variant="small"
+              weight={weight.medium}
+              lines={1}
+              style={{
+                flexShrink: 1,
+                ...(nameColor() ? { color: nameColor()! } : {}),
+              }}
+            >
               {host.agent(item().agentId)?.name ??
                 (item().author === "captain" ? "Captain" : uiText("agent"))}
             </Label>
+          </If>
+          <Label variant="caption" tone="muted" lines={1}>
+            {stamp()}
+          </Label>
+          <View style={grow} />
+          <If when={props.canInsert || props.inserting}>
+            <View style={hiddenUntilRevealed(actionsShown())}>
+              <InsertTrigger
+                canInsert={props.canInsert}
+                inserting={props.inserting}
+                align="end"
+                onInsert={props.onInsert}
+                onInsertClose={props.onInsertClose}
+                insertPanel={props.insertPanel}
+              />
+            </View>
+          </If>
+          <View
+            testID="reply-actions"
+            style={{
+              ...row,
+              gap: space[4],
+              ...hiddenUntilRevealed(actionsShown()),
+            }}
+          >
+            <If
+              when={
+                !review() && !active() && answer() && item().status !== "failed"
+              }
+            >
+              <Button
+                label={uiText("copy")}
+                icon="copy"
+                tone="ghost"
+                size={control.sm}
+                iconSize={icon.sm}
+                labelVariant="caption"
+                labelTone="muted"
+                style={{ gap: space[4], paddingHorizontal: space[4] }}
+                onPress={() =>
+                  void host.action(async () => {
+                    const value = answer();
+                    if (!value) return;
+                    await Clipboard.writeText(value);
+                    showToast({ title: uiText("copied") });
+                  })
+                }
+              />
+            </If>
+            <If
+              when={
+                !review() &&
+                !active() &&
+                props.onRetry &&
+                item().status !== "failed"
+              }
+            >
+              <Button
+                label={uiText("retry")}
+                icon="refresh"
+                tone="ghost"
+                size={control.sm}
+                iconSize={icon.sm}
+                labelVariant="caption"
+                labelTone="muted"
+                style={{ gap: space[4], paddingHorizontal: space[4] }}
+                onPress={() => props.onRetry?.()}
+              />
+            </If>
           </View>
-        </If>
+        </View>
         <If
           when={active()}
           else={
             <If when={stepCount()}>
-              <View
-                role="button"
-                accessibilityLabel={uiText("thinkingProcess")}
-                onPress={() => process.set(true)}
-                hoverStyle={{ backgroundColor: c().selected }}
-                focusVisibleStyle={focusRing(c())}
-                style={{
-                  ...row,
-                  height: control.md,
-                  gap: space[8],
-                  paddingHorizontal: space[12],
-                  borderWidth: 1,
-                  borderColor: c().border,
-                  borderRadius: radius.md,
-                  cursor: "pointer",
-                }}
-              >
-                <Icon
-                  name="right"
-                  size={icon.sm}
-                  tone={props.phone ? "faint" : "muted"}
-                />
-                <Caption
-                  text={uiText("thinkingProcess")}
-                  style={{ color: c().faint }}
-                />
-                <View style={{ flex: 1 }} />
-                <Caption
-                  style={{ color: c().faint }}
-                  text={`${props.phone ? "· " : ""}${uiText(
-                    stepCount() === 1 ? "oneProcessStep" : "processStepCount",
-                    { count: stepCount() },
-                  )}`}
-                />
-              </View>
+              <TurnSteps
+                steps={processSteps()}
+                onViewMore={() => process.set(true)}
+              />
             </If>
           }
         >
@@ -1036,16 +1146,9 @@ export function Message(props: {
           </View>
         </If>
         <If when={item().status === "failed" && !review()}>
-          {/* A failed reply is its time, then why, as a warning line, plus Retry when available. */}
-          <View style={{ gap: space[8] }}>
-            <Label
-              tracking="caps"
-              variant="caption"
-              tone="muted"
-              style={{ textTransform: "uppercase" }}
-            >
-              {messageTime(item().createdAt, false)}
-            </Label>
+          {/* A failed reply says why, as a warning line, with Retry when available; its time is
+           * in the row above, with its name. */}
+          <View style={{ gap: space[8], paddingHorizontal: space[2] }}>
             <Label tone="warning">{`⚠ ${failure()}`}</Label>
             <If when={props.onRetry}>
               <View style={row}>
@@ -1113,36 +1216,14 @@ export function Message(props: {
                 time={messageTime(item().createdAt, false)}
                 onPending={props.onPending}
               />
+              {/* The card's time and its Insert are in the row above it, with the other
+               * replies'. */}
               <InsertedBlock
                 additions={props.additions}
                 phone={props.phone}
                 textOf={stored}
                 plugins={shown}
               />
-              <If when={props.canInsert || props.inserting}>
-                <View
-                  style={{ ...row, justifyContent: "flex-end", gap: space[8] }}
-                >
-                  <Label
-                    variant="caption"
-                    tone={props.phone ? "muted" : "faint"}
-                    tracking={props.phone ? undefined : "caps"}
-                    style={{
-                      textTransform: props.phone ? "none" : "uppercase",
-                    }}
-                  >
-                    {stamp()}
-                  </Label>
-                  <InsertTrigger
-                    canInsert={props.canInsert}
-                    inserting={props.inserting}
-                    align="end"
-                    onInsert={props.onInsert}
-                    onInsertClose={props.onInsertClose}
-                    insertPanel={props.insertPanel}
-                  />
-                </View>
-              </If>
             </View>
           )}
         </If>
@@ -1180,61 +1261,6 @@ export function Message(props: {
           )}
         </Each>
         <If when={question()}>{(entry) => <Question item={entry()} />}</If>
-        <If when={!review() && item().status !== "failed"}>
-          <View style={{ ...row, gap: space[8] }}>
-            <Label
-              variant="caption"
-              tone={props.phone ? "muted" : "faint"}
-              tracking={props.phone ? undefined : "caps"}
-              style={{
-                textTransform: props.phone ? "none" : "uppercase",
-              }}
-            >
-              {stamp()}
-            </Label>
-            <InsertTrigger
-              canInsert={props.canInsert}
-              inserting={props.inserting}
-              align="start"
-              onInsert={props.onInsert}
-              onInsertClose={props.onInsertClose}
-              insertPanel={props.insertPanel}
-            />
-            <If when={!active() && answer()}>
-              <Button
-                label={uiText("copy")}
-                icon="copy"
-                tone="ghost"
-                size={control.sm}
-                iconSize={icon.sm}
-                labelVariant="caption"
-                labelTone="muted"
-                style={{ gap: space[4], paddingHorizontal: space[4] }}
-                onPress={() =>
-                  void host.action(async () => {
-                    const value = answer();
-                    if (!value) return;
-                    await Clipboard.writeText(value);
-                    showToast({ title: uiText("copied") });
-                  })
-                }
-              />
-            </If>
-            <If when={!active() && props.onRetry}>
-              <Button
-                label={uiText("retry")}
-                icon="refresh"
-                tone="ghost"
-                size={control.sm}
-                iconSize={icon.sm}
-                labelVariant="caption"
-                labelTone="muted"
-                style={{ gap: space[4], paddingHorizontal: space[4] }}
-                onPress={() => props.onRetry?.()}
-              />
-            </If>
-          </View>
-        </If>
         <If when={!review()}>
           <InsertedBlock
             additions={props.additions}

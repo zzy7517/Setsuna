@@ -1,13 +1,14 @@
 import type { MessageView } from "@eta/client-contracts";
 import { captainProposalOf, systemNoticeOf } from "@eta/client-contracts";
 import { View } from "nsh";
-import { colors, Label, row } from "../../components";
-import { space } from "../../components/tokens";
+import { AgentFace } from "../../components/agent-face";
+import { Label, row } from "../../components";
+import { avatar, space } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
 
 /** A row drawn as a notice: a system row, except Captain's proposals, which stay cards. */
-/** How wide a notice's text runs between its rules. */
+/** How wide a notice's words run before they wrap, centred. */
 const noticeWidth = 560;
 
 export function isSystemNotice(message: MessageView): boolean {
@@ -16,71 +17,83 @@ export function isSystemNotice(message: MessageView): boolean {
 
 /**
  * A system row: something that happened to the conversation, not something said in it. One
- * centred line between two hairlines, in the reader's language; no face, no bubble, no time.
- * Agents are named by what they are called now, so a renamed agent's rows follow the rename.
+ * centred line of small muted words, with the small face of the member it is about, taking less
+ * room than a message and no bubble of its own (docs/DESIGN.md §2, the conversation page); in the
+ * reader's language. Agents are named by what they are called now, so a renamed agent's rows
+ * follow the rename.
  */
 export function SystemNotice(props: { item: MessageView; phone: boolean }) {
   const host = useHost();
-  const c = colors();
   const name = (id: string) =>
     host.agent(id)?.name ?? uiText("taskDeletedAgent");
+  const notice = () => systemNoticeOf(props.item);
+  /** The member the notice is about, when it names one. */
+  const about = () => {
+    const current = notice();
+    switch (current.kind) {
+      case "stewardChanged":
+      case "stewardSet":
+        return current.to;
+      case "stewardCleared":
+      case "stewardLeft":
+        return current.from;
+      default:
+        return undefined;
+    }
+  };
   const text = () => {
-    const notice = systemNoticeOf(props.item);
-    switch (notice.kind) {
+    const current = notice();
+    switch (current.kind) {
       case "stewardChanged":
         return uiText("systemStewardChanged", {
-          to: name(notice.to),
-          from: name(notice.from),
+          to: name(current.to),
+          from: name(current.from),
         });
       case "stewardSet":
-        return uiText("systemStewardSet", { to: name(notice.to) });
+        return uiText("systemStewardSet", { to: name(current.to) });
       case "stewardCleared":
-        return uiText("systemStewardCleared", { from: name(notice.from) });
+        return uiText("systemStewardCleared", { from: name(current.from) });
       case "stewardLeft":
-        return uiText("systemStewardLeft", { from: name(notice.from) });
+        return uiText("systemStewardLeft", { from: name(current.from) });
       case "wakeBudget":
-        return uiText("systemWakeBudget", { budget: notice.budget });
+        return uiText("systemWakeBudget", { budget: current.budget });
       case "createdByCaptain":
         return uiText("systemCreatedByCaptain");
       case "routineReport":
-        return notice.title === null
-          ? uiText("systemRoutineReportUntitled", { name: notice.name })
+        return current.title === null
+          ? uiText("systemRoutineReportUntitled", { name: current.name })
           : uiText("systemRoutineReport", {
-              name: notice.name,
-              title: notice.title,
+              name: current.name,
+              title: current.title,
             });
       case "text":
-        return notice.text;
+        return current.text;
     }
   };
-  const rule = () => (
-    <View
-      style={{
-        flex: 1,
-        minWidth: space[16],
-        height: 1,
-        backgroundColor: c().border,
-      }}
-    />
-  );
   return (
     <View
       testID="system-notice"
       style={{
         ...row,
         alignSelf: "stretch",
-        gap: space[12],
-        paddingVertical: space[8],
+        justifyContent: "center",
+        gap: space[8],
+        paddingVertical: space[4],
         paddingHorizontal: props.phone ? 0 : space[16],
       }}
     >
-      {rule()}
+      <If when={about()}>
+        {(id) => (
+          <View testID="notice-face">
+            <AgentFace id={id()} size={avatar.sm} />
+          </View>
+        )}
+      </If>
       <View selectable style={{ flexShrink: 1, maxWidth: noticeWidth }}>
         <Label variant="caption" tone="muted" style={{ textAlign: "center" }}>
           {text()}
         </Label>
       </View>
-      {rule()}
     </View>
   );
 }
