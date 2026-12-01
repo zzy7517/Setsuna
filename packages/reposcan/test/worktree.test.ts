@@ -273,7 +273,7 @@ describe("a task's worktree", () => {
       "The worktree could not be made: what it starts at, no-such, is not in the repository. Git's own words are in the SSH host's Details.",
     );
     expect(noBase.said).toMatch(/invalid reference: no-such/);
-    // Every name the branch could take is another's.
+    // Every name the branch could take is another's: the first of them is named.
     for (const name of branchNames(9, "p1"))
       execFileSync("git", ["-C", project, "branch", name]);
     expect(
@@ -281,9 +281,11 @@ describe("a task's worktree", () => {
         prepareWorktree(runner, { ...input, projectId: "p1", number: 9 }),
       ),
     ).toBe(
-      "Every name this task's branch could take is taken by other worktrees of the repository. Git's own words are in the SSH host's Details.",
+      "Every name this task's branch could take is taken by other worktrees of the repository, setsuna/task-9 with them. Git's own words are in the SSH host's Details.",
     );
-    // The project's directory is not there, and the project is no repository.
+    // The project's directory is not there, and the project is no repository: said as the host
+    // says them, for what they mean for the task; only where git's own words are read is of the
+    // build.
     expect(
       await sentenceOf(
         prepareWorktree(runner, {
@@ -293,7 +295,9 @@ describe("a task's worktree", () => {
           projectPath: join(dir, "nowhere"),
         }),
       ),
-    ).toBe("The project's directory is not there.");
+    ).toBe(
+      "The project's directory is not there, so the task's worktree could not be made.",
+    );
     mkdirSync(join(dir, "plain"));
     expect(
       await sentenceOf(
@@ -304,8 +308,11 @@ describe("a task's worktree", () => {
           projectPath: join(dir, "plain"),
         }),
       ),
-    ).toBe("The project is not a git repository.");
-    // There is no git, and one that does not answer in time.
+    ).toBe(
+      "The project is not a git repository, so its tasks can only run in local mode.",
+    );
+    // There is no git, and one that does not answer in time: the time is told apart from a
+    // refusal, for the repository is not what did not answer.
     expect(
       await sentenceOf(
         prepareWorktree(
@@ -317,7 +324,9 @@ describe("a task's worktree", () => {
           },
         ),
       ),
-    ).toBe("Git is not installed on this machine.");
+    ).toBe(
+      "Git is not installed on this machine, so the worktree could not be made: install git, or let the task work in the project's directory.",
+    );
     const slow = join(dir, "slow-git");
     writeFileSync(slow, "#!/bin/sh\nsleep 30\n");
     chmodSync(slow, 0o755);
@@ -334,7 +343,7 @@ describe("a task's worktree", () => {
     expect(worktreesOf(project)).toEqual([project, first.path]);
   });
 
-  it("is said by the host in its own words, and read by its own rule where the two drifted", async () => {
+  it("is said by the host as the remote program says it, and read by its own rule where the two still differ", async () => {
     const dir = scratch();
     const project = repository(join(dir, "project"));
     const input = { projectPath: project, root: join(dir, "worktrees") };
@@ -388,6 +397,20 @@ describe("a task's worktree", () => {
     ).toBe(
       "Git is not installed on this machine, so the worktree could not be made: install git, or let the task work in the project's directory.",
     );
+    // One that does not answer in time is told apart from any other refusal, as the remote
+    // program's tells it.
+    const slow = join(dir, "slow-git");
+    writeFileSync(slow, "#!/bin/sh\nsleep 30\n");
+    chmodSync(slow, 0o755);
+    expect(
+      await sentenceOf(
+        prepareWorktree(runnerOf("host", { program: slow, limitMs: 300 }), {
+          ...input,
+          projectId: "p1",
+          number: 1,
+        }),
+      ),
+    ).toBe("Git did not answer in time.");
     // Every name taken: the first of them is named.
     for (const name of branchNames(9, "p1"))
       execFileSync("git", ["-C", project, "branch", name]);
@@ -414,7 +437,7 @@ describe("a task's worktree", () => {
       join(input.root, "p1", "task-3"),
     );
     expect(await sentenceOf(prepareWorktree(runnerOf("remote"), inside))).toBe(
-      "The project is not a git repository.",
+      "The project is not a git repository, so its tasks can only run in local mode.",
     );
   });
 });

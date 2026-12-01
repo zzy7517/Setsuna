@@ -39,18 +39,19 @@ const run = promisify(execFile);
 const TIMEOUT_MS = 60_000;
 
 /**
- * Git asked in a child process here. It has `TIMEOUT_MS` for a question, and its failure is read
- * of `execFile`'s: a process that did not start is a git that is not there; one that answered
- * and not as asked, a git that refused, with what it said for the log — its own words, or when it
- * said nothing the question and its exit code, or that it could not be run. A git that did not
- * answer in time is stopped, and is one that refused (it says nothing to tell it apart).
+ * Git asked in a child process here. It has `limitMs` for a question (`TIMEOUT_MS`), and its
+ * failure is read of `execFile`'s: a process that did not start is a git that is not there; one
+ * stopped for its time running out, a git that did not answer in time (the host stops it for that
+ * alone, and nothing else stops it), with nothing of git's to say, for git said nothing; one that
+ * answered and not as asked, a git that refused, with what it said for the log — its own words, or
+ * when it said nothing the question and its exit code, or that it could not be run.
  */
-const gitHere = (git: string): GitRunner => ({
+export const gitHere = (git: string, limitMs = TIMEOUT_MS): GitRunner => ({
   build: "host",
   async ask(args, cwd, what): Promise<GitReply> {
     try {
       const out = await run(git, ["-C", cwd, ...args], {
-        timeout: TIMEOUT_MS,
+        timeout: limitMs,
         env: gitEnv(process.env),
       });
       return { ok: true, stdout: out.stdout };
@@ -58,12 +59,19 @@ const gitHere = (git: string): GitRunner => ({
       const failure = error as NodeJS.ErrnoException & {
         stderr?: string;
         code?: number | string;
+        killed?: boolean;
       };
       if (failure.code === "ENOENT")
         return {
           ok: false,
           why: "missing",
           said: `git could not be run: ${failure.message}`,
+        };
+      if (failure.killed === true)
+        return {
+          ok: false,
+          why: "timeout",
+          said: `${what} (no answer in ${limitMs} ms)`,
         };
       const words = (failure.stderr ?? "").trim();
       return {

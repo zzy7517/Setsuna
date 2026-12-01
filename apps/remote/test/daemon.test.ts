@@ -944,7 +944,10 @@ describe("the daemon", { timeout: 90_000 }, () => {
       number: 1,
     });
     expect(nowhere.code).toBe(ErrorCode.runtime_error);
-    expect(nowhere.message).toBe("The project's directory is not there.");
+    // Said as the host says it of its own machine: the same sentence of a worktree on any machine.
+    expect(nowhere.message).toBe(
+      "The project's directory is not there, so the task's worktree could not be made.",
+    );
     await client.refuse(
       "worktree.create",
       { projectPath: "relative", projectId: "p", number: 1 },

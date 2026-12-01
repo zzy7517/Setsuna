@@ -26,9 +26,11 @@
  * `services/problem-text.ts`). A git that is not there is said to be that; eta's one sentence
  * takes it for a project that is no repository.
  *
- * The two programs did not say quite the same, and each is kept as it said it. Where git's own
- * words are read is of the build (`WORDS`); the rest is drift, kept in `SAYINGS` and `INSIDE` and
- * named there, so that it is seen side by side and can be decided once.
+ * The two programs did not say quite the same of a failure, and one set of sentences is said now,
+ * on both: what a failure means for the task and what is to be done, and a git that did not answer
+ * in time told apart from any other refusal. Of the build is where git's own words are read
+ * (`WORDS`), and how the answer of `rev-parse --is-inside-work-tree` is read (`INSIDE`: the one
+ * drift left, named there).
  */
 import { mkdir, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -48,49 +50,23 @@ const refused = (build: Build): string =>
   `Git did not do what the worktree needed. ${WORDS[build]}`;
 
 /**
- * What each build says that the other does not. Of the build is `WORDS` alone; each of these is
- * drift from when the two were a copy each, and a page may have read it, so each is kept as its
- * program said it:
- *
- * - the project's directory not there, and the project no repository: the host says what it means
- *   for the task;
- * - no git: the host says what to do;
- * - a git that did not answer in time: the host's does not tell that apart from any other
- *   refusal (its git is stopped without a word), the remote program's does;
- * - every name taken: the host names the first of them in the sentence.
+ * What a failure says, the same on any machine: what it means for the task, and what is to be
+ * done. (The remote program said less of each — that the directory is not there, that the project
+ * is no repository, that git is not installed — and the host's git, stopped for its time running
+ * out, was said to be one that refused.)
  */
-const SAYINGS: Readonly<
-  Record<
-    Build,
-    {
-      readonly directoryMissing: string;
-      readonly noRepository: string;
-      readonly gitMissing: string;
-      readonly gitTimedOut: string;
-      readonly namesTaken: (names: readonly string[]) => string;
-    }
-  >
-> = {
-  host: {
-    directoryMissing:
-      "The project's directory is not there, so the task's worktree could not be made.",
-    noRepository:
-      "The project is not a git repository, so its tasks can only run in local mode.",
-    gitMissing:
-      "Git is not installed on this machine, so the worktree could not be made: install git, or let the task work in the project's directory.",
-    gitTimedOut: refused("host"),
-    namesTaken: (names) =>
-      `Every name this task's branch could take is taken by other worktrees of the repository, ${names[0]} with them. ${WORDS.host}`,
-  },
-  remote: {
-    directoryMissing: "The project's directory is not there.",
-    noRepository: "The project is not a git repository.",
-    gitMissing: "Git is not installed on this machine.",
-    gitTimedOut: "Git did not answer in time.",
-    namesTaken: () =>
-      `Every name this task's branch could take is taken by other worktrees of the repository. ${WORDS.remote}`,
-  },
-};
+const DIRECTORY_MISSING =
+  "The project's directory is not there, so the task's worktree could not be made.";
+const NO_REPOSITORY =
+  "The project is not a git repository, so its tasks can only run in local mode.";
+const GIT_MISSING =
+  "Git is not installed on this machine, so the worktree could not be made: install git, or let the task work in the project's directory.";
+/** Told apart from any other refusal: the repository is not what did not answer. */
+const GIT_TIMED_OUT = "Git did not answer in time.";
+
+/** Every name the task's branch could take is another worktree's: the first of them is named, with where git's words are. */
+const namesTaken = (build: Build, names: readonly string[]): string =>
+  `Every name this task's branch could take is taken by other worktrees of the repository, ${names[0]} with them. ${WORDS[build]}`;
 
 /**
  * How the answer of `rev-parse --is-inside-work-tree` is read, when git gave one: drift, kept as
@@ -189,12 +165,11 @@ function failed(
   runner: GitRunner,
   answer: Extract<GitReply, { ok: false }>,
 ): WorktreeFailure {
-  const sayings = SAYINGS[runner.build];
   return new WorktreeFailure(
     answer.why === "missing"
-      ? sayings.gitMissing
+      ? GIT_MISSING
       : answer.why === "timeout"
-        ? sayings.gitTimedOut
+        ? GIT_TIMED_OUT
         : refused(runner.build),
     answer.said,
   );
@@ -254,7 +229,7 @@ export async function prepareWorktree(
   };
   if (!(await isDirectory(input.projectPath)))
     throw new WorktreeFailure(
-      SAYINGS[build].directoryMissing,
+      DIRECTORY_MISSING,
       `no such directory: ${input.projectPath}`,
     );
   // Whether the project is in a work tree. git's own "no" is a directory that is not in one;
@@ -271,7 +246,7 @@ export async function prepareWorktree(
   else throw failed(runner, question);
   if (!inside)
     throw new WorktreeFailure(
-      SAYINGS[build].noRepository,
+      NO_REPOSITORY,
       `${input.projectPath} is not a git repository`,
     );
   // The project may be a directory of the repository: the worktree has the same one.
@@ -339,7 +314,7 @@ export async function prepareWorktree(
     return { path, cwd, branch, created: true };
   }
   throw new WorktreeFailure(
-    SAYINGS[build].namesTaken(names),
+    namesTaken(build, names),
     `every name of the task's branch is taken: ${names.join(", ")}`,
   );
 }

@@ -9,6 +9,7 @@
  */
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -19,6 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  gitHere,
   prepareWorktree,
   removeWorktree,
   WorktreeFailure,
@@ -148,5 +150,36 @@ describe("a task's worktree on this machine", () => {
       "The project is not a git repository, so its tasks can only run in local mode.",
     );
     expect(plain.said).toMatch(/not a git repository/);
+  });
+
+  it("tells a git that did not answer in time apart from one that refused, with nothing of git's for the time", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "setsuna-worktree-"));
+    dirs.push(dir);
+    // A git that says nothing for longer than it has: stopped, and the time is what is said, for
+    // git said nothing. (The time is the test's, far shorter than a question's.)
+    const slow = join(dir, "slow-git");
+    writeFileSync(slow, "#!/bin/sh\nsleep 30\n");
+    chmodSync(slow, 0o755);
+    const started = Date.now();
+    expect(
+      await gitHere(slow, 300).ask(
+        ["rev-parse", "--is-inside-work-tree"],
+        dir,
+        "could not make the worktree (rev-parse --is-inside-work-tree)",
+      ),
+    ).toMatchObject({ ok: false, why: "timeout" });
+    expect(Date.now() - started).toBeLessThan(10_000);
+    // One that answers, and not as asked, is one that refused, with its own words.
+    expect(
+      await gitHere("git").ask(
+        ["rev-parse", "--is-inside-work-tree"],
+        join(dir, "plain"),
+        "could not make the worktree (rev-parse --is-inside-work-tree)",
+      ),
+    ).toMatchObject({ ok: false, why: "refused" });
+    // One that is not there is said to be that.
+    expect(
+      await gitHere("no-such-git-setsuna").ask([], dir, "nothing"),
+    ).toMatchObject({ ok: false, why: "missing" });
   });
 });
