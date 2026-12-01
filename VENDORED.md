@@ -276,10 +276,9 @@ the questions an executor may ask the user, the steps block, usage by run, and a
   shell: the project's path and git's own words go to the host's log, and a git that is not there
   is said to be that (eta's one sentence, of a project that is no repository, is for both). What
   is this file's own is how git is asked here, and that in the environment `git.ts` gives git
-  (`gitEnv`). The two programs did not say quite the same of a failure; one set of sentences is
-  said now on both, and a git that did not answer in time is told apart from any other refusal. Of
-  the build is where a page reads git's own words, and how `rev-parse --is-inside-work-tree` is
-  read (`INSIDE` there).
+  (`gitEnv`). The two programs did not say quite the same of a failure, nor read git's answer of
+  whether a directory is in a work tree the same way; both are one now, and of the build is where
+  a page reads git's own words alone.
 - `src/tasks/runner.ts` ← `apps/eta/src/tasks/runner.ts`. The rules are eta's: the queue and its
   reasons (three of the four: the one machine here is never away or offline), the two at once on a
   machine, how a run ends and when it is reminded, how a comment reaches a run, the continuation

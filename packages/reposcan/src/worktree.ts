@@ -26,17 +26,15 @@
  * `services/problem-text.ts`). A git that is not there is said to be that; eta's one sentence
  * takes it for a project that is no repository.
  *
- * The two programs did not say quite the same of a failure, and one set of sentences is said now,
- * on both: what a failure means for the task and what is to be done, and a git that did not answer
- * in time told apart from any other refusal. Of the build is where git's own words are read
- * (`WORDS`), and how the answer of `rev-parse --is-inside-work-tree` is read (`INSIDE`: the one
- * drift left, named there).
+ * The two programs did not say quite the same of a failure, nor read git's answer of whether a
+ * directory is in a work tree the same way, and both are one now. Of the build is where a page
+ * reads git's own words (`WORDS`) alone.
  */
 import { mkdir, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { branchNames, branchOf } from "./branches";
 
-/** Which program is asking. The two differ by where a page reads git's words, and by the drift named below. */
+/** Which program is asking: the two differ by where a page reads git's own words. */
 export type Build = "host" | "remote";
 
 /** Where a page reads git's words of a worktree that was not made: the host puts them there (`tasks/runner.ts`), or the SSH host's Details. */
@@ -67,17 +65,6 @@ const GIT_TIMED_OUT = "Git did not answer in time.";
 /** Every name the task's branch could take is another worktree's: the first of them is named, with where git's words are. */
 const namesTaken = (build: Build, names: readonly string[]): string =>
   `Every name this task's branch could take is taken by other worktrees of the repository, ${names[0]} with them. ${WORDS[build]}`;
-
-/**
- * How the answer of `rev-parse --is-inside-work-tree` is read, when git gave one: drift, kept as
- * each read it. The host takes the exit code (git answered, and did not refuse); the remote
- * program takes git's word. They differ only where git answers 0 and says `false`: a directory
- * inside the `.git` of a repository is, to the host, in a work tree.
- */
-const INSIDE: Readonly<Record<Build, (stdout: string) => boolean>> = {
-  host: () => true,
-  remote: (stdout) => stdout.trim() === "true",
-};
 
 /** What git says of a directory that is in no work tree (it refuses, saying so). */
 const NOT_A_REPOSITORY = /not a git repository/i;
@@ -232,8 +219,9 @@ export async function prepareWorktree(
       DIRECTORY_MISSING,
       `no such directory: ${input.projectPath}`,
     );
-  // Whether the project is in a work tree. git's own "no" is a directory that is not in one;
-  // any other way the question fails is the failure it is (a git that is not there, that did not
+  // Whether the project is in a work tree, by git's own word of it: a directory inside the `.git`
+  // of a repository is answered `false`. git's own "no" is a directory that is not in one; any
+  // other way the question fails is the failure it is (a git that is not there, that did not
   // answer in time, that refused the directory).
   const question = await runner.ask(
     ["rev-parse", "--is-inside-work-tree"],
@@ -241,7 +229,7 @@ export async function prepareWorktree(
     "could not make the worktree (rev-parse --is-inside-work-tree)",
   );
   let inside: boolean;
-  if (question.ok) inside = INSIDE[build](question.stdout);
+  if (question.ok) inside = question.stdout.trim() === "true";
   else if (NOT_A_REPOSITORY.test(question.said)) inside = false;
   else throw failed(runner, question);
   if (!inside)

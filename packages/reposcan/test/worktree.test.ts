@@ -343,7 +343,7 @@ describe("a task's worktree", () => {
     expect(worktreesOf(project)).toEqual([project, first.path]);
   });
 
-  it("is said by the host as the remote program says it, and read by its own rule where the two still differ", async () => {
+  it("is said by the host as the remote program says it, and read the same way", async () => {
     const dir = scratch();
     const project = repository(join(dir, "project"));
     const input = { projectPath: project, root: join(dir, "worktrees") };
@@ -421,23 +421,19 @@ describe("a task's worktree", () => {
     ).toBe(
       "Every name this task's branch could take is taken by other worktrees of the repository, setsuna/task-9 with them. Git's own words are in the host's log.",
     );
-    // A directory inside the `.git` of a repository: git answers 0 and says `false`. The host
-    // takes the exit code, and makes a worktree there; the remote program takes git's word, and
-    // says no repository.
+    // A directory inside the `.git` of a repository: git answers 0 and says `false`. Both take
+    // git's word: no repository, and nothing is made there. (The host once took the exit code
+    // alone, and made a worktree there.)
     const inside = {
       ...input,
       projectId: "p1",
       number: 3,
       projectPath: join(project, ".git"),
     };
-    expect(await prepareWorktree(host, inside)).toMatchObject({
-      created: true,
-    });
-    expect(await listWorktrees(runnerOf("remote"), project)).toContain(
-      join(input.root, "p1", "task-3"),
-    );
-    expect(await sentenceOf(prepareWorktree(runnerOf("remote"), inside))).toBe(
-      "The project is not a git repository, so its tasks can only run in local mode.",
-    );
+    for (const build of ["host", "remote"] as const)
+      expect(await sentenceOf(prepareWorktree(runnerOf(build), inside))).toBe(
+        "The project is not a git repository, so its tasks can only run in local mode.",
+      );
+    expect(worktreesOf(project)).toEqual([project]);
   });
 });
