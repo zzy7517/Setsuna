@@ -3,7 +3,7 @@ import type { TextPlugin } from "../../components/eta-editor";
 import type { JSX, TextStyle } from "nsh";
 import { View } from "nsh";
 import { colors, Label, row } from "../../components";
-import { radius, shadow, space, weight } from "../../components/tokens";
+import { radius, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { workspaceText } from "./facts";
 import { statusName } from "./status";
@@ -23,7 +23,6 @@ export function cardStyle(): TextStyle {
     borderColor: c().border,
     borderRadius: radius.lg,
     backgroundColor: c().canvas,
-    boxShadow: [shadow.card],
   };
 }
 

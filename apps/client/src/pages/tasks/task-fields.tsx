@@ -395,7 +395,7 @@ export function TaskReviewActions(props: {
  * A line of the page's fields: its label, what it says, and whether what it says is a directory
  * rather than a word about one.
  */
-type FieldLine = [label: string, value: string, path?: boolean];
+type FieldLine = [label: string, value: string, kind?: "path" | "branch"];
 
 /**
  * Where a task's runs work, as the page's fields and its rail say it: one line for a task in one
@@ -419,34 +419,43 @@ function workspaceLines(
    */
   const where = (one: ProjectWorkspace): FieldLine[] => {
     const path = one.path ?? projectOf(one.projectId)?.path;
-    return path === undefined ? [] : [["", path, true]];
+    return path === undefined ? [] : [["", path, "path"]];
   };
   const label = uiText("workspace");
   // A task with no project at all (a note) has no place of its own: what the host says of it is
   // the whole of it, as the page has always read it.
   if (places.length === 0) return [[label, value(item.workspace)]];
-  if (places.length === 1)
-    return [[label, value(places[0]!)], ...where(places[0]!)];
+  /** A place's first line: a worktree's branch is a name machines give, and is monospace; a
+   * project's own directory reads as every path of a project does. */
+  const line = (name: string, text: string, one: TaskWorkspace): FieldLine =>
+    one.mode === "worktree" ? [name, text, "branch"] : [name, text];
+  if (places.length === 1) {
+    const one = places[0]!;
+    return [line(label, value(one), one), ...where(one)];
+  }
   return places.flatMap((one, at): FieldLine[] => [
-    [
+    line(
       at === 0 ? label : "",
       `${projectOf(one.projectId)?.name ?? ""} · ${value(one)}`,
-    ],
+      one,
+    ),
     ...where(one),
   ]);
 }
 
 /**
- * A field's value, on its own line. A directory is drawn in the monospace a path is read in and
- * held to two lines, so that a deep one ends in an ellipsis instead of pushing the page down.
+ * A field's value, on its own line. What machines name, a directory or a branch, is drawn in the
+ * monospace they are read in. A directory is the quieter of the two and held to two lines, so
+ * that a deep one ends in an ellipsis instead of pushing the page down.
  */
 function FieldValue(props: { line: FieldLine; style?: TextStyle }) {
-  const path = () => props.line[2] === true;
+  const kind = () => props.line[2];
+  const path = () => kind() === "path";
   return (
     <Label
       variant={path() ? "caption" : "small"}
       tone={path() ? "muted" : undefined}
-      mono={path()}
+      mono={kind() !== undefined}
       lines={path() ? 2 : undefined}
       style={props.style}
       weight={weight.regular}

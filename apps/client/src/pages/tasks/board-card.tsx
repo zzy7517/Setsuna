@@ -4,7 +4,14 @@ import type { taskDropZones } from "./drag";
 import { View } from "nsh";
 import { colors, Compact, Icon, Label, row } from "../../components";
 import { dotSize } from "../../components/status-dot";
-import { border, icon, opacity, space } from "../../components/tokens";
+import {
+  border,
+  icon,
+  opacity,
+  radius,
+  space,
+  weight,
+} from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
 import { ownerLine } from "./creator";
@@ -125,14 +132,15 @@ export function BoardCard(props: {
           hoverStyle={{ borderColor: c().strong }}
           activeStyle={{ borderColor: c().strong }}
           style={{
-            paddingVertical: space[8],
-            paddingHorizontal: space[8],
+            paddingVertical: space[12],
+            paddingHorizontal: space[12],
             gap: tablet()
               ? isParent() || cancelled()
                 ? space[4]
                 : space[2]
               : space[4],
             borderWidth: 1,
+            borderRadius: radius.lg,
             borderLeftWidth: props.task.status === "blocked" ? border.thick : 1,
             borderColor: stacked() ? c().strong : c().border,
             borderLeftColor:
@@ -278,7 +286,9 @@ export function BoardCard(props: {
               </If>
             </If>
           </View>
-          <Label lines={4}>{props.task.title}</Label>
+          <Label lines={4} weight={weight.medium}>
+            {props.task.title}
+          </Label>
           <If when={isParent()}>
             <View style={{ ...row, gap: space[2], height: space[4] }}>
               <Each of={children()} key={(task) => task.id}>

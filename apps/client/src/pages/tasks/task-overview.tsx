@@ -517,11 +517,12 @@ function DesktopOverview(props: {
             <Subtasks item={item()} onTask={props.onTask} />
           </If>
           <If when={item().description}>
+            {/* Read, a description is prose on the page, not a card: the box comes with its editor. */}
             <View
               style={{
-                ...cardStyle(),
-                paddingHorizontal: space[24],
-                paddingVertical: space[16],
+                ...(describing() ? cardStyle() : {}),
+                paddingHorizontal: describing() ? space[24] : 0,
+                paddingVertical: describing() ? space[16] : 0,
               }}
             >
               <If
