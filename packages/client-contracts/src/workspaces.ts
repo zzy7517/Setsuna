@@ -225,6 +225,12 @@ export interface WorkspacesRemoveInput {
   keys: string[];
   /** Remove a worktree with uncommitted work in it, discarding that work. */
   discardChanges?: boolean | undefined;
+  /**
+   * Remove a worktree with ignored files the project's checkout has no copy of (`.env`, a local
+   * config), discarding them. Without it, and while `keepIgnoredFiles` is on, such a worktree is
+   * kept — by hand as a rule keeps it. Absent from an older host, which asks nothing about them.
+   */
+  discardIgnoredFiles?: boolean | undefined;
   /** Take a branch that has landed with its worktree. */
   deleteBranches?: boolean | undefined;
 }

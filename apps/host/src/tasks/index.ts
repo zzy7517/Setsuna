@@ -598,7 +598,18 @@ export class Tasks {
             ...(input.discardChanges === true ? { discardChanges: true } : {}),
             ...(input.deleteBranch === true ? { deleteBranch: true } : {}),
           }),
-        removeDead: (path) => removeDeadWorktree(root, path),
+        // Asked of git again here, as the remote program asks on its own machine: nothing git can
+        // speak of goes as plain files, whatever a moment ago said of it.
+        removeDead: async (path) => {
+          const read = await inspectWorktree(git, { path });
+          if (read.state !== "unreadable")
+            throw new Error(
+              read.state === "missing"
+                ? "there is no such directory"
+                : "git reads this worktree: it is not removed as plain files",
+            );
+          await removeDeadWorktree(root, path);
+        },
       },
     ];
     const ssh = this.#deps.ssh;
@@ -1170,6 +1181,9 @@ export class Tasks {
           this.#cleanup.remove(args.strings("keys"), {
             ...(args.optionalBoolean("discardChanges") === true
               ? { discardChanges: true }
+              : {}),
+            ...(args.optionalBoolean("discardIgnoredFiles") === true
+              ? { discardIgnoredFiles: true }
               : {}),
             ...(args.optionalBoolean("deleteBranches") === true
               ? { deleteBranches: true }

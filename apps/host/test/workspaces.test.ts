@@ -438,6 +438,92 @@ describe("the worktrees' cleanup", () => {
     }
   });
 
+  it("keeps ignored files the project has no copy of, by rule and by hand, until the user says to take them", async () => {
+    const { world, repo, task, place, list } = await yard();
+    try {
+      // The repository ignores `.env`, and the checkout has none: a removal loses the worktree's.
+      writeFileSync(join(repo, ".gitignore"), ".env\n");
+      git(repo, "add", ".gitignore");
+      git(repo, "commit", "--quiet", "-m", "Ignore .env");
+      const one = await task("Secrets");
+      const path = place(one);
+      writeFileSync(join(path, ".env"), "TOKEN=one\n");
+      await world.call("workspaces", "scan", {});
+      const row = await rowOf(list, one.id, (read) => read.facts !== null);
+      expect(row.facts?.atRisk).toEqual({
+        count: 1,
+        samplePaths: [".env"],
+        complete: true,
+      });
+      // By hand: the protection holds until the user says to take the file too. Saying the
+      // uncommitted work may go says nothing of it.
+      const kept = { rows: [{ outcome: "kept", cause: "ignored-files" }] };
+      expect(
+        await world.call<WorkspacesRemoveResult>("workspaces", "remove", {
+          keys: [row.key],
+        }),
+      ).toMatchObject(kept);
+      expect(
+        await world.call<WorkspacesRemoveResult>("workspaces", "remove", {
+          keys: [row.key],
+          discardChanges: true,
+        }),
+      ).toMatchObject(kept);
+      expect(existsSync(join(path, ".env"))).toBe(true);
+      // By rule: the finished task's worktree stays for the same reason.
+      await world.call("tasks", "update", { taskId: one.id, status: "done" });
+      const run = await world.call<WorkspacesRunNowResult>(
+        "workspaces",
+        "runNow",
+        {},
+      );
+      expect(run.rows).toMatchObject([
+        { outcome: "kept", cause: "ignored-files", rule: "finished" },
+      ]);
+      expect(existsSync(path)).toBe(true);
+      // Said: the worktree and the file go.
+      expect(
+        await world.call<WorkspacesRemoveResult>("workspaces", "remove", {
+          keys: [row.key],
+          discardIgnoredFiles: true,
+        }),
+      ).toMatchObject({ rows: [{ outcome: "removed" }] });
+      expect(existsSync(path)).toBe(false);
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("takes a leftover git cannot read as plain files, and only when the user says so", async () => {
+    // The repository gone, git has nothing to say of the worktree: nothing in it is checked, and
+    // everything goes — so it goes on the user's word alone, and the list says it cannot be read.
+    const { world, repo, leftover, list } = await yard();
+    try {
+      const path = leftover(4);
+      writeFileSync(join(path, "notes.txt"), "only copy\n");
+      await world.call("workspaces", "scan", {});
+      rmSync(join(repo, ".git"), { recursive: true, force: true });
+      await world.call("workspaces", "scan", {});
+      const row = list().find((one) => one.path === path);
+      expect(row?.facts?.state).toBe("unreadable");
+      expect(
+        await world.call<WorkspacesRemoveResult>("workspaces", "remove", {
+          keys: [row!.key],
+        }),
+      ).toMatchObject({ rows: [{ outcome: "kept", cause: "unreadable" }] });
+      expect(existsSync(join(path, "notes.txt"))).toBe(true);
+      expect(
+        await world.call<WorkspacesRemoveResult>("workspaces", "remove", {
+          keys: [row!.key],
+          discardChanges: true,
+        }),
+      ).toMatchObject({ rows: [{ outcome: "removed" }] });
+      expect(existsSync(path)).toBe(false);
+    } finally {
+      await world.stop();
+    }
+  });
+
   it("starts no run in a worktree while it is being taken away, and starts it once that is done", async () => {
     // A git that holds `worktree remove` until the case says go, and is git for everything else:
     // the removal is caught in the act, and a run is wanted of the task meanwhile.

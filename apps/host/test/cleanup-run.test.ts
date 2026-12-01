@@ -249,4 +249,59 @@ describe("the rules at work against a machine", () => {
     expect(cleanup.taking("t1")).toBe(false);
     expect(asked).toEqual(["settled t1"]);
   });
+
+  it("lets the task's sessions go when the worktree they work from is gone, though another one is there", async () => {
+    // A task in two projects works from the first's worktree. That one going leaves its session
+    // nowhere to be, while the other project's worktree is still the task's.
+    const here = machine("here", async () => clean);
+    const task = doneTask({
+      workspaces: [
+        { projectId: "p1", path: PATH, branch: "setsuna/task-1" },
+        {
+          projectId: "p2",
+          path: "/worktrees/p2/task-1",
+          branch: "setsuna/task-1",
+        },
+      ],
+    });
+    const { cleanup, asked } = yard({ machines: [here], tasks: [task] });
+    await cleanup.remove([KEY]);
+    expect(asked).toEqual(["clearWorktree t1 p1", "letGo t1", "settled t1"]);
+  });
+
+  it("keeps ignored files the checkout has no copy of when a removal is by hand, until the user says to take them", async () => {
+    // The protection a rule is held to is not slipped by a press: git removes an ignored file
+    // without a word, and nothing else would say it had been there.
+    const secrets: WorktreeFacts = {
+      ...clean,
+      atRisk: { count: 1, samplePaths: [".env"], complete: true },
+    };
+    const here = machine("here", async () => secrets);
+    const { remove } = yard({ machines: [here] });
+    const kept = {
+      rows: [{ key: KEY, outcome: "kept", cause: "ignored-files" }],
+    };
+    expect(await remove()).toEqual(kept);
+    // Saying the uncommitted work may go says nothing of these.
+    expect(await remove({ discardChanges: true })).toEqual(kept);
+    expect(here.taken).toEqual([]);
+    expect(await remove({ discardIgnoredFiles: true })).toMatchObject({
+      rows: [{ outcome: "removed" }],
+    });
+    expect(here.taken).toHaveLength(1);
+  });
+
+  it("takes ignored files by hand without being asked when the protection is off", async () => {
+    const secrets: WorktreeFacts = {
+      ...clean,
+      atRisk: { count: 1, samplePaths: [".env"], complete: true },
+    };
+    const here = machine("here", async () => secrets);
+    const { remove } = yard({
+      machines: [here],
+      settings: { keepIgnoredFiles: false },
+    });
+    expect(await remove()).toMatchObject({ rows: [{ outcome: "removed" }] });
+    expect(here.taken).toHaveLength(1);
+  });
 });

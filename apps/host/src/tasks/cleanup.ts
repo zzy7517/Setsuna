@@ -265,6 +265,13 @@ const taskKey = (taskId: string, projectId: string): string =>
 const leftoverKey = (machineId: string, path: string): string =>
   `leftover:${machineId}:${path}`;
 
+/** What a removal by hand may be told: `WorkspacesRemoveInput`, as the op reads it. */
+type RemovalOptions = {
+  discardChanges?: boolean | undefined;
+  discardIgnoredFiles?: boolean | undefined;
+  deleteBranches?: boolean | undefined;
+};
+
 /** A run of the rules as the table keeps it. */
 interface RunRow extends Row {
   id: string;
@@ -901,8 +908,11 @@ export class WorkspaceCleanup {
   ): Promise<WorkspaceCleanupRunRow> {
     const key = taskKey(one.task.id, one.projectId);
     const project = this.#project(one.projectId);
-    const last =
-      one.task.workspaces.length <= 1 ||
+    // The task's sessions work from its first project's worktree (`TaskRecord.projectId`): when
+    // that one is gone they have nowhere to be, though a worktree of the task in another project
+    // is still there. When the last one goes, they have nowhere to be whatever.
+    const nowhere =
+      one.task.projectId === one.projectId ||
       one.task.workspaces.every(
         (workspace) =>
           workspace.projectId === one.projectId || workspace.path === null,
@@ -926,7 +936,7 @@ export class WorkspaceCleanup {
           cause: "uncommitted",
           ...(rule === undefined ? {} : { rule }),
         };
-      this.#forget(one, last);
+      this.#forget(one, nowhere);
       return {
         key,
         outcome: "removed",
@@ -949,28 +959,28 @@ export class WorkspaceCleanup {
   }
 
   /** What the bookkeeping of a worktree that is gone: its path, its facts, its sessions. */
-  #forget(one: Claimed, last: boolean): void {
+  #forget(one: Claimed, nowhere: boolean): void {
     this.#deps.clearWorktree(one.task.id, one.projectId);
     this.#facts.delete(taskKey(one.task.id, one.projectId));
-    // A session whose working directory was in there has nowhere to be: it is let go, but only
-    // once the task has no worktree left to work in.
-    if (last) this.#deps.letGo(one.task.id);
+    // A session whose working directory was in there has nowhere to be: it is let go, once the
+    // worktree the task's sessions work from is gone.
+    if (nowhere) this.#deps.letGo(one.task.id);
   }
 
   /**
    * Take away the worktrees the user picked out of the list.
    *
    * A user may take away what no rule takes — that is the point of the list — but each is read
-   * again first, because what the list showed may be minutes old, and two things are still
-   * refused: a window with a run going in it, and work not committed, unless the user said to
-   * discard it. A leftover whose repository is gone goes as plain files, and only then.
+   * again first, because what the list showed may be minutes old, and three things are still
+   * refused without a word from the user: a run going in it (never), work not committed (unless
+   * `discardChanges`), and, while `keepIgnoredFiles` is on, ignored files the project's checkout
+   * has no copy of (unless `discardIgnoredFiles`) — the protection a rule is held to is not
+   * slipped by a press. A leftover whose repository is gone goes as plain files, and only with
+   * `discardChanges`.
    */
   async remove(
     keys: readonly string[],
-    options: {
-      discardChanges?: boolean | undefined;
-      deleteBranches?: boolean | undefined;
-    } = {},
+    options: RemovalOptions = {},
   ): Promise<{ rows: WorkspaceCleanupRunRow[] }> {
     const settings = this.settings();
     const rows: WorkspaceCleanupRunRow[] = [];
@@ -993,7 +1003,7 @@ export class WorkspaceCleanup {
           rows.push({ key, outcome: "kept", cause: "missing" });
           continue;
         }
-        rows.push(await this.#removeLeftover(key, leftover, options));
+        rows.push(await this.#removeLeftover(key, leftover, settings, options));
       }
     }
     this.#deps.onChange?.();
@@ -1004,10 +1014,7 @@ export class WorkspaceCleanup {
     key: string,
     one: Claimed,
     settings: WorkspaceCleanupSettings,
-    options: {
-      discardChanges?: boolean | undefined;
-      deleteBranches?: boolean | undefined;
-    },
+    options: RemovalOptions,
   ): Promise<WorkspaceCleanupRunRow> {
     const project = this.#project(one.projectId);
     const machine =
@@ -1029,6 +1036,14 @@ export class WorkspaceCleanup {
     const discard = options.discardChanges === true;
     if (!discard && !nothingUncommitted(facts.changes))
       return { key, outcome: "kept", cause: "uncommitted" };
+    // The protection of the ignored files holds by hand as it does by rule, until the user says
+    // to take them too: git removes them without a word, and nothing else would say they were there.
+    if (
+      settings.keepIgnoredFiles &&
+      options.discardIgnoredFiles !== true &&
+      keptForIgnoredFiles(facts.atRisk)
+    )
+      return { key, outcome: "kept", cause: "ignored-files" };
     return this.#takeOne(
       one,
       machine,
@@ -1041,7 +1056,8 @@ export class WorkspaceCleanup {
   async #removeLeftover(
     key: string,
     leftover: Found,
-    options: { discardChanges?: boolean | undefined },
+    settings: WorkspaceCleanupSettings,
+    options: RemovalOptions,
   ): Promise<WorkspaceCleanupRunRow> {
     const machine = this.#machine(leftover.machineId);
     if (machine === undefined || !machine.online)
@@ -1064,6 +1080,14 @@ export class WorkspaceCleanup {
     if (view.state === "present") {
       if (!discard && !nothingUncommitted(view.changes))
         return { key, outcome: "kept", cause: "uncommitted" };
+      // No project to look for a copy in, so every ignored file of it counts as one that would
+      // be lost: the protection holds here until the user says to take them too.
+      if (
+        settings.keepIgnoredFiles &&
+        options.discardIgnoredFiles !== true &&
+        keptForIgnoredFiles(view.atRisk)
+      )
+        return { key, outcome: "kept", cause: "ignored-files" };
       try {
         const took = await machine.take({
           path: leftover.path,
