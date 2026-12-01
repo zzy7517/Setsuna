@@ -1,0 +1,420 @@
+/*
+ * A task's worktree by the package's rules, with real git: the branch it is made on, found again,
+ * the next of its names, what a refusal says for each build, and taking it away. How git is run
+ * is the test's own (`execFile`), as each program's is its own; what is read here is what the
+ * rules make of git's answers, the two builds side by side.
+ */
+import { execFile, execFileSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  branchNames,
+  branchOf,
+  type Build,
+  type GitReply,
+  type GitRunner,
+  listWorktrees,
+  prepareWorktree,
+  projectMark,
+  removeWorktree,
+  taskNumberIn,
+  WorktreeFailure,
+} from "../src";
+
+const run = promisify(execFile);
+const WHO = ["-c", "user.name=Tests", "-c", "user.email=tests@example.invalid"];
+const dirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of dirs.splice(0))
+    rmSync(dir, { recursive: true, force: true });
+});
+
+/** A scratch directory, gone after the test. */
+function scratch(): string {
+  const dir = mkdtempSync(join(tmpdir(), "reposcan-worktree-"));
+  dirs.push(dir);
+  return dir;
+}
+
+/** A repository with one commit, as a project is. */
+function repository(path: string): string {
+  execFileSync("git", ["init", "--quiet", "-b", "main", path]);
+  writeFileSync(join(path, "README.md"), "Repo\n");
+  execFileSync("git", ["-C", path, ...WHO, "add", "."]);
+  execFileSync("git", ["-C", path, ...WHO, "commit", "--quiet", "-m", "First"]);
+  return path;
+}
+
+/** Git asked with `execFile`; a program that is not there, and a time, are the test's to give. */
+function runnerOf(
+  build: Build,
+  options: { program?: string; limitMs?: number } = {},
+): GitRunner {
+  const program = options.program ?? "git";
+  const limitMs = options.limitMs ?? 60_000;
+  return {
+    build,
+    async ask(args, cwd, what): Promise<GitReply> {
+      try {
+        const out = await run(program, ["-C", cwd, ...args], {
+          timeout: limitMs,
+        });
+        return { ok: true, stdout: out.stdout };
+      } catch (error) {
+        const failure = error as NodeJS.ErrnoException & {
+          stderr?: string;
+          code?: number | string;
+          killed?: boolean;
+        };
+        const words = (failure.stderr ?? "").trim();
+        return {
+          ok: false,
+          why:
+            failure.code === "ENOENT"
+              ? "missing"
+              : failure.killed
+                ? "timeout"
+                : "refused",
+          said:
+            failure.code === "ENOENT"
+              ? "git could not be run"
+              : words !== ""
+                ? words
+                : `${what} (${String(failure.code)})`,
+        };
+      }
+    },
+  };
+}
+
+/** What the call failed with, as a `WorktreeFailure`; the call's answer is not one. */
+async function failureOf(call: Promise<unknown>): Promise<WorktreeFailure> {
+  return await call.then(
+    (answer) => {
+      throw new Error(`it was answered: ${JSON.stringify(answer)}`);
+    },
+    (error: unknown) => error as WorktreeFailure,
+  );
+}
+
+const sentenceOf = async (call: Promise<unknown>): Promise<string> =>
+  (await failureOf(call)).message;
+
+/** What a repository's worktrees are, by `listWorktrees`. */
+const worktreesOf = (project: string): string[] =>
+  execFileSync("git", ["-C", project, "worktree", "list", "--porcelain"], {
+    encoding: "utf8",
+  })
+    .split("\n")
+    .filter((line) => line.startsWith("worktree "))
+    .map((line) => line.slice("worktree ".length));
+
+describe("a task's branch", () => {
+  it("is named by its number, then with the project's mark, then with a count", () => {
+    expect(branchOf(12)).toBe("setsuna/task-12");
+    expect(projectMark("0a1b2c3d-4e5f-6789-0000-000000000000")).toBe(
+      "0a1b2c3d",
+    );
+    const names = branchNames(12, "0a1b2c3d-4e5f-6789-0000-000000000000");
+    expect(names).toHaveLength(10);
+    expect(names.slice(0, 3)).toEqual([
+      "setsuna/task-12",
+      "setsuna/task-12-0a1b2c3d",
+      "setsuna/task-12-0a1b2c3d-2",
+    ]);
+    expect(names.at(-1)).toBe("setsuna/task-12-0a1b2c3d-9");
+    // The reading of that name, as the board reads a base that is a task's number.
+    expect(taskNumberIn("setsuna/task-12")).toBe(12);
+    expect(taskNumberIn(" setsuna/task-12 ")).toBe(12);
+    for (const other of ["setsuna/task-12-x", "main", "#12", "setsuna/task-"])
+      expect(taskNumberIn(other)).toBeUndefined();
+  });
+});
+
+describe("a task's worktree", () => {
+  it("is made on the first of its names, found again, and on the next of them for another project", async () => {
+    const dir = scratch();
+    const project = repository(join(dir, "project"));
+    const runner = runnerOf("remote");
+    const input = { projectPath: project, root: join(dir, "worktrees") };
+    const made = await prepareWorktree(runner, {
+      ...input,
+      projectId: "p1",
+      number: 7,
+    });
+    expect(made).toEqual({
+      path: join(dir, "worktrees", "p1", "task-7"),
+      cwd: join(dir, "worktrees", "p1", "task-7"),
+      branch: "setsuna/task-7",
+      created: true,
+    });
+    expect(readFileSync(join(made.path, "README.md"), "utf8")).toBe("Repo\n");
+    // Still there: used as it is, on whatever branch it was made on.
+    expect(
+      await prepareWorktree(runner, { ...input, projectId: "p1", number: 7 }),
+    ).toEqual({ ...made, created: false });
+    expect(await listWorktrees(runner, project)).toEqual([project, made.path]);
+    // The same number of another project: the first name is taken, so the next, with its mark.
+    expect(
+      await prepareWorktree(runner, { ...input, projectId: "p2", number: 7 }),
+    ).toEqual({
+      path: join(dir, "worktrees", "p2", "task-7"),
+      cwd: join(dir, "worktrees", "p2", "task-7"),
+      branch: `setsuna/task-7-${projectMark("p2")}`,
+      created: true,
+    });
+    // A project that is a directory of the repository: the worktree has the same one.
+    mkdirSync(join(project, "sub"));
+    writeFileSync(join(project, "sub", "main.ts"), "export {};\n");
+    execFileSync("git", ["-C", project, ...WHO, "add", "."]);
+    execFileSync("git", [
+      "-C",
+      project,
+      ...WHO,
+      "commit",
+      "--quiet",
+      "-m",
+      "Sub",
+    ]);
+    const within = await prepareWorktree(runner, {
+      projectPath: join(project, "sub"),
+      root: join(dir, "worktrees"),
+      projectId: "p3",
+      number: 1,
+    });
+    expect(within.cwd).toBe(join(within.path, "sub"));
+  });
+
+  it("is taken away when clean, kept when it is not, and said absent when there is none", async () => {
+    const dir = scratch();
+    const project = repository(join(dir, "project"));
+    const runner = runnerOf("remote");
+    const made = await prepareWorktree(runner, {
+      projectPath: project,
+      projectId: "p1",
+      number: 7,
+      root: join(dir, "worktrees"),
+    });
+    const input = { projectPath: project, path: made.path };
+    expect(
+      await removeWorktree(runner, { ...input, path: join(dir, "no") }),
+    ).toBe("absent");
+    writeFileSync(join(made.path, "scratch.txt"), "x");
+    expect(await removeWorktree(runner, input)).toBe("kept");
+    expect(existsSync(made.path)).toBe(true);
+    execFileSync("git", ["-C", made.path, "clean", "-fdq"]);
+    expect(await removeWorktree(runner, input)).toBe("removed");
+    expect(existsSync(made.path)).toBe(false);
+    // The branch stays: the worktree is made again on it when asked for with `known`.
+    expect(await removeWorktree(runner, input)).toBe("absent");
+    expect(
+      await prepareWorktree(runner, {
+        projectPath: project,
+        projectId: "p1",
+        number: 7,
+        root: join(dir, "worktrees"),
+        known: "setsuna/task-7",
+      }),
+    ).toMatchObject({
+      path: made.path,
+      branch: "setsuna/task-7",
+      created: true,
+    });
+    expect(await listWorktrees(runner, project)).toEqual([project, made.path]);
+  });
+
+  it("says which way a refusal went, naming the branch or the base, with git's words apart", async () => {
+    const dir = scratch();
+    const project = repository(join(dir, "project"));
+    const runner = runnerOf("remote");
+    const input = { projectPath: project, root: join(dir, "worktrees") };
+    // The branch an earlier run made is another worktree's now (the worktree was taken from
+    // under git, and git still has it): said so, naming it.
+    const first = await prepareWorktree(runner, {
+      ...input,
+      projectId: "p1",
+      number: 7,
+    });
+    rmSync(first.path, { recursive: true });
+    const taken = await failureOf(
+      prepareWorktree(runner, {
+        ...input,
+        projectId: "p1",
+        number: 8,
+        known: "setsuna/task-7",
+      }),
+    );
+    expect(taken.message).toBe(
+      "The branch setsuna/task-7 is checked out in another worktree of the repository, so this task's could not be made on it. Git's own words are in the SSH host's Details.",
+    );
+    expect(taken.said).toMatch(/is already used by worktree at/);
+    // A base the repository has not: said so, naming it.
+    const noBase = await failureOf(
+      prepareWorktree(runner, {
+        ...input,
+        projectId: "p1",
+        number: 8,
+        base: "no-such",
+      }),
+    );
+    expect(noBase.message).toBe(
+      "The worktree could not be made: what it starts at, no-such, is not in the repository. Git's own words are in the SSH host's Details.",
+    );
+    expect(noBase.said).toMatch(/invalid reference: no-such/);
+    // Every name the branch could take is another's.
+    for (const name of branchNames(9, "p1"))
+      execFileSync("git", ["-C", project, "branch", name]);
+    expect(
+      await sentenceOf(
+        prepareWorktree(runner, { ...input, projectId: "p1", number: 9 }),
+      ),
+    ).toBe(
+      "Every name this task's branch could take is taken by other worktrees of the repository. Git's own words are in the SSH host's Details.",
+    );
+    // The project's directory is not there, and the project is no repository.
+    expect(
+      await sentenceOf(
+        prepareWorktree(runner, {
+          ...input,
+          projectId: "p1",
+          number: 1,
+          projectPath: join(dir, "nowhere"),
+        }),
+      ),
+    ).toBe("The project's directory is not there.");
+    mkdirSync(join(dir, "plain"));
+    expect(
+      await sentenceOf(
+        prepareWorktree(runner, {
+          ...input,
+          projectId: "p1",
+          number: 1,
+          projectPath: join(dir, "plain"),
+        }),
+      ),
+    ).toBe("The project is not a git repository.");
+    // There is no git, and one that does not answer in time.
+    expect(
+      await sentenceOf(
+        prepareWorktree(
+          runnerOf("remote", { program: "no-such-git-setsuna" }),
+          {
+            ...input,
+            projectId: "p1",
+            number: 1,
+          },
+        ),
+      ),
+    ).toBe("Git is not installed on this machine.");
+    const slow = join(dir, "slow-git");
+    writeFileSync(slow, "#!/bin/sh\nsleep 30\n");
+    chmodSync(slow, 0o755);
+    expect(
+      await sentenceOf(
+        prepareWorktree(runnerOf("remote", { program: slow, limitMs: 300 }), {
+          ...input,
+          projectId: "p1",
+          number: 1,
+        }),
+      ),
+    ).toBe("Git did not answer in time.");
+    // Nothing was made of any of them.
+    expect(worktreesOf(project)).toEqual([project, first.path]);
+  });
+
+  it("is said by the host in its own words, and read by its own rule where the two drifted", async () => {
+    const dir = scratch();
+    const project = repository(join(dir, "project"));
+    const input = { projectPath: project, root: join(dir, "worktrees") };
+    const host = runnerOf("host");
+    // The same refusals, as the host says them: git's words are in its log.
+    expect(
+      await sentenceOf(
+        prepareWorktree(host, {
+          ...input,
+          projectId: "p1",
+          number: 8,
+          base: "no-such",
+        }),
+      ),
+    ).toBe(
+      "The worktree could not be made: what it starts at, no-such, is not in the repository. Git's own words are in the host's log.",
+    );
+    expect(
+      await sentenceOf(
+        prepareWorktree(host, {
+          ...input,
+          projectId: "p1",
+          number: 1,
+          projectPath: join(dir, "nowhere"),
+        }),
+      ),
+    ).toBe(
+      "The project's directory is not there, so the task's worktree could not be made.",
+    );
+    mkdirSync(join(dir, "plain"));
+    expect(
+      await sentenceOf(
+        prepareWorktree(host, {
+          ...input,
+          projectId: "p1",
+          number: 1,
+          projectPath: join(dir, "plain"),
+        }),
+      ),
+    ).toBe(
+      "The project is not a git repository, so its tasks can only run in local mode.",
+    );
+    expect(
+      await sentenceOf(
+        prepareWorktree(runnerOf("host", { program: "no-such-git-setsuna" }), {
+          ...input,
+          projectId: "p1",
+          number: 1,
+        }),
+      ),
+    ).toBe(
+      "Git is not installed on this machine, so the worktree could not be made: install git, or let the task work in the project's directory.",
+    );
+    // Every name taken: the first of them is named.
+    for (const name of branchNames(9, "p1"))
+      execFileSync("git", ["-C", project, "branch", name]);
+    expect(
+      await sentenceOf(
+        prepareWorktree(host, { ...input, projectId: "p1", number: 9 }),
+      ),
+    ).toBe(
+      "Every name this task's branch could take is taken by other worktrees of the repository, setsuna/task-9 with them. Git's own words are in the host's log.",
+    );
+    // A directory inside the `.git` of a repository: git answers 0 and says `false`. The host
+    // takes the exit code, and makes a worktree there; the remote program takes git's word, and
+    // says no repository.
+    const inside = {
+      ...input,
+      projectId: "p1",
+      number: 3,
+      projectPath: join(project, ".git"),
+    };
+    expect(await prepareWorktree(host, inside)).toMatchObject({
+      created: true,
+    });
+    expect(await listWorktrees(runnerOf("remote"), project)).toContain(
+      join(input.root, "p1", "task-3"),
+    );
+    expect(await sentenceOf(prepareWorktree(runnerOf("remote"), inside))).toBe(
+      "The project is not a git repository.",
+    );
+  });
+});

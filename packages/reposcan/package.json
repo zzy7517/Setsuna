@@ -3,7 +3,7 @@
   "type": "module",
   "version": "0.1.0",
   "private": true,
-  "description": "The git repositories of a machine as its filesystem shows them: a directory's repository by its markers, and the repositories inside a folder.",
+  "description": "The git repositories of a machine as its filesystem shows them (a directory's repository by its markers, the repositories inside a folder), and a task's worktree: the branch it is made on, the git each step runs, how a failure is said. Shared by the host and the remote program.",
   "license": "Apache-2.0",
   "exports": {
     ".": "./src/index.ts"
