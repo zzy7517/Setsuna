@@ -164,6 +164,8 @@ for (const [name, width, height] of [
   test(`the context tab lists the latest five and View all opens the tab (${name})`, async () => {
     const app = await open(fixture, { width, height, locale: "en-US" });
     if (name === "tablet") await app.press("label:Panel");
+    // The panel opens on its Activity tab; the context is a tab away.
+    await app.press("label:Context");
     expect(rows(app)).toEqual(["#5 Guided review", ...plans.slice(0, 4)]);
     await app.press("label:View all artifacts");
     expect(app.texts()).toContain("1–15 / 23");
@@ -175,6 +177,7 @@ test("the context tab's View all tasks opens the Tasks tab, closed tasks include
     height: 900,
     locale: "en-US",
   });
+  await app.press("label:Context");
   expect(app.texts()).not.toContain("Completed 1");
   await app.press("label:View all tasks");
   expect(app.texts()).toContain("Needs you first");

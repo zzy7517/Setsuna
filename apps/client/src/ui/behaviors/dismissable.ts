@@ -26,6 +26,15 @@ function ensureBound() {
 }
 
 /**
+ * Makes the stack's own Esc binding now, before the caller binds one of its own: the binding
+ * made last runs first, so a window-level Esc that chains into the stack (a card's, say) must
+ * come after the stack's.
+ */
+export function bindEscapeStack() {
+  ensureBound();
+}
+
+/**
  * Registers a dismissable layer on the Escape stack for the lifetime of the current reactive
  * scope. Returns a handle to invoke dismissal (respecting `enabled`) or check whether this layer
  * is currently topmost.

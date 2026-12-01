@@ -4,8 +4,7 @@ import type {
   InteractionView,
   RoutineSummary,
 } from "@eta/client-contracts";
-import type { JSX } from "nsh";
-import type { Layout, TextVariant } from "../../components";
+import type { Layout } from "../../components";
 import { signal, View } from "nsh";
 import {
   Caption,
@@ -31,18 +30,14 @@ import { follow, relativeTime, useHost } from "../../services/host";
 import { useLoadState } from "../../services/load-status";
 import { TaskGlyph, taskNeedsAttention } from "../tasks/status";
 import { Proposal, Question } from "./approvals";
-import { SectionHeading } from "./section-heading";
 
-/** The dialog a question is answered in, wherever the question was opened from. */
 /** The question dialog, and Captain's proposal as a phone sheet. */
 const questionDialogHeight = 476;
 const proposalSheetHeight = 620;
 
-/** What waits for you: a phone's row and section heading, a row elsewhere, its action's column. */
+/** What waits for you: a phone's row and section heading. */
 const phoneRowHeight = 56;
 const phoneSectionHeight = 32;
-const rowHeight = 52;
-const actionWidth = 56;
 
 export function QuestionDialog(props: {
   item: InteractionView;
@@ -94,8 +89,9 @@ export function QuestionDialog(props: {
   );
 }
 
+/** The Pending page: everything that waits for the user across the host, each row opening its
+ * question, proposal or task. (A conversation's own questions are answered in its panel.) */
 export function Pending(props: {
-  conversationId?: string;
   layout: Layout;
   onTask?: (id: string) => void;
   onRoutines?: (id?: string) => void;
@@ -110,11 +106,10 @@ export function Pending(props: {
   follow(() => "routines");
   const load = useLoadState({ targets: () => ["inbox", "tasks"] });
   /** Nothing waits for the user: or not yet known, or it did not load. */
-  function Nothing(nothing: { width?: "narrow" | "wide" }) {
+  function Nothing() {
     return (
       <EmptyState
         size="page"
-        width={nothing.width}
         status={load.shown()}
         loading={<ListSkeleton label={uiText("loadingPending")} />}
         error={{
@@ -131,34 +126,13 @@ export function Pending(props: {
       />
     );
   }
-  const items = () =>
-    host
-      .pending()
-      .filter(
-        (entry) =>
-          !props.conversationId ||
-          entry.conversationId === props.conversationId,
-      );
+  const items = () => host.pending();
   const operations = () =>
     host.list<CaptainOperationView>("captain", "operations");
   const proposals = () =>
-    operations().filter(
-      (op) =>
-        op.requiresApproval &&
-        op.status === "pending" &&
-        (!props.conversationId ||
-          op.payload.originConversationId === props.conversationId),
-    );
+    operations().filter((op) => op.requiresApproval && op.status === "pending");
   const proposal = () => operations().find((op) => op.id === proposalId());
-  const reviews = () =>
-    host
-      .tasks()
-      .filter(
-        (item) =>
-          taskNeedsAttention(item) &&
-          (!props.conversationId ||
-            item.conversationId === props.conversationId),
-      );
+  const reviews = () => host.tasks().filter((item) => taskNeedsAttention(item));
   const routines = () => host.list<RoutineSummary>("routines");
   const reports = () =>
     routines().filter((item) => item.unseenReports || item.unseenFailures);
@@ -257,305 +231,83 @@ export function Pending(props: {
       </View>
     );
   }
-  function PanelRow(props: {
-    title: string;
-    detail: string;
-    detailTone?: "warning" | "ink" | "muted";
-    detailVariant?: TextVariant;
-    action: string;
-    actionLink?: boolean;
-    actionTone?: "ink" | "muted";
-    children?: JSX.Element;
-    onPress: () => void;
-  }) {
-    return (
-      <View
-        role="button"
-        accessibilityLabel={props.title}
-        onPress={props.onPress}
-        hoverStyle={{ backgroundColor: c().selected }}
-        style={{
-          ...row,
-          height: rowHeight,
-          gap: space[8],
-          paddingHorizontal: space[12],
-          flexShrink: 0,
-          borderBottomWidth: 1,
-          borderColor: c().border,
-          cursor: "pointer",
-        }}
-      >
-        <View
-          style={{
-            ...row,
-            justifyContent: "center",
-            width: space[16],
-            height: space[16],
-            flexShrink: 0,
-          }}
-        >
-          {props.children}
-        </View>
-        <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
-          <Label variant="small" lines={1}>
-            {props.title}
-          </Label>
-          <Label
-            variant={props.detailVariant ?? "caption"}
-            tone={props.detailTone ?? "muted"}
-            lines={1}
-          >
-            {props.detail}
-          </Label>
-        </View>
-        <Label
-          variant="caption"
-          tone={props.actionTone ?? "ink"}
-          style={{
-            width: actionWidth,
-            flexShrink: 0,
-            textAlign: "right",
-            textDecorationLine: props.actionLink ? "underline" : "none",
-          }}
-        >
-          {props.action}
-        </Label>
-        <Icon name="right" size={icon.sm} tone="muted" />
-      </View>
-    );
-  }
-  function PanelPending() {
-    const asks = () => items().length + proposals().length;
-    return (
-      <If
-        when={asks() + reviews().length + reports().length}
-        else={<Nothing width="narrow" />}
-      >
-        <SmoothScroll style={grow} scrollbar={false}>
-          <If when={asks()}>
-            <SectionHeading
-              label={uiText("waitingForYouCaption")}
-              count={asks()}
-            />
-            <Each of={items()} key={(entry) => entry.id}>
-              {(entry) => (
-                <AskRow
-                  caption={uiText("confirmationRequestFrom", {
-                    name: host.agent(entry().agentId)?.name ?? uiText("agent"),
-                  })}
-                  text={entry().prompt}
-                  onPress={() => chosenId.set(entry().id)}
-                />
-              )}
-            </Each>
-            <Each of={proposals()} key={(op) => op.id}>
-              {(op) => (
-                <AskRow
-                  caption={uiText("proposalFromCaptain")}
-                  text={String(
-                    op().payload.title ??
-                      op().payload.name ??
-                      op().kind.replaceAll("_", " "),
-                  )}
-                  onPress={() => proposalId.set(op().id)}
-                />
-              )}
-            </Each>
-          </If>
-          <If when={reviews().length}>
-            <SectionHeading
-              label={uiText("tasksToCheckCaption")}
-              count={reviews().length}
-            />
-            <Each of={reviews()} key={(item) => item.id}>
-              {(item) => (
-                <PanelRow
-                  title={`#${item().number} ${item().title}`}
-                  detail={
-                    item().status === "blocked"
-                      ? uiText("prerequisiteCancelledShort")
-                      : uiText("taskInReview")
-                  }
-                  detailTone={item().status === "blocked" ? "ink" : "warning"}
-                  detailVariant={
-                    item().status === "blocked" ? "caption" : "small"
-                  }
-                  action={
-                    item().status === "blocked"
-                      ? uiText("decideAction")
-                      : uiText("reviewAction")
-                  }
-                  actionLink
-                  onPress={() => props.onTask?.(item().id)}
-                >
-                  <TaskGlyph status={item().status} size={icon.md} />
-                </PanelRow>
-              )}
-            </Each>
-          </If>
-          <If when={props.onRoutines && reports().length}>
-            <SectionHeading
-              label={uiText("routines2")}
-              count={reports().length}
-            />
-            <Each of={reports()} key={(routine) => routine.id}>
-              {(routine) => (
-                <PanelRow
-                  title={routine().name}
-                  detail={
-                    routine().unseenFailures
-                      ? uiText("failureCount", {
-                          count: routine().unseenFailures,
-                        })
-                      : uiText("newReport", {
-                          unseenReports: routine().unseenReports,
-                        })
-                  }
-                  detailTone={routine().unseenFailures ? "ink" : "muted"}
-                  action={
-                    routine().unseenFailures
-                      ? uiText("failed")
-                      : uiText("newBadge")
-                  }
-                  actionTone={routine().unseenFailures ? "ink" : "muted"}
-                  onPress={() => props.onRoutines?.(routine().id)}
-                >
-                  <Icon
-                    name="routines"
-                    size={icon.md}
-                    tone={routine().unseenFailures ? "red" : "muted"}
-                  />
-                </PanelRow>
-              )}
-            </Each>
-          </If>
-        </SmoothScroll>
-      </If>
-    );
-  }
-  function AskRow(props: {
-    caption: string;
-    text: string;
-    onPress: () => void;
-  }) {
-    return (
-      <View
-        role="button"
-        accessibilityLabel={props.text}
-        onPress={props.onPress}
-        hoverStyle={{ backgroundColor: c().selected }}
-        style={{
-          gap: space[2],
-          paddingVertical: space[12],
-          paddingHorizontal: space[12],
-          borderBottomWidth: 1,
-          borderColor: c().border,
-          cursor: "pointer",
-        }}
-      >
-        <Label
-          tracking="caps"
-          variant="caption"
-          tone="warning"
-          lines={1}
-          style={{ textTransform: "uppercase" }}
-        >
-          {props.caption}
-        </Label>
-        <Label variant="small">{props.text}</Label>
-      </View>
-    );
-  }
   return (
-    <View
-      style={{
-        ...grow,
-        // Standalone page keeps the canvas; inside the conversation panel it inherits the panel surface.
-        ...(props.conversationId ? {} : { backgroundColor: c().canvas }),
-      }}
-    >
-      <If when={!props.conversationId}>
-        <Header title={uiText("pending")} layout={props.layout}>
-          <Label variant="caption" tone="muted">
-            {uiText("waitingForYou", {
-              value1: items().length + proposals().length + reviews().length,
-            })}
-          </Label>
-        </Header>
-      </If>
-      <If when={props.conversationId}>
-        <PanelPending />
-      </If>
+    <View style={{ ...grow, backgroundColor: c().canvas }}>
+      <Header title={uiText("pending")} layout={props.layout}>
+        <Label variant="caption" tone="muted">
+          {uiText("waitingForYou", {
+            value1: items().length + proposals().length + reviews().length,
+          })}
+        </Label>
+      </Header>
       <If
-        when={!props.conversationId && phone()}
+        when={phone()}
         else={
-          <If when={!props.conversationId}>
-            <If
-              when={
-                items().length +
-                  proposals().length +
-                  reviews().length +
-                  (props.onRoutines ? reports().length : 0) >
-                0
-              }
-              else={<Nothing />}
-            >
-              <SmoothScroll style={grow}>
-                <View style={{ gap: space[8], padding: space[12] }}>
-                  <Each of={items()} key={(entry) => entry.id}>
-                    {(entry) => <Question item={entry()} />}
+          <If
+            when={
+              items().length +
+                proposals().length +
+                reviews().length +
+                (props.onRoutines ? reports().length : 0) >
+              0
+            }
+            else={<Nothing />}
+          >
+            <SmoothScroll style={grow}>
+              <View style={{ gap: space[8], padding: space[12] }}>
+                <Each of={items()} key={(entry) => entry.id}>
+                  {(entry) => <Question item={entry()} />}
+                </Each>
+                <Each of={proposals()} key={(op) => op.id}>
+                  {(op) => <Proposal operation={op()} />}
+                </Each>
+                <If when={reviews().length}>
+                  <Caption
+                    text={uiText("tasksToCheck", {
+                      length: reviews().length,
+                    })}
+                  />
+                  <Each of={reviews()} key={(item) => item.id}>
+                    {(item) => (
+                      <PendingRow
+                        title={`#${item().number} ${item().title}`}
+                        detail={
+                          item().status === "blocked"
+                            ? uiText("prerequisiteCancelledDecide")
+                            : uiText("inReviewReview")
+                        }
+                        task={item().status}
+                        onPress={() => props.onTask?.(item().id)}
+                      />
+                    )}
                   </Each>
-                  <Each of={proposals()} key={(op) => op.id}>
-                    {(op) => <Proposal operation={op()} />}
+                </If>
+                <If when={props.onRoutines && reports().length}>
+                  <Caption
+                    text={uiText("routines", { length: reports().length })}
+                  />
+                  <Each of={reports()} key={(routine) => routine.id}>
+                    {(routine) => (
+                      <PendingRow
+                        title={routine().name}
+                        detail={
+                          routine().unseenFailures
+                            ? uiText("failedWithCount", {
+                                unseenFailures: routine().unseenFailures,
+                              })
+                            : uiText("newReport", {
+                                unseenReports: routine().unseenReports,
+                              })
+                        }
+                        routines
+                        attention={routine().unseenFailures > 0}
+                        onPress={() => props.onRoutines?.(routine().id)}
+                      />
+                    )}
                   </Each>
-                  <If when={reviews().length}>
-                    <Caption
-                      text={uiText("tasksToCheck", {
-                        length: reviews().length,
-                      })}
-                    />
-                    <Each of={reviews()} key={(item) => item.id}>
-                      {(item) => (
-                        <PendingRow
-                          title={`#${item().number} ${item().title}`}
-                          detail={
-                            item().status === "blocked"
-                              ? uiText("prerequisiteCancelledDecide")
-                              : uiText("inReviewReview")
-                          }
-                          task={item().status}
-                          onPress={() => props.onTask?.(item().id)}
-                        />
-                      )}
-                    </Each>
-                  </If>
-                  <If when={props.onRoutines && reports().length}>
-                    <Caption
-                      text={uiText("routines", { length: reports().length })}
-                    />
-                    <Each of={reports()} key={(routine) => routine.id}>
-                      {(routine) => (
-                        <PendingRow
-                          title={routine().name}
-                          detail={
-                            routine().unseenFailures
-                              ? uiText("failedWithCount", {
-                                  unseenFailures: routine().unseenFailures,
-                                })
-                              : uiText("newReport", {
-                                  unseenReports: routine().unseenReports,
-                                })
-                          }
-                          routines
-                          attention={routine().unseenFailures > 0}
-                          onPress={() => props.onRoutines?.(routine().id)}
-                        />
-                      )}
-                    </Each>
-                  </If>
-                </View>
-              </SmoothScroll>
-            </If>
+                </If>
+              </View>
+            </SmoothScroll>
           </If>
         }
       >

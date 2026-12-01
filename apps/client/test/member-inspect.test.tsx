@@ -22,7 +22,11 @@ for (const [width, height] of [
     if (phone) {
       await app.press("label:Conversation info");
       await app.press(`text:${name} >> nth=1`);
-    } else await app.press(inspect(nth));
+    } else {
+      // The members, and their Inspect, are on the panel's Context tab.
+      await app.press("label:Context");
+      await app.press(inspect(nth));
+    }
   };
 
   test(`Inspect opens on Trace and switches to Context at ${width}px`, async () => {
@@ -74,6 +78,7 @@ test("a member on another runtime says it has no breakdown instead of eta's side
     height: 900,
     locale: "en-US",
   });
+  await app.press("label:Context");
   await app.press(inspect(1));
   await app.press(tab("Context"));
   expect(app.texts()).toContain(
@@ -89,6 +94,7 @@ test("a session the host cannot open is an error", async () => {
     height: 900,
     locale: "en-US",
   });
+  await app.press("label:Context");
   await app.press(inspect(2));
   await app.press(tab("Context"));
   expect(app.texts()).toContain("Could not read this session's context.");
@@ -100,6 +106,7 @@ test("a session with no prompt yet says so, and is not an error", async () => {
     height: 900,
     locale: "en-US",
   });
+  await app.press("label:Context");
   await app.press(inspect(3));
   await app.press(tab("Context"));
   expect(app.texts()).toContain(
@@ -115,6 +122,7 @@ test("a view still on its way is being read", async () => {
     height: 900,
     locale: "en-US",
   });
+  await app.press("label:Context");
   await app.press(inspect(4));
   await app.press(tab("Context"));
   await app.wait(motion.reveal + 50);

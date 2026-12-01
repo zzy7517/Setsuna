@@ -7,12 +7,14 @@ import { expect, open, test } from "nsh/test";
 const fixture = "./fixtures/question-strip.tsx";
 const strip = "label:Jump to question";
 
+// The panel closed: open, it lists the waiting questions itself and the strip stays away.
 const openAt = (scenario: string) =>
   open(fixture, {
     width: 1440,
     height: 900,
     locale: "en-US",
     platform: "web",
+    storage: { "eta.panel.open": "false" },
     urlScheme: `eta://fixture/${scenario}`,
   });
 

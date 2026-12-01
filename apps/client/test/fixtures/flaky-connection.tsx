@@ -72,7 +72,6 @@ function Fixture() {
           onTask={noop}
           onRelatedTask={noop}
           onAccessLost={noop}
-          onRoutines={noop}
           onCloseTask={noop}
         />
       </View>

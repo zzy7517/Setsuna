@@ -140,7 +140,6 @@ function Fixture(props: {
             onTask={noop}
             onRelatedTask={noop}
             onAccessLost={noop}
-            onRoutines={noop}
             onCloseTask={noop}
           />
           <NotificationHost />

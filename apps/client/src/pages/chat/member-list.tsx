@@ -15,7 +15,7 @@ import {
   row,
 } from "../../components";
 import { AgentFace } from "../../components/agent-face";
-import { ContextRing, useContextUsage } from "../../components/context-ring";
+import { useContextUsage } from "../../components/context-ring";
 import { hint } from "../../components/controls";
 import { EmptyState } from "../../components/empty-state";
 import { fade, motion, passing } from "../../components/motion";
@@ -104,10 +104,7 @@ export function ConversationMembers(props: {
                 gap: space[8],
               }}
             >
-              <MemberFace
-                agentId={entry().agentId}
-                session={entry().sessionId}
-              />
+              <MemberFace agentId={entry().agentId} />
               <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
                 <View style={{ ...row, gap: space[4], minWidth: 0 }}>
                   <Label lines={1} style={{ flexShrink: 1, minWidth: 0 }}>
@@ -236,32 +233,24 @@ export function ConversationMembers(props: {
 }
 
 /**
- * A member's face in a fixed slot, the ring's size, ringed by how full its context is. A member with no
- * session yet has nothing to measure, so it is the face alone, in the same slot.
+ * A member's face in a fixed slot. The context is not ringed around it any more: how full it is
+ * reads in words on the line under the name (`MemberStats`), as docs/DESIGN.md §17 has the
+ * right panel.
  */
-function MemberFace(props: { agentId: string; session: string | null }) {
-  const usage = useContextUsage(() => props.session ?? undefined);
+function MemberFace(props: { agentId: string }) {
   return (
-    <If
-      when={props.session}
-      else={
-        <View
-          style={{
-            width: avatar.xl,
-            height: avatar.xl,
-            alignItems: "center",
-            justifyContent: "center",
-            flexShrink: 0,
-          }}
-        >
-          <AgentFace id={props.agentId} size={avatar.md} />
-        </View>
-      }
+    <View
+      testID="member-face"
+      style={{
+        width: avatar.lg,
+        height: avatar.lg,
+        alignItems: "center",
+        justifyContent: "center",
+        flexShrink: 0,
+      }}
     >
-      <ContextRing usage={usage} size={avatar.xl}>
-        <AgentFace id={props.agentId} size={avatar.md} />
-      </ContextRing>
-    </If>
+      <AgentFace id={props.agentId} size={avatar.md} />
+    </View>
   );
 }
 
@@ -371,13 +360,22 @@ function MemberStats(props: { session: string; model?: string | null }) {
     })} · ${uiText("memberTools", {
       count: tools() ? String(tools()!.length) : "—",
     })}`;
+  /** How full the context is, said whole for assistive technologies and a hover. */
+  const reading = () => {
+    const current = context();
+    return current && uiText("contextRing", { detail: current.detail });
+  };
   return (
     <View tooltip={hint(model(), c)} style={{ ...row, minWidth: 0 }}>
       <If when={context()}>
         {(current) => (
-          <Label variant="caption" style={{ flexShrink: 0 }}>
-            {current().label}
-          </Label>
+          <View
+            accessibilityLabel={reading()}
+            tooltip={hint(reading(), c)}
+            style={{ flexShrink: 0 }}
+          >
+            <Label variant="caption">{current().label}</Label>
+          </View>
         )}
       </If>
       <Label variant="caption" tone="muted" lines={1} style={{ flex: 1 }}>

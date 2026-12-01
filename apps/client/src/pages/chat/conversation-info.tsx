@@ -13,7 +13,7 @@ import {
   SmoothScroll,
 } from "../../components";
 import { AgentFace } from "../../components/agent-face";
-import { ContextRing, useContextUsage } from "../../components/context-ring";
+import { useContextUsage } from "../../components/context-ring";
 import { EmptyState } from "../../components/empty-state";
 import { BackButton, CloseButton } from "../../components/navigation-buttons";
 import { StatusDot } from "../../components/status-dot";
@@ -331,8 +331,8 @@ export function PhoneConversationInfo(props: {
 }
 
 /**
- * A member in the sheet: the face ringed by how full its context is, and the status with the
- * same percentage beside it, since a phone has no hover to ask the ring.
+ * A member in the sheet: its face, and its status with how full its context is beside it in
+ * words (there is no ring to read on a phone, and no hover to ask).
  */
 function MemberRow(props: {
   member: MemberView;
@@ -359,26 +359,17 @@ function MemberRow(props: {
           : undefined
       }
     >
-      <If
-        when={props.member.sessionId}
-        else={
-          <View
-            style={{
-              width: space[32],
-              height: space[32],
-              alignItems: "center",
-              justifyContent: "center",
-              flexShrink: 0,
-            }}
-          >
-            <AgentFace id={props.member.agentId} size={avatar.md} />
-          </View>
-        }
+      <View
+        style={{
+          width: space[32],
+          height: space[32],
+          alignItems: "center",
+          justifyContent: "center",
+          flexShrink: 0,
+        }}
       >
-        <ContextRing usage={usage} size={avatar.lg} label={false}>
-          <AgentFace id={props.member.agentId} size={avatar.md} />
-        </ContextRing>
-      </If>
+        <AgentFace id={props.member.agentId} size={avatar.md} />
+      </View>
     </InfoRow>
   );
 }

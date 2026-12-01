@@ -483,7 +483,6 @@ export function Workspace(props: {
             onTask={openTask}
             onAccessLost={leaveUnavailableChat}
             onRelatedTask={openRelatedTask}
-            onRoutines={showRoutine}
             contentWidth={conversationWidth()}
             alignComposer={narrowChat()}
             rail={props.chatRail}
@@ -506,7 +505,6 @@ export function Workspace(props: {
             onTask={openTask}
             onAccessLost={leaveUnavailableChat}
             onRelatedTask={openRelatedTask}
-            onRoutines={showRoutine}
             contentWidth={conversationWidth()}
             alignComposer={narrowChat()}
             rail={props.chatRail}

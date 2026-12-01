@@ -3,7 +3,7 @@ import type {
   InboxResponse,
   InteractionView,
 } from "@eta/client-contracts";
-import { signal, View } from "nsh";
+import { effect, signal, View } from "nsh";
 import {
   Button,
   Caption,
@@ -24,6 +24,7 @@ import { StatusDot } from "../../components/status-dot";
 import { control, icon, opacity, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { relativeTime, useHost } from "../../services/host";
+import { bindCardKeys, CardKeys } from "./card-keys";
 
 /** A free answer's field; a proposal card's header and its fields' label column. */
 const answerWidth = 400;
@@ -434,16 +435,24 @@ function proposalFields(
   }
 }
 
-/** A question an agent asked: a card in the transcript, a sheet on a phone. */
+/**
+ * A question an agent asked: a card in the transcript, a sheet on a phone. The card takes the
+ * window's keys (`bindCardKeys`) where `keys` says so, or, unsaid, where the conversation says
+ * this is its one card to take them (`CardKeys`).
+ */
 export function Question(props: {
   item: InteractionView;
   onDone?: () => void;
   onConversation?: () => void;
   onSource?: () => void;
   sheet?: boolean;
+  keys?: boolean;
 }) {
   return (
-    <If when={props.sheet} else={<QuestionCard item={props.item} />}>
+    <If
+      when={props.sheet}
+      else={<QuestionCard item={props.item} keys={props.keys} />}
+    >
       <SheetQuestion {...props} />
     </If>
   );
@@ -531,7 +540,7 @@ export function flashQuestion(id: string) {
   flashTimer = setTimeout(() => flashing.set(""), 1200);
 }
 
-function QuestionCard(props: { item: InteractionView }) {
+function QuestionCard(props: { item: InteractionView; keys?: boolean }) {
   const host = useHost();
   const c = colors();
   const type = textFaces();
@@ -541,6 +550,32 @@ function QuestionCard(props: { item: InteractionView }) {
   const busy = () => !!busyKey();
   const freeform = () => !props.item.options.length;
   const name = () => host.agent(props.item.agentId)?.name ?? uiText("agent");
+  /** Whether this card takes the window's keys: said so, or the conversation's one card that does. */
+  const keyed = () =>
+    props.keys ?? CardKeys()({ kind: "question", id: props.item.id });
+  /** What Send sends, when there is something to; what Enter sends too. */
+  function send() {
+    if (busy()) return;
+    if (freeform()) {
+      if (reply().trim())
+        void answer({ kind: "freeform", text: reply().trim() }, "send");
+    } else if (selected().length)
+      void answer({ kind: "selection", selections: selected() }, "send");
+  }
+  // The window's keys while this is the card that takes them (docs/DESIGN.md §12): Enter sends,
+  // Esc answers "No answer", a digit picks that option.
+  effect(() => {
+    if (!keyed()) return;
+    return bindCardKeys({
+      enabled: () => !busy(),
+      enter: send,
+      escape: () => void answer({ kind: "none" }, "none"),
+      digit: (digit) => {
+        const option = props.item.options[digit - 1];
+        if (option) choose(option);
+      },
+    });
+  });
   async function answer(response: InboxResponse, key: string) {
     if (busy()) return;
     busyKey.set(key);
@@ -663,14 +698,7 @@ function QuestionCard(props: { item: InteractionView }) {
               (freeform() ? !reply().trim() : !selected().length)
             }
             busy={busyKey() === "send"}
-            onPress={() =>
-              void answer(
-                freeform()
-                  ? { kind: "freeform", text: reply().trim() }
-                  : { kind: "selection", selections: selected() },
-                "send",
-              )
-            }
+            onPress={send}
           />
         </If>
         <Choice
@@ -734,20 +762,31 @@ export function PendingStrip(props: {
   );
 }
 
-/** A change Captain proposed: a card in the transcript, a sheet on a phone. */
+/**
+ * A change Captain proposed: a card in the transcript, a sheet on a phone. The card takes the
+ * window's keys as a question's card does (`CardKeys`): Enter approves, Esc declines, while the
+ * proposal waits.
+ */
 export function Proposal(props: {
   operation: CaptainOperationView;
   sheet?: boolean;
+  keys?: boolean;
   onConversation?: () => void;
 }) {
   return (
-    <If when={props.sheet} else={<ProposalCard operation={props.operation} />}>
+    <If
+      when={props.sheet}
+      else={<ProposalCard operation={props.operation} keys={props.keys} />}
+    >
       <SheetProposal {...props} />
     </If>
   );
 }
 
-function ProposalCard(props: { operation: CaptainOperationView }) {
+function ProposalCard(props: {
+  operation: CaptainOperationView;
+  keys?: boolean;
+}) {
   const host = useHost();
   const c = colors();
   const working = signal<false | "approve" | "reject">(false);
@@ -783,6 +822,19 @@ function ProposalCard(props: { operation: CaptainOperationView }) {
     );
     working.set(false);
   }
+  /** Whether this card takes the window's keys: said so, or the conversation's one card that does. */
+  const keyed = () =>
+    props.keys ?? CardKeys()({ kind: "proposal", id: op().id });
+  // The window's keys while this is the card that takes them (docs/DESIGN.md §12): Enter is the
+  // card's own primary action, Esc its decline; neither once the proposal is decided or busy.
+  effect(() => {
+    if (!keyed()) return;
+    return bindCardKeys({
+      enabled: () => pending() && !working(),
+      enter: () => void decide("approve"),
+      escape: () => void decide("reject"),
+    });
+  });
   return (
     <View style={{ borderWidth: 1, borderColor: c().border }}>
       <View

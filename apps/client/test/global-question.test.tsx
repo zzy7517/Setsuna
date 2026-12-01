@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
-// The global question dialog shows the whole question: its text, why it was asked, the options, the
-// answer box and the send button, on a phone sheet and on the desktop's dialog alike.
+// The question dialog shows the whole question: its text, why it was asked, the options, the answer
+// box and the send button, on a phone sheet and on the desktop's dialog alike.
 const context = "The import job needs a store before Friday";
 
 for (const width of [1440, 1024, 390])
@@ -13,7 +13,6 @@ for (const width of [1440, 1024, 390])
       platform: "web",
       storage: { context },
     });
-    await app.press("Which database should we use?");
     await app.waitFor("text:Send answer");
     expect(app.shows("Which database should we use?")).toBe(true);
     expect(app.shows(context)).toBe(true);
