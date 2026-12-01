@@ -588,6 +588,8 @@ const NO_REPOSITORY =
   "The project is not a git repository, so its tasks can only run in local mode.";
 const GIT_REFUSED =
   "Git did not do what the worktree needed. Its own words are in the host's log.";
+/** A git stopped for its time running out: told apart from any other refusal. */
+const GIT_TIMED_OUT = "Git did not answer in time.";
 /** What the worktree starts at is not in the repository: said so, naming it. */
 const NO_BASE = (base: string) =>
   `The worktree could not be made: what it starts at, ${base}, is not in the repository. Git's own words are in the host's log.`;
@@ -3649,6 +3651,7 @@ describe("how a run says it ended", () => {
       NO_GIT,
       NO_REPOSITORY,
       GIT_REFUSED,
+      GIT_TIMED_OUT,
       "The project's directory is not there, so the task's worktree could not be made.",
       "The worktree could not be made: it starts at setsuna/task-12, the branch of #12 \"A title with, a comma\", the one task it depends on, which is not done. Git's own words are in the host's log.",
       NOT_INSTALLED,

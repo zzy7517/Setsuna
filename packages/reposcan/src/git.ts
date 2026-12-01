@@ -1,0 +1,37 @@
+/*
+ * Git's environment, the one every git of the two programs is run in: the host's for a project's
+ * worktree (`apps/host/src/tasks/workspace.ts`), for a question about a directory and for a new
+ * repository (`apps/host/src/git.ts`), and the remote program's for the same worktree and for
+ * what the host asks of its git (`apps/remote/src/daemon/services.ts`). In the environment it
+ * starts with there may be a variable naming another repository (`GIT_DIR`, `GIT_WORK_TREE`: the
+ * host is a coding tool's process, and a machine's login shell may export one), and a prompt of
+ * any kind would wait on a person who is not there.
+ *
+ * The rules are orca's (stablyai/orca, MIT, at the commit in `scripts/vendor/ORCA_COMMIT`; its
+ * notice is kept whole in `scripts/vendor/orca-LICENSE`): its `nonInteractiveGitEnv` and its
+ * `untranslatedGitOutputEnv`, which the host's `git.ts` ran and the remote program's `services.ts`
+ * ran again, a copy each, before both asked here.
+ */
+
+/** What an environment says that is not for git: another repository, or a language. */
+const NOT_FOR_GIT =
+  /^(?:GIT_DIR|GIT_WORK_TREE|GIT_INDEX_FILE|GIT_COMMON_DIR|GIT_OBJECT_DIRECTORY|GIT_ALTERNATE_OBJECT_DIRECTORIES|GIT_NAMESPACE|GIT_PREFIX|LANGUAGE|LANG|LC_.*)$/;
+
+/**
+ * The environment git is run in, made of `of` (a process's): without the above, its words in
+ * English (`C`, which every machine has) so what it says can be read, and no prompt of any kind:
+ * nothing here reaches a remote or a credential helper.
+ */
+export function gitEnv(of: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [name, value] of Object.entries(of))
+    if (!NOT_FOR_GIT.test(name)) env[name] = value;
+  return {
+    ...env,
+    LC_ALL: "C",
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_ASKPASS: "",
+    SSH_ASKPASS: "",
+    GIT_OPTIONAL_LOCKS: "0",
+  };
+}

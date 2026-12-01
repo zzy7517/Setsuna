@@ -1680,6 +1680,49 @@ describe("the task board", () => {
     }
   });
 
+  it("says where a task works by the project's own repository, whatever repository the host's environment names", async () => {
+    // The host is a coding tool's process: it may have been started with `GIT_DIR` set, as a hook
+    // or a wrapper does. The git asked of a project is given no such variable, as every git here.
+    const world = await World.start({
+      runtimes: registryOf(CLAUDE),
+      taskRuns: false,
+    });
+    try {
+      const agent = await world.agent("Ada");
+      const groups: Record<string, string> = {};
+      for (const name of ["repo", "plain"]) {
+        const dir = join(world.dataDir, name);
+        mkdirSync(dir, { recursive: true });
+        if (name === "repo")
+          execFileSync("git", ["init", "--quiet", dir], { stdio: "ignore" });
+        const { project } = await world.project(dir);
+        groups[name] = (await world.conversation(project.id, [agent.id])).id;
+      }
+      const other = join(world.dataDir, "other");
+      execFileSync("git", ["init", "--quiet", other], { stdio: "ignore" });
+      const before = {
+        GIT_DIR: process.env.GIT_DIR,
+        GIT_WORK_TREE: process.env.GIT_WORK_TREE,
+      };
+      try {
+        process.env.GIT_DIR = join(other, ".git");
+        process.env.GIT_WORK_TREE = other;
+        expect(await where(world, { conversationId: groups.plain! })).toEqual({
+          mode: "local",
+        });
+        expect(await where(world, { conversationId: groups.repo! })).toEqual({
+          mode: "worktree",
+        });
+      } finally {
+        for (const [name, value] of Object.entries(before))
+          if (value === undefined) delete process.env[name];
+          else process.env[name] = value;
+      }
+    } finally {
+      await world.stop();
+    }
+  });
+
   it("says where a task works: a worktree in a git repository, the directory elsewhere", async () => {
     const world = await World.start({
       runtimes: registryOf(CLAUDE),

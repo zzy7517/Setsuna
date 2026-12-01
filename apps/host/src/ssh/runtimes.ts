@@ -449,8 +449,19 @@ export class McpBridge {
       this.#out?.("mcp.close", { bridgeId, reason });
   }
 
-  /** The machine says the CLI's MCP server process is gone, or the bridge is closed. */
-  remoteClosed(bridgeId: string): void {
+  /**
+   * The machine says the CLI's MCP server process is gone. The bridge stays the session's: a CLI
+   * starts such a server more than once in a session (a probe as it opens, then the one a turn
+   * speaks to), and what the next one writes is served here again. The MCP session the old
+   * process opened went with it, so the next line begins a new one.
+   */
+  shimGone(bridgeId: string): void {
+    const entry = this.#served.get(bridgeId);
+    if (entry !== undefined) entry.mcpSessionId = null;
+  }
+
+  /** The host stops serving a bridge of its own accord: the session it was made for is over, or was never opened. */
+  forget(bridgeId: string): void {
     this.#served.delete(bridgeId);
   }
 
@@ -695,6 +706,8 @@ function turnUnderWay(session: Session): boolean {
 export class RemoteRuntimes {
   readonly #thin = new Map<string, ThinRuntime>();
   readonly #mirrors = new Map<string, Mirror>();
+  /** The bridges each session of the machine was opened with (`McpBridge`): the host's tools for it, forgotten as it ends. */
+  readonly #bridgesOf = new Map<string, readonly string[]>();
   readonly #inventories = new Map<
     string,
     { at: number; inventory: Inventory }
@@ -787,7 +800,7 @@ export class RemoteRuntimes {
           ),
       ),
       program.on("mcp.close", (params) =>
-        this.#bridge.remoteClosed(String(params.bridgeId)),
+        this.#bridge.shimGone(String(params.bridgeId)),
       ),
       program.onEnd(() => {
         if (this.#program === program) {
@@ -801,6 +814,10 @@ export class RemoteRuntimes {
   /** The machine's session is over, or cannot be read on from: whoever holds a face over it is told. */
   #ended(sessionId: string, reason: string): void {
     this.#mirrors.get(sessionId)?.markClosed(reason);
+    // Its bridges end with it: nothing is served for a session that can no longer run.
+    for (const bridgeId of this.#bridgesOf.get(sessionId) ?? [])
+      this.#bridge.forget(bridgeId);
+    this.#bridgesOf.delete(sessionId);
     for (const handler of [...this.#closed]) handler(sessionId, reason);
   }
 
@@ -940,7 +957,7 @@ export class RemoteRuntimes {
         180_000,
       );
     } catch (error) {
-      for (const { bridgeId } of bridges) this.#bridge.remoteClosed(bridgeId);
+      for (const { bridgeId } of bridges) this.#bridge.forget(bridgeId);
       // The machine still has the session this record names (a host that stopped before it could
       // write the id down, or one that let an idle session go on there): it is taken up, not begun.
       const open =
@@ -960,6 +977,10 @@ export class RemoteRuntimes {
     // is opened where it left off: oar's adapters keep the id on a resume), and the records the
     // start made came before this answer into the mirror of the old one, taken for ones already
     // held: the stream is read again from its first record.
+    this.#bridgesOf.set(
+      started.sessionId,
+      bridges.map(({ bridgeId }) => bridgeId),
+    );
     if (this.held(started.sessionId)) return await this.#anew(started, runtime);
     program.adopt(started.sessionId, started.hostId, false, null);
     const mirror = this.hold(started.sessionId);
@@ -1061,8 +1082,12 @@ export class RemoteRuntimes {
     // The host's tools the session was opened with are served from here again (a host that started
     // again has new ones), or, with none to serve them, answer nothing.
     const again = served ?? null;
+    this.#bridgesOf.set(
+      sessionId,
+      attached.bridges.map(({ bridgeId }) => bridgeId),
+    );
     for (const { bridgeId } of attached.bridges)
-      if (again === null) this.#bridge.remoteClosed(bridgeId);
+      if (again === null) this.#bridge.forget(bridgeId);
       else this.#bridge.register(bridgeId, again);
     const mirror = this.hold(sessionId);
     await mirror.until(attached.toSeq);

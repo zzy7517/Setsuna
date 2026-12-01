@@ -19,6 +19,10 @@ export const conversationsMessages = {
     "This connection cannot change groups.",
     "这个连接不能修改群组。",
   ],
+  groupsSortAz: ["A to Z", "A 到 Z"],
+  groupsSortManual: ["Manual", "手动"],
+  groupsSortMenu: ["Sort groups", "群组排序"],
+  groupsSortRecent: ["Recent", "最近"],
   renameGroupMenu: ["Rename…", "重命名…"],
   resetContextMenu: ["Clear context…", "清理上下文…"],
   resetContextTitle: [

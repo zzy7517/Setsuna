@@ -31,7 +31,6 @@ import type {
   MachinePlaceReply,
   MachineView,
   NestedScan,
-  PlaceCapabilities,
   PlaceEntry,
   PlaceFailure,
   PlaceListing,
@@ -654,20 +653,28 @@ export class SshHosts {
     const record = this.requireMachine(machineId);
     const program = this.#joined(record);
     if (program !== null) return program;
+    throw this.#noProgram(record);
+  }
+
+  /** The refusal for a machine whose program there is none to ask, as `requireProgram` gives it. */
+  #noProgram(record: SshHostRecord): Refusal {
     const link = this.#links.get(record);
     if (link.status !== "connected")
-      throw new Refusal(
+      return new Refusal(
         "not_connected",
         "that SSH host is not connected, so nothing can be asked of it",
-        { machineId },
+        { machineId: record.machineId },
       );
     const failure = link.deployed?.failure ?? null;
-    throw new Refusal(
+    return new Refusal(
       "unsupported",
       failure === null
         ? "Setsuna's remote program is not running on that SSH host"
         : failure.text,
-      { machineId, ...(failure === null ? {} : { detail: failure.next }) },
+      {
+        machineId: record.machineId,
+        ...(failure === null ? {} : { detail: failure.next }),
+      },
     );
   }
 
@@ -711,9 +718,47 @@ export class SshHosts {
     }
   }
 
-  /** One of a machine's place ops answered, or refused as this machine's own would refuse it: for the ops that do not stream. */
-  place(machineId: string, op: MachinePlaceOp): Promise<unknown> {
-    return this.#place(this.requireProgram(machineId), op);
+  /**
+   * One of a machine's place ops answered, or refused as this machine's own would refuse it: for
+   * the ops that do not stream. How the machine is asked is decided here, and nowhere else: by
+   * its remote program where one runs (the same `@eta/places` as this machine's,
+   * `places.serve`), and where none can, by `sh -c` alone for what a script can answer
+   * (`#walked`); an op that needs the program is refused as `requireProgram` refuses it. What a
+   * machine answers is the machine's own, as the contracts have it (`places.ts` adds what is the
+   * host's).
+   */
+  async place(machineId: string, op: MachinePlaceOp): Promise<unknown> {
+    const record = this.requireMachine(machineId);
+    const program = this.#joined(record);
+    return program !== null
+      ? await this.#place(program, op)
+      : await this.#walked(record, op);
+  }
+
+  /**
+   * A machine that cannot run the program, asked with `sh -c` alone as its folders were walked
+   * before there was one: what it can do, a path, and a folder's listing. Anything else needs
+   * the program, and is refused as that is (`#noProgram`).
+   */
+  async #walked(record: SshHostRecord, op: MachinePlaceOp): Promise<unknown> {
+    switch (op.op) {
+      case "capabilities": {
+        const facts = await this.facts(record);
+        return {
+          flavor: "posix",
+          home: facts.home,
+          git: facts.git,
+          gh: "missing",
+          mkdir: false,
+        };
+      }
+      case "resolve":
+        return await this.#resolvedThere(record, op.path);
+      case "list":
+        return await this.#listedThere(record, op.path, op.files === true);
+      default:
+        throw this.#noProgram(record);
+    }
   }
 
   /** A machine's answer of its own (`ok: false` being its failure), turned into the refusal this machine's would throw. */
@@ -786,7 +831,7 @@ export class SshHosts {
     }
   }
 
-  /** A task's worktree on the machine, made by the rules the host applies here (`tasks/workspace.ts`): `worktree.create`, `worktree.remove` or `worktree.list`, as the program takes them. A refusal comes as the program's sentence, with what it said of it (`said`) apart, as `detail`. */
+  /** A task's worktree on the machine, made by the rules the host applies here (`@setsuna/reposcan`'s `worktree.ts`, run from `tasks/workspace.ts`): `worktree.create`, `worktree.remove` or `worktree.list`, as the program takes them. A refusal comes as the program's sentence, with what it said of it (`said`) apart, as `detail`. */
   async worktree(
     machineId: string,
     method: "worktree.create" | "worktree.remove" | "worktree.list",
@@ -1685,43 +1730,22 @@ export class SshHosts {
     return new PathRules("posix", (await this.facts(record)).home);
   }
 
-  /**
-   * What a machine can do with its places from here: what its own `@eta/places` can when the
-   * remote program runs there (making folders, cloning, its git and gh); walking alone otherwise.
-   */
-  async capabilities(machineId: string): Promise<PlaceCapabilities> {
-    const record = this.requireMachine(machineId);
-    const program = this.#joined(record);
-    if (program !== null) {
-      const found = (await this.#place(program, {
-        op: "capabilities",
-      })) as Omit<PlaceCapabilities, "cloneParent">;
-      return {
-        ...found,
-        cloneParent: { path: found.home, display: "~" },
-      };
-    }
-    const facts = await this.facts(record);
-    return {
-      flavor: "posix",
-      home: facts.home,
-      git: facts.git,
-      gh: "missing",
-      mkdir: false,
-      cloneParent: { path: facts.home, display: "~" },
-    };
+  /** A typed path by the host's rules, and what is there: `place` of a `resolve` op, by the program where it runs and by a script where none does. */
+  resolve(machineId: string, raw: string): Promise<PlaceResolved> {
+    return this.place(machineId, {
+      op: "resolve",
+      path: raw,
+    }) as Promise<PlaceResolved>;
   }
 
-  /** A typed path by the host's rules, and what is there. */
-  async resolve(machineId: string, raw: string): Promise<PlaceResolved> {
-    const record = this.requireMachine(machineId);
-    const program = this.#joined(record);
-    // The machine reads its own path (`places.serve`): what `~` is, and what is there.
-    if (program !== null)
-      return (await this.#place(program, {
-        op: "resolve",
-        path: raw,
-      })) as PlaceResolved;
+  /**
+   * `resolve` of a machine walked with `sh -c` alone: the path by the host's POSIX rules, and
+   * whether a directory, something else or nothing is there.
+   */
+  async #resolvedThere(
+    record: SshHostRecord,
+    raw: string,
+  ): Promise<PlaceResolved> {
     const rules = await this.rules(record);
     const resolved = rules.resolve(raw);
     if (!resolved.ok)
@@ -1746,28 +1770,34 @@ export class SshHosts {
     };
   }
 
+  /** One level of a directory on the host, its home when none is named: `place` of a `list` op, answered as `#listedThere` says. */
+  listing(
+    machineId: string,
+    raw?: string,
+    files = false,
+  ): Promise<PlaceListing> {
+    return this.place(machineId, {
+      op: "list",
+      ...(raw === undefined ? {} : { path: raw }),
+      files,
+    }) as Promise<PlaceListing>;
+  }
+
   /**
    * One level of a directory on the host, its home when none is named: the folders, each said
    * to hold a `.git` or not, as this machine's are (`@eta/places`); with `files`, what is beside
    * them that is not a folder too, after them, under the same cap. A name with a newline in it
    * is not listed as itself. Past the cap the ones not hidden come first, as they do here
    * (`Places.list`): what is left out is what the list does not show by default.
+   *
+   * This is `listing` of a machine walked with `sh -c` alone; where the program runs, it is the
+   * machine's own answer (`Places.list` there).
    */
-  async listing(
-    machineId: string,
-    raw?: string,
-    files = false,
+  async #listedThere(
+    record: SshHostRecord,
+    raw: string | undefined,
+    files: boolean,
   ): Promise<PlaceListing> {
-    const record = this.requireMachine(machineId);
-    const program = this.#joined(record);
-    if (program !== null) {
-      // The machine lists its own folder as this machine's is listed (`Places.list` there).
-      return (await this.#place(program, {
-        op: "list",
-        ...(raw === undefined ? {} : { path: raw }),
-        files,
-      })) as PlaceListing;
-    }
     const rules = await this.rules(record);
     const resolved = rules.resolve(raw ?? "~");
     if (!resolved.ok)

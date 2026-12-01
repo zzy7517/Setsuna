@@ -33,6 +33,7 @@ import type {
   TaskWorkspaceMode,
 } from "@eta/client-contracts";
 import { TASK_ARCHIVED_FILTERS } from "@eta/client-contracts";
+import { gitEnv } from "@setsuna/reposcan";
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import { access } from "node:fs/promises";
@@ -83,7 +84,9 @@ const GIT = "git";
  * Whether a directory is inside a git work tree. A directory that is not there, or cannot be
  * entered, is not in one (eta's shell says the same when its `cd` fails). A machine that cannot
  * be asked (no git, no answer in time) says so; a git that says no is a directory that is not in
- * one.
+ * one. Git is asked in the environment every git here is given (`@setsuna/reposcan`'s `gitEnv`),
+ * for the host's own may name another repository (`GIT_DIR`), which every directory would then
+ * seem to be in.
  */
 async function isRepository(path: string, git = GIT): Promise<boolean> {
   try {
@@ -95,6 +98,7 @@ async function isRepository(path: string, git = GIT): Promise<boolean> {
     await run(git, ["rev-parse", "--is-inside-work-tree"], {
       cwd: path,
       timeout: ASK_MS,
+      env: gitEnv(process.env),
     });
   } catch (error) {
     // A code that is not a number is a process that did not start (there is no git) or one that

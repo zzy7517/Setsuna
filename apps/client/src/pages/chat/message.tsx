@@ -73,6 +73,7 @@ import { messageTime } from "./message-time";
 import { ProcessStep, ProcessWindow } from "./process-step";
 import { MemberRun } from "./run/member-run";
 import { RunPanel } from "./run/run-panel";
+import { runInView } from "./run/run-timing";
 import { draftTitle } from "./task-draft-detail";
 import { Widget, widgetFrom } from "./widgets/widget";
 
@@ -352,11 +353,17 @@ export function Message(props: {
   const steps = () => {
     const id = target();
     if (!id) return savedSteps(item());
-    return runBlocks(
-      host.section<TranscriptSection>(id, "transcript")?.messages ?? [],
-      host.section<ViewCore>(id, "core")?.streaming,
-      runFromOf(item().data),
-    );
+    const from = runFromOf(item().data);
+    // The row says it is working before the runtime has taken the briefing, and says where the
+    // run starts in the session only then. Until it does, the newest rows in the session are the
+    // last run's: none of them is this reply's, so nothing is taken for its steps.
+    if (from === undefined) return [];
+    const rows =
+      host.section<TranscriptSection>(id, "transcript")?.messages ?? [];
+    // The session's view is sent on a pace of its own, so it can still be the last run's, its
+    // stream included, while the row already says where this run starts.
+    if (!runInView(rows, from)) return [];
+    return runBlocks(rows, host.section<ViewCore>(id, "core")?.streaming, from);
   };
   /** While streaming, the trailing assistant text block renders directly in the answer area. */
   const streamingBlock = () => {

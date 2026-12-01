@@ -10,12 +10,18 @@
  * made, a repository searched for and cloned. A host that is not connected, or a machine that
  * cannot run the program, is walked with `sh -c` alone (`ssh/hosts.ts`), and does nothing else
  * from here (`unsupported`). The recent directories are this machine's alone.
+ *
+ * Each op is the machine's answer to a `MachinePlaceOp` (the contracts'), asked the one way of
+ * whichever machine the call names (`#asked`), with what is the host's added to it: which
+ * entries are projects, and which were used lately; and, of what a machine can do, where a clone
+ * goes when nothing else was chosen.
  */
 import type {
   CloneProgress,
   CloneView,
   MachinePlaceOp,
   MachinePlaceReply,
+  PlaceCapabilities,
   PlaceListing,
   PlaceRef,
   PlaceSearchResult,
@@ -23,7 +29,7 @@ import type {
   RecentPlace,
 } from "@eta/client-contracts";
 import { isCloneable } from "@eta/client-contracts";
-import { PathRules, Places as MachinePlaces } from "@eta/places";
+import { PathRules, PlaceError, Places as MachinePlaces } from "@eta/places";
 import type { Wire } from "./pipe/wire-service";
 import type { ProjectRecord, Projects } from "./projects";
 import type { SshHosts } from "./ssh/hosts";
@@ -138,13 +144,15 @@ export class Places {
         "places",
         "capabilities",
         async (args) => {
-          const remote = this.#remote(args);
-          if (remote !== undefined)
-            return await this.#ssh!.capabilities(remote);
+          // A machine answers what it can do without it (`Omit<PlaceCapabilities,
+          // "cloneParent">`, as the contracts say): where a clone goes when nothing else was
+          // chosen is the host's to say, of any machine the same — the home, which is there.
+          const found = (await this.#asked(args, () => ({
+            op: "capabilities",
+          }))) as Omit<PlaceCapabilities, "cloneParent">;
           return {
-            ...(await machine.capabilities()),
-            // Where a clone goes when nothing else was chosen: the home, which is there.
-            cloneParent: machine.ref(machine.rules.home),
+            ...found,
+            cloneParent: { path: found.home, display: "~" },
           };
         },
         { unordered: true },
@@ -153,12 +161,11 @@ export class Places {
         this.#wire,
         "places",
         "resolve",
-        async (args) => {
-          const remote = this.#remote(args);
-          return remote === undefined
-            ? machine.resolve(args.string("path"))
-            : this.#ssh!.resolve(remote, args.string("path"));
-        },
+        (args) =>
+          this.#asked(args, () => ({
+            op: "resolve",
+            path: args.string("path"),
+          })),
         { unordered: true },
       ),
       op(
@@ -166,61 +173,37 @@ export class Places {
         "places",
         "list",
         async (args) => {
-          const remote = this.#remote(args);
-          const files = args.optionalBoolean("files") === true;
-          if (remote === undefined)
-            return this.#listed(
-              await machine.list(args.optionalString("path"), files),
-              this.#machineId,
-            );
-          return this.#listed(
-            await this.#ssh!.listing(
-              remote,
-              args.optionalString("path"),
-              files,
-            ),
-            remote,
-          );
+          const listing = (await this.#asked(args, () => {
+            const files = args.optionalBoolean("files") === true;
+            return { op: "list", path: args.optionalString("path"), files };
+          })) as PlaceListing;
+          return this.#listed(listing, this.#named(args));
         },
         { unordered: true },
       ),
       op(this.#wire, "places", "search", async (args) => {
-        const remote = this.#remote(args);
-        if (remote !== undefined)
-          return this.#found(
-            (await this.#ssh!.place(remote, {
-              op: "search",
-              query: args.string("query"),
-              ...(args.optionalInteger("limit") === undefined
-                ? {}
-                : { limit: args.optionalInteger("limit") }),
-            })) as PlaceSearchResult,
-            remote,
-          );
-        return this.#found(
-          await machine.search(
-            args.string("query"),
-            args.optionalInteger("limit"),
-          ),
-        );
+        const found = (await this.#asked(args, () => ({
+          op: "search",
+          query: args.string("query"),
+          ...(args.optionalInteger("limit") === undefined
+            ? {}
+            : { limit: args.optionalInteger("limit") }),
+        }))) as PlaceSearchResult;
+        return this.#found(found, this.#named(args));
       }),
-      op(this.#wire, "places", "mkdir", async (args) => {
-        const remote = this.#remote(args);
-        return remote === undefined
-          ? machine.mkdir(args.string("parent"), args.string("name"))
-          : this.#ssh!.place(remote, {
-              op: "mkdir",
-              parent: args.string("parent"),
-              name: args.string("name"),
-            });
-      }),
-      op(this.#wire, "places", "repos", async (args) => {
-        const remote = this.#remote(args);
+      op(this.#wire, "places", "mkdir", (args) =>
+        this.#asked(args, () => ({
+          op: "mkdir",
+          parent: args.string("parent"),
+          name: args.string("name"),
+        })),
+      ),
+      op(this.#wire, "places", "repos", (args) => {
         // An empty query is the account's own repositories, as the contracts say.
-        const query = args.optionalString("query") ?? "";
-        return remote === undefined
-          ? machine.repos(query)
-          : this.#ssh!.place(remote, { op: "repos", query });
+        return this.#asked(args, () => ({
+          op: "repos",
+          query: args.optionalString("query") ?? "",
+        }));
       }),
       op(this.#wire, "places", "clone", async (args) => {
         const url = args.string("url");
@@ -320,6 +303,28 @@ export class Places {
   /** A directory that is there, by the machine's rules; a refusal says why it cannot be one. */
   async directory(raw: string): Promise<string> {
     return await this.#machine.directory(raw);
+  }
+
+  /**
+   * A place op asked of the machine the call names, and answered as the machine's own value: this
+   * machine's, from `@eta/places` here, or an SSH host's (`ssh/hosts.ts`: by its remote program
+   * where one runs, by `sh -c` alone where none can). A failure of the place is thrown as this
+   * machine throws one (`PlaceError`), so a page is told the same of any machine. `op` is read
+   * once the machine is known, as the arguments are read in their order.
+   */
+  async #asked(args: Args, op: () => MachinePlaceOp): Promise<unknown> {
+    const remote = this.#remote(args);
+    if (remote !== undefined) return await this.#ssh!.place(remote, op());
+    const asked = op();
+    const reply = await this.#machine.serve(asked);
+    if (!reply.ok)
+      throw new PlaceError(reply.failure.code, reply.failure.detail);
+    return reply.value;
+  }
+
+  /** The machine a call names, this one when it names none: what the entries of its answers are projects on (`#remote` has refused one that is neither). */
+  #named(args: Args): string {
+    return args.nullableString("machineId") ?? this.#machineId;
   }
 
   /**

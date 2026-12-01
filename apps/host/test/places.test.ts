@@ -35,7 +35,9 @@ describe("places", () => {
       );
       expect(caps).toMatchObject({ mkdir: true, flavor: "posix" });
       expect(caps.home).toBeTruthy();
-      expect(caps.cloneParent.path).toBe(caps.home);
+      // Where a clone goes when nothing else was chosen is the host's to say, of any machine the
+      // same: the home, shown as `~`.
+      expect(caps.cloneParent).toEqual({ path: caps.home, display: "~" });
       // What git and gh can do is answered from the machine, not assumed.
       expect(typeof caps.git).toBe("boolean");
       expect(["ready", "signed_out", "missing"]).toContain(caps.gh);
@@ -199,6 +201,41 @@ describe("places", () => {
       expect(
         world.projects().find((one) => one.id === project.id),
       ).toBeDefined();
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("says a failure of a place on this machine as it always did: the code, and what the filesystem said in the detail", async () => {
+    const world = await World.start({ runtimes: registryOf(CLAUDE) });
+    try {
+      // Each op is the machine's answer to the same op the remote program answers
+      // (`MachinePlaceOp`), and a failure comes back as the error thrown here: a path the places
+      // have a word for is that word, and one they have not is `other` with the filesystem's own.
+      await expect(
+        world.call("places", "resolve", { path: "relative/nothing" }),
+      ).rejects.toMatchObject({
+        message: "places: not_absolute",
+        problem: { code: "not_absolute" },
+      });
+      await expect(
+        world.call("places", "resolve", { path: `/${"a".repeat(300)}` }),
+      ).rejects.toMatchObject({
+        message: expect.stringMatching(/^places: other: ENAMETOOLONG/),
+        problem: {
+          code: "other",
+          params: { detail: expect.stringContaining("ENAMETOOLONG") },
+        },
+      });
+      await expect(
+        world.call("places", "mkdir", {
+          parent: world.dataDir,
+          name: "a/b",
+        }),
+      ).rejects.toMatchObject({
+        message: "places: invalid",
+        problem: { code: "invalid" },
+      });
     } finally {
       await world.stop();
     }

@@ -35,6 +35,11 @@
  * What a session said that no host has read is kept for the host that comes back, and the daemon
  * with it: before, that was the idle CLI's doing, for as long as it stayed. A session is
  * forgotten, and the daemon may leave, only once all of it has been read.
+ *
+ * A bridge (the host's tools, `mcp-shim.ts`) is the session's, and not its MCP server process's:
+ * a CLI starts such a server more than once in a session (a probe as the session opens, then the
+ * one a turn speaks to), and a server that ends takes no bridge with it. What the CLI starts next
+ * asks for the same id and is served on it, until the session's end closes it for good.
  */
 import { execFile } from "node:child_process";
 import {
@@ -144,6 +149,8 @@ interface Entry {
   /** The directory it was asked to work in (the host's `options.cwd`), for `daemon.status`. */
   readonly cwd: string | null;
   readonly ops: Map<string, { fingerprint: string; result: unknown }>;
+  /** The bridges the host asked for it (`mcp` of its `session.start`): the session's, closed with it. */
+  readonly bridges: readonly string[];
   readonly ring: Ring;
   dead: boolean;
   diedAt: number | null;
@@ -597,6 +604,30 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
     });
   };
 
+  /**
+   * The session's end takes its bridges with it: the host that served the tools is told, and the
+   * CLI's MCP server, when one is still there, is told too and goes. Nothing is served for a
+   * session that can no longer run.
+   */
+  const endBridges = (entry: Entry, reason: string): void => {
+    for (const bridgeId of entry.bridges) {
+      const bridge = bridges.get(bridgeId);
+      if (bridge === undefined) continue;
+      const owner = bridge.owner;
+      const shim = bridge.shim;
+      bridge.owner = null;
+      bridge.shim = null;
+      bridge.pending.clear();
+      bridges.delete(bridgeId);
+      owner?.bridges.delete(bridgeId);
+      shim?.bridges.delete(bridgeId);
+      if (owner !== null && !owner.closed)
+        notify(owner, "mcp.close", { bridgeId, reason });
+      if (shim !== null && !shim.closed)
+        notify(shim, "mcp.close", { bridgeId, reason });
+    }
+  };
+
   const markDead = (entry: Entry, reason: string): void => {
     if (entry.dead) return;
     entry.dead = true;
@@ -611,6 +642,7 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
       lastSeq: entry.ring.lastSeq,
       records: entry.ring.length,
     });
+    endBridges(entry, entry.reason);
     for (const client of hostClients()) {
       if (!client.attached.has(entry.sessionId)) continue;
       const lastSeq = entry.ring.lastSeq;
@@ -806,6 +838,7 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
       startedAt: began,
       cwd: typeof given.cwd === "string" ? given.cwd : null,
       ops: new Map(),
+      bridges: mcp.map((each) => each.bridgeId),
       ring,
       dead: false,
       diedAt: null,
@@ -1187,6 +1220,9 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
         }
         client.kind = "shim";
         bridge.shim = client;
+        // What the server before it was waiting on ended with it: the ids it knew are not the
+        // ones this one will write.
+        bridge.pending.clear();
         client.bridges.add(bridgeId);
         log("mcp", "shim connected", {
           bridgeId,
@@ -1242,16 +1278,18 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
         const bridge = bridges.get(bridgeId);
         if (bridge === undefined) return;
         if (client.kind === "shim") {
-          // The CLI's MCP server process ended (stdin's end or its exit).
+          // The CLI's MCP server process ended (stdin's end or its exit). The bridge stays the
+          // session's: the CLI starts its server again (a probe, a later turn), and that one
+          // asks for the same id and is served on it. Only the session's end closes it.
           bridge.shim = null;
+          client.bridges.delete(bridgeId);
           if (bridge.owner !== null && !bridge.owner.closed)
             notify(bridge.owner, "mcp.close", {
               bridgeId,
               reason: String(params.reason ?? "the CLI closed its MCP server"),
             });
-          bridges.delete(bridgeId);
-          client.bridges.delete(bridgeId);
           log("mcp", "shim closed", { bridgeId, pending: bridge.pending.size });
+          bridge.pending.clear();
           return;
         }
         bridge.owner = null;
@@ -1556,14 +1594,16 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
     if (client.kind === "shim") {
       for (const bridgeId of client.bridges) {
         const bridge = bridges.get(bridgeId);
-        if (bridge === undefined) continue;
+        // A server the CLI started after this one speaks for the bridge now: this one's going
+        // says nothing of it.
+        if (bridge === undefined || bridge.shim !== client) continue;
         bridge.shim = null;
+        bridge.pending.clear();
         if (bridge.owner !== null && !bridge.owner.closed)
           notify(bridge.owner, "mcp.close", {
             bridgeId,
             reason: "the CLI's MCP server process is gone",
           });
-        bridges.delete(bridgeId);
       }
     } else {
       for (const bridgeId of client.bridges) {

@@ -48,12 +48,12 @@ import {
 } from "@eta/client-contracts";
 import { serveMcpTools } from "@botiverse/oar";
 import type { HostTool, HostToolResult, ServedMcpTools } from "@botiverse/oar";
+import { branchOf } from "@setsuna/reposcan";
 import type { TaskBoard } from "./board";
 import { ARCHIVED_RULE, archivedNote, archivedSaid } from "./archived";
 import type { TaskDrafts } from "./drafts";
 import type { TaskQuestions } from "./questions";
 import type { TaskRunner } from "./runner";
-import { branchOf } from "./graph";
 import { executorOf, type TaskRecord } from "./store";
 
 /** The MCP server the task tools are served under: what a runtime builds its spellings from. */

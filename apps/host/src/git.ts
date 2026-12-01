@@ -28,7 +28,8 @@
  *
  * Changed: git runs in a child process here, with a time limit on each question (the whole
  * process group is stopped when it runs out, as orca's `ownedPosixGroup` does), in an environment
- * of its own (orca's `nonInteractiveGitEnv`): nothing that would point it at another repository
+ * of its own (orca's `nonInteractiveGitEnv`: `@setsuna/reposcan`'s `gitEnv`, the one every git is
+ * given here and by the remote program): nothing that would point it at another repository
  * (`GIT_DIR`, `GIT_WORK_TREE`, ...), and its words in English whatever the machine's language, so
  * what it says can be read. What orca has for WSL paths and for a Windows host routing to another
  * git is left out; and a machine whose git cannot be asked at all says so (`asked`), so a caller
@@ -40,6 +41,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { stat } from "node:fs/promises";
 import {
   compareKey,
+  gitEnv,
   markerRoot,
   markedRepository,
   realPath,
@@ -54,28 +56,8 @@ const ASK_MS = 15_000;
 
 /* ---------------------------------------------------------------- running git */
 
-/** What the host's environment says that is not for git: another repository, or a language. */
-const NOT_FOR_GIT =
-  /^(?:GIT_DIR|GIT_WORK_TREE|GIT_INDEX_FILE|GIT_COMMON_DIR|GIT_OBJECT_DIRECTORY|GIT_ALTERNATE_OBJECT_DIRECTORIES|GIT_NAMESPACE|GIT_PREFIX|LANGUAGE|LANG|LC_.*)$/;
-
-/**
- * Git's environment: the host's without the above, its words in English (orca's
- * `untranslatedGitOutputEnv`, as `C`, which every machine has), and no prompt of any kind
- * (orca's `gitCredentialPromptGuardEnv`): nothing here reaches a remote or a credential helper.
- */
-function gitEnv(): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {};
-  for (const [name, value] of Object.entries(process.env))
-    if (!NOT_FOR_GIT.test(name)) env[name] = value;
-  return {
-    ...env,
-    LC_ALL: "C",
-    GIT_TERMINAL_PROMPT: "0",
-    GIT_ASKPASS: "",
-    SSH_ASKPASS: "",
-    GIT_OPTIONAL_LOCKS: "0",
-  };
-}
+/** Git's environment: `@setsuna/reposcan`'s `gitEnv` of the host's own, so every git here is given the same. */
+const gitEnvironment = (): NodeJS.ProcessEnv => gitEnv(process.env);
 
 /** Git failed: by its own exit code (a number), or before it could answer (`ENOENT`, `ETIMEDOUT`). */
 export interface GitError extends Error {
@@ -113,7 +95,7 @@ export function runGit(
   return new Promise((resolve, reject) => {
     const child = spawn(git, args, {
       cwd,
-      env: gitEnv(),
+      env: gitEnvironment(),
       stdio: ["ignore", "pipe", "pipe"],
       // On POSIX its own process group, so that a stop takes what it started too.
       detached: process.platform !== "win32",
