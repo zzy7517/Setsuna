@@ -99,14 +99,22 @@ test("a group that is away keeps its place in the arrangement", async () => {
   await sortBy(app, "Manual");
   await app.drag("label:Launch", { y: 80 });
   expect(reads(app, ["Pricing page", "Launch", "Docs"])).toBe(true);
+  // Archived at once: no dialog asks, a toast can take it back.
   await app.rightClick("label:Pricing page");
-  await app.press("label:Archive…");
   await app.press("label:Archive");
   expect(app.shows("label:Pricing page")).toBe(false);
   // Rearranged meanwhile: Docs above Launch. Pricing page is still first in what is kept, so it
   // is first again when it comes back.
   await app.drag("label:Docs", { y: -80 });
   expect(reads(app, ["Docs", "Launch"])).toBe(true);
+  expect(JSON.parse(app.storage()[orderKey]!)).toEqual([
+    "pricing",
+    "docs",
+    "launch",
+  ]);
+  // Taken back from the toast, it is first again, where the arrangement kept it.
+  await app.press("id:toast >> label:Undo");
+  await app.waitUntil(() => reads(app, ["Pricing page", "Docs", "Launch"]));
   expect(JSON.parse(app.storage()[orderKey]!)).toEqual([
     "pricing",
     "docs",

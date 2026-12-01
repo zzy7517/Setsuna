@@ -23,6 +23,11 @@ export const conversationsMessages = {
   groupsSortManual: ["Manual", "手动"],
   groupsSortMenu: ["Sort groups", "群组排序"],
   groupsSortRecent: ["Recent", "最近"],
+  groupSectionWaiting: ["Waiting for you", "等你回答"],
+  groupSectionWorking: ["Working", "工作中"],
+  groupSectionOther: ["Other", "其他"],
+  groupSectionArchived: ["Archived", "已归档"],
+  restoreGroup: ["Restore group", "恢复群组"],
   renameGroupMenu: ["Rename…", "重命名…"],
   resetContextMenu: ["Clear context…", "清理上下文…"],
   resetContextTitle: [
@@ -46,6 +51,8 @@ export const conversationsMessages = {
   ],
   searchDirectories: ["Search directories", "搜索目录"],
   useThisDirectory: ["Use this directory", "使用此目录"],
-  groupArchivedToast: ["Group archived", "群组已归档"],
+  groupArchivedToast: ["Archived “{{name}}”", "已归档「{{name}}」"],
   groupArchiveFailed: ["Could not archive the group", "没能归档这个群组"],
+  groupRestoredToast: ["Restored “{{name}}”", "已恢复「{{name}}」"],
+  groupRestoreFailed: ["Could not restore the group", "没能恢复这个群组"],
 } as const;

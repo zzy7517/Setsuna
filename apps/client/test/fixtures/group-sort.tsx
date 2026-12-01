@@ -1,9 +1,11 @@
 import { mount, signal, View } from "nsh";
+import { NotificationHost } from "../../src/components/notifications";
 import { ChatList } from "../../src/navigation/chat-list";
 import { createHost, Host } from "../../src/services/host";
 import { answerArchives, list, threeGroups } from "./group-sort-groups";
 
-// The desktop sidebar's three groups, on a host that answers an archive from a group's menu.
+// The desktop sidebar's three groups, on a host that answers an archive from a group's menu, and
+// the toasts that say so.
 
 function Fixture() {
   const host = createHost();
@@ -32,6 +34,7 @@ function Fixture() {
           onArchived={noop}
         />
       </View>
+      <NotificationHost />
     </Host.Provider>
   );
 }
