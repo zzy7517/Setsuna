@@ -4,25 +4,50 @@ import {
   AnimatedValue,
   cleanup,
   effect,
+  Picker,
   reduceMotion,
   signal,
   untracked,
   View,
 } from "nsh";
-import { Button, colors, focusRing, Label, row } from "../../../components";
+import {
+  Button,
+  colors,
+  Field,
+  focusRing,
+  Label,
+  row,
+} from "../../../components";
 import { AgentFace } from "../../../components/agent-face";
+import {
+  charMax,
+  charSeed,
+  imageSeed,
+  patternCount,
+  patternSeed,
+  pictureDataUrl,
+} from "../../../components/avatar-custom";
 import { motion as appMotion } from "../../../components/motion";
+import { showToast } from "../../../components/toast";
 import {
   avatar,
   control,
   icon,
   opacity,
+  radius,
   space,
 } from "../../../components/tokens";
 import { localizedText } from "../../../i18n";
 import { useHost } from "../../../services/host";
 import { problemText } from "../../../services/problem-text";
 import { EditorRow } from "./editor-row";
+
+/** The character field's width: a letter or an emoji, with room to type it. */
+const characterFieldWidth = 120;
+/** A pattern tile's box, a little larger than the face in it. */
+const patternTile = 28;
+/** The side a picture is scaled down to: four times the largest avatar, for a sharp circle. */
+const pictureSide = 160;
 
 /** The avatar row's picker beside its label. */
 const avatarFieldWidth = 300;
@@ -185,6 +210,34 @@ export function AvatarRow(props: {
   const c = colors();
   const draw = props.draw;
   const drawLabel = localizedText("Draw another face", "重新抽一张");
+  const characterLabel = localizedText("Character", "字符");
+  const pictureLabel = localizedText("Choose a picture", "选一张图片");
+  /** The character being typed; saved as it is submitted. */
+  const draft = signal("");
+  function saveCharacter() {
+    const text = draft().trim();
+    if (text) draw.wear(charSeed(text), "fade");
+  }
+  /** A picture of the user's own, scaled down by the picker to what an avatar needs. */
+  async function choosePicture() {
+    try {
+      const picked = await Picker.pickImages({
+        maxDimension: pictureSide,
+        quality: 0.85,
+      });
+      const file = picked[0]?.file;
+      if (file) draw.wear(imageSeed(await pictureDataUrl(file)), "fade");
+    } catch (problem) {
+      showToast({
+        title: localizedText(
+          "The picture could not be read",
+          "没能读取这张图片",
+        ),
+        body: problemText(problem),
+        tone: "red",
+      });
+    }
+  }
   return (
     <EditorRow
       label={localizedText("Avatar", "头像")}
@@ -202,69 +255,132 @@ export function AvatarRow(props: {
         </If>
       }
     >
-      <View style={{ ...row, gap: space[8] }}>
-        <View
-          testID={`avatar:${draw.shown()}`}
-          style={{
-            scale: draw.scale,
-            rotate: draw.turn,
-            opacity: draw.opacity,
-            flexShrink: 0,
-          }}
-        >
-          <AgentFace
-            id={draw.agentId}
-            seed={draw.shown()}
-            size={props.phone ? avatar.xl : avatar.lg}
+      <View style={{ gap: space[8] }}>
+        <View style={{ ...row, gap: space[8] }}>
+          <View
+            testID={`avatar:${draw.shown()}`}
+            style={{
+              scale: draw.scale,
+              rotate: draw.turn,
+              opacity: draw.opacity,
+              flexShrink: 0,
+            }}
+          >
+            <AgentFace
+              id={draw.agentId}
+              seed={draw.shown()}
+              size={props.phone ? avatar.xl : avatar.lg}
+            />
+          </View>
+          <Button
+            label={drawLabel}
+            icon="dice"
+            iconOnly
+            iconSize={icon.md}
+            tone="ghost"
+            size={props.phone ? control.lg : control.sm}
+            onPress={draw.roll}
           />
+          <View
+            accessibilityLabel={localizedText("Recent faces", "最近的头像")}
+            style={{
+              ...row,
+              flex: 1,
+              minWidth: 0,
+              flexWrap: "wrap",
+              gap: space[4],
+            }}
+          >
+            <Each of={draw.seeds()} key={(face) => face}>
+              {(face, index) => (
+                <View
+                  role="button"
+                  testID={`recent:${index()}:${face()}`}
+                  accessibilityLabel={
+                    face() === draw.worn()
+                      ? localizedText("Current face", "当前头像")
+                      : localizedText("Wear this face again", "换回这张头像")
+                  }
+                  accessibilityState={{ selected: face() === draw.worn() }}
+                  onPress={() => draw.wear(face(), "fade")}
+                  hoverStyle={{ opacity: 1 }}
+                  focusVisibleStyle={focusRing(c())}
+                  style={{
+                    width: space[24],
+                    height: space[24],
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderWidth: 1,
+                    borderColor:
+                      face() === draw.worn() ? c().ink : "transparent",
+                    opacity: face() === draw.worn() ? 1 : opacity.muted,
+                    cursor: "pointer",
+                  }}
+                >
+                  <AgentFace id={draw.agentId} seed={face()} size={avatar.sm} />
+                </View>
+              )}
+            </Each>
+          </View>
         </View>
-        <Button
-          label={drawLabel}
-          icon="dice"
-          iconOnly
-          iconSize={icon.md}
-          tone="ghost"
-          size={props.phone ? control.lg : control.sm}
-          onPress={draw.roll}
-        />
+        {/* What the avatar can be besides a face: a character, a picture of the user's own, or one
+          of the built-in patterns. Each is worn and saved as a face is. */}
         <View
-          accessibilityLabel={localizedText("Recent faces", "最近的头像")}
           style={{
             ...row,
-            flex: 1,
-            minWidth: 0,
             flexWrap: "wrap",
-            gap: space[4],
+            alignItems: "center",
+            gap: space[8],
           }}
         >
-          <Each of={draw.seeds()} key={(face) => face}>
-            {(face, index) => (
-              <View
-                role="button"
-                testID={`recent:${index()}:${face()}`}
-                accessibilityLabel={
-                  face() === draw.worn()
-                    ? localizedText("Current face", "当前头像")
-                    : localizedText("Wear this face again", "换回这张头像")
-                }
-                accessibilityState={{ selected: face() === draw.worn() }}
-                onPress={() => draw.wear(face(), "fade")}
-                hoverStyle={{ opacity: 1 }}
-                focusVisibleStyle={focusRing(c())}
-                style={{
-                  width: space[24],
-                  height: space[24],
-                  alignItems: "center",
-                  justifyContent: "center",
-                  borderWidth: 1,
-                  borderColor: face() === draw.worn() ? c().ink : "transparent",
-                  opacity: face() === draw.worn() ? 1 : opacity.muted,
-                  cursor: "pointer",
-                }}
-              >
-                <AgentFace id={draw.agentId} seed={face()} size={avatar.sm} />
-              </View>
-            )}
+          <Field
+            label={characterLabel}
+            placeholder={localizedText("A letter or emoji", "一个字或表情")}
+            value={draft()}
+            maxLength={charMax}
+            onChange={draft.set}
+            onSubmit={saveCharacter}
+            style={{ width: characterFieldWidth }}
+          />
+          <Button
+            label={pictureLabel}
+            icon="plus"
+            iconOnly
+            iconSize={icon.md}
+            tone="ghost"
+            size={props.phone ? control.lg : control.sm}
+            onPress={() => void choosePicture()}
+          />
+          <Each of={Array.from({ length: patternCount }, (_, at) => at + 1)}>
+            {(number) => {
+              const seed = patternSeed(number());
+              return (
+                <View
+                  role="button"
+                  testID={`pattern:${number()}`}
+                  accessibilityLabel={localizedText(
+                    `Pattern ${number()}`,
+                    `图案 ${number()}`,
+                  )}
+                  accessibilityState={{ selected: draw.worn() === seed }}
+                  onPress={() => draw.wear(seed, "fade")}
+                  hoverStyle={{ opacity: 1 }}
+                  focusVisibleStyle={focusRing(c())}
+                  style={{
+                    width: patternTile,
+                    height: patternTile,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderWidth: 1,
+                    borderColor: draw.worn() === seed ? c().ink : "transparent",
+                    borderRadius: radius.pill,
+                    cursor: "pointer",
+                  }}
+                >
+                  <AgentFace id={draw.agentId} seed={seed} size={avatar.sm} />
+                </View>
+              );
+            }}
           </Each>
         </View>
       </View>
