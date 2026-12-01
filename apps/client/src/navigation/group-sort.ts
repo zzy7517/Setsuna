@@ -1,0 +1,150 @@
+import type { ConversationSummary } from "@eta/client-contracts";
+
+/**
+ * The order the sidebar's groups are in: raft's three ways (its channels sort the same), one list
+ * and one choice at a time.
+ *
+ * `manual` is the arrangement a person dragged into place, which `./group-sort-preference` keeps;
+ * `recent` is the last group to say anything first; `az` is by name. The rules live here, apart
+ * from the storage, so they can be read and tested without a device.
+ */
+export type GroupSortMode = "manual" | "recent" | "az";
+
+/** The ways, in the order the menu offers them. */
+export const groupSortModes: readonly GroupSortMode[] = [
+  "manual",
+  "recent",
+  "az",
+];
+
+/**
+ * Whether this runtime collates names rather than comparing their code points. A browser does;
+ * the headless test engine does not, and there "Zebra" would come before "apple" and "Room 10"
+ * before "Room 9". A probe settles it once, so both read as a person reads them.
+ */
+const collates = probeCollation();
+
+function probeCollation(): boolean {
+  try {
+    return (
+      "apple".localeCompare("Zebra", undefined, { sensitivity: "base" }) < 0
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** A name with case and letter width taken out: what collation would not count either. */
+function folded(value: string): string {
+  const even =
+    typeof value.normalize === "function" ? value.normalize("NFKC") : value;
+  return even.toLowerCase();
+}
+
+/** Two folded names, a run of digits as its number: "Room 9" before "Room 10". */
+function compareFolded(a: string, b: string): number {
+  const left = a.match(/\d+|\D+/g) ?? [];
+  const right = b.match(/\d+|\D+/g) ?? [];
+  for (let index = 0; index < Math.min(left.length, right.length); index++) {
+    const one = left[index] as string;
+    const other = right[index] as string;
+    if (one === other) continue;
+    if (/^\d+$/.test(one) && /^\d+$/.test(other)) {
+      const difference = Number(one) - Number(other);
+      if (difference !== 0) return difference;
+    }
+    return one < other ? -1 : 1;
+  }
+  return left.length - right.length;
+}
+
+/** Names compare as a person reads them: case and letter width do not count, digits do. */
+export function compareGroupNames(a: string, b: string): number {
+  if (collates)
+    return a.localeCompare(b, undefined, {
+      sensitivity: "base",
+      numeric: true,
+    });
+  return compareFolded(folded(a), folded(b)) || a.localeCompare(b);
+}
+
+/** When a group last said anything: its newest message, else when it was last changed. */
+function activityOf(group: ConversationSummary): number {
+  return Math.max(group.lastMessageAt ?? 0, group.updatedAt);
+}
+
+/**
+ * The groups in the order `mode` says. `order` is the arrangement manual mode keeps, its ids first
+ * first; a group it does not name (made since, or of a project this device has not seen) comes
+ * after the ones it does, newest first, so the arrangement stays and nothing new is lost in it.
+ */
+export function arrangeGroups(
+  groups: readonly ConversationSummary[],
+  mode: GroupSortMode,
+  order: readonly string[],
+): ConversationSummary[] {
+  const recent = (a: ConversationSummary, b: ConversationSummary) =>
+    activityOf(b) - activityOf(a) ||
+    compareGroupNames(a.name, b.name) ||
+    a.id.localeCompare(b.id);
+  if (mode === "recent") return [...groups].sort(recent);
+  if (mode === "az")
+    return [...groups].sort(
+      (a, b) => compareGroupNames(a.name, b.name) || a.id.localeCompare(b.id),
+    );
+  const placed = new Map(order.map((id, index) => [id, index]));
+  const kept = groups.filter((group) => placed.has(group.id));
+  const rest = groups.filter((group) => !placed.has(group.id));
+  return [
+    ...kept.sort((a, b) => placed.get(a.id)! - placed.get(b.id)!),
+    ...rest.sort(recent),
+  ];
+}
+
+/**
+ * `ids` with `id` standing at `to`, 0 first: the id leaves where it was and the rows around it
+ * close up, so `to` counts the places of the rows that stay.
+ */
+export function moveGroupTo(
+  ids: readonly string[],
+  id: string,
+  to: number,
+): string[] {
+  const without = ids.filter((each) => each !== id);
+  const at = Math.max(0, Math.min(to, without.length));
+  return [...without.slice(0, at), id, ...without.slice(at)];
+}
+
+/**
+ * The arrangement to keep after `ids` came out in this order: the ids this device does not list
+ * now (an archived group, one whose machine is away) keep the place they had, after them, so it is
+ * still there when it comes back.
+ */
+export function withGroupsOrder(
+  order: readonly string[],
+  ids: readonly string[],
+): string[] {
+  const placed = new Set(ids);
+  return [...ids, ...order.filter((id) => !placed.has(id))];
+}
+
+/** A row as the drop reads it: the row's id, and its box down the list. */
+export interface DrawnRow {
+  id: string;
+  top: number;
+  height: number;
+}
+
+/**
+ * Where a row dropped at `y` stands: how many of the rows that stay have their middle above it,
+ * which is the place it takes among them. 0 is above them all, the count is below them all.
+ */
+export function dropIndexAt(
+  rows: readonly DrawnRow[],
+  dragged: string,
+  y: number,
+): number {
+  return rows.filter(
+    (row) => row.id !== dragged && y > row.top + row.height / 2,
+  ).length;
+}
