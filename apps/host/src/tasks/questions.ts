@@ -6,10 +6,12 @@
  * - **One question waits per task.** The table's partial unique index says so (`0011`); a new one
  *   cancels the one before it.
  * - **A question is cancelled** when the task is done, cancelled, archived or deleted, when the
- *   user writes a comment instead of answering (their words are the answer), when the run that
- *   asked goes on to `finish_task`, and when the user says they will not answer. The board's
- *   changes are what tells this file (`board.onChange`), so a task moved by any means takes its
- *   question with it.
+ *   user writes a comment meant for the executor instead of answering (their words are the
+ *   answer; one that calls in other agents alone is not, since it wakes nobody of the task's),
+ *   when the run that asked goes on to `finish_task` or asks again, and when the user says they
+ *   will not answer. The board's changes are what tells this file (`board.onChange`), so a task
+ *   moved by any means takes its question with it. The run that asked is told each time: it is a
+ *   run like any other again, and what it does next is its own.
  * - **An answer goes back where the question came from**: the same session, in the run that asked
  *   if it is still going, else in a run of the same session that the user's words wake (the
  *   board's own rule for a comment, `runner.ts`).
@@ -27,6 +29,7 @@ import type {
 import { type Row, type Store, newId } from "../store";
 import type { TaskBoard } from "./board";
 import type { TaskRunner } from "./runner";
+import { executorOf } from "./store";
 
 /** How long a question that is over stays, as eta keeps one settled: a month. */
 const KEEP_SETTLED_MS = 30 * 24 * 60 * 60 * 1000;
@@ -60,7 +63,7 @@ export interface TaskQuestionDeps {
     TaskBoard,
     "find" | "isParent" | "comment" | "update" | "onChange"
   >;
-  runner: Pick<TaskRunner, "asked" | "answered" | "tell">;
+  runner: Pick<TaskRunner, "asked" | "answered" | "tell" | "workingRunOf">;
   /** Told when a question is asked, answered or cancelled: what the inbox shows moved. */
   onChange?: (() => void) | undefined;
   /** The time the rows are kept by; the machine's unless a test sets it. */
@@ -290,7 +293,18 @@ export class TaskQuestions {
       if (row.run_id !== null) runner.answered(row.run_id);
       this.#changed();
       const task = board.find(row.task_id);
-      if (task !== undefined) runner.tell(task.id, notAnsweredText(row.prompt));
+      if (task === undefined)
+        return { interaction: viewOf(this.#row(id)!), answered: true };
+      // The run that asked is still going, and is told in its turn: the task is worked on again,
+      // as it is when the user answers. One that ended leaves the task as it stands until the run
+      // these words wake starts.
+      if (
+        task.status === "blocked" &&
+        !board.isParent(task.id) &&
+        runner.workingRunOf(task.id)?.id === row.run_id
+      )
+        board.update(task.id, { status: "in_progress" }, USER);
+      runner.tell(task.id, notAnsweredText(row.prompt));
       return { interaction: viewOf(this.#row(id)!), answered: true };
     }
     const text = answerText(response);
@@ -332,8 +346,14 @@ export class TaskQuestions {
     );
   }
 
-  /** The question waiting on a task is over, saying why: the task moved, or the user answered it. */
+  /**
+   * The question waiting on a task is over, saying why: the task moved, the run that asked
+   * finished it or asked again, or the user answered in a comment. The run that asked is told,
+   * as an answer tells it: it is a run like any other again, so one still going that stops
+   * without reporting is reminded as any run is, not ended as one that asked.
+   */
   cancelPendingOf(taskId: string, why: string): number {
+    const pending = this.#pendingOf(taskId);
     const changed = this.#deps.store.run(
       `UPDATE task_question SET status = 'canceled', revision = revision + 1, updated_at = ?
         WHERE task_id = ? AND status = 'pending'`,
@@ -342,6 +362,8 @@ export class TaskQuestions {
     ).changes;
     this.#pending.delete(taskId);
     if (changed === 0) return 0;
+    if (pending !== undefined && pending.run_id !== null)
+      this.#deps.runner.answered(pending.run_id);
     this.#deps.warn?.(
       `[tasks] the question on task ${taskId} was cancelled: ${why}`,
     );
@@ -377,7 +399,7 @@ export class TaskQuestions {
   /**
    * The board changed: a question waiting on the task may be over. The task done, cancelled,
    * archived or gone is the task saying it is not being worked on any more; a comment of the
-   * user's after the question is their answer, in their own words.
+   * user's after the question that is meant for the executor is their answer, in their own words.
    */
   #reconsider(taskId: string): void {
     if (!this.#pending.has(taskId)) return;
@@ -401,12 +423,19 @@ export class TaskQuestions {
       this.cancelPendingOf(taskId, "the task was archived");
       return;
     }
+    // A comment is the answer when it is one the executor is given as its own: one that names
+    // nobody, or the executor among others (`runner.ts`, `deliver`). One that calls in other
+    // agents alone is not: it wakes nobody of the task's, so the question goes on waiting.
     const answered = Number(
       this.#deps.store.value(
         `SELECT COUNT(*) FROM task_activity
-          WHERE task_id = ? AND kind = 'comment' AND actor = 'user' AND created_at >= ?`,
+          WHERE task_id = ? AND kind = 'comment' AND actor = 'user' AND created_at >= ?
+            AND (json_extract(data, '$.mentions') IS NULL OR EXISTS (
+              SELECT 1 FROM json_each(task_activity.data, '$.mentions')
+                WHERE json_each.value = ?))`,
         taskId,
         Number(pending.created_at),
+        executorOf(task),
       ),
     );
     if (answered > 0)

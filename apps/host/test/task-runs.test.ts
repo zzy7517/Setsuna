@@ -4828,4 +4828,168 @@ describe("a task's question to the user", () => {
       await world.stop();
     }
   });
+
+  it("keeps the question waiting when a comment calls in another agent alone, since that wakes nobody of the task's", async () => {
+    const ada = model(
+      asks("Which name should the file have?"),
+      finishes("Went with greeting.txt."),
+    );
+    const grace = model(async (turn, tools) => {
+      turn.say(
+        (await served(tools).call("comment_task", { body: "As you like." }))
+          .text,
+      );
+    });
+    const { world, agent, others, task } = await yard({
+      runtimes: [claude(ada.turn), codex(grace.turn)],
+      others: [{ name: "Grace", runtime: "codex" }],
+    });
+    try {
+      const mention = others[0]!;
+      const made = await task({ title: "Greet", description: "Say hello." });
+      await page(world, made.id);
+      const first = await runIs(world, made.id, "completed");
+      await world.follow("inbox");
+      const card = pendingIn(world);
+
+      // The user calls Grace in instead of answering. A comment that names others alone is read
+      // by the executor only if it is working, and wakes it never (`deliver`): it is no answer,
+      // so the card stays and the task keeps waiting.
+      await world.call("tasks", "comment", {
+        taskId: made.id,
+        body: "Grace, anything to add?",
+        mentions: [mention.id],
+      });
+      await until(
+        () =>
+          logOf(world, made.id).some(
+            (entry) =>
+              entry.kind === "comment" &&
+              entry.actor.kind === "agent" &&
+              entry.actor.agentId === mention.id,
+          ),
+        "Grace's answer",
+      );
+      expect(questionsOf(world, made.id).map((one) => one.status)).toEqual([
+        "pending",
+      ]);
+      expect(pendingIn(world).id).toBe(card.id);
+      expect(ada.told).toHaveLength(1);
+      expect(await taskIs(world, made.id, "blocked")).toMatchObject({
+        runStatus: "completed",
+      });
+
+      // One that names the executor, alone or among others, is the answer as any comment is.
+      await world.call("tasks", "comment", {
+        taskId: made.id,
+        body: "Use greeting.txt.",
+        mentions: [agent.id],
+      });
+      expect(questionsOf(world, made.id).map((one) => one.status)).toEqual([
+        "canceled",
+      ]);
+      const woken = await runsAre(world, made.id, 3, "completed");
+      expect(woken).toMatchObject({
+        agentId: null,
+        continuesRunId: first.id,
+        sessionId: first.sessionId,
+      });
+      expect(ada.told[1]!.input).toContain("Use greeting.txt.");
+    } finally {
+      await world.stop();
+    }
+  }, 30_000);
+
+  it("reminds a run that read the answer in a comment and then stopped, as it reminds any run", async () => {
+    const held = latch();
+    let asked = false;
+    let under: ScriptedTurn | undefined;
+    const ada = model(async (turn, tools) => {
+      under = turn;
+      const said = await served(tools).call("ask_user", {
+        question: "Which name should the file have?",
+      });
+      expect(said.refused).toBe(false);
+      asked = true;
+      // It goes on a moment, so the user's comment reaches it in its turn.
+      await waitFor(turn, held.wait);
+      // It read the comment and stopped, without reporting.
+      turn.say("Noted.");
+    }, says("Noted."));
+    const { world, task } = await yard({ runtimes: [claude(ada.turn)] });
+    try {
+      const made = await task({ title: "Greet", description: "Say hello." });
+      await page(world, made.id);
+      await runIs(world, made.id, "running");
+      await until(() => asked, "the question to be asked");
+      await world.call("tasks", "comment", {
+        taskId: made.id,
+        body: "Use greeting.txt.",
+      });
+      await until(
+        () =>
+          (under!.steered ?? []).some((words) =>
+            words.includes("Use greeting.txt."),
+          ),
+        "the comment to reach the run",
+      );
+      held.open();
+      // The question is over, so the run is one like any other again: stopping without
+      // finish_task is reminded once, then fails. It is not a run that asked.
+      const run = await runIs(world, made.id, "failed");
+      expect(run.error).toBe("The run ended without calling finish_task.");
+      expect(questionsOf(world, made.id).map((one) => one.status)).toEqual([
+        "canceled",
+      ]);
+      expect(logOf(world, made.id)).toContainEqual(
+        expect.objectContaining({ kind: "run_nudged", runId: run.id }),
+      );
+      expect(await taskIs(world, made.id, "blocked")).toMatchObject({
+        runStatus: "failed",
+      });
+    } finally {
+      held.open();
+      await world.stop();
+    }
+  }, 30_000);
+
+  it("puts the task back in progress when the user will not answer a run that is still going", async () => {
+    const held = latch();
+    let asked = false;
+    const ada = model(async (turn, tools) => {
+      const said = await served(tools).call("ask_user", {
+        question: "Which name should the file have?",
+        options: ["hello.txt"],
+      });
+      expect(said.refused).toBe(false);
+      asked = true;
+      await waitFor(turn, held.wait);
+      await finishes("Went with hello.txt.")(turn, tools);
+    });
+    const { world, task } = await yard({ runtimes: [claude(ada.turn)] });
+    try {
+      const made = await task({ title: "Greet", description: "Say hello." });
+      await page(world, made.id);
+      await runIs(world, made.id, "running");
+      await world.follow("inbox");
+      await until(() => asked, "the question to be asked");
+      const answered = await answer(world, pendingIn(world).id, {
+        kind: "none",
+      });
+      expect(answered.answered).toBe(true);
+      // The executor is told in its turn, and goes on there: the task is worked on again, as it
+      // is when the user answers.
+      expect(await taskIs(world, made.id, "in_progress")).toMatchObject({
+        runStatus: "running",
+      });
+      held.open();
+      await runIs(world, made.id, "completed");
+      expect(await taskIs(world, made.id, "in_review")).toMatchObject({
+        runStatus: "completed",
+      });
+    } finally {
+      held.open();
+      await world.stop();
+    }
+  }, 30_000);
 });
