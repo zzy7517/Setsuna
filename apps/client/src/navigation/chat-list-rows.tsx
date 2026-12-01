@@ -1,12 +1,12 @@
 import type { ConversationSummary } from "@eta/client-contracts";
-import type { JSX, Point } from "nsh";
+import type { JSX, PanEvent, Point, PressEvent, ViewRef } from "nsh";
 import type { Layout } from "../components";
 import { View } from "nsh";
 import { colors, focusRing, Label, row, RowChevron } from "../components";
 import { AgentFace } from "../components/agent-face";
 import { touchScreen } from "../components/menu";
 import { StatusDot } from "../components/status-dot";
-import { avatar, space } from "../components/tokens";
+import { avatar, opacity, space } from "../components/tokens";
 import { relativeTime, useHost } from "../services/host";
 import { RailEntry } from "./rail-controls";
 
@@ -22,6 +22,20 @@ export function GroupRow(props: {
   onPress: () => void;
   /** A right click, or a long press on a touch screen, asked for its menu here (in the row). */
   onMenu?: (at: Point) => void;
+  /** The row can be dragged up or down the list; the handlers come from `groupRowsDrag`. */
+  drag?: {
+    /** It is the row being held now. */
+    active: () => boolean;
+    /** Whether the list is arranged by hand now: a sorted list takes no drag. */
+    enabled: () => boolean;
+    /** Where the drop measures this row. */
+    register: (view: ViewRef | null) => void;
+    gesture: {
+      onPressDown: (event: PressEvent) => void;
+      onPanStart: () => void;
+      onPanEnd: (event: PanEvent) => void;
+    };
+  };
   /** Drawn over the row, such as its menu. */
   children?: JSX.Element;
 }) {
@@ -48,6 +62,11 @@ export function GroupRow(props: {
       accessibilityLabel={props.group.name}
       accessibilityState={{ selected: props.selected }}
       onPress={() => props.onPress()}
+      onPressDown={props.drag?.gesture.onPressDown}
+      onPanStart={
+        props.drag?.enabled() ? props.drag.gesture.onPanStart : undefined
+      }
+      onPanEnd={props.drag?.enabled() ? props.drag.gesture.onPanEnd : undefined}
       {...menu}
       hoverStyle={{ backgroundColor: c().selected }}
       focusVisibleStyle={focusRing(c())}
@@ -61,7 +80,8 @@ export function GroupRow(props: {
         gap: phone() ? space[12] : space[2],
         borderBottomWidth: 1,
         borderColor: c().border,
-        cursor: "pointer",
+        cursor: props.drag?.enabled() ? "grab" : "pointer",
+        opacity: props.drag?.active() ? opacity.muted : undefined,
         backgroundColor: props.selected ? c().selected : "transparent",
         ...(phone() ? row : {}),
       }}
@@ -123,7 +143,7 @@ export function GroupRow(props: {
     </View>
   );
   return (
-    <View style={{ flexShrink: 0 }}>
+    <View ref={props.drag?.register} style={{ flexShrink: 0 }}>
       <If when={props.collapsed} else={detailed()}>
         <RailEntry
           {...menu}

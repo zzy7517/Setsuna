@@ -1,7 +1,10 @@
 import type { Point, ViewRef } from "nsh";
 import type { Layout } from "../components";
+import type { GroupSortMode } from "./group-sort";
 import { signal, View } from "nsh";
 import {
+  ActionItem,
+  ActionMenu,
   Button,
   Caption,
   colors,
@@ -9,22 +12,37 @@ import {
   Field,
   grow,
   Header,
+  Icon,
   row,
   sizes,
   SmoothScroll,
 } from "../components";
 import { EmptyState } from "../components/empty-state";
+import { canHover } from "../components/menu";
 import { control, icon, space } from "../components/tokens";
 import { uiText, useText } from "../i18n";
 import { useHost } from "../services/host";
 import { useLoadState } from "../services/load-status";
 import { GroupRow } from "./chat-list-rows";
+import { groupRowsDrag } from "./group-drag";
 import {
   ArchiveGroup,
   GroupMenu,
   RenameGroup,
   ResetGroupContext,
 } from "./group-actions";
+import {
+  arrangeGroups,
+  groupSortModes,
+  moveGroupTo,
+  withGroupsOrder,
+} from "./group-sort";
+import {
+  groupsOrder,
+  groupsSortMode,
+  setGroupsOrder,
+  setGroupsSortMode,
+} from "./group-sort-preference";
 import { RailButton } from "./rail-controls";
 
 /** A phone's section heading over the list ("Groups"). */
@@ -64,7 +82,8 @@ export function ChatList(
   const named = (id: string) =>
     host.conversations().find((group) => group.id === id);
   const phone = () => props.layout === "phone";
-  const groups = () =>
+  /** What the search leaves: live groups, and no Captain (its own row is elsewhere). */
+  const listed = () =>
     host
       .conversations()
       .filter(
@@ -72,12 +91,52 @@ export function ChatList(
           !group.archived &&
           group.kind === "group" &&
           group.name.toLowerCase().includes(query().trim().toLowerCase()),
-      )
-      .sort(
-        (a, b) =>
-          Math.max(b.lastMessageAt ?? 0, b.updatedAt) -
-          Math.max(a.lastMessageAt ?? 0, a.updatedAt),
       );
+  const groups = () => arrangeGroups(listed(), groupsSortMode(), groupsOrder());
+  /**
+   * Dragging arranges the list, so only manual mode hears it (a sorted list has no place to take),
+   * and only a pointer that can hold a row does: a finger on a row scrolls, or holds it for its
+   * menu. A search's few rows are not the list's places, so they are left alone.
+   */
+  const draggable = () =>
+    groupsSortMode() === "manual" && canHover && !query().trim();
+  const drag = groupRowsDrag(
+    () => groups().map((group) => group.id),
+    (id, to) => {
+      const ids = groups().map((group) => group.id);
+      setGroupsOrder(withGroupsOrder(groupsOrder(), moveGroupTo(ids, id, to)));
+    },
+  );
+  const sortLabels: Record<GroupSortMode, Parameters<typeof uiText>[0]> = {
+    manual: "groupsSortManual",
+    recent: "groupsSortRecent",
+    az: "groupsSortAz",
+  };
+  /** The sort control: a popup off phones, the titled sheet on one (see `ActionMenu`). */
+  const sortMenu = () => (
+    <ActionMenu
+      label={uiText("groupsSortMenu")}
+      sheetTitle={uiText("groupsSortMenu")}
+      noCaret
+      leading={<Icon name="sort" size={icon.sm} tone="muted" />}
+      triggerStyle={{
+        minWidth: space[24],
+        width: space[24],
+        height: space[24],
+        paddingHorizontal: 0,
+      }}
+    >
+      <Each of={[...groupSortModes]}>
+        {(mode) => (
+          <ActionItem
+            label={uiText(sortLabels[mode()])}
+            checked={groupsSortMode() === mode()}
+            onSelect={() => setGroupsSortMode(mode())}
+          />
+        )}
+      </Each>
+    </ActionMenu>
+  );
   const listHeader = {
     ...row,
     justifyContent: "space-between",
@@ -166,20 +225,23 @@ export function ChatList(
               else={
                 <>
                   <Caption text={text("groups")} />
-                  <Button
-                    label={text("newGroup")}
-                    icon="plus"
-                    iconOnly
-                    tone="ghost"
-                    size={control.sm}
-                    iconSize={icon.sm}
-                    iconTestID="sidebar-new-group-icon"
-                    onPress={() => props.onCreate()}
-                    style={{
-                      backgroundColor: "transparent",
-                      marginRight: newGroupButtonRightInset,
-                    }}
-                  />
+                  <View style={{ ...row, gap: space[4] }}>
+                    {sortMenu()}
+                    <Button
+                      label={text("newGroup")}
+                      icon="plus"
+                      iconOnly
+                      tone="ghost"
+                      size={control.sm}
+                      iconSize={icon.sm}
+                      iconTestID="sidebar-new-group-icon"
+                      onPress={() => props.onCreate()}
+                      style={{
+                        backgroundColor: "transparent",
+                        marginRight: newGroupButtonRightInset,
+                      }}
+                    />
+                  </View>
                 </>
               }
             >
@@ -195,40 +257,52 @@ export function ChatList(
           <If when={phone()}>
             <View
               style={{
+                ...row,
                 height: sectionHeight,
                 borderBottomWidth: 1,
                 borderColor: c().border,
-                paddingHorizontal: space[16],
-                justifyContent: "center",
+                paddingLeft: space[16],
+                paddingRight: space[8],
+                justifyContent: "space-between",
               }}
             >
               <Caption text={text("groups")} />
+              {sortMenu()}
             </View>
           </If>
           <Each of={groups()} key={(group) => group.id}>
-            {(group) => (
-              <GroupRow
-                group={group()}
-                layout={props.layout}
-                collapsed={props.collapsed}
-                selected={props.selected === group().id}
-                onPress={() => props.onConversation(group().id)}
-                onMenu={(at) => menu.set({ id: group().id, at })}
-              >
-                <If when={menu()?.id === group().id ? menu() : undefined}>
-                  {(open) => (
-                    <GroupMenu
-                      group={group()}
-                      at={open().at}
-                      onClose={() => menu.set(undefined)}
-                      onRename={() => renaming.set(group().id)}
-                      onArchive={() => archiving.set(group().id)}
-                      onResetContext={() => resetting.set(group().id)}
-                    />
-                  )}
-                </If>
-              </GroupRow>
-            )}
+            {(group) => {
+              const held = drag.gesture(group().id);
+              return (
+                <GroupRow
+                  group={group()}
+                  layout={props.layout}
+                  collapsed={props.collapsed}
+                  selected={props.selected === group().id}
+                  onPress={() => props.onConversation(group().id)}
+                  onMenu={(at) => menu.set({ id: group().id, at })}
+                  drag={{
+                    active: () => drag.active() === group().id,
+                    enabled: draggable,
+                    register: (view) => drag.register(group().id, view),
+                    gesture: held,
+                  }}
+                >
+                  <If when={menu()?.id === group().id ? menu() : undefined}>
+                    {(open) => (
+                      <GroupMenu
+                        group={group()}
+                        at={open().at}
+                        onClose={() => menu.set(undefined)}
+                        onRename={() => renaming.set(group().id)}
+                        onArchive={() => archiving.set(group().id)}
+                        onResetContext={() => resetting.set(group().id)}
+                      />
+                    )}
+                  </If>
+                </GroupRow>
+              );
+            }}
           </Each>
           <If when={!props.collapsed && groups().length === 0}>
             <EmptyState
