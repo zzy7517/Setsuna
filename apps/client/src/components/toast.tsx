@@ -31,6 +31,8 @@ interface Shown extends ToastNote {
 const TOAST_SHORT_MS = 3000;
 /** Longer duration when the user can act on the toast (Undo) or read a detail line. */
 const TOAST_LONG_MS = 6000;
+/** How long a toast stays when what it did can be taken back from it (archiving a group, removing a theme). */
+export const undoMs = 5000;
 
 const toasts = signal<Shown[]>([]);
 let nextId = 0;

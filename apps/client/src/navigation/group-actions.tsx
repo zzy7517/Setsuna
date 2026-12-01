@@ -10,7 +10,7 @@ import { ActionItem, Button, Label, Modal, row } from "../components";
 import { FieldDialog } from "../components/field-dialog";
 import { MenuFrame } from "../components/menu";
 import { colors } from "../components/theme";
-import { showToast } from "../components/toast";
+import { showToast, undoMs } from "../components/toast";
 import { control, shadow, space, weight } from "../components/tokens";
 import { uiText } from "../i18n";
 import { useHost } from "../services/host";
@@ -20,9 +20,6 @@ import { openReplies } from "./group-sections";
 const menuWidth = 188;
 /** The group's name atop the phone's action sheet. */
 const sheetHeaderHeight = 36;
-/** How long the toast that archived a group can be taken back from stays. */
-export const archiveUndoMs = 5000;
-
 /** Renaming and archiving go through `conversations.update`; a connection without it sees both dimmed. */
 function useGroupsEditable() {
   const host = useHost();
@@ -387,7 +384,7 @@ const problemBody = (problem: unknown) =>
 
 /**
  * Archives a group ahead of the host: it leaves the sidebar at once, and a toast can bring it
- * back for `archiveUndoMs`. "Undo" marks it live again once the host has it archived; it stands
+ * back for `undoMs`. "Undo" marks it live again once the host has it archived; it stands
  * where it did before, as the arrangement (`groupsOrder`) kept its place while it was away, as
  * it does for any group that is archived.
  */
@@ -406,7 +403,7 @@ export function archiveGroupAhead(host: Host, group: ConversationSummary) {
   );
   showToast({
     title: uiText("groupArchivedToast", { name: group.name }),
-    duration: archiveUndoMs,
+    duration: undoMs,
     action: {
       label: uiText("undo"),
       onPress: () =>
