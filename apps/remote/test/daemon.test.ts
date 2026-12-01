@@ -327,6 +327,9 @@ describe("the daemon", { timeout: 90_000 }, () => {
         "places.serve",
         "repos.scan",
         "git.run",
+        "worktree.inspect",
+        "worktree.leftovers",
+        "worktree.removeDead",
         "daemon.stop",
       ]),
     );
@@ -1007,6 +1010,131 @@ describe("the daemon", { timeout: 90_000 }, () => {
     expect(await client.ask("worktree.list", { projectPath: project })).toEqual(
       { worktrees: [project] },
     );
+    client.end();
+  });
+
+  it("reads what a task's worktree holds, takes it away as asked, and finds the ones no task claims", async () => {
+    const one = await daemon();
+    const client = await Client.open(one.paths.socket);
+    const project = join(one.dir, "project");
+    repository(project);
+    // `.env` is ignored in the project, and the checkout has none.
+    writeFileSync(join(project, ".git", "info", "exclude"), ".env\n");
+    const gitOf = (cwd: string, ...args: string[]): string =>
+      execFileSync(
+        "git",
+        [
+          "-C",
+          cwd,
+          "-c",
+          "user.name=Tests",
+          "-c",
+          "user.email=tests@example.invalid",
+          ...args,
+        ],
+        { encoding: "utf8" },
+      ).trim();
+    const { path } = await client.ask<{ path: string }>("worktree.create", {
+      projectPath: project,
+      projectId: "p1",
+      number: 7,
+    });
+    const inspect = (params: Record<string, unknown>) =>
+      client.ask<Record<string, unknown>>("worktree.inspect", {
+        projectPath: project,
+        path,
+        ...params,
+      });
+    expect(await inspect({})).toMatchObject({
+      state: "present",
+      branch: "setsuna/task-7",
+      changed: { staged: 0, unstaged: 0, untracked: 0 },
+      ahead: 0,
+      atRisk: { count: 0, complete: true },
+    });
+    // One commit of its own, work not committed under it, and an ignored file the checkout has
+    // no copy of.
+    writeFileSync(join(path, "work.txt"), "work\n");
+    gitOf(path, "add", "work.txt");
+    gitOf(path, "commit", "--quiet", "-m", "Work");
+    writeFileSync(join(path, "wip.txt"), "wip\n");
+    writeFileSync(join(path, ".env"), "TOKEN=only-there\n");
+    expect(await inspect({})).toMatchObject({
+      changed: { staged: 0, unstaged: 0, untracked: 1 },
+      ahead: 1,
+      atRisk: { count: 1, samplePaths: [".env"], complete: true },
+    });
+    // A path that is not absolute is refused, and a directory that is not there is missing.
+    await client.refuse(
+      "worktree.inspect",
+      { projectPath: project, path: "relative" },
+      ErrorCode.bad_request,
+    );
+    expect(
+      await client.ask("worktree.inspect", {
+        path: join(one.dir, "no-such-worktree"),
+      }),
+    ).toMatchObject({ state: "missing" });
+
+    // The leftovers under the root: this one is a task's while its path is claimed, and one
+    // nobody's when it is not; a directory not named as a worktree is none.
+    mkdirSync(join(join(one.paths.root, "worktrees"), "p2", "task-9"), {
+      recursive: true,
+    });
+    mkdirSync(join(join(one.paths.root, "worktrees"), "p2", "notes"), {
+      recursive: true,
+    });
+    expect(
+      await client.ask("worktree.leftovers", { claimed: [path, 7] }),
+    ).toEqual({
+      leftovers: [
+        {
+          path: join(join(one.paths.root, "worktrees"), "p2", "task-9"),
+          projectId: "p2",
+          number: 9,
+        },
+      ],
+    });
+
+    // Kept for the work not committed, until the caller says to discard it.
+    const take = (params: Record<string, unknown>) =>
+      client.ask("worktree.remove", { projectPath: project, path, ...params });
+    expect(await take({})).toEqual({ result: "unclean" });
+    expect(await take({ discardChanges: true })).toEqual({ result: "removed" });
+    expect(existsSync(path)).toBe(false);
+    // The branch, with its commit, is still there: the worktree is made again on it, and asked
+    // for with it, it is kept — its commit is not in the checkout.
+    await client.ask("worktree.create", {
+      projectPath: project,
+      projectId: "p1",
+      number: 7,
+      known: "setsuna/task-7",
+    });
+    expect(
+      await take({ branch: "setsuna/task-7", deleteBranch: true }),
+    ).toEqual({ result: "removed", branch: "kept" });
+    expect(gitOf(project, "log", "--oneline", "-1", "setsuna/task-7")).toMatch(
+      /Work$/,
+    );
+    // Nothing git can read goes as plain files; a leftover whose repository is gone does.
+    await client.ask("worktree.create", {
+      projectPath: project,
+      projectId: "p1",
+      number: 7,
+      known: "setsuna/task-7",
+    });
+    await client.refuse("worktree.removeDead", { path }, ErrorCode.bad_request);
+    expect(existsSync(path)).toBe(true);
+    const dead = join(join(one.paths.root, "worktrees"), "p3", "task-4");
+    mkdirSync(dead, { recursive: true });
+    writeFileSync(join(dead, "only-copy.txt"), "kept until the user says\n");
+    expect(await client.ask("worktree.inspect", { path: dead })).toMatchObject({
+      state: "unreadable",
+    });
+    expect(await client.ask("worktree.removeDead", { path: dead })).toEqual({
+      removed: true,
+    });
+    expect(existsSync(dead)).toBe(false);
     client.end();
   });
 

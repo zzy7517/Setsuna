@@ -132,6 +132,9 @@ export const CAPABILITIES = [
   "worktree.create",
   "worktree.remove",
   "worktree.list",
+  "worktree.inspect",
+  "worktree.leftovers",
+  "worktree.removeDead",
   "mcp.open",
   "daemon.status",
   "daemon.stop",
@@ -1549,6 +1552,9 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
       case "worktree.create":
       case "worktree.remove":
       case "worktree.list":
+      case "worktree.inspect":
+      case "worktree.leftovers":
+      case "worktree.removeDead":
         respond(client, id, await services.worktree(request.method, params));
         return;
       default:

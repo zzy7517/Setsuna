@@ -4,12 +4,13 @@
  * as on the host's own machine since it is the same code; the repositories of a folder and of a
  * directory by the markers (`@setsuna/reposcan`, as the host reads them); git for whatever the
  * host's own rules ask of it (a clone's target, a new repository's first commit); a task's
- * worktree, by the rules of `@setsuna/reposcan` (`worktree.ts` there), the same the host applies
- * on its own machine; and what oar finds installed, for a page to pick a runtime from. Git is
- * asked here in a child process — for a worktree too, as for the host's rules — in
- * `@setsuna/reposcan`'s `gitEnv`: no variable of the machine's environment that names another
- * repository (the login shell's may, a wrapper of the user's exporting `GIT_DIR`), and nothing
- * that could prompt.
+ * worktree, by the rules of `@setsuna/reposcan` (`worktree.ts` and `cleanup.ts` there), the same
+ * the host applies on its own machine — made, read (what it holds, and what its removal would
+ * lose), taken away as the host's cleanup asks, and the ones under the root that no task claims;
+ * and what oar finds installed, for a page to pick a runtime from. Git is asked here in a child
+ * process — for a worktree too, as for the host's rules — in `@setsuna/reposcan`'s `gitEnv`: no
+ * variable of the machine's environment that names another repository (the login shell's may, a
+ * wrapper of the user's exporting `GIT_DIR`), and nothing that could prompt.
  *
  * Every process starts with the daemon's environment: the minimal one the host started it with,
  * and all that the login shell set (`login-env.ts`) — a coding CLI is signed in, and pointed at
@@ -36,13 +37,16 @@ import {
   depsRoot,
   type GitRunner,
   gitEnv,
+  inspectWorktree,
+  leftoverWorktrees,
   listWorktrees,
   markerRoot,
   markedRepository,
   prepareDeps,
   prepareWorktree,
-  removeWorktree,
+  removeDeadWorktree,
   scanNested,
+  takeAwayWorktree,
   WorktreeFailure,
 } from "@setsuna/reposcan";
 import type { LoginShellCapture } from "../login-env";
@@ -98,6 +102,12 @@ export interface Services {
     path: unknown,
   ): Promise<{ root: string | null; repository: boolean }>;
   git(git: GitRun): Promise<GitAnswer>;
+  /**
+   * A task's worktree on this machine, by the rules of `@setsuna/reposcan` as the host applies
+   * them on its own: `worktree.create`, `worktree.remove`, `worktree.list`, and what the cleanup
+   * asks — `worktree.inspect` (what one holds), `worktree.leftovers` (those under the root that
+   * no task claims) and `worktree.removeDead` (one of those whose repository is gone).
+   */
   worktree(method: string, params: Record<string, unknown>): Promise<unknown>;
   inventory(runtimeId: string): Promise<unknown>;
   models(runtimeId: string, installation: unknown): Promise<ListModelsResult>;
@@ -123,6 +133,15 @@ function directory(raw: unknown, name: string): string {
   if (!isAbsolute(path)) throw badRequest(`${name} must be an absolute path`);
   return path;
 }
+
+/** A directory the call may name: absent is undefined, and anything else is the directory's own complaint. */
+function maybeDirectory(raw: unknown, name: string): string | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  return directory(raw, name);
+}
+
+/** A switch the call may set: absent is false. */
+const flag = (raw: unknown): boolean => raw === true;
 
 export async function makeServices(options: ServiceOptions): Promise<Services> {
   const { paths, login } = options;
@@ -308,14 +327,36 @@ export async function makeServices(options: ServiceOptions): Promise<Services> {
           });
           return made;
         }
+        if (method === "worktree.inspect")
+          // What the worktree holds, by the rules of `@setsuna/reposcan`'s `cleanup.ts`: the
+          // same read as on the host's own machine, of the files that are on this one.
+          return await inspectWorktree(worktrees, {
+            path: directory(params.path, "path"),
+            projectPath: maybeDirectory(params.projectPath, "projectPath"),
+            ...(params.base === undefined || params.base === null
+              ? {}
+              : { base: String(params.base) }),
+          });
         if (method === "worktree.remove") {
           // The wire keeps the word the host has always read of a worktree kept for work not
           // committed (`unclean`); the rule's own word (`kept`) is the host's at home.
-          const result = await removeWorktree(worktrees, {
-            projectPath: directory(params.projectPath, "projectPath"),
+          const taken = await takeAwayWorktree(worktrees, {
+            projectPath: maybeDirectory(params.projectPath, "projectPath"),
             path: directory(params.path, "path"),
+            ...(params.branch === undefined || params.branch === null
+              ? {}
+              : { branch: String(params.branch) }),
+            ...(params.base === undefined || params.base === null
+              ? {}
+              : { base: String(params.base) }),
+            discardChanges: flag(params.discardChanges),
+            deleteBranch: flag(params.deleteBranch),
           });
-          return { result: result === "kept" ? "unclean" : result };
+          if (taken.result === "kept") return { result: "unclean" };
+          // What became of the branch is said only where it was asked for.
+          return taken.result === "removed" && params.deleteBranch === true
+            ? { result: "removed", branch: taken.branch }
+            : { result: taken.result };
         }
         if (method === "worktree.list")
           return {
@@ -324,6 +365,32 @@ export async function makeServices(options: ServiceOptions): Promise<Services> {
               directory(params.projectPath, "projectPath"),
             ),
           };
+        if (method === "worktree.leftovers")
+          // The worktrees under this machine's root that no path of `claimed` names.
+          return {
+            leftovers: await leftoverWorktrees(
+              root,
+              Array.isArray(params.claimed)
+                ? params.claimed.filter(
+                    (one): one is string => typeof one === "string",
+                  )
+                : [],
+            ),
+          };
+        if (method === "worktree.removeDead") {
+          // A leftover whose repository is gone goes as plain files, and only one git cannot
+          // read: asked of it again here, so that nothing git can speak of is removed unread.
+          const path = directory(params.path, "path");
+          const read = await inspectWorktree(worktrees, { path });
+          if (read.state !== "unreadable")
+            throw badRequest(
+              read.state === "missing"
+                ? "there is no such directory"
+                : "git reads this worktree: it is not removed as plain files",
+            );
+          await removeDeadWorktree(root, path);
+          return { removed: true };
+        }
       } catch (error) {
         if (error instanceof WorktreeFailure)
           throw new Refused(ErrorCode.runtime_error, error.message, {
