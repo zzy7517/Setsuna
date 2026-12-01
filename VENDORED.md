@@ -554,15 +554,15 @@ The regular expressions and the list of git's false values are the same. Left ou
 `packages/reposcan/src/cleanup.ts` (what one worktree holds, and taking it away) and
 `apps/host/src/tasks/cleanup.ts` (the rules, one verdict per worktree, and the runs):
 
-| here                                         | orca                                                                                              |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `inspectWorktree`, `WorktreeFacts`           | `evaluateWorkspaceCleanup`'s reading of a workspace: its branch, the work not committed in it, how far its branch is ahead, and the ignored files a removal would lose |
-| `verdictOf`, `WorkspaceVerdict`              | `evaluateWorkspaceCleanup` (`workspace-cleanup-evaluation.ts`): the rules, the first that matches, and the reason a workspace is kept |
-| `keptForIgnoredFiles`, `AtRiskFiles`         | `WORKSPACE_CLEANUP_KEEP_WHEN_VALUES`' `any-local-files`, with the reading of what a `.env` or a local config would lose |
-| `takeAwayWorktree`, `WorktreeTaking`         | the removal a run does, and its branch policy (a merged branch goes, an unmerged one stays)       |
-| `leftoverWorktrees`, `removeDeadWorktree`    | the candidates orca lists that no session claims, and the ones whose repository is gone           |
-| `RUNS_KEPT`                                  | `WORKSPACE_CLEANUP_REPORT_RUN_LIMIT`                                                              |
-| `WorkspaceCleanupTrigger`                    | `WorkspaceCleanupRunTrigger`, without `cli`                                                       |
+| here                                      | orca                                                                                                                                                                   |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `inspectWorktree`, `WorktreeFacts`        | `evaluateWorkspaceCleanup`'s reading of a workspace: its branch, the work not committed in it, how far its branch is ahead, and the ignored files a removal would lose |
+| `verdictOf`, `WorkspaceVerdict`           | `evaluateWorkspaceCleanup` (`workspace-cleanup-evaluation.ts`): the rules, the first that matches, and the reason a workspace is kept                                  |
+| `keptForIgnoredFiles`, `AtRiskFiles`      | `WORKSPACE_CLEANUP_KEEP_WHEN_VALUES`' `any-local-files`, with the reading of what a `.env` or a local config would lose                                                |
+| `takeAwayWorktree`, `WorktreeTaking`      | the removal a run does, and its branch policy (a merged branch goes, an unmerged one stays)                                                                            |
+| `leftoverWorktrees`, `removeDeadWorktree` | the candidates orca lists that no session claims, and the ones whose repository is gone                                                                                |
+| `RUNS_KEPT`                               | `WORKSPACE_CLEANUP_REPORT_RUN_LIMIT`                                                                                                                                   |
+| `WorkspaceCleanupTrigger`                 | `WorkspaceCleanupRunTrigger`, without `cli`                                                                                                                            |
 
 Rules, rewritten: three of orca's five — a finished task's worktree (`inactive`, done as "the task
 is done, cancelled or archived" rather than a number of days), a branch whose work has landed
