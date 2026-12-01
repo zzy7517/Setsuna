@@ -1,0 +1,448 @@
+/*
+ * The dependencies a task's worktree needs, cloned rather than installed again.
+ *
+ * A task's worktree is a new checkout, so what the project ignores (`node_modules`, `.env`) is not
+ * in it and the executor installs whatever the task needs — every task, from an empty tree. Two
+ * installs of one lockfile are the same bytes. Nothing kept them: a finished task's clean worktree
+ * is taken away whole (`reposcan/worktree.ts`), its dependencies with it, and the next task
+ * installs from scratch. Ten tasks of one repository are ten copies of one tree, and on a machine
+ * whose root partition holds them that is what fills it.
+ *
+ * So the host installs them itself, once per lockfile, and keeps what came out. The first task of a
+ * lockfile installs as it always did; what the install left is cloned aside under
+ * `<worktrees dir>/.deps/<project id>/<lockfiles>/`, and every task after it clones that instead.
+ * The clone is a filesystem copy-on-write one — `reflink` on Linux, `clonefile` on APFS — so the
+ * bytes are shared while the files are not: taking one task's copy away cannot reach the kept one,
+ * and a write into one task's copy allocates its own blocks rather than showing up in another's.
+ * A plain copy is what happens where the filesystem cannot do that; only slower to make, not wrong.
+ *
+ * Two things are deliberate.
+ *
+ * The dependencies are found, not declared. A lockfile is the project's own statement of what it
+ * installs and which manager installs it (`INSTALLS` is orca's table, MIT,
+ * `setup-script-package-manager-suggestion.ts`), so no file of ours has to be added to anyone's
+ * repository and nothing changes for a project without one. That also means no configuration and
+ * no dependency of ours for reading configuration.
+ *
+ * An install is kept only when it said it finished: the marker below is written last, and an entry
+ * without one is read by nothing. An install cut short leaves a tree that looks installed and is
+ * not — one of the two worktrees this was written for held 1.2 GB and no `yarn.lock` fingerprint at
+ * all, an install that never completed — and cloning that into the next task would spread the
+ * damage rather than save anything.
+ *
+ * None of it fails a run. A project whose install needs a network it does not have, a package
+ * manager that is not on the PATH, a filesystem that cannot clone: each is a line in the host's log
+ * and the executor installs as it did before.
+ */
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, statSync } from "node:fs";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import process from "node:process";
+import { promisify } from "node:util";
+
+const run = promisify(execFile);
+
+/** How long an install may take before it is given up on. Nothing waits on it: the run goes on. */
+const INSTALL_TIMEOUT_MS = 15 * 60 * 1000;
+
+/** How much of an install's own noise is kept, in bytes. */
+const INSTALL_MAX_BUFFER = 8 * 1024 * 1024;
+
+/**
+ * How deep a lockfile is looked for. A package manager's own tree is never entered
+ * (`node_modules`), nor git's, so this only has to cover a monorepo's `apps/<name>` and the like.
+ */
+const FIND_DEPTH = 4;
+
+/**
+ * Which manager a lockfile is, and what it runs. In the order they are looked for, so a directory
+ * with more than one is read by the first — a project keeping a stale `package-lock.json` beside
+ * its `pnpm-lock.yaml` is a pnpm project.
+ */
+const INSTALLS = [
+  { lockfile: "pnpm-lock.yaml", command: "pnpm install" },
+  { lockfile: "yarn.lock", command: "yarn install" },
+  { lockfile: "bun.lock", command: "bun install" },
+  { lockfile: "bun.lockb", command: "bun install" },
+  { lockfile: "package-lock.json", command: "npm install" },
+  { lockfile: "npm-shrinkwrap.json", command: "npm install" },
+] as const;
+
+/**
+ * What a kept tree is made from: the files that decide what an install produces. `package.json` is
+ * here beside the lockfiles, since a lockfile that was not updated still describes what a manifest
+ * asks for, and the two together are what the tree is a function of.
+ */
+const BUILT_FROM = [
+  "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+  "yarn.lock",
+  "bun.lock",
+  "bun.lockb",
+  "package-lock.json",
+  "npm-shrinkwrap.json",
+  "package.json",
+] as const;
+
+/** Written last, so an entry without it is an install that did not finish. */
+const MARKER = ".setsuna-deps.json";
+
+/** Where a directory's dependencies go: every package manager this host reads agrees on this. */
+const DEPENDENCIES = "node_modules";
+
+/** A place a project installs dependencies: the directory, and what installs them. */
+export interface InstallPoint {
+  /** Relative to the project, `.` for the project itself. */
+  readonly directory: string;
+  /** The command, run in that directory. */
+  readonly command: string;
+  /** The lockfile it was read of. */
+  readonly lockfile: string;
+}
+
+/** What became of a worktree's dependencies. */
+export type DepsOutcome =
+  /** No lockfile, or nothing could be kept: the executor installs as it always did. */
+  | { readonly kind: "none" }
+  /** What the project installs was already kept, and cloned into the worktree. */
+  | { readonly kind: "cloned"; readonly directories: number }
+  /** The host installed it, and kept what came out for the tasks after. */
+  | { readonly kind: "installed"; readonly directories: number }
+  /** Nothing was cloned and nothing was kept; the log has the reason. */
+  | { readonly kind: "failed"; readonly said: string };
+
+export interface DepsInput {
+  /** The project's own directory: the checkout the worktree was made of. */
+  readonly projectPath: string;
+  /** The worktree the task works in: where the dependencies go. */
+  readonly worktreePath: string;
+  /** Where kept trees live, on the worktrees' own filesystem (`<worktrees dir>/.deps`). */
+  readonly cacheRoot: string;
+  /** Which project, so two projects of one repository do not share a tree they cannot. */
+  readonly projectId: string;
+  readonly warn: (message: string) => void;
+  readonly timeoutMs?: number | undefined;
+}
+
+/**
+ * Give a worktree the dependencies its project installs, cloning what is already kept. Never
+ * throws: what went wrong is said to `warn`, and the run goes on without it.
+ */
+export async function prepareDeps(input: DepsInput): Promise<DepsOutcome> {
+  // A shell is what a project's install is written for, and this is the one host that has no
+  // shell of its own on Windows. Nothing is kept there; the executor installs as it always did.
+  if (process.platform === "win32") return { kind: "none" };
+
+  let points: InstallPoint[];
+  try {
+    points = await findInstallPoints(input.worktreePath);
+  } catch (error) {
+    input.warn(`[deps] could not read the project's lockfiles: ${said(error)}`);
+    return { kind: "failed", said: said(error) };
+  }
+  if (points.length === 0) return { kind: "none" };
+
+  let cloned = 0;
+  let kept = 0;
+  for (const point of points) {
+    if (!insideWorktree(input.worktreePath, point.directory)) continue;
+    const at = join(input.worktreePath, point.directory);
+    const target = join(at, DEPENDENCIES);
+
+    let entry: string;
+    try {
+      entry = join(input.cacheRoot, input.projectId, await lockfileKey(at));
+    } catch (error) {
+      input.warn(
+        `[deps] could not read ${point.lockfile} in ${point.directory}: ${said(error)}`,
+      );
+      continue;
+    }
+
+    // Something is already there: the executor made it, or an earlier run of this task did. Left
+    // alone, and kept if it is not kept yet — it cost what it cost, and the next task can have it.
+    if (existsSync(target)) {
+      if (!existsSync(join(entry, MARKER)) && (await keep(input, point, entry)))
+        kept += 1;
+      continue;
+    }
+
+    if (existsSync(join(entry, MARKER))) {
+      try {
+        await cloneTree(join(entry, DEPENDENCIES), target);
+        cloned += 1;
+      } catch (error) {
+        input.warn(
+          `[deps] could not clone the kept dependencies of ${point.directory}: ${said(error)}`,
+        );
+      }
+      continue;
+    }
+
+    // Nothing kept and nothing installed: the host installs, once, and keeps what came out. One
+    // directory at a time, since a monorepo's `apps/a` and `apps/b` install apart.
+    if (!(await install(input, point))) continue;
+    if (await keep(input, point, entry)) kept += 1;
+  }
+
+  if (kept === 0 && cloned === 0) return { kind: "none" };
+  return kept > 0
+    ? { kind: "installed", directories: kept + cloned }
+    : { kind: "cloned", directories: cloned };
+}
+
+/**
+ * The directories a project installs dependencies in, found by its lockfiles. A directory with a
+ * lockfile is an install point and is not looked into further: what is under it is that install's.
+ */
+export async function findInstallPoints(
+  projectPath: string,
+): Promise<InstallPoint[]> {
+  const found: InstallPoint[] = [];
+  const seen = new Set<string>();
+  const look = async (directory: string, depth: number): Promise<void> => {
+    const at = join(projectPath, directory);
+    for (const manager of INSTALLS) {
+      if (!existsSync(join(at, manager.lockfile))) continue;
+      const real = resolve(at);
+      if (!seen.has(real)) {
+        seen.add(real);
+        found.push({
+          directory: directory === "" ? "." : directory,
+          command: manager.command,
+          lockfile: manager.lockfile,
+        });
+      }
+      return;
+    }
+    if (depth >= FIND_DEPTH) return;
+    let entries;
+    try {
+      entries = readdirSync(at, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      if (entry.name === "node_modules" || entry.name === ".git") continue;
+      await look(
+        directory === "" ? entry.name : join(directory, entry.name),
+        depth + 1,
+      );
+    }
+  };
+  await look("", 0);
+  return found;
+}
+
+/**
+ * What an install of this directory is a function of, as one name: the lockfiles and manifests
+ * beside it, and their bytes. Two branches that install the same way share it; one that raised a
+ * dependency does not.
+ */
+export async function lockfileKey(directoryPath: string): Promise<string> {
+  const hash = createHash("sha256");
+  for (const name of BUILT_FROM) {
+    // Said as absent rather than skipped: a project that gains a lockfile must not keep the name
+    // of a tree it installed without one.
+    let contents: Buffer | undefined;
+    try {
+      contents = await readFile(join(directoryPath, name));
+    } catch {
+      hash.update(`${name}\u0000-\u0000`);
+      continue;
+    }
+    hash.update(`${name}\u0000${contents.byteLength}\u0000`);
+    hash.update(contents);
+  }
+  return hash.digest("hex").slice(0, 16);
+}
+
+/**
+ * Run a project's install in the worktree it belongs to, and say whether it finished. The
+ * executor's own environment with the two paths orca gives a setup script (MIT,
+ * `setup-hook-env-vars.ts`), so the project's script can reach the checkout it was copied from.
+ */
+async function install(
+  input: DepsInput,
+  point: InstallPoint,
+): Promise<boolean> {
+  try {
+    await run("/bin/sh", ["-c", point.command], {
+      cwd: join(input.worktreePath, point.directory),
+      timeout: input.timeoutMs ?? INSTALL_TIMEOUT_MS,
+      maxBuffer: INSTALL_MAX_BUFFER,
+      env: {
+        ...process.env,
+        SETSUNA_WORKTREE_PATH: input.worktreePath,
+        SETSUNA_ROOT_PATH: input.projectPath,
+      },
+    });
+    return true;
+  } catch (error) {
+    input.warn(
+      `[deps] ${point.command} did not finish in ${point.directory} (${said(error)}); the task installs what it needs itself`,
+    );
+    return false;
+  }
+}
+
+/** Keep what an install left, when what it left is there to keep. */
+async function keep(
+  input: DepsInput,
+  point: InstallPoint,
+  entry: string,
+): Promise<boolean> {
+  const from = join(input.worktreePath, point.directory, DEPENDENCIES);
+  try {
+    if (!(await stat(from)).isDirectory()) return false;
+  } catch {
+    return false;
+  }
+  try {
+    // The tree is cloned in and the marker written over it, so a reader that finds the marker finds
+    // a whole tree: an entry half made is an entry nothing reads.
+    await rm(entry, { recursive: true, force: true });
+    await mkdir(entry, { recursive: true });
+    await cloneTree(from, join(entry, DEPENDENCIES));
+    await writeFile(
+      join(entry, MARKER),
+      `${JSON.stringify(
+        {
+          directory: point.directory,
+          command: point.command,
+          lockfile: point.lockfile,
+          keptAt: new Date().toISOString(),
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+    return true;
+  } catch (error) {
+    input.warn(
+      `[deps] could not keep the installed dependencies of ${point.directory}: ${said(error)}`,
+    );
+    await rm(entry, { recursive: true, force: true }).catch(() => {});
+    return false;
+  }
+}
+
+/**
+ * Copy a tree, sharing its bytes where the filesystem can. Linux asks `cp` for a reflink and takes
+ * a plain copy where the filesystem has none (`--reflink=auto`); macOS asks for a `clonefile`
+ * (`-c`). Neither is an error: the copy is only as expensive as it has always been.
+ */
+async function cloneTree(from: string, to: string): Promise<void> {
+  await mkdir(dirname(to), { recursive: true });
+  if (process.platform === "linux") {
+    await run("cp", ["-a", "--reflink=auto", from, to]);
+    return;
+  }
+  await run("cp", ["-a", "-c", from, to]);
+}
+
+/**
+ * Take away the kept trees nothing has cloned for a while. A tree is a function of a lockfile, and
+ * a lockfile a branch no longer has is a tree nothing asks for again; the marker's own time is
+ * what says when it was last kept, so a branch that comes back keeps what it had.
+ */
+export async function evictStale(
+  cacheRoot: string,
+  olderThanMs: number,
+  now: number = Date.now(),
+): Promise<number> {
+  let evicted = 0;
+  let projects;
+  try {
+    projects = readdirSync(cacheRoot, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  for (const project of projects) {
+    if (!project.isDirectory()) continue;
+    const projectDir = join(cacheRoot, project.name);
+    let entries;
+    try {
+      entries = readdirSync(projectDir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const at = join(projectDir, entry.name);
+      try {
+        if (now - statSync(join(at, MARKER)).mtimeMs < olderThanMs) continue;
+      } catch {
+        // No marker: an install that did not finish, and nothing worth keeping either way.
+      }
+      try {
+        await rm(at, { recursive: true, force: true });
+        evicted += 1;
+      } catch {
+        // Left for the next sweep.
+      }
+    }
+  }
+  return evicted;
+}
+
+/** Where a project's kept trees live under the worktrees directory. */
+export const depsRoot = (worktreesDir: string): string =>
+  join(worktreesDir, ".deps");
+
+/**
+ * How long a kept tree waits for a task to ask for it. A month is longer than any branch that is
+ * being worked on stays unasked for, and short enough that a repository's abandoned lockfiles do
+ * not stay on the disk forever.
+ */
+const KEEP_FOR_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * The kept trees, and the tidy that takes away the ones nothing has asked for. Made once beside the
+ * board's own tidy (`archiver.ts`), which is what ticks: a kept tree is a copy of an install, and
+ * the lockfile it was made from is what says it can be made again.
+ */
+export class DepsTidy {
+  readonly #root: string;
+  readonly #warn: (message: string) => void;
+
+  constructor(input: { root: string; warn: (message: string) => void }) {
+    this.#root = input.root;
+    this.#warn = input.warn;
+  }
+
+  /** Take away what nothing has cloned for `KEEP_FOR_MS`. Never throws: the tidy is not a run. */
+  async evict(now: number = Date.now()): Promise<void> {
+    try {
+      await evictStale(this.#root, KEEP_FOR_MS, now);
+    } catch (error) {
+      this.#warn(`[deps] taking away kept dependencies failed: ${said(error)}`);
+    }
+  }
+}
+
+/** Whether a directory a lockfile was found in is one the worktree may have dependencies in. */
+export function insideWorktree(
+  worktreePath: string,
+  directory: string,
+): boolean {
+  if (directory === ".") return true;
+  if (directory === "") return false;
+  const root = resolve(worktreePath);
+  const back = relative(root, resolve(root, directory));
+  return (
+    back !== "" &&
+    back !== ".." &&
+    !back.startsWith(`..${sep}`) &&
+    !isAbsolute(back)
+  );
+}
+
+/** A failure as one sentence for the log, without what reads of a stack. */
+function said(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

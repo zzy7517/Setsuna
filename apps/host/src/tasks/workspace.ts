@@ -88,14 +88,20 @@ export const gitHere = (git: string, limitMs = TIMEOUT_MS): GitRunner => ({
   },
 });
 
-/** Make the worktree of a task on this machine, or find the one an earlier run made. `root` is the host's data directory on this machine. */
+/**
+ * Make the worktree of a task on this machine, or find the one an earlier run made. `root` is the
+ * host's data directory on this machine; `worktreesRoot`, when the host was given one, is where the
+ * worktrees go instead of `<data dir>/worktrees` — the flag exists so they can sit on a disk with
+ * room, which is also the disk the dependency clones have to share (`tasks/deps.ts`).
+ */
 export function prepareWorktree(
   git: string,
   input: WorktreeInput,
+  worktreesRoot?: string,
 ): Promise<Worktree> {
   return makeWorktree(gitHere(git), {
     ...input,
-    root: join(input.root, "worktrees"),
+    root: worktreesRoot ?? join(input.root, "worktrees"),
   });
 }
 

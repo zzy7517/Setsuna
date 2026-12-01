@@ -21,6 +21,7 @@ import type {
   TaskDraftTimeout,
 } from "@eta/client-contracts";
 import type { Settings } from "../settings";
+import type { DepsTidy } from "@setsuna/reposcan";
 import type { TaskBoard } from "./board";
 import type { TaskQuestions } from "./questions";
 import {
@@ -185,6 +186,13 @@ export interface TaskArchiverDeps {
   board: Pick<TaskBoard, "archiveStale">;
   /** The questions that are over, which are taken away with the same tidy (`questions.ts`). */
   questions: Pick<TaskQuestions, "prune">;
+  /**
+   * The dependencies kept for the tasks after this one (`deps.ts`), taken away when nothing has
+   * cloned them for long enough. Tidy's own kind of thing, and over the same clock: what it takes
+   * away is a copy of an install, and the lockfile it was made from is what says it can be made
+   * again.
+   */
+  keptDeps?: Pick<DepsTidy, "evict">;
   settings: Pick<Settings, "get">;
   /** False leaves the hourly look off, and the one at startup: a change of the settings is then what makes it look. */
   timer?: boolean;
@@ -227,6 +235,11 @@ export class TaskArchiver {
       this.#deps.warn?.(
         `[tasks] taking away questions that are over failed: ${error instanceof Error ? error.message : String(error)}`,
       );
+    }
+    // The dependencies kept for the tasks after this one go the same way, and are asked of every
+    // sweep: a tree nothing asks for is not a thing the setting about archiving says anything of.
+    if (this.#deps.keptDeps !== undefined) {
+      void this.#deps.keptDeps.evict(now).catch(() => {});
     }
     const { archiveAfterDays } = boardSettings(this.#deps.settings);
     if (archiveAfterDays === null) return [];

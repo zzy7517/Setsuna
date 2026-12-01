@@ -82,8 +82,10 @@ export interface ProductDeps {
   /** The task board's archiver: `false` leaves its hourly look off, `now` is the time it reads. */
   timer?: boolean | undefined;
   now?: (() => number) | undefined;
-  /** The host's data directory: where the task board keeps its worktrees. */
+  /** The host's data directory. */
   dataDir: string;
+  /** Where the task board keeps its worktrees: `<data dir>/worktrees` unless the host was given another place. */
+  worktreesDir: string;
   /** False leaves tasks where they are: the board alone, for a test of it. */
   taskRuns?: boolean | undefined;
   taskTools: TaskToolsHook;
@@ -236,6 +238,7 @@ export function registerProduct(deps: ProductDeps): Product {
     ...(deps.now === undefined ? {} : { now: deps.now }),
     ...(deps.taskRuns === undefined ? {} : { runs: deps.taskRuns }),
     dataDir: deps.dataDir,
+    worktreesDir: deps.worktreesDir,
     ssh,
     // The host's tools for a session taken up again by a host that started again (`tasks/runner.ts`).
     toolsFor: (agentId, taskId) => deps.taskTools.serve(agentId, taskId),

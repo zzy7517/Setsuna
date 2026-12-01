@@ -1,0 +1,365 @@
+/*
+ * The dependencies a worktree is given, cloned rather than installed over again: which directories
+ * a project installs in, what its lockfile names a kept tree, and what a kept tree is worth.
+ *
+ * The install is this test's own — a `pnpm` of a few lines put on the PATH — so what is read here
+ * is what `deps.ts` makes of an install that finished, of one that did not, and of a lockfile that
+ * changed under a tree that was kept from the old one.
+ */
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { utimesSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  depsRoot,
+  evictStale,
+  findInstallPoints,
+  insideWorktree,
+  lockfileKey,
+  prepareDeps,
+} from "../src/deps";
+
+const dirs: string[] = [];
+let savedPath: string | undefined;
+
+/** A directory of this test's, taken away afterwards. */
+function somewhere(name: string): string {
+  const base = mkdtempSync(join(tmpdir(), `setsuna-deps-${name}-`));
+  dirs.push(base);
+  return base;
+}
+
+/** A project that installs, with a `pnpm` that makes a `node_modules` and says it finished. */
+function project(name: string): string {
+  const at = somewhere(name);
+  // The same manifest every time: what a kept tree is a function of is these files' bytes, not
+  // where the checkout happens to be.
+  writeFileSync(join(at, "package.json"), `{ "name": "the-project" }\n`);
+  writeFileSync(join(at, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+  return at;
+}
+
+/** A `pnpm` of this test's, first on the PATH: it answers with what `body` says. */
+function scriptPnpm(body: string): void {
+  const bin = somewhere("bin");
+  const file = join(bin, "pnpm");
+  writeFileSync(file, `#!/bin/sh\n${body}\n`);
+  chmodSync(file, 0o755);
+  process.env.PATH = `${bin}:${savedPath ?? ""}`;
+}
+
+beforeEach(() => {
+  savedPath = process.env.PATH;
+});
+
+afterEach(() => {
+  process.env.PATH = savedPath;
+  for (const dir of dirs.splice(0))
+    rmSync(dir, { recursive: true, force: true });
+});
+
+const warnings: string[] = [];
+const warn = (message: string): void => {
+  warnings.push(message);
+};
+
+describe("the directories a project installs in", () => {
+  it("finds the project's own lockfile, and a monorepo's below it", async () => {
+    const at = somewhere("points");
+    writeFileSync(join(at, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+    const front = join(at, "app", "front");
+    mkdirSync(front, { recursive: true });
+    writeFileSync(join(front, "yarn.lock"), "# yarn\n");
+    const found = await findInstallPoints(at);
+    expect(found).toEqual([
+      { directory: ".", command: "pnpm install", lockfile: "pnpm-lock.yaml" },
+    ]);
+  });
+
+  it("finds a nested lockfile when the project has none of its own", async () => {
+    const at = somewhere("nested");
+    const front = join(at, "app", "front");
+    mkdirSync(front, { recursive: true });
+    writeFileSync(join(front, "package-lock.json"), "{}\n");
+    expect(await findInstallPoints(at)).toEqual([
+      {
+        directory: join("app", "front"),
+        command: "npm install",
+        lockfile: "package-lock.json",
+      },
+    ]);
+  });
+
+  it("does not look into an install's own tree", async () => {
+    const at = somewhere("skip");
+    const inside = join(at, "node_modules", "someone");
+    mkdirSync(inside, { recursive: true });
+    writeFileSync(join(inside, "package-lock.json"), "{}\n");
+    expect(await findInstallPoints(at)).toEqual([]);
+  });
+
+  it("reads a directory with two lockfiles by the first the host knows", async () => {
+    const at = somewhere("two");
+    writeFileSync(join(at, "package-lock.json"), "{}\n");
+    writeFileSync(join(at, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+    expect(await findInstallPoints(at)).toEqual([
+      { directory: ".", command: "pnpm install", lockfile: "pnpm-lock.yaml" },
+    ]);
+  });
+});
+
+describe("what a kept tree is a function of", () => {
+  it("is the same for two directories made the same way", async () => {
+    const one = project("one");
+    const other = project("other");
+    expect(await lockfileKey(one)).toBe(await lockfileKey(other));
+  });
+
+  it("changes when the lockfile does", async () => {
+    const at = project("changed");
+    const before = await lockfileKey(at);
+    writeFileSync(
+      join(at, "pnpm-lock.yaml"),
+      "lockfileVersion: '9.0'\n# raised\n",
+    );
+    expect(await lockfileKey(at)).not.toBe(before);
+  });
+
+  it("is not the same as a directory that has no lockfile", async () => {
+    const withOne = project("with");
+    const without = somewhere("without");
+    writeFileSync(join(without, "package.json"), `{ "name": "the-project" }\n`);
+    expect(await lockfileKey(without)).not.toBe(await lockfileKey(withOne));
+  });
+});
+
+describe("giving a worktree its dependencies", () => {
+  it("does nothing for a project that installs nothing", async () => {
+    const at = somewhere("none");
+    const cache = join(somewhere("cache-parent"), ".deps");
+    const outcome = await prepareDeps({
+      projectPath: at,
+      worktreePath: at,
+      cacheRoot: cache,
+      projectId: "project",
+      warn,
+    });
+    expect(outcome).toEqual({ kind: "none" });
+    expect(existsSync(cache)).toBe(false);
+  });
+
+  it("installs once, and clones what it kept into the next worktree", async () => {
+    scriptPnpm(
+      `mkdir -p node_modules\nprintf installed > node_modules/by-the-manager.txt`,
+    );
+    const first = project("first");
+    const second = project("second");
+    const cache = somewhere("cache");
+
+    const one = await prepareDeps({
+      projectPath: first,
+      worktreePath: first,
+      cacheRoot: cache,
+      projectId: "project",
+      warn,
+    });
+    expect(one).toEqual({ kind: "installed", directories: 1 });
+    expect(
+      readFileSync(join(first, "node_modules", "by-the-manager.txt"), "utf8"),
+    ).toBe("installed");
+    // Kept, with the marker that says the install finished.
+    const kept = join(cache, "project", await lockfileKey(first));
+    expect(existsSync(join(kept, ".setsuna-deps.json"))).toBe(true);
+
+    const two = await prepareDeps({
+      projectPath: second,
+      worktreePath: second,
+      cacheRoot: cache,
+      projectId: "project",
+      warn,
+    });
+    expect(two).toEqual({ kind: "cloned", directories: 1 });
+    expect(
+      readFileSync(join(second, "node_modules", "by-the-manager.txt"), "utf8"),
+    ).toBe("installed");
+  });
+
+  it("does not read a kept tree whose install never said it finished", async () => {
+    const first = project("unmarked-first");
+    const second = project("unmarked-second");
+    const cache = somewhere("cache");
+    scriptPnpm(
+      `mkdir -p node_modules\nprintf installed > node_modules/by-the-manager.txt`,
+    );
+
+    await prepareDeps({
+      projectPath: first,
+      worktreePath: first,
+      cacheRoot: cache,
+      projectId: "project",
+      warn,
+    });
+    // The marker is what says an install finished: without it the entry is nobody's.
+    const key = await lockfileKey(first);
+    const marker = join(cache, "project", key, ".setsuna-deps.json");
+    expect(existsSync(marker)).toBe(true);
+    rmSync(marker);
+
+    const two = await prepareDeps({
+      projectPath: second,
+      worktreePath: second,
+      cacheRoot: cache,
+      projectId: "project",
+      warn,
+    });
+    expect(two).toEqual({ kind: "installed", directories: 1 });
+  });
+
+  it("installs again for a lockfile it has not kept", async () => {
+    const first = project("raised-first");
+    const second = project("raised-second");
+    const cache = somewhere("cache");
+    scriptPnpm(
+      `mkdir -p node_modules\nprintf installed > node_modules/by-the-manager.txt`,
+    );
+
+    await prepareDeps({
+      projectPath: first,
+      worktreePath: first,
+      cacheRoot: cache,
+      projectId: "project",
+      warn,
+    });
+    // The same project, a dependency raised: a different tree, and nothing kept for it.
+    writeFileSync(
+      join(second, "pnpm-lock.yaml"),
+      "lockfileVersion: '9.0'\n# a dependency raised\n",
+    );
+
+    const two = await prepareDeps({
+      projectPath: second,
+      worktreePath: second,
+      cacheRoot: cache,
+      projectId: "project",
+      warn,
+    });
+    expect(two).toEqual({ kind: "installed", directories: 1 });
+  });
+
+  it("leaves the installed tree alone when the install fails", async () => {
+    scriptPnpm(`printf 'no network\\n' >&2\nexit 1`);
+    const at = project("fails");
+    const cache = somewhere("cache");
+    warnings.length = 0;
+
+    const outcome = await prepareDeps({
+      projectPath: at,
+      worktreePath: at,
+      cacheRoot: cache,
+      projectId: "project",
+      warn,
+    });
+    expect(outcome).toEqual({ kind: "none" });
+    expect(warnings.join("\n")).toContain("did not finish");
+    expect(existsSync(join(at, "node_modules"))).toBe(false);
+  });
+
+  it("takes from the kept tree without the worktree's copy reaching it", async () => {
+    scriptPnpm(
+      `mkdir -p node_modules\nprintf installed > node_modules/by-the-manager.txt`,
+    );
+    const first = project("shared-first");
+    const second = project("shared-second");
+    const cache = somewhere("cache");
+
+    await prepareDeps({
+      projectPath: first,
+      worktreePath: first,
+      cacheRoot: cache,
+      projectId: "project",
+      warn,
+    });
+    await prepareDeps({
+      projectPath: second,
+      worktreePath: second,
+      cacheRoot: cache,
+      projectId: "project",
+      warn,
+    });
+
+    // Taken away, as a finished task's worktree is: what was kept stays for the task after it.
+    rmSync(join(second, "node_modules"), { recursive: true, force: true });
+    const key = await lockfileKey(first);
+    const keptFile = join(
+      cache,
+      "project",
+      key,
+      "node_modules",
+      "by-the-manager.txt",
+    );
+    expect(readFileSync(keptFile, "utf8")).toBe("installed");
+
+    // Written into, the same: a kept tree is not a worktree's to change.
+    writeFileSync(join(first, "node_modules", "by-the-manager.txt"), "changed");
+    expect(readFileSync(keptFile, "utf8")).toBe("installed");
+  });
+});
+
+describe("taking away what nothing asks for", () => {
+  it("evicts a tree whose marker is old, and keeps a recent one", async () => {
+    const cache = somewhere("cache");
+    const old = join(cache, "project", "old");
+    const recent = join(cache, "project", "recent");
+    for (const at of [old, recent]) {
+      mkdirSync(join(at, "node_modules"), { recursive: true });
+      writeFileSync(join(at, ".setsuna-deps.json"), "{}\n");
+    }
+    const long = 40 * 24 * 60 * 60 * 1000;
+    const old_ = new Date(Date.now() - long * 2);
+    utimesSync(join(old, ".setsuna-deps.json"), old_, old_);
+
+    expect(await evictStale(cache, long)).toBe(1);
+    expect(existsSync(old)).toBe(false);
+    expect(existsSync(recent)).toBe(true);
+  });
+
+  it("evicts an entry whose install never finished", async () => {
+    const cache = somewhere("cache");
+    const half = join(cache, "project", "half");
+    mkdirSync(join(half, "node_modules"), { recursive: true });
+    expect(await evictStale(cache, 0)).toBe(1);
+    expect(existsSync(half)).toBe(false);
+  });
+
+  it("says nothing was evicted where there is no cache at all", async () => {
+    expect(await evictStale(join(somewhere("absent"), ".deps"), 0)).toBe(0);
+  });
+});
+
+describe("where a worktree's dependencies may go", () => {
+  it("keeps the cache inside the worktrees directory, on its filesystem", () => {
+    // Beside the worktrees, not under the data directory: a clone is only cheap when it is on the
+    // same filesystem as the worktree it is cloned into.
+    expect(depsRoot("/worktrees")).toBe("/worktrees/.deps");
+  });
+
+  it("takes the worktree itself and a directory below it", () => {
+    expect(insideWorktree("/worktree", ".")).toBe(true);
+    expect(insideWorktree("/worktree", "app/front")).toBe(true);
+  });
+
+  it("refuses a way out of it", () => {
+    expect(insideWorktree("/worktree", "..")).toBe(false);
+    expect(insideWorktree("/worktree", "../elsewhere")).toBe(false);
+    expect(insideWorktree("/worktree", "")).toBe(false);
+  });
+});

@@ -65,6 +65,7 @@ import {
 import { explain } from "../sessions/failure";
 import { messageOf } from "../store";
 import { Refusal } from "../wire";
+import { depsRoot, prepareDeps } from "@setsuna/reposcan";
 import { workable } from "./status";
 import { executorOf, type TaskRecord, type TaskStore } from "./store";
 import type { TaskBoard, TaskRuns } from "./board";
@@ -409,8 +410,14 @@ export interface TaskRunnerDeps {
   };
   /** The git program the worktrees are made with. */
   git: string;
-  /** The host's data directory: where the worktrees live. */
+  /** The host's data directory. */
   dataDir: string;
+  /**
+   * Where the worktrees go: `<data dir>/worktrees` unless the host was given another place. It is
+   * also where the dependency clones are kept (`tasks/deps.ts`), since a clone is only cheap when
+   * it is on the same filesystem as the worktree it is cloned into.
+   */
+  worktreesDir: string;
   /** The result goes where the task came from, in the executor's name. */
   post: (input: {
     conversationId: string;
@@ -1623,14 +1630,18 @@ export class TaskRunner implements TaskRuns {
                 // The branch an earlier run made: made again on it, were its worktree gone.
                 ...(before?.branch == null ? {} : { known: before.branch }),
               })) as Worktree)
-            : await prepareWorktree(this.#deps.git, {
-                projectPath: there.path,
-                projectId: there.id,
-                number: task.number,
-                base,
-                known: before?.branch ?? null,
-                root: this.#deps.dataDir,
-              });
+            : await prepareWorktree(
+                this.#deps.git,
+                {
+                  projectPath: there.path,
+                  projectId: there.id,
+                  number: task.number,
+                  base,
+                  known: before?.branch ?? null,
+                  root: this.#deps.dataDir,
+                },
+                this.#deps.worktreesDir,
+              );
         } catch (error) {
           return {
             ended: {
@@ -1652,6 +1663,27 @@ export class TaskRunner implements TaskRuns {
       }
       if (live.stopped !== undefined)
         return { ended: { status: "interrupted" } };
+    }
+    // The dependencies the project installs, cloned from what an earlier task of the same lockfile
+    // left rather than installed over again (`deps.ts`). This is the host's own machine: a worktree
+    // on an SSH machine is the remote program's to fill, and it has the same rules to apply in its
+    // own time. Nothing of it fails the run — an install the host cannot do is a line in the log,
+    // and the executor installs what it needs as it always did.
+    if (task.workspaceMode === "worktree" && !remote) {
+      for (const one of where) {
+        if (live.stopped !== undefined)
+          return { ended: { status: "interrupted" } };
+        const inProject =
+          one.projectId === project.id ? project : projects.get(one.projectId);
+        if (inProject === undefined) continue;
+        await prepareDeps({
+          projectPath: inProject.path,
+          worktreePath: one.cwd,
+          cacheRoot: depsRoot(this.#deps.worktreesDir),
+          projectId: one.projectId,
+          warn: this.#deps.warn,
+        });
+      }
     }
     // What the session is opened on: the first project's, where its own directory is.
     const place = where[0]!;

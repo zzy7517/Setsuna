@@ -13,6 +13,7 @@ interface Flags {
   port?: number | undefined;
   hostname?: string | undefined;
   dataDir?: string | undefined;
+  worktreesDir?: string | undefined;
   webDir?: string | undefined;
   tokenFile?: string | undefined;
   allowOrigins: string[];
@@ -32,6 +33,7 @@ const HELP = `Setsuna host ${VERSION}: agents on runtimes (Claude Code, Codex, .
   --port <n>            the port to listen on (default ${DEFAULT_PORT}; 0 takes any free one)
   --host <addr>         the interface to listen on (default 127.0.0.1; beyond loopback the token gate is on)
   --data-dir <dir>      where everything is kept (default ~/.setsuna)
+  --worktrees-dir <dir> where the task worktrees and their dependency clones go (default <data-dir>/worktrees)
   --web-dir <dir>       a built web client to serve at / (default: apps/client/dist/<name> in this checkout)
   --allow-origin <url>  another origin that may open the socket (repeatable; the dev page's)
   --token-file <file>   the access token's file (default <data-dir>/access-token)
@@ -46,6 +48,7 @@ function parse(argv: readonly string[]): Flags | string {
     "--port": "port",
     "--host": "hostname",
     "--data-dir": "dataDir",
+    "--worktrees-dir": "worktreesDir",
     "--web-dir": "webDir",
     "--token-file": "tokenFile",
   } as const;
@@ -79,6 +82,7 @@ function parse(argv: readonly string[]): Flags | string {
     port: words.port === undefined ? undefined : Number(words.port),
     hostname: words.hostname,
     dataDir: words.dataDir,
+    worktreesDir: words.worktreesDir,
     webDir: words.webDir,
     tokenFile: words.tokenFile,
     allowOrigins: flags.allowOrigins,
@@ -121,6 +125,9 @@ async function main(): Promise<number> {
   const webDir = parsed.webDir ?? builtClient();
   const host = await startHost({
     dataDir: parsed.dataDir ?? defaultDataDir(),
+    ...(parsed.worktreesDir === undefined
+      ? {}
+      : { worktreesDir: parsed.worktreesDir }),
     ...(parsed.hostname === undefined ? {} : { hostname: parsed.hostname }),
     ...(parsed.port === undefined ? {} : { port: parsed.port }),
     ...(webDir === undefined ? {} : { webDir }),
