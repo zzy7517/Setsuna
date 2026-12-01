@@ -35,7 +35,9 @@ describe("places", () => {
       );
       expect(caps).toMatchObject({ mkdir: true, flavor: "posix" });
       expect(caps.home).toBeTruthy();
-      expect(caps.cloneParent.path).toBe(caps.home);
+      // Where a clone goes when nothing else was chosen is the host's to say, of any machine the
+      // same: the home, shown as `~`.
+      expect(caps.cloneParent).toEqual({ path: caps.home, display: "~" });
       // What git and gh can do is answered from the machine, not assumed.
       expect(typeof caps.git).toBe("boolean");
       expect(["ready", "signed_out", "missing"]).toContain(caps.gh);

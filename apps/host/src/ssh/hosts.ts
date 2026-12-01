@@ -31,7 +31,6 @@ import type {
   MachinePlaceReply,
   MachineView,
   NestedScan,
-  PlaceCapabilities,
   PlaceEntry,
   PlaceFailure,
   PlaceListing,
@@ -724,19 +723,16 @@ export class SshHosts {
    * the ops that do not stream. How the machine is asked is decided here, and nowhere else: by
    * its remote program where one runs (the same `@eta/places` as this machine's,
    * `places.serve`), and where none can, by `sh -c` alone for what a script can answer
-   * (`#walked`); an op that needs the program is refused as `requireProgram` refuses it. Of what
-   * a machine can do, where a clone goes is the host's part of the answer, added here for either.
+   * (`#walked`); an op that needs the program is refused as `requireProgram` refuses it. What a
+   * machine answers is the machine's own, as the contracts have it (`places.ts` adds what is the
+   * host's).
    */
   async place(machineId: string, op: MachinePlaceOp): Promise<unknown> {
     const record = this.requireMachine(machineId);
     const program = this.#joined(record);
-    const value =
-      program !== null
-        ? await this.#place(program, op)
-        : await this.#walked(record, op);
-    if (op.op !== "capabilities") return value;
-    const found = value as Omit<PlaceCapabilities, "cloneParent">;
-    return { ...found, cloneParent: { path: found.home, display: "~" } };
+    return program !== null
+      ? await this.#place(program, op)
+      : await this.#walked(record, op);
   }
 
   /**

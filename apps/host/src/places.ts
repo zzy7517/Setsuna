@@ -13,7 +13,8 @@
  *
  * Each op is the machine's answer to a `MachinePlaceOp` (the contracts'), asked the one way of
  * whichever machine the call names (`#asked`), with what is the host's added to it: which
- * entries are projects, and which were used lately.
+ * entries are projects, and which were used lately; and, of what a machine can do, where a clone
+ * goes when nothing else was chosen.
  */
 import type {
   CloneProgress,
@@ -142,7 +143,18 @@ export class Places {
         this.#wire,
         "places",
         "capabilities",
-        (args) => this.#asked(args, () => ({ op: "capabilities" })),
+        async (args) => {
+          // A machine answers what it can do without it (`Omit<PlaceCapabilities,
+          // "cloneParent">`, as the contracts say): where a clone goes when nothing else was
+          // chosen is the host's to say, of any machine the same — the home, which is there.
+          const found = (await this.#asked(args, () => ({
+            op: "capabilities",
+          }))) as Omit<PlaceCapabilities, "cloneParent">;
+          return {
+            ...found,
+            cloneParent: { path: found.home, display: "~" },
+          };
+        },
         { unordered: true },
       ),
       op(
@@ -299,9 +311,6 @@ export class Places {
    * where one runs, by `sh -c` alone where none can). A failure of the place is thrown as this
    * machine throws one (`PlaceError`), so a page is told the same of any machine. `op` is read
    * once the machine is known, as the arguments are read in their order.
-   *
-   * Of what a machine can do, where a clone goes when nothing else was chosen is the host's to
-   * say, and is added on either side: here by this machine's rules, there by the SSH host's.
    */
   async #asked(args: Args, op: () => MachinePlaceOp): Promise<unknown> {
     const remote = this.#remote(args);
@@ -310,12 +319,7 @@ export class Places {
     const reply = await this.#machine.serve(asked);
     if (!reply.ok)
       throw new PlaceError(reply.failure.code, reply.failure.detail);
-    if (asked.op !== "capabilities") return reply.value;
-    const found = reply.value as Omit<PlaceCapabilities, "cloneParent">;
-    return {
-      ...found,
-      cloneParent: this.#machine.ref(this.#machine.rules.home),
-    };
+    return reply.value;
   }
 
   /** The machine a call names, this one when it names none: what the entries of its answers are projects on (`#remote` has refused one that is neither). */
