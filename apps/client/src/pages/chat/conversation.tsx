@@ -37,6 +37,7 @@ import {
   icon,
   layer,
   opacity,
+  radius,
   shadow,
   space,
   weight,
@@ -583,6 +584,7 @@ export function Conversation(props: {
                     right: -3,
                     width: dotSize,
                     height: dotSize,
+                    borderRadius: radius.pill,
                     backgroundColor: c().blue,
                   }}
                 />

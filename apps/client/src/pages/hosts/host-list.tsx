@@ -11,7 +11,14 @@ import {
 } from "../../components";
 import { canHover } from "../../components/menu";
 import { StatusDot } from "../../components/status-dot";
-import { control, icon, opacity, space, weight } from "../../components/tokens";
+import {
+  control,
+  icon,
+  opacity,
+  radius,
+  space,
+  weight,
+} from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
 import {
@@ -42,6 +49,7 @@ function Mark(props: { chosen: () => boolean }) {
           style={{
             width: space[8],
             height: space[8],
+            borderRadius: radius.pill,
             backgroundColor: c().ink,
           }}
         />

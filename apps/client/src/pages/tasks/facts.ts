@@ -82,6 +82,10 @@ export function runUnderWay(task: BoardTaskView): boolean {
  * while it waits (for its machine, by name, when that is why), and the name of how its run ended
  * once it did. A task stays in progress when its run is stopped or fails; its card went on saying
  * it ran, for an hour and more.
+ *
+ * The line has no mark of its own: where nothing else on the row says a run is under way, the
+ * caller draws a dot before it (`runUnderWay`). The line once began with a square written as a
+ * character, whose size follows the font that has it, and that is not the same on every machine.
  */
 export function runLine(task: BoardTaskView, host: RunLineHost): string {
   switch (task.runStatus) {
@@ -103,7 +107,7 @@ export function runLine(task: BoardTaskView, host: RunLineHost): string {
     case "completed":
       return uiText("taskRunDone");
     default:
-      return `■ ${runningFor(task)}`;
+      return runningFor(task);
   }
 }
 

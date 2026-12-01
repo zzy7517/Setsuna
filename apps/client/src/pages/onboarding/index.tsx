@@ -16,7 +16,14 @@ import {
 import { useModels } from "../../components/model-select";
 import { formatRemaining } from "../../components/progress-notification";
 import { StatusDot } from "../../components/status-dot";
-import { control, icon, opacity, space, weight } from "../../components/tokens";
+import {
+  control,
+  icon,
+  opacity,
+  radius,
+  space,
+  weight,
+} from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { follow, useHost } from "../../services/host";
 import { problemText } from "../../services/problem-text";
@@ -208,6 +215,7 @@ export function Onboard(props: { phone: boolean; onClose: () => void }) {
                         style={{
                           width: space[8],
                           height: space[8],
+                          borderRadius: radius.pill,
                           borderWidth: 1,
                           borderColor: c().strong,
                         }}

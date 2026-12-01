@@ -11,13 +11,19 @@ test("a task in progress says its run is running only while it is; once stopped,
   await app.waitFor("text:Stopped mid-way");
   await app.waitFor("text:Failed outright");
   const texts = app.texts();
-  // The running one and the one on an old host: running, for a minute now.
-  expect(texts.filter((text) => text === "■ Running 1 min").length).toBe(2);
+  // The running one and the one on an old host: running, for a minute now, in words alone.
+  expect(texts.filter((text) => text === "Running 1 min").length).toBe(2);
   // The others: how their run ended, in the task page's words, and never "running".
   expect(texts).toContain("Stopped");
   expect(texts).toContain("Failed");
   expect(texts).toContain("Done");
-  expect(texts.filter((text) => /^■ Running/.test(text ?? "")).length).toBe(2);
+  expect(texts.filter((text) => /^Running/.test(text ?? "")).length).toBe(2);
+  // A dot before the line marks a run that is under way, and only such a run: not one stopped,
+  // failed, done or waiting.
+  const dot = (id: string) => app.viewStyle(`id:run-dot:${id}`) ?? null;
+  expect(dot("t1")).not.toBeNull();
+  expect(dot("t5")).not.toBeNull();
+  for (const id of ["t2", "t3", "t4", "t6", "t7"]) expect(dot(id)).toBeNull();
   // The card says the run's state above its title.
   const stateAbove = (title: string) => texts[texts.indexOf(title) - 1];
   expect(stateAbove("Stopped mid-way")).toBe("Stopped");
@@ -36,7 +42,7 @@ test("in Chinese", async () => {
   });
   await app.waitFor("text:Stopped mid-way");
   const texts = app.texts();
-  expect(texts.filter((text) => text === "■ 运行中 1 分钟").length).toBe(2);
+  expect(texts.filter((text) => text === "运行中 1 分钟").length).toBe(2);
   const stateAbove = (title: string) => texts[texts.indexOf(title) - 1];
   expect(stateAbove("Stopped mid-way")).toBe("已停止");
   expect(stateAbove("Failed outright")).toBe("失败");

@@ -126,7 +126,7 @@ export const pluginsMessages = {
   ],
   marketLayout: [
     "Read from (skills and MCP servers load from this layout)",
-    "读取自（从该布局加载 skill 和 MCP 服务器）",
+    "读取自（从该布局加载技能和 MCP 服务器）",
   ],
   serverSignedIn: ["Signed in", "已登录"],
   serverSavedNotAccepted: [
@@ -263,11 +263,11 @@ export const pluginsMessages = {
   ],
   pluginsIntroShort: [
     "Plugins give agents skills and MCP servers, from ~/.eta/plugins/ or from git. Configuration is global; each agent chooses which plugins to use.",
-    "插件给智能体带来 skill 和 MCP 服务器，来自 ~/.eta/plugins/ 或 git 仓库。配置全局一份，每个智能体选择启用哪些。",
+    "插件给智能体带来技能和 MCP 服务器，来自 ~/.eta/plugins/ 或 git 仓库。配置全局一份，每个智能体选择启用哪些。",
   ],
   pluginsIntroPhone: [
     "Plugins give agents skills and MCP servers. A plugin that needs configuring is skipped until it is fixed.",
-    "插件给智能体带来 skill 和 MCP 服务器。需要配置的插件在修好之前会被跳过。",
+    "插件给智能体带来技能和 MCP 服务器。需要配置的插件在修好之前会被跳过。",
   ],
   pluginsNeedAttention: ["Needs attention", "需要处理"],
   pluginsInstalledCount: ["Installed · {{count}}", "已安装 · {{count}}"],
@@ -287,7 +287,7 @@ export const pluginsMessages = {
   sourceFor: ["Source for {{name}}", "{{name}} 的来源"],
   skillsMcpServers: [
     "{{length}} skills · {{value2}} MCP servers",
-    "{{length}} 个 skill · {{value2}} 个 MCP 服务器",
+    "{{length}} 个技能 · {{value2}} 个 MCP 服务器",
   ],
   valueSaved: ["Value saved", "已保存值"],
   headersTitle: ["Request headers", "请求标头"],

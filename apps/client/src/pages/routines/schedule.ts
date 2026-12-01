@@ -9,6 +9,9 @@ export function weekday(day: number) {
     : weekdays[day]!;
 }
 
+/** A cron schedule is shown as it is written, a machine's line: it takes the face of machine text. */
+export const isCron = (schedule: RoutineSchedule) => schedule.kind === "cron";
+
 export function scheduleLabel(schedule: RoutineSchedule) {
   switch (schedule.kind) {
     case "daily":

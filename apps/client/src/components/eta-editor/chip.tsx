@@ -12,7 +12,7 @@ import {
   row,
   textFaces,
 } from "../theme";
-import { icon, opacity, space } from "../tokens";
+import { icon, opacity, radius, space } from "../tokens";
 import { LineRoom } from "./room";
 
 export const chipMaxWidth = 280;
@@ -91,6 +91,7 @@ export function Chip(props: {
         paddingLeft: props.thumbnail ? space[2] : space[4],
         paddingRight: removable() ? space[2] : space[8],
         marginHorizontal: 1,
+        borderRadius: radius.sm,
         borderWidth: 1,
         borderColor: props.selected
           ? c().ink
@@ -252,6 +253,7 @@ export function MentionChip(props: {
         color: c().blue,
         backgroundColor: c().blueFill,
         paddingHorizontal: space[2],
+        borderRadius: radius.sm,
         borderWidth: 1,
         borderColor: props.selected || hovered() ? c().blue : c().blueFill,
       }}

@@ -3,7 +3,7 @@ import type { IconName } from "../components/icons";
 import { View } from "nsh";
 import { colors, focusRing, Icon, Label } from "../components";
 import { dotSize } from "../components/status-dot";
-import { control, icon, space } from "../components/tokens";
+import { control, icon, radius, space } from "../components/tokens";
 
 /** An unread count over a rail icon. */
 const badgeHeight = 16;
@@ -73,6 +73,7 @@ export function RailButton(props: {
               paddingHorizontal: space[2],
               alignItems: "center",
               justifyContent: "center",
+              borderRadius: radius.pill,
               borderWidth: 1,
               borderColor: c().border,
               backgroundColor: c().surface,
@@ -137,6 +138,7 @@ export function RailEntry(props: {
             left: 2,
             width: dotSize,
             height: dotSize,
+            borderRadius: radius.pill,
             backgroundColor: c().green,
           }}
         />

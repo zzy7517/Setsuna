@@ -16,7 +16,7 @@ import {
   textFaces,
 } from "../../components";
 import { hint } from "../../components/controls";
-import { control, space, weight } from "../../components/tokens";
+import { control, radius, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
 import { problemText } from "../../services/problem-text";
@@ -351,6 +351,7 @@ function ItemCard(props: {
         padding: space[12],
         borderWidth: 1,
         borderColor: c().border,
+        borderRadius: radius.lg,
       }}
     >
       <Label variant="body" weight={weight.strong} lines={1}>
@@ -384,6 +385,7 @@ function ItemCard(props: {
                   paddingHorizontal: space[8],
                   borderWidth: 1,
                   borderColor: c().border,
+                  borderRadius: radius.sm,
                 }}
               >
                 <Label variant="small" tone="muted">
@@ -502,6 +504,7 @@ function ResultInfo(props: { result: PluginTestResult }) {
               paddingHorizontal: space[4],
               borderWidth: 1,
               borderColor: c().border,
+              borderRadius: radius.sm,
             }}
           >
             <Label variant="small" tone="muted">
@@ -673,6 +676,7 @@ export function SkillRows(props: { item: PluginView }) {
                 padding: space[12],
                 borderWidth: 1,
                 borderColor: c().border,
+                borderRadius: radius.lg,
               }}
             >
               <Label variant="subtitle" weight={weight.strong}>
@@ -712,6 +716,7 @@ export function ServerRows(props: { item: PluginView; phone?: boolean }) {
                 padding: space[16],
                 borderWidth: 1,
                 borderColor: c().border,
+                borderRadius: radius.lg,
               }}
             >
               <View
@@ -752,6 +757,7 @@ export function ServerRows(props: { item: PluginView; phone?: boolean }) {
                       paddingHorizontal: space[4],
                       borderWidth: 1,
                       borderColor: c().strong,
+                      borderRadius: radius.sm,
                     }}
                   >
                     {server().transport}

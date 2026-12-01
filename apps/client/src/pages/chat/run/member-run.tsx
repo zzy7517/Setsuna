@@ -495,17 +495,7 @@ export function MemberRun(props: {
                             cursor: "pointer",
                           }}
                         >
-                          <If
-                            when={props.phone}
-                            else={<StatusDot color={runKinds[kind()].color} />}
-                          >
-                            <Label
-                              variant="caption"
-                              style={{ color: runKinds[kind()].color }}
-                            >
-                              ■
-                            </Label>
-                          </If>
+                          <StatusDot color={runKinds[kind()].color} />
                           <Label variant="caption" tone="muted">
                             {uiText(runKinds[kind()].label)}
                           </Label>

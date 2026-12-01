@@ -3,7 +3,7 @@ import { View } from "nsh";
 import { colors, Icon, Label } from "../../components";
 import { EmptyState } from "../../components/empty-state";
 import { ListSkeleton } from "../../components/loading-skeleton";
-import { space } from "../../components/tokens";
+import { radius, space } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useLoadState } from "../../services/load-status";
 import { Badge } from "../../ui";
@@ -20,6 +20,7 @@ export function PluginGlyph(props: { size: number }) {
         backgroundColor: c().selected,
         borderWidth: 1,
         borderColor: c().border,
+        borderRadius: radius.md,
         flexShrink: 0,
       }}
     >

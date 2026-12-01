@@ -6,7 +6,8 @@ import { colors, row } from "../components/theme";
 import { icon, radius, space } from "../components/tokens";
 import { Icon, Label } from "./text";
 
-/** A dot or square mark beside a name or a row: a state, an unread count's place. */
+/** A round dot beside a name or a row: a state, an unread count's place. Every mark of a state
+ * is this dot, as a task's status glyph is a circle and a badge is a pill. */
 export const dotSize = 8;
 
 export function StatusDot(props: {
@@ -22,6 +23,7 @@ export function StatusDot(props: {
       style={{
         width: props.size ?? dotSize,
         height: props.size ?? dotSize,
+        borderRadius: radius.pill,
         backgroundColor: props.color,
         opacity: props.opacity ?? 1,
         flexShrink: 0,

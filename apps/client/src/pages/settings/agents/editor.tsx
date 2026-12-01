@@ -20,6 +20,7 @@ import {
   border,
   control,
   icon,
+  radius,
   space,
   weight,
 } from "../../../components/tokens";
@@ -328,6 +329,7 @@ export function AgentEditor(props: AgentEditorProps) {
               style={{
                 width: space[8],
                 height: space[8],
+                borderRadius: radius.pill,
                 backgroundColor: step() === 1 ? c().ink : c().faint,
               }}
             />
@@ -335,6 +337,7 @@ export function AgentEditor(props: AgentEditorProps) {
               style={{
                 width: space[8],
                 height: space[8],
+                borderRadius: radius.pill,
                 borderWidth: step() === 2 ? 0 : 1,
                 borderColor: c().strong,
                 backgroundColor: step() === 2 ? c().ink : undefined,

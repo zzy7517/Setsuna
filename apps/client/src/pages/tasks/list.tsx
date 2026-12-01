@@ -3,7 +3,7 @@ import type { Layout } from "../../components";
 import { signal, View } from "nsh";
 import { colors, grow, Icon, Label, row, SmoothScroll } from "../../components";
 import { dotSize } from "../../components/status-dot";
-import { control, icon, space, weight } from "../../components/tokens";
+import { control, icon, radius, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { relativeTime, useHost } from "../../services/host";
 import { ownerLine } from "./creator";
@@ -488,11 +488,17 @@ export function TaskTableRow(props: {
       <Label
         variant="caption"
         tone="muted"
+        mono
         style={{
           width: desktop() ? columnWidth.number : columnWidth.numberTablet,
         }}
       >{`#${props.item.number}`}</Label>
-      <Label variant="small" lines={1} style={{ flex: 1 }}>
+      <Label
+        variant="small"
+        weight={weight.medium}
+        lines={1}
+        style={{ flex: 1 }}
+      >
         {props.item.title}
       </Label>
       <If when={usageShown() && !phone()}>
@@ -535,6 +541,7 @@ export function TaskTableRow(props: {
             style={{
               width: dotSize,
               height: dotSize,
+              borderRadius: radius.pill,
               backgroundColor: c().blue,
             }}
           />

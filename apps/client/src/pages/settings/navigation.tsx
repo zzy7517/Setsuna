@@ -1,7 +1,7 @@
 import { View } from "nsh";
 import { colors, grow, Icon, Label, row, SmoothScroll } from "../../components";
 import { StatusDot } from "../../components/status-dot";
-import { icon, space } from "../../components/tokens";
+import { icon, radius, space } from "../../components/tokens";
 import { useText } from "../../i18n";
 import { useFeatures } from "../../services/features";
 import {
@@ -64,6 +64,8 @@ export function SettingsNavigation(props: {
                 height: props.phone ? phoneNavRow : navRow,
                 paddingHorizontal: props.phone ? space[16] : space[12],
                 gap: props.phone ? space[12] : space[8],
+                // Inset in its column off a phone, so it has a corner; a phone's rows run edge to edge.
+                borderRadius: props.phone ? 0 : radius.md,
                 borderBottomWidth: props.phone ? 1 : 0,
                 borderColor: c().border,
                 backgroundColor:

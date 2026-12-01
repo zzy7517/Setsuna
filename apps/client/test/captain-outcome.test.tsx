@@ -40,15 +40,23 @@ test("proposal cards show applied, rejected, and failed outcomes with operation.
     locale: "en-US",
   });
   expect(app.shows("text:nsh-awesome")).toBe(true);
-  expect(app.shows("text:■ Created")).toBe(true);
+  expect(app.texts()).toContain("Created");
   expect(app.shows("text:old-group")).toBe(true);
-  expect(app.shows("text:■ Rejected")).toBe(true);
+  expect(app.texts()).toContain("Rejected");
   expect(app.shows("text:broken-group")).toBe(true);
-  expect(app.shows("text:■ Failed")).toBe(true);
+  expect(app.texts()).toContain("Failed");
+  // A failure says why, in full, and reads as an alert.
   expect(app.shows("text:ENOENT: /home/akrc/missing does not exist")).toBe(
     true,
   );
-
+  expect(
+    app.accessibility("role:alert[ENOENT: /home/akrc/missing does not exist]")
+      ?.role,
+  ).toBe("alert");
+  // A status is a dot before its word.
+  for (const id of ["op-applied", "op-rejected", "op-failed"]) {
+    expect(app.viewStyle(`id:proposal-status:${id}`)).not.toBeNull();
+  }
   await app.press("label:nsh-awesome");
   expect(app.texts()).toContain("/home/akrc/Developer/nsh-awesome");
   expect(app.shows("text:Create")).toBe(false);

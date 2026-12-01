@@ -112,3 +112,29 @@ for (const locale of ["zh-CN", "en-US"] as const) {
     await assertPhoneTimestamps("pending", locale);
   });
 }
+
+/** How a phone's pending row starts the line under a task that waits to be checked. */
+const reviewDetail = {
+  "zh-CN": "等你看 · ",
+  "en-US": "For you to check · ",
+} as const;
+
+for (const locale of ["zh-CN", "en-US"] as const) {
+  test(`a phone's pending row says a task waits for you in the page's language (${locale})`, async () => {
+    // These words were once written in English alone: a Chinese page said "For you to check".
+    const app = await open(fixture, {
+      width: 390,
+      height: 844,
+      locale,
+      clock: { time: fixedNow },
+      storage: { mode: "pending", refs: "1" },
+    });
+    await app.waitFor(`label:${pendingRows[2]!.rowLabel}`);
+    const texts = app.texts();
+    const other = reviewDetail[locale === "zh-CN" ? "en-US" : "zh-CN"];
+    expect(
+      texts.filter((text) => text?.startsWith(reviewDetail[locale])).length,
+    ).toBe(2);
+    expect(texts.filter((text) => text?.startsWith(other)).length).toBe(0);
+  });
+}

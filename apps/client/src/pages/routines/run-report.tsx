@@ -25,6 +25,7 @@ import {
   border,
   control,
   icon,
+  radius,
   space,
   weight,
 } from "../../components/tokens";
@@ -174,6 +175,7 @@ function PhoneRoutineFailure(props: RoutineReportProps) {
                   height: badgeHeight,
                   paddingHorizontal: space[8],
                   justifyContent: "center",
+                  borderRadius: radius.pill,
                   backgroundColor: c().button,
                 }}
               >

@@ -19,7 +19,7 @@ import {
   SmoothScroll,
 } from "../../components";
 import { CheckControl } from "../../components/check-control";
-import { control, icon, space, weight } from "../../components/tokens";
+import { control, icon, radius, space, weight } from "../../components/tokens";
 import { localizedText, uiText } from "../../i18n";
 import { agentsOnMachine } from "../../services/agent-machine";
 import { useHost } from "../../services/host";
@@ -526,6 +526,7 @@ export function NewGroup(props: {
               style={{
                 width: space[8],
                 height: space[8],
+                borderRadius: radius.pill,
                 backgroundColor: step() === "members" ? c().faint : c().ink,
               }}
             />
@@ -533,6 +534,7 @@ export function NewGroup(props: {
               style={{
                 width: space[8],
                 height: space[8],
+                borderRadius: radius.pill,
                 backgroundColor: step() === "members" ? c().ink : undefined,
                 borderWidth: step() === "members" ? 0 : 1,
                 borderColor: c().strong,

@@ -821,14 +821,20 @@ function ProposalCard(props: { operation: CaptainOperationView }) {
         </Label>
         <View
           style={{
+            ...row,
+            gap: space[4],
             paddingHorizontal: pending() ? space[4] : 0,
             borderWidth: pending() ? 1 : 0,
             borderColor: c().strong,
             flexShrink: 0,
           }}
         >
+          <StatusDot
+            testID={`proposal-status:${op().id}`}
+            color={c()[badge()[1]]}
+          />
           <Label variant="caption" tone={badge()[1]}>
-            {`■ ${uiText(badge()[0])}`}
+            {uiText(badge()[0])}
           </Label>
         </View>
       </View>
