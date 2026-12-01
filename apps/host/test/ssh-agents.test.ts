@@ -1441,6 +1441,76 @@ describe("agents and tasks on an SSH machine", { timeout: 180_000 }, () => {
     }
   });
 
+  it("waits for a worktree to be made on the machine while it installs what the project needs, past a request's usual wait", async () => {
+    // The first task of a lockfile on a machine: the program installs the dependencies there
+    // before it answers `worktree.create` (minutes, where a request is waited for a minute here),
+    // so the host waits for that one answer as long as an install may take.
+    const lab = await yard({ runs: true }, usual);
+    const { world, addProject, close } = lab;
+    try {
+      // The machine's PATH: a package manager that takes longer than the host waits for a request.
+      const bin = join(lab.dir, "slow-bin");
+      mkdirSync(bin);
+      writeFileSync(
+        join(bin, "npm"),
+        "#!/bin/sh\nsleep 12\nmkdir -p node_modules/slow\nprintf 'ok\\n' > node_modules/slow/index.js\n",
+        { mode: 0o755 },
+      );
+      lab.ssh.plan({ path: `${bin}:${process.env.PATH}` });
+      // A project npm installs.
+      const repo = join(lab.home, "repo");
+      writeFileSync(join(repo, "package.json"), '{"name":"repo"}\n');
+      writeFileSync(join(repo, "package-lock.json"), "{}\n");
+      for (const args of [
+        ["add", "."],
+        ["commit", "--quiet", "-m", "Lockfile"],
+      ])
+        execFileSync("git", [
+          "-C",
+          repo,
+          "-c",
+          "user.name=Tests",
+          "-c",
+          "user.email=tests@example.invalid",
+          ...args,
+        ]);
+      const { host } = await lab.lab();
+      await lab.connect(host.id);
+      await lab.standing(host.id, "connected");
+      const { project } = await addProject(host.machineId, "~/repo");
+      const far = await farAgent(world, host.machineId);
+      const { tasks } = await world.call<TaskResults["create"]>(
+        "tasks",
+        "create",
+        {
+          projectId: project.id,
+          tasks: [
+            { title: "Install", description: "Greet.", assignee: far.id },
+          ],
+        },
+      );
+      const run = await runIs(world, tasks[0]!.id, "completed");
+      expect(run).toMatchObject({ error: null, reported: 1 });
+      // The worktree was made there with what the install left in it.
+      expect(
+        existsSync(
+          join(
+            lab.home,
+            ".setsuna-remote",
+            "worktrees",
+            project.id,
+            "task-1",
+            "node_modules",
+            "slow",
+            "index.js",
+          ),
+        ),
+      ).toBe(true);
+    } finally {
+      await close();
+    }
+  });
+
   it("takes a finished task's worktree away on the machine once the machine is linked, when it was away as the task finished", async () => {
     const lab = await yard({ runs: true }, usual);
     const { world, addProject, close } = lab;

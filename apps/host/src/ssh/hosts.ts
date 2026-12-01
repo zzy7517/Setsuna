@@ -45,6 +45,7 @@ import type {
 } from "@eta/client-contracts";
 import { PathRules } from "@eta/places";
 import type { ProjectFilesOp } from "@setsuna/remote/project-files";
+import { DEPS_INSTALL_TIMEOUT_MS } from "@setsuna/reposcan";
 import {
   closeSync,
   existsSync,
@@ -182,6 +183,8 @@ const MAX_READ = 2001;
 const MAX_LOOKED = 20_000;
 /** How long a host that could not be reached is not asked again by a call that only passes by it. */
 const FAILED_MS = 5_000;
+/** What is waited for `worktree.create` beyond the install it may do: the copy of what it installed, on a disk without copy-on-write. */
+const WORKTREE_CREATE_MARGIN_MS = 5 * 60 * 1000;
 /** The most a path a host reports of itself may be long: a longer one is not a path. */
 const MAX_REPORTED = 4096;
 /** What a host may call its system (`uname -s`, lower-cased); anything else was not said. */
@@ -852,7 +855,17 @@ export class SshHosts {
   ): Promise<unknown> {
     const program = this.requireProgram(machineId);
     try {
-      return await program.request(method, params);
+      // Making a worktree there puts its dependencies in too, before the answer comes (an install
+      // of a lockfile the machine has not kept yet: minutes, where a request is waited for a
+      // minute), so that one answer is waited for as long as an install may take, and more for
+      // the copy of what it installed.
+      return await program.request(
+        method,
+        params,
+        method === "worktree.create"
+          ? DEPS_INSTALL_TIMEOUT_MS + WORKTREE_CREATE_MARGIN_MS
+          : undefined,
+      );
     } catch (error) {
       if (error instanceof RemoteRefusal && error.remoteCode === -32005) {
         // What the program said apart from its sentence (git's words of a worktree, `apps/remote`).

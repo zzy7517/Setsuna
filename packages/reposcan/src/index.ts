@@ -13,6 +13,7 @@ export { gitEnv } from "./git";
 export {
   type DepsInput,
   type DepsOutcome,
+  DEPS_INSTALL_TIMEOUT_MS,
   DepsTidy,
   depsRoot,
   evictStale,

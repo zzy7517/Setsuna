@@ -44,8 +44,13 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 
-/** How long an install may take before it is given up on. Nothing waits on it: the run goes on. */
-const INSTALL_TIMEOUT_MS = 15 * 60 * 1000;
+/**
+ * How long an install may take before it is given up on. Nothing waits on it: the run goes on. Said
+ * here for the host too: a worktree made on a machine reached over ssh has its dependencies put in
+ * before the program answers (`apps/remote`, `worktree.create`), so the host's wait for that answer
+ * is longer than its usual one for a request — by this, and more.
+ */
+export const DEPS_INSTALL_TIMEOUT_MS = 15 * 60 * 1000;
 
 /** How much of an install's own noise is kept, in bytes. */
 const INSTALL_MAX_BUFFER = 8 * 1024 * 1024;
@@ -272,7 +277,7 @@ async function install(
   try {
     await run("/bin/sh", ["-c", point.command], {
       cwd: join(input.worktreePath, point.directory),
-      timeout: input.timeoutMs ?? INSTALL_TIMEOUT_MS,
+      timeout: input.timeoutMs ?? DEPS_INSTALL_TIMEOUT_MS,
       maxBuffer: INSTALL_MAX_BUFFER,
       env: {
         ...process.env,
