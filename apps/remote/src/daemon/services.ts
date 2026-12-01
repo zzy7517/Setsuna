@@ -4,7 +4,11 @@
  * as on the host's own machine since it is the same code; the repositories of a folder and of a
  * directory by the markers (`@setsuna/reposcan`, as the host reads them); git for whatever the
  * host's own rules ask of it (a clone's target, a new repository's first commit); a task's
- * worktree; and what oar finds installed, for a page to pick a runtime from.
+ * worktree, by the rules of `@setsuna/reposcan` (`worktree.ts` there), the same the host applies
+ * on its own machine; and what oar finds installed, for a page to pick a runtime from. The git
+ * the host's rules ask for is run here in a child process, in `@setsuna/reposcan`'s `gitEnv`: no
+ * variable of the machine's environment that names another repository, and nothing that could
+ * prompt.
  *
  * Every process starts with the daemon's environment: the minimal one the host started it with,
  * and all that the login shell set (`login-env.ts`) — a coding CLI is signed in, and pointed at
@@ -27,7 +31,17 @@ import {
   type ListModelsResult,
   type Runtime,
 } from "@botiverse/oar";
-import { markerRoot, markedRepository, scanNested } from "@setsuna/reposcan";
+import {
+  type GitRunner,
+  gitEnv,
+  listWorktrees,
+  markerRoot,
+  markedRepository,
+  prepareWorktree,
+  removeWorktree,
+  scanNested,
+  WorktreeFailure,
+} from "@setsuna/reposcan";
 import type { LoginShellCapture } from "../login-env";
 import {
   nodeProjectFilesFs,
@@ -37,24 +51,17 @@ import {
 import { runProgram } from "../run";
 import { offered, type Registry } from "@setsuna/runtimes";
 import type { Paths } from "../self";
-import {
-  listWorktrees,
-  prepareWorktree,
-  removeWorktree,
-  WorktreeFailure,
-} from "../worktree";
 import { badRequest, Refused } from "./errors";
 import { ErrorCode } from "../protocol";
-
-/** What the host's environment says that is not for git: another repository, or a language. */
-const NOT_FOR_GIT =
-  /^(?:GIT_DIR|GIT_WORK_TREE|GIT_INDEX_FILE|GIT_COMMON_DIR|GIT_OBJECT_DIRECTORY|GIT_ALTERNATE_OBJECT_DIRECTORIES|GIT_NAMESPACE|GIT_PREFIX|LANGUAGE|LANG|LC_.*)$/;
 
 /** How long a git the host asks of has, and the most it may say. */
 const GIT_MS = 20_000;
 const GIT_MS_MAX = 10 * 60_000;
 const GIT_STDOUT = 1024 * 1024;
 const GIT_STDERR = 64 * 1024;
+
+/** How long git has for one question of a worktree. */
+const WORKTREE_MS = 60_000;
 
 export interface GitRun {
   readonly args: readonly string[];
@@ -141,19 +148,35 @@ export async function makeServices(options: ServiceOptions): Promise<Services> {
   const machine = new Places({ home: homedir(), os: process.platform });
   const running = new Map<string, AbortController>();
 
+  /** Everything here starts with the daemon's environment; git for the host's rules with `@setsuna/reposcan`'s `gitEnv` of it, as the host's git is given of its own. */
   const env = (): NodeJS.ProcessEnv => process.env;
-  const gitEnv = (): NodeJS.ProcessEnv => {
-    const env: NodeJS.ProcessEnv = {};
-    for (const [name, value] of Object.entries(process.env))
-      if (!NOT_FOR_GIT.test(name)) env[name] = value;
-    return {
-      ...env,
-      LC_ALL: "C",
-      GIT_TERMINAL_PROMPT: "0",
-      GIT_ASKPASS: "",
-      SSH_ASKPASS: "",
-      GIT_OPTIONAL_LOCKS: "0",
-    };
+  const gitEnvironment = (): NodeJS.ProcessEnv => gitEnv(process.env);
+  /** Git asked for a task's worktree, the rules of `@setsuna/reposcan` reading its answers (`worktree.ts` there). */
+  const worktrees: GitRunner = {
+    build: "remote",
+    async ask(args, cwd) {
+      const run = await runProgram("git", ["-C", cwd, ...args], {
+        env: env(),
+        limitMs: WORKTREE_MS,
+      });
+      if (run.missing)
+        return { ok: false, why: "missing", said: "git could not be run" };
+      if (run.timedOut)
+        return {
+          ok: false,
+          why: "timeout",
+          said: `git ${args.join(" ")} in ${cwd} did not answer in ${WORKTREE_MS} ms`,
+        };
+      if (run.code !== 0)
+        return {
+          ok: false,
+          why: "refused",
+          said:
+            run.stderr.trim() ||
+            `git ${args.join(" ")} in ${cwd} answered ${run.code}`,
+        };
+      return { ok: true, stdout: run.stdout };
+    },
   };
   const runtimeOf = (runtimeId: unknown): Runtime => {
     const runtime = registry.get(
@@ -235,7 +258,7 @@ export async function makeServices(options: ServiceOptions): Promise<Services> {
           : Math.min(Math.max(ask.limitMs, 100), GIT_MS_MAX);
       const run = await runProgram("git", args, {
         cwd: directory(ask.cwd, "cwd"),
-        env: gitEnv(),
+        env: gitEnvironment(),
         limitMs: limit,
         maxStdout: GIT_STDOUT,
         maxStderr: GIT_STDERR,
@@ -257,36 +280,32 @@ export async function makeServices(options: ServiceOptions): Promise<Services> {
           : paths.worktrees;
       try {
         if (method === "worktree.create")
-          return await prepareWorktree(
-            {
-              projectPath: directory(params.projectPath, "projectPath"),
-              projectId: String(params.projectId ?? ""),
-              number: Number(params.number),
-              root,
-              ...(params.base === undefined || params.base === null
-                ? {}
-                : { base: String(params.base) }),
-              ...(params.known === undefined || params.known === null
-                ? {}
-                : { known: String(params.known) }),
-            },
-            env(),
-          );
-        if (method === "worktree.remove")
-          return {
-            result: await removeWorktree(
-              {
-                projectPath: directory(params.projectPath, "projectPath"),
-                path: directory(params.path, "path"),
-              },
-              env(),
-            ),
-          };
+          return await prepareWorktree(worktrees, {
+            projectPath: directory(params.projectPath, "projectPath"),
+            projectId: String(params.projectId ?? ""),
+            number: Number(params.number),
+            root,
+            ...(params.base === undefined || params.base === null
+              ? {}
+              : { base: String(params.base) }),
+            ...(params.known === undefined || params.known === null
+              ? {}
+              : { known: String(params.known) }),
+          });
+        if (method === "worktree.remove") {
+          // The wire keeps the word the host has always read of a worktree kept for work not
+          // committed (`unclean`); the rule's own word (`kept`) is the host's at home.
+          const result = await removeWorktree(worktrees, {
+            projectPath: directory(params.projectPath, "projectPath"),
+            path: directory(params.path, "path"),
+          });
+          return { result: result === "kept" ? "unclean" : result };
+        }
         if (method === "worktree.list")
           return {
             worktrees: await listWorktrees(
+              worktrees,
               directory(params.projectPath, "projectPath"),
-              env(),
             ),
           };
       } catch (error) {
