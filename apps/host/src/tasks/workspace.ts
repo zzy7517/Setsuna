@@ -11,8 +11,10 @@
  *
  * Those rules are `@setsuna/reposcan`'s now (`worktree.ts`, `branches.ts` there): the remote
  * program applies the same on a machine reached over ssh, where it had a copy of its own. What is
- * left here is how git is asked on this machine — `execFile`, with the git the host was given and
- * a time for each question — and the worktrees' place under the host's data directory
+ * left here is how git is asked on this machine — `execFile`, with the git the host was given, a
+ * time for each question, and the environment every git is given (`gitEnv`: nothing that names
+ * another repository, no prompt; the host's own may name one, started as it may be from a
+ * repository with `GIT_DIR` set) — and the worktrees' place under the host's data directory
  * (`<data dir>/worktrees/<project id>/task-<number>`).
  */
 import { execFile } from "node:child_process";
@@ -21,6 +23,7 @@ import { promisify } from "node:util";
 import {
   type GitReply,
   type GitRunner,
+  gitEnv,
   prepareWorktree as makeWorktree,
   removeWorktree as takeAway,
   type Worktree,
@@ -48,6 +51,7 @@ const gitHere = (git: string): GitRunner => ({
     try {
       const out = await run(git, ["-C", cwd, ...args], {
         timeout: TIMEOUT_MS,
+        env: gitEnv(process.env),
       });
       return { ok: true, stdout: out.stdout };
     } catch (error) {
