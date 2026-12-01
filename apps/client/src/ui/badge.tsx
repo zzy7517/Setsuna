@@ -3,7 +3,7 @@ import type { IconName } from "../components/icons";
 import type { light } from "../components/theme";
 import { View } from "nsh";
 import { colors, row } from "../components/theme";
-import { icon, space } from "../components/tokens";
+import { icon, radius, space } from "../components/tokens";
 import { Icon, Label } from "./text";
 
 /** A dot or square mark beside a name or a row: a state, an unread count's place. */
@@ -76,6 +76,7 @@ export function Badge(props: {
         backgroundColor: outline() ? c().canvas : c()[palette().fill],
         borderWidth: outline() ? 1 : 0,
         borderColor: c()[palette().border],
+        borderRadius: radius.pill,
         ...props.style,
       }}
     >

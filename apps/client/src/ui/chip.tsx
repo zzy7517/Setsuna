@@ -2,12 +2,12 @@ import type { ViewStyle } from "nsh";
 import type { IconName } from "../components/icons";
 import { View } from "nsh";
 import { colors, row } from "../components/theme";
-import { icon, space, weight } from "../components/tokens";
+import { icon, radius, space, weight } from "../components/tokens";
 import { createPressable } from "./behaviors";
 import { Icon, Label } from "./text";
 
 /**
- * Interactive or removable square tag/chip built on `createPressable` (keyboard focus ring,
+ * Interactive or removable tag/chip built on `createPressable` (keyboard focus ring,
  * hover, and optional remove button).
  */
 export function Chip(props: {
@@ -70,6 +70,7 @@ export function Chip(props: {
         paddingRight: props.onRemove ? space[4] : space[8],
         borderWidth: 1,
         borderColor: borderColor(),
+        borderRadius: radius.sm,
         backgroundColor: bg(),
         flexShrink: 0,
         ...props.style,

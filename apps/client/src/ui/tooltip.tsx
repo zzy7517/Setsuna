@@ -2,7 +2,7 @@ import type { JSX, ViewStyle } from "nsh";
 import { View } from "nsh";
 import { Tooltip as BaseTooltip } from "nsh/base";
 import { colors } from "../components/theme";
-import { shadow, space } from "../components/tokens";
+import { radius, shadow, space } from "../components/tokens";
 import { Label } from "./text";
 
 /** A hover hint drawn as a small dark label (a bare string tooltip draws nothing on the web). */
@@ -13,6 +13,7 @@ export function hint(text: string | undefined, c: ReturnType<typeof colors>) {
         paddingHorizontal: space[8],
         paddingVertical: space[4],
         backgroundColor: c().ink,
+        borderRadius: radius.sm,
       }}
     >
       <Label variant="small" tone="canvas">
@@ -46,6 +47,7 @@ export function Tooltip(props: {
         padding: space[8],
         borderWidth: 1,
         borderColor: c().strong,
+        borderRadius: radius.lg,
         backgroundColor: c().canvas,
         boxShadow: [shadow.popover],
         ...props.style,

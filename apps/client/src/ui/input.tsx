@@ -9,7 +9,7 @@ import {
   textFaces,
   textStyle,
 } from "../components/theme";
-import { control, space, weight } from "../components/tokens";
+import { control, radius, space, weight } from "../components/tokens";
 import { Label } from "./text";
 
 type FieldInputProps = Pick<
@@ -103,7 +103,7 @@ export function Field(
           : props.compact
             ? color().strong
             : color().border,
-        borderRadius: 0,
+        borderRadius: radius.md,
         ...(props.multiline ? { overflow: "hidden" as const } : {}),
         ...props.style,
       }}

@@ -16,6 +16,7 @@ import {
   control,
   icon,
   opacity,
+  radius,
   shadow,
   space,
   weight,
@@ -85,6 +86,10 @@ export function ActionMenu(props: {
         paddingVertical: props.lifted ? space[4] : 0,
         borderWidth: 1,
         borderColor: c().strong,
+        // A menu that floats has the corner of what floats; a phone's sheet keeps its own.
+        ...(layout() === "phone"
+          ? {}
+          : { borderRadius: radius.lg, overflow: "hidden" as const }),
         backgroundColor: c().canvas,
         boxShadow: props.lifted ? [shadow.popover] : undefined,
       }}
@@ -139,6 +144,7 @@ export function ActionMenu(props: {
             opacity: props.disabled ? opacity.disabled : undefined,
             borderWidth: value() ? 1 : 0,
             borderColor: c().strong,
+            borderRadius: radius.md,
             ...(pressed()
               ? {
                   outlineWidth: 1,

@@ -6,7 +6,7 @@ import { pickerTarget } from "../components/element-picker";
 import { shownWhile } from "../components/pending";
 import { Spinner, SpinningIcon } from "../components/spinner";
 import { colors, densityDefaults, row } from "../components/theme";
-import { icon, opacity, space, weight } from "../components/tokens";
+import { icon, opacity, radius, space, weight } from "../components/tokens";
 import { useText } from "../i18n";
 import { createPressable } from "./behaviors";
 import { Icon, Label } from "./text";
@@ -125,6 +125,7 @@ export function Button(props: {
             : ghost()
               ? undefined
               : color().canvas,
+        borderRadius: radius.md,
         opacity:
           props.disabled && props.dimDisabled !== false ? opacity.disabled : 1,
         cursor: props.disabled ? "default" : "pointer",

@@ -1,7 +1,7 @@
 import type { JSX, ViewStyle } from "nsh";
 import { Checkbox as BaseCheckbox, Switch as BaseSwitch } from "nsh/base";
 import { colors, focusRing, row } from "../components/theme";
-import { icon, opacity, space } from "../components/tokens";
+import { icon, opacity, radius, space } from "../components/tokens";
 import { Icon } from "./text";
 
 const trackWidth = { compact: 28, regular: 36 } as const;
@@ -37,6 +37,7 @@ export function CheckControl(props: {
         flexShrink: 0,
         borderWidth: 1,
         borderColor: c().strong,
+        borderRadius: props.role === "radio" ? radius.pill : radius.sm,
         backgroundColor: props.outlineOnly
           ? "transparent"
           : props.checked
@@ -87,11 +88,13 @@ export function ToggleSwitch(props: {
         justifyContent: props.checked ? "flex-end" : "flex-start",
         borderWidth: 1,
         borderColor: props.checked ? c().button : c().strong,
+        borderRadius: radius.pill,
         backgroundColor: props.checked ? c().button : c().canvas,
       }}
       thumbStyle={{
         width: thumbSize(),
         height: thumbSize(),
+        borderRadius: radius.pill,
         backgroundColor: props.checked
           ? c().buttonInk
           : props.compact

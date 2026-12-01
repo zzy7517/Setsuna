@@ -27,7 +27,7 @@ import {
   textFaces,
   textStyle,
 } from "../components/theme";
-import { control, icon, space, weight } from "../components/tokens";
+import { control, icon, radius, space, weight } from "../components/tokens";
 import { uiText, useText } from "../i18n";
 import { useHost } from "../services/host";
 import { createTypeahead } from "./behaviors";
@@ -321,6 +321,8 @@ export function ModelSelect(props: {
               minWidth: popupWidth,
               borderWidth: 1,
               borderColor: c().strong,
+              borderRadius: radius.lg,
+              overflow: "hidden",
               backgroundColor: c().canvas,
               maxHeight: popupHeight,
             }
@@ -409,6 +411,7 @@ export function ModelSelect(props: {
             paddingHorizontal: space[8],
             borderWidth: 1,
             borderColor: c().border,
+            borderRadius: radius.md,
             backgroundColor: c().canvas,
             cursor: "pointer",
             ...props.triggerStyle,

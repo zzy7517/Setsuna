@@ -9,7 +9,7 @@ import {
   textFaces,
   textStyle,
 } from "../components/theme";
-import { control, icon, space } from "../components/tokens";
+import { control, icon, radius, space } from "../components/tokens";
 import { Icon, Label } from "./text";
 
 export function TimeField(props: {
@@ -35,6 +35,7 @@ export function TimeField(props: {
         justifyContent: "space-between",
         borderWidth: 1,
         borderColor: c().border,
+        borderRadius: radius.md,
         ...props.style,
       }}
     >
