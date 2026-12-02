@@ -41,6 +41,7 @@
  *   again as the machine is linked (`#lookAtWorktrees`): eta's one machine is never away.
  */
 import type {
+  AttachmentView,
   BoardTaskDetail,
   TaskActor,
   TaskActivityView,
@@ -49,6 +50,7 @@ import type {
 import type { RefusedSessionOptions, Runtime } from "@botiverse/oar";
 import { basename } from "node:path";
 import type { AgentSnapshot } from "../agents";
+import type { Attachments } from "../attachments";
 import type { Conversations } from "../conversations/store";
 import type { MachineRecord } from "../machines";
 import type { Projects } from "../projects";
@@ -222,6 +224,14 @@ const actorOf = (run: RunRecord): TaskActor | undefined =>
 
 const SYSTEM: TaskActor = { kind: "system", agentId: null };
 
+/** The files a comment carries, as its row keeps them (`data.attachments`). */
+function filesOfActivity(
+  activity: TaskActivityView,
+): readonly AttachmentView[] {
+  const kept = activity.data.attachments;
+  return Array.isArray(kept) ? (kept as AttachmentView[]) : [];
+}
+
 /** The agents a comment mentions, as its data keeps them. */
 const mentionsOf = (activity: TaskActivityView): string[] => {
   const raw = activity.data.mentions;
@@ -347,6 +357,8 @@ export interface TaskRunnerDeps {
   >;
   runs: TaskRunStore;
   agents: { get(agentId: string): AgentSnapshot | undefined };
+  /** The files a comment carries, as its readers are told of them (`Attachments.tell`). */
+  attachments: Attachments;
   /** This machine, the primary: where a run of a project on it works. */
   machine: () => MachineRecord;
   /** The projects tasks work in: their paths, and what the user wrote about them for the agents. */
@@ -765,11 +777,41 @@ export class TaskRunner implements TaskRuns {
         ? "the user"
         : (this.#deps.agents.get(activity.actor.agentId ?? "")?.name ??
           "another agent");
-    const said: Said = {
-      text: `A comment from ${who} on task #${task.number}:\n\n${activity.body}`,
-      activityId: activity.id,
-    };
     const executor = this.#executorOf(task);
+    /** Whether the agent a lane belongs to works on this machine, where a file's path means something. */
+    const onThisMachine = (agentId: string | null): boolean => {
+      const id = agentId ?? executor;
+      const agent = id === null ? undefined : this.#deps.agents.get(id);
+      return (
+        agent === undefined ||
+        agent.machineId === null ||
+        agent.machineId === this.#deps.machine().id
+      );
+    };
+    /**
+     * What one lane is told of it: the comment, and the files that came with it — a path it can
+     * open, or that the file stays on this host (`Attachments.tell`). Told per lane, because two
+     * agents of one comment can work on two machines.
+     */
+    const saidFor = (agentId: string | null): Said => {
+      const files = filesOfActivity(activity);
+      const lines =
+        files.length === 0
+          ? []
+          : [
+              "",
+              files.length === 1
+                ? "It carries this file:"
+                : "It carries these files:",
+              ...this.#deps.attachments.tell(files, onThisMachine(agentId)),
+            ];
+      return {
+        text: `A comment from ${who} on task #${task.number}:\n\n${activity.body}${
+          lines.length === 0 ? "" : `\n${lines.join("\n")}`
+        }`,
+        activityId: activity.id,
+      };
+    };
     // Only the user calls agents in: agents mentioning each other could wake one another forever.
     const mentions = activity.actor.kind === "user" ? mentionsOf(activity) : [];
     for (const agentId of mentions) {
@@ -780,7 +822,7 @@ export class TaskRunner implements TaskRuns {
         );
         continue;
       }
-      this.#hand({ taskId, agentId }, said, true);
+      this.#hand({ taskId, agentId }, saidFor(agentId), true);
     }
     const forExecutor =
       options.wake !== false &&
@@ -791,7 +833,7 @@ export class TaskRunner implements TaskRuns {
     // above work someone put under it) still reads them, but nothing wakes one.
     this.#hand(
       { taskId, agentId: null },
-      said,
+      saidFor(null),
       forExecutor &&
         workable(task.status) &&
         !this.#deps.board.isParent(task.id),

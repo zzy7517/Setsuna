@@ -1,0 +1,272 @@
+/*
+ * The files messages and comments carry (`attachments.ts`), on their own: a file made of its
+ * chunks, what a chunk that did not arrive does, the two limits, a name that cannot climb out of
+ * the directory, who may claim a file and who may not, and what a reader is told of one.
+ */
+import type { AttachmentView } from "@eta/client-contracts";
+import {
+  ATTACH_CHUNK_BYTES,
+  MAX_ATTACHMENTS,
+  MAX_ATTACHMENT_BYTES,
+} from "@eta/client-contracts";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  Attachments,
+  DRAFT_ATTACHMENT_TTL,
+  fileSize,
+  storedName,
+} from "../src/attachments";
+import { applyMigrations, loadMigrations, openDatabase } from "../src/db";
+import { Store } from "../src/store";
+
+const NOW = 1_800_000_000_000;
+
+interface Opened {
+  attachments: Attachments;
+  /** The directory the files are in, and the one everything is under. */
+  files: string;
+  store: Store;
+  close(): void;
+}
+
+const opened: Opened[] = [];
+
+function open(now: () => number = () => NOW): Opened {
+  const root = mkdtempSync(join(tmpdir(), "setsuna-attachments-"));
+  const db = openDatabase(join(root, "host.db"));
+  applyMigrations(
+    db,
+    loadMigrations(
+      fileURLToPath(new URL("../src/migrations/", import.meta.url)),
+    ),
+  );
+  const store = new Store(db);
+  const files = join(root, "attachments");
+  const one: Opened = {
+    attachments: new Attachments(store, { dir: files, now }),
+    files,
+    store,
+    close() {
+      db.close();
+      rmSync(root, { recursive: true, force: true });
+    },
+  };
+  opened.push(one);
+  return one;
+}
+
+afterEach(() => {
+  for (const one of opened.splice(0)) one.close();
+});
+
+const owner = { kind: "conversation" as const, id: "c-1" };
+const picture = "image/png";
+
+/** One chunk of a file, as a client sends it. */
+function chunk(
+  uploadId: string,
+  index: number,
+  last: boolean,
+  bytes: Uint8Array,
+  over: { name?: string; contentType?: string } = {},
+) {
+  return {
+    uploadId,
+    name: over.name ?? "shot.png",
+    contentType: over.contentType ?? picture,
+    index,
+    last,
+    data: Buffer.from(bytes).toString("base64"),
+  };
+}
+
+/** A file sent whole, in the chunks a client would make of it. */
+async function whole(
+  at: Attachments,
+  uploadId: string,
+  bytes: Uint8Array,
+  over: { name?: string; contentType?: string } = {},
+): Promise<AttachmentView> {
+  let sent: AttachmentView | null = null;
+  for (
+    let offset = 0, index = 0;
+    offset < bytes.length || index === 0;
+    offset += ATTACH_CHUNK_BYTES, index++
+  ) {
+    const part = bytes.subarray(offset, offset + ATTACH_CHUNK_BYTES);
+    sent = await at.put(
+      owner,
+      chunk(
+        uploadId,
+        index,
+        offset + ATTACH_CHUNK_BYTES >= bytes.length,
+        part,
+        over,
+      ),
+    );
+  }
+  return sent!;
+}
+
+describe("a file carried by a message", () => {
+  it("is made of its chunks, and is read back whole under its own name", async () => {
+    const at = open().attachments;
+    const bytes = Buffer.from("\u0089PNG not really, but bytes all the same");
+    const first = await at.put(
+      owner,
+      chunk("up-1", 0, false, bytes.subarray(0, 10)),
+    );
+    expect(first).toBeNull();
+    const made = await at.put(
+      owner,
+      chunk("up-1", 1, true, bytes.subarray(10)),
+    );
+    expect(made).toEqual({
+      id: "up-1",
+      name: "shot.png",
+      contentType: picture,
+      size: bytes.byteLength,
+    });
+    const read = await at.read("up-1");
+    expect(read?.attachment).toEqual(made);
+    expect(readFileSync(read!.path)).toEqual(bytes);
+    // Its name is what the row says, and it is not where the chunks were staged.
+    expect(read!.path.endsWith("/up-1/shot.png")).toBe(true);
+    expect(read!.path).not.toContain(".incoming");
+  });
+
+  it("is not made while a chunk is missing, and is made once that one is sent", async () => {
+    const at = open().attachments;
+    await at.put(owner, chunk("up-2", 0, false, Buffer.from("one")));
+    await expect(
+      at.put(owner, chunk("up-2", 2, true, Buffer.from("three"))),
+    ).rejects.toMatchObject({ problem: { code: "missing_chunks" } });
+    expect(await at.read("up-2")).toBeUndefined();
+    await at.put(owner, chunk("up-2", 1, false, Buffer.from("two")));
+    const made = await at.put(
+      owner,
+      chunk("up-2", 2, true, Buffer.from("three")),
+    );
+    expect(made?.size).toBe("onetwothree".length);
+    expect(readFileSync((await at.read("up-2"))!.path, "utf8")).toBe(
+      "onetwothree",
+    );
+  });
+
+  it("is not made twice as a message's, and a chunk sent again is the same chunk", async () => {
+    const at = open().attachments;
+    await whole(at, "up-3", Buffer.from("abc"));
+    expect(at.claim(owner, ["up-3"]).map((file) => file.id)).toEqual(["up-3"]);
+    await expect(
+      at.put(owner, chunk("up-3", 0, true, Buffer.from("abc"))),
+    ).rejects.toMatchObject({ problem: { code: "already_sent" } });
+    expect(() => at.claim(owner, ["up-3"])).toThrow(/already carries/);
+  });
+
+  it("takes back a file nothing carries, and not one that a message has", async () => {
+    const at = open().attachments;
+    await whole(at, "up-4", Buffer.from("abc"));
+    expect(await at.drop(owner, "up-4")).toBe(true);
+    expect(await at.read("up-4")).toBeUndefined();
+    expect(await at.drop(owner, "up-4")).toBe(false);
+    await whole(at, "up-5", Buffer.from("abc"));
+    at.claim(owner, ["up-5"]);
+    expect(await at.drop(owner, "up-5")).toBe(false);
+    expect(await at.read("up-5")).toBeDefined();
+  });
+
+  it("belongs to the place it was uploaded for", async () => {
+    const at = open().attachments;
+    await whole(at, "up-6", Buffer.from("abc"));
+    expect(() => at.claim({ kind: "task", id: "t-1" }, ["up-6"])).toThrow(
+      /no such file/,
+    );
+    expect(() => at.claim(owner, ["up-6", "nobody"])).toThrow(/no such file/);
+    // Nothing was claimed by the refusals above: the file is still a draft's.
+    expect(at.claim(owner, ["up-6"])).toHaveLength(1);
+  });
+
+  it("is refused when one message names more files than it may carry", async () => {
+    const at = open().attachments;
+    const ids = Array.from(
+      { length: MAX_ATTACHMENTS + 1 },
+      (_, index) => `up-many-${index}`,
+    );
+    for (const id of ids) await whole(at, id, Buffer.from("x"));
+    expect(() => at.claim(owner, ids)).toThrow(/at most/);
+  });
+
+  it("is at most the size a message may carry", async () => {
+    const at = open().attachments;
+    const bytes = Buffer.alloc(MAX_ATTACHMENT_BYTES + ATTACH_CHUNK_BYTES, 7);
+    await expect(whole(at, "up-big", bytes)).rejects.toMatchObject({
+      problem: { code: "file_too_large" },
+    });
+    expect(await at.read("up-big")).toBeUndefined();
+  });
+
+  it("is not a path, whatever name it was uploaded with", async () => {
+    expect(storedName("../../etc/passwd")).toBe("-..-etc-passwd");
+    expect(storedName("../..")).toBe("file");
+    expect(storedName("")).toBe("file");
+    expect(storedName("a/b\\c:d.png")).toBe("a-b-c-d.png");
+    const one = open();
+    const made = await whole(one.attachments, "up-7", Buffer.from("abc"), {
+      name: "../../outside.png",
+    });
+    const read = await one.attachments.read(made.id);
+    // It is inside the upload's own directory, whatever the name says: no segment climbs out.
+    expect(read!.path).toBe(`${one.files}/${made.id}/-..-outside.png`);
+    expect(dirname(read!.path)).toBe(`${one.files}/${made.id}`);
+    // The name a page shows is the one that was sent, less what could not be stored.
+    expect(made.name).toBe("-..-outside.png");
+  });
+});
+
+describe("what a reader is told of a file", () => {
+  const file: AttachmentView = {
+    id: "up-8",
+    name: "shot.png",
+    contentType: picture,
+    size: 240 * 1_024,
+  };
+
+  it("is where it is on this machine, or that it is not on its own", () => {
+    const at = open().attachments;
+    expect(at.tell([file], true)).toEqual([
+      `- shot.png (image/png, 240 KB): open it at ${at.pathOf(file.id, file.name)}`,
+    ]);
+    expect(at.tell([file], false)).toEqual([
+      "- shot.png (image/png, 240 KB): it stays on this host, so you cannot open it from your machine",
+    ]);
+  });
+
+  it("says a size the way a sentence does", () => {
+    expect(fileSize(512)).toBe("512 B");
+    expect(fileSize(2_048)).toBe("2 KB");
+    expect(fileSize(1_500_000)).toBe("1.4 MB");
+    expect(fileSize(20 * 1_024 * 1_024)).toBe("20 MB");
+  });
+});
+
+describe("a draft's uploads", () => {
+  it("are swept once a week has passed, and not before", async () => {
+    let now = NOW;
+    const one = open(() => now);
+    await whole(one.attachments, "up-9", Buffer.from("abc"));
+    // A file a message carries is not a draft's, whenever it was uploaded.
+    await whole(one.attachments, "up-10", Buffer.from("abc"));
+    one.attachments.claim(owner, ["up-10"]);
+    now = NOW + DRAFT_ATTACHMENT_TTL - 1;
+    expect(await one.attachments.sweep()).toBe(0);
+    expect(await one.attachments.read("up-9")).toBeDefined();
+    now = NOW + DRAFT_ATTACHMENT_TTL + 1;
+    expect(await one.attachments.sweep()).toBe(1);
+    expect(await one.attachments.read("up-9")).toBeUndefined();
+    expect(await one.attachments.read("up-10")).toBeDefined();
+  });
+});

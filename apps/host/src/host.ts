@@ -33,7 +33,7 @@ import { type Product, type TaskToolsHook, registerProduct } from "./product";
 import { Sessions } from "./sessions";
 import type { Timings } from "./ssh/connection";
 import { SshHosts, type RemoteHostOptions } from "./ssh/hosts";
-import { Store } from "./store";
+import { messageOf, Store } from "./store";
 
 export const VERSION = "0.1.0";
 
@@ -275,11 +275,20 @@ export async function startHost(options: HostOptions): Promise<Host> {
   // were too, by the board when it registered, save those on SSH machines, which go on there and
   // are read again as the machines are linked.)
   product.recover();
+  // Uploads a draft never sent, and chunks a stop left behind: a look at startup, and the sweep's
+  // own cut decides what is old enough (`DRAFT_ATTACHMENT_TTL`).
+  void product.attachments
+    .sweep()
+    .catch((error: unknown) =>
+      warn(`[attachments] could not sweep the drafts: ${messageOf(error)}`),
+    );
 
   // The port.
   const site = createSite({
     ...(options.webDir === undefined ? {} : { dir: options.webDir }),
     version: VERSION,
+    // The files messages carry are served by the module that keeps them (`attachments.ts`).
+    attachments: { read: (id) => product.attachments.read(id) },
   });
   let pipe: PipeServer;
   try {

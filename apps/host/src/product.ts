@@ -25,9 +25,10 @@ import type {
 } from "@eta/client-contracts";
 import { isThinkingLevel } from "@eta/client-contracts";
 import { PathRules } from "@eta/places";
-import { mkdir, readdir, rm, stat } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, stat } from "node:fs/promises";
 import { basename, join, posix } from "node:path";
 import { Agents, type AgentSnapshot } from "./agents";
+import { Attachments } from "./attachments";
 import type { Args } from "./wire";
 import { type Engine, Engine as EngineClass } from "./conversations/engine";
 import { RESTART_TEXT } from "./conversations/store";
@@ -95,6 +96,8 @@ export interface ProductDeps {
 
 export interface Product {
   engine: Engine;
+  /** The files messages and comments carry: its rows, its directory, and what readers are told. */
+  attachments: Attachments;
   views: Views;
   places: Places;
   /** The sessions the replies and the runs work in. */
@@ -180,11 +183,15 @@ export function registerProduct(deps: ProductDeps): Product {
     if (record === undefined) return null;
     return machineInSentence(record.label);
   };
+  const attachments = new Attachments(store, {
+    dir: join(deps.dataDir, "attachments"),
+  });
   const engine = new EngineClass({
     store,
     agents,
     projects,
     sessions,
+    attachments,
     warn: deps.warn,
     label: labelOf,
     elsewhere: machineNamed,
@@ -214,6 +221,7 @@ export function registerProduct(deps: ProductDeps): Product {
     store,
     wire,
     agents,
+    attachments,
     projects,
     conversations: engine.conversations,
     // A draft an agent proposes is a row of the conversation's timeline (`tasks/drafts.ts`), and
@@ -924,6 +932,55 @@ export function registerProduct(deps: ProductDeps): Product {
       },
       { unordered: true },
     ),
+    /*
+     * A file arrives a chunk at a time, and the last chunk makes it (`attachments.ts`): a phone
+     * sends a screenshot over a link that drops, and a chunk sent again is the same chunk. What a
+     * message carries is the ids `send` names, and a file nothing sends yet is a draft's: taken
+     * back with `unattach`, or swept after a week.
+     */
+    op(wire, "conversations", "attach", async (args) => {
+      const conversationId = args.string("conversationId");
+      engine.conversations.require(conversationId);
+      return {
+        attachment: await attachments.put(
+          { kind: "conversation", id: conversationId },
+          {
+            uploadId: args.string("uploadId"),
+            name: args.string("name"),
+            contentType: args.optionalString("contentType"),
+            index: args.integer("index"),
+            last: args.optionalBoolean("last"),
+            data: args.string("data"),
+          },
+        ),
+      };
+    }),
+    op(wire, "conversations", "unattach", async (args) => {
+      const conversationId = args.string("conversationId");
+      engine.conversations.require(conversationId);
+      return {
+        removed: await attachments.drop(
+          { kind: "conversation", id: conversationId },
+          args.string("attachmentId"),
+        ),
+      };
+    }),
+    op(
+      wire,
+      "conversations",
+      "attachment",
+      async (args) => {
+        engine.conversations.require(args.string("conversationId"));
+        const file = await attachments.read(args.string("attachmentId"));
+        if (file === undefined)
+          throw new Refusal("not_found", "there is no such file");
+        return {
+          contentType: file.attachment.contentType,
+          data: (await readFile(file.path)).toString("base64"),
+        };
+      },
+      { unordered: true },
+    ),
   );
 
   /* ---------------------------------------------------------------- sessions */
@@ -995,6 +1052,7 @@ export function registerProduct(deps: ProductDeps): Product {
 
   return {
     engine,
+    attachments,
     views,
     places,
     sessions,

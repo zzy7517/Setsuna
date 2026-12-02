@@ -52,10 +52,12 @@ import {
   type WorktreeTaking,
 } from "@setsuna/reposcan";
 import { execFile } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import { constants } from "node:fs";
 import { access } from "node:fs/promises";
 import { promisify } from "node:util";
 import type { Agents } from "../agents";
+import type { Attachments } from "../attachments";
 import type { Conversations } from "../conversations/store";
 import type { MachineRecord } from "../machines";
 import type { Wire } from "../pipe/wire-service";
@@ -282,6 +284,8 @@ export interface TasksDeps {
   store: Store;
   wire: Wire;
   agents: Agents;
+  /** The files a comment carries (`attachments.ts`): claimed by the board, told by the runner. */
+  attachments: Attachments;
   projects: Pick<Projects, "get" | "list">;
   conversations: Pick<Conversations, "get" | "participants">;
   /** The drafts an agent proposes, and what becomes of them (`drafts.ts`). */
@@ -374,9 +378,12 @@ export class Tasks {
   readonly #runner: TaskRunner;
   readonly #questions: TaskQuestions;
   readonly #cleanup: WorkspaceCleanup;
+  /** The files a comment carries, as the board and the runner see them. */
+  readonly #attachments: Attachments;
 
   constructor(deps: TasksDeps) {
     this.#deps = deps;
+    this.#attachments = deps.attachments;
     const git = deps.git ?? GIT;
     this.#isRepository =
       deps.isRepository ?? ((path) => isRepository(path, git));
@@ -391,6 +398,7 @@ export class Tasks {
       runs,
       conversations: deps.conversations,
       agents: deps.agents,
+      attachments: deps.attachments,
       // Whoever is to work in a project is to run on the machine it is on (`#executorOn`).
       executorFits: (agentId, projectId) =>
         this.#executorOn(agentId, projectId),
@@ -424,6 +432,7 @@ export class Tasks {
       cleanup: this.#cleanup,
       runs,
       agents: deps.agents,
+      attachments: deps.attachments,
       machine: () => deps.primary,
       projects: deps.projects,
       conversations: deps.conversations,
@@ -508,6 +517,12 @@ export class Tasks {
   #onThisMachine(project: ProjectRecord | undefined): void {
     if (project !== undefined && project.machineId !== this.#deps.primary.id)
       this.#deps.ssh?.requireRuntimes(project.machineId);
+  }
+
+  /** A task a call names, before anything is read or written: a refusal when there is none. */
+  #knownTask(taskId: string): void {
+    if (this.board.find(taskId) === undefined)
+      throw new Refusal("unknown_task", `no task is ${taskId}`, { id: taskId });
   }
 
   /**
@@ -1008,6 +1023,55 @@ export class Tasks {
             attachments: args.strings("attachments"),
           },
         ),
+      ),
+      /*
+       * A comment's files arrive a chunk at a time, as a message's do (`attachments.ts`): the task
+       * is asked for first, so a file is never uploaded for a task that is not there.
+       */
+      op(wire, "tasks", "attach", async (args) => {
+        const taskId = args.string("taskId");
+        this.#knownTask(taskId);
+        return {
+          attachment: await this.#attachments.put(
+            { kind: "task", id: taskId },
+            {
+              uploadId: args.string("uploadId"),
+              name: args.string("name"),
+              contentType: args.optionalString("contentType"),
+              index: args.integer("index"),
+              last: args.optionalBoolean("last"),
+              data: args.string("data"),
+            },
+          ),
+        };
+      }),
+      op(wire, "tasks", "unattach", async (args) => {
+        const taskId = args.string("taskId");
+        this.#knownTask(taskId);
+        return {
+          removed: await this.#attachments.drop(
+            { kind: "task", id: taskId },
+            args.string("attachmentId"),
+          ),
+        };
+      }),
+      op(
+        wire,
+        "tasks",
+        "attachment",
+        async (args) => {
+          this.#knownTask(args.string("taskId"));
+          const file = await this.#attachments.read(
+            args.string("attachmentId"),
+          );
+          if (file === undefined)
+            throw new Refusal("not_found", "there is no such file");
+          return {
+            contentType: file.attachment.contentType,
+            data: (await readFile(file.path)).toString("base64"),
+          };
+        },
+        { unordered: true },
       ),
 
       op(wire, "tasks", "delete", (args): TaskResults["delete"] => {

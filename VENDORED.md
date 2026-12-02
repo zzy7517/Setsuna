@@ -163,17 +163,17 @@ repository (the routines pages are the base for the scheduled work in `todo.md`,
 on again when a host serves it), so a search for "task" or "agent" lands in it: this is the list,
 with the key that keeps each part out.
 
-| Key              | What a host would have to serve | What is left out                                                            | Where it is                                                                                                                                                                |
-| ---------------- | ------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `captain`        | `captain.*`                     | Captain's card and page, its review, its share of Pending                   | `src/navigation/captain.tsx`, `src/navigation/captain-context-ring.tsx`, `src/pages/chat/captain-review.tsx`, parts of `src/pages/chat/{conversation,message,pending}.tsx` |
-| `artifacts`      | `artifacts.*`                   | The Artifacts tab and section, the preview                                  | `src/pages/chat/artifacts/` (10 files), parts of `src/pages/chat/{conversation-panel,conversation-info,message}.tsx`                                                       |
-| `routines`       | `routines.*`                    | The Routines section and its editor                                         | `src/pages/routines/` (9 files)                                                                                                                                            |
-| `plugins`        | `plugins.*`, `skills.*`         | The Plugins section, the market, the plugin and skill editors               | `src/pages/plugins/` (26 files), `src/pages/settings/plugins.tsx`, `src/pages/settings/agents/plugins.tsx`                                                                 |
-| `models`         | `providers.*`, `llm.*`          | Model services, model sources, a provider's detail, an agent's model fields | `src/pages/settings/models/` (9 files), `src/i18n/messages/model-sources.ts`                                                                                               |
-| `mcp`            | `mcp.*`                         | MCP servers                                                                 | `src/pages/settings/mcp/` (3 files)                                                                                                                                        |
-| `externalAgents` | `acp.*`                         | External agents (ACP)                                                       | `src/pages/settings/external-agent{,-form,-list}.tsx`                                                                                                                      |
-| `upgrade`        | `upgrade.*`                     | Update, the host's and the app's                                            | `src/pages/settings/updates/` (11 files)                                                                                                                                   |
-| `attachments`    | `conversations.attach`          | The attach button of the composer                                           | parts of `src/pages/chat/composer.tsx`                                                                                                                                     |
+| Key              | What a host would have to serve        | What is left out                                                            | Where it is                                                                                                                                                                |
+| ---------------- | -------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `captain`        | `captain.*`                            | Captain's card and page, its review, its share of Pending                   | `src/navigation/captain.tsx`, `src/navigation/captain-context-ring.tsx`, `src/pages/chat/captain-review.tsx`, parts of `src/pages/chat/{conversation,message,pending}.tsx` |
+| `artifacts`      | `artifacts.*`                          | The Artifacts tab and section, the preview                                  | `src/pages/chat/artifacts/` (10 files), parts of `src/pages/chat/{conversation-panel,conversation-info,message}.tsx`                                                       |
+| `routines`       | `routines.*`                           | The Routines section and its editor                                         | `src/pages/routines/` (9 files)                                                                                                                                            |
+| `plugins`        | `plugins.*`, `skills.*`                | The Plugins section, the market, the plugin and skill editors               | `src/pages/plugins/` (26 files), `src/pages/settings/plugins.tsx`, `src/pages/settings/agents/plugins.tsx`                                                                 |
+| `models`         | `providers.*`, `llm.*`                 | Model services, model sources, a provider's detail, an agent's model fields | `src/pages/settings/models/` (9 files), `src/i18n/messages/model-sources.ts`                                                                                               |
+| `mcp`            | `mcp.*`                                | MCP servers                                                                 | `src/pages/settings/mcp/` (3 files)                                                                                                                                        |
+| `externalAgents` | `acp.*`                                | External agents (ACP)                                                       | `src/pages/settings/external-agent{,-form,-list}.tsx`                                                                                                                      |
+| `upgrade`        | `upgrade.*`                            | Update, the host's and the app's                                            | `src/pages/settings/updates/` (11 files)                                                                                                                                   |
+| `attachments`    | `conversations.attach`, `tasks.attach` | The attach button of the composer, and of a task's comment box              | parts of `src/pages/chat/composer.tsx`, `src/pages/tasks/comment-files.ts`                                                                                                 |
 
 Behind no key, and reached only by a link of the `eta://template` scheme or a page's
 `?template=`: the template gallery, `src/pages/templates/`, whose Import makes an agent from a
@@ -252,7 +252,7 @@ file's header says what it took.
 
 **The task board, and the running of its tasks.** eta's board and its runner; each file's header
 says what it took and what it changed. Left out of all of it: the conversation's task cards and
-their drafts, attachments (a file sent with a comment), Captain, eta's several machines, the tools
+their drafts, Captain, eta's several machines, the tools
 an agent has in a conversation (so nothing proposes a task there: a task is made from the page),
 the steps block, usage by run, and an executor's `create_subtask`. Not of eta's, though eta asked
 such questions too: the questions an executor asks the user, which are this host's own
@@ -296,8 +296,9 @@ such questions too: the questions an executor asks the user, which are this host
   agent's tool calls it), the refreshing of cards in the same write as a change; the attachments'
   hooks
   (`imagesUnseen`, `artifactPublished`, `artifactsChanged`); and what belongs to Captain and to
-  several machines. Three of Setsuna's own: a comment sent with files is refused ("this host
-  takes no files with a comment") rather than kept without them; the news of a change waits until
+  several machines. Three of Setsuna's own: a comment's files are kept by this host's own module
+  (`attachments.ts`), claimed in the write that records the comment, rather than by eta's; the news
+  of a change waits until
   the outermost write is in, so nobody is told of a change that was rolled back (eta tells from
   inside its nested transactions); after a write, every task whose page reads the changed one is
   told of it, whether or not its own status moved (`#readersOf`), where eta tells of a parent

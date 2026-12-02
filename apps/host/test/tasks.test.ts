@@ -1963,13 +1963,14 @@ describe("the task board", () => {
           ...args,
         });
 
-      // A comment is some text, never a file here, and calls only the group's members.
+      // A comment is some text or some files, and calls only the group's members.
       await expect(comment(first!.id, { body: "  " })).rejects.toThrow(
         /a comment needs some text/,
       );
+      // A file nobody uploaded is not one a comment can carry (`attachments.ts`).
       await expect(
         comment(first!.id, { body: "Look", attachments: ["a-file"] }),
-      ).rejects.toThrow(/this host takes no files with a comment/);
+      ).rejects.toThrow(/there is no such file to send/);
       await expect(
         comment(first!.id, { body: "Look", mentions: [other.id] }),
       ).rejects.toThrow(

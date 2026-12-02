@@ -11,7 +11,8 @@
  *   `create`, with the `create_subtask` tool that is its only caller on a running task: a user's
  *   tasks come from `make`, and so do subtasks.
  * - What belongs to Captain and to eta's several machines is left out: this host has neither.
- * - There are no attachments: a comment sent with files is refused, not kept without them.
+ * - A comment may carry files (`attachments.ts`), which it claims in the same write that records
+ *   it: eta refused them here because this host had nowhere to keep them.
  * - The rows are written through this host's `Store`, and the news of a change waits until the
  *   write it was made in is in (`#announce`): nobody is told of a change that is rolled back.
  * - After a write, every task whose page reads the changed one is told of it, whether or not its
@@ -34,6 +35,7 @@ import type {
   TaskWorkspaceMode,
 } from "@eta/client-contracts";
 import type { Agents } from "../agents";
+import type { Attachments } from "../attachments";
 import type { Conversations } from "../conversations/store";
 import type { Store } from "../store";
 import { TASK_STATUSES } from "@eta/client-contracts";
@@ -144,6 +146,8 @@ export interface TaskBoardDeps {
   /** The transaction the rows are written in: a task and the activity it leaves are one write. */
   store: Pick<Store, "transaction">;
   tasks: TaskStore;
+  /** The files a comment carries: the ones it claims, and the ones it has already. */
+  attachments: Attachments;
   /** The runs of tasks (`runs.ts`): what a page lists, and whether one is still going. */
   runs: Pick<TaskRunStore, "ofTask" | "openOf" | "get">;
   conversations: Pick<Conversations, "get" | "participants">;
@@ -756,18 +760,17 @@ export class TaskBoard {
       /** With no run going, let it wake one. */
       wake?: boolean;
       mentions?: readonly string[];
-      /** The files sent with it (`tasks.attach`): there are none here, so any is a mistake. */
+      /** The files it carries (`tasks.attach`), by id: claimed in the write that records it. */
       attachments?: readonly string[];
     } = {},
   ): { task: BoardTaskDetail; activity: TaskActivityView } {
     const { clientId } = options;
     const mentions = [...new Set(options.mentions ?? [])];
     const task = this.#existing(id);
-    if (body.trim() === "") throw new Error("a comment needs some text");
-    // eta keeps the files a comment carries; with nothing to keep them in, one would be lost
-    // without a word.
-    if ((options.attachments?.length ?? 0) > 0)
-      throw new Error("this host takes no files with a comment");
+    const files = options.attachments ?? [];
+    // Files alone are a comment too: a screenshot with no words says something.
+    if (body.trim() === "" && files.length === 0)
+      throw new Error("a comment needs some text");
     this.#checkMentions(task, mentions);
     // A retry with the same client id is the same comment: hand back the one already there.
     const earlier =
@@ -778,9 +781,13 @@ export class TaskBoard {
       return { task: this.#detailOf(this.#existing(id)), activity: earlier };
     let activity!: TaskActivityView;
     this.#commit(id, "changed", () => {
+      // The files it carries, claimed in this write: a comment that fails leaves them unsent, and
+      // the same ids go with the retry.
+      const carried = this.#deps.attachments.claim({ kind: "task", id }, files);
       const data = {
         ...(clientId === undefined ? {} : { clientId }),
         ...(mentions.length === 0 ? {} : { mentions }),
+        ...(carried.length === 0 ? {} : { attachments: carried }),
       };
       activity = this.#deps.tasks.record(id, "comment", actor, {
         body,

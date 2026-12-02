@@ -2,8 +2,9 @@
  * What a woken agent is told.
  *
  * Ported from eta (`apps/eta/src/conversations/briefing.ts`, 0xfe-project/eta, MIT; see
- * VENDORED.md). Changed: nothing but this notice, and that a row's files are not carried (this
- * host has none yet).
+ * VENDORED.md). Changed: nothing but this notice, and the files a row carries: eta said how many
+ * a row had, and here `filesOf` says of each one where it is, or that it could not be handed over
+ * (`Attachments.tell`).
  *
  * An agent sees the conversation through its own session, and its session only heard what was
  * said *to* it. Everything else, the user's other messages and what the other agents answered,
@@ -15,7 +16,13 @@
  * agent once took a question the user had put to another agent, who was answering it right then,
  * for one put to itself.
  */
-import type { MessageView } from "@eta/client-contracts";
+import type { AttachmentView, MessageView } from "@eta/client-contracts";
+
+/** The files a row carries, as the host keeps them in its `data` (`MessageView.data`). */
+export function filesOfRow(message: MessageView): readonly AttachmentView[] {
+  const kept = message.data.attachments;
+  return Array.isArray(kept) ? (kept as AttachmentView[]) : [];
+}
 
 /** The most earlier rows a briefing carries; a long backlog is cut to its newest part. */
 const MAX_EARLIER = 100;
@@ -51,6 +58,11 @@ export function briefing(input: {
   nameOf: (message: MessageView) => string;
   /** An agent's name, for the agents a row was sent to. */
   agentName: (agentId: string) => string;
+  /**
+   * The files of a row, as the reader is told them: a path it can open on its machine, or why it
+   * cannot. Its own machine's answer, so this stays a pure function of what it is given.
+   */
+  filesOf?: (message: MessageView) => readonly string[];
 }): Briefing {
   const earlier: string[] = [];
   let seen = input.lastSeq;
@@ -80,11 +92,17 @@ export function briefing(input: {
       continue;
     }
     if (!blocked) seen = Math.max(seen, row.seq);
-    // A reply that ended with nothing to say (stopped before it began) is not news.
-    if (row.text.trim() === "") continue;
+    // A reply that ended with nothing to say (stopped before it began) is not news. A message
+    // that said nothing but carried a file did say something, and is passed on as one.
+    const carried = filesOfRow(row).length;
+    if (row.text.trim() === "" && carried === 0) continue;
     const to = addressee(row, input);
     earlier.push(
-      `- ${input.nameOf(row)}: ${clip(row.text)}${to === "" ? "" : ` ${to}`}`,
+      `- ${input.nameOf(row)}: ${clip(row.text)}${
+        carried === 0
+          ? ""
+          : `${row.text.trim() === "" ? "" : " "}(with ${carried} file${carried === 1 ? "" : "s"})`
+      }${to === "" ? "" : ` ${to}`}`,
     );
   }
 
@@ -101,6 +119,16 @@ export function briefing(input: {
     );
   }
   parts.push(`${input.nameOf(input.trigger)} says:`, input.trigger.text);
+  // What came with it: a message that names a file and hands over nothing reads as one without
+  // files, so the files are said either way — with where they are, or why there is no path.
+  const carried = input.filesOf?.(input.trigger) ?? [];
+  if (carried.length > 0)
+    parts.push(
+      carried.length === 1
+        ? "It carries this file:"
+        : "It carries these files:",
+      ...carried,
+    );
   return { text: parts.join("\n"), seen };
 }
 
