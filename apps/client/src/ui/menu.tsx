@@ -9,8 +9,10 @@ import {
   MenuFrame,
   menuPresentation,
   MenuRow,
+  MenuSub,
   touchRow,
   touchScreen,
+  useMenu,
 } from "../components/menu";
 import { colors, focusRing, grow, row, Screen } from "../components/theme";
 import {
@@ -198,6 +200,34 @@ export function ActionMenu(props: {
   );
 }
 
+/** An item's row in an action menu: 52 in a phone's sheet, the design's 32 in a roomy popup,
+ * else a compact 32 (44 under a finger). */
+function itemStyle(roomy: boolean): ViewStyle {
+  const c = colors();
+  return inSheet()
+    ? {
+        ...row,
+        minHeight: sheetRowHeight,
+        paddingHorizontal: space[16],
+        gap: space[12],
+        borderTopWidth: 1,
+        borderColor: c().border,
+      }
+    : roomy
+      ? {
+          ...row,
+          minHeight: touchScreen ? touchRow : space[32],
+          paddingHorizontal: space[12],
+          gap: space[8],
+        }
+      : {
+          ...row,
+          minHeight: touchScreen ? touchRow : checkRowHeight,
+          paddingHorizontal: space[8],
+          gap: space[4],
+        };
+}
+
 export function ActionItem(props: {
   label: string;
   /** Muted text at the end of the row, such as a count. */
@@ -209,7 +239,6 @@ export function ActionItem(props: {
   tone?: "red";
   onSelect: () => void;
 }) {
-  const c = colors();
   const checked = () =>
     typeof props.checked === "function" ? props.checked() : props.checked;
   return (
@@ -218,30 +247,7 @@ export function ActionItem(props: {
       disabled={props.disabled}
       role={checked() === undefined ? "menuitem" : "menuitemradio"}
       checked={checked()}
-      style={
-        inSheet()
-          ? {
-              ...row,
-              minHeight: sheetRowHeight,
-              paddingHorizontal: space[16],
-              gap: space[12],
-              borderTopWidth: 1,
-              borderColor: c().border,
-            }
-          : props.roomy
-            ? {
-                ...row,
-                minHeight: touchScreen ? touchRow : space[32],
-                paddingHorizontal: space[12],
-                gap: space[8],
-              }
-            : {
-                ...row,
-                minHeight: touchScreen ? touchRow : checkRowHeight,
-                paddingHorizontal: space[8],
-                gap: space[4],
-              }
-      }
+      style={itemStyle(props.roomy === true)}
       onSelect={props.onSelect}
     >
       <Label
@@ -260,5 +266,61 @@ export function ActionItem(props: {
         <Icon name="check" size={icon.sm} />
       </If>
     </MenuRow>
+  );
+}
+
+/**
+ * A submenu of an `ActionMenu`: one row at the root, its label and the value chosen (a sort's
+ * order, a filter's scope) and a chevron, which opens its children as a page in place of the
+ * root's rows, under a back header (DESIGN §11). Where NSH's `Menu` draws the menu they open
+ * beside the row instead. Put a decision behind one when its options are many and the value
+ * is what matters; a menu whose every option is on screen does not survive its third decision.
+ */
+export function ActionSub(props: {
+  /** Names the page; unique in its menu. */
+  id: string;
+  label: string;
+  /** The value chosen, after the label; the row then reads as the answer. */
+  value?: string | (() => string);
+  disabled?: boolean;
+  children?: JSX.Element;
+}) {
+  const host = useMenu();
+  const value = () =>
+    typeof props.value === "function" ? props.value() : props.value;
+  return (
+    <MenuSub
+      id={props.id}
+      title={props.label}
+      trigger={
+        <MenuRow
+          label={props.label}
+          description={value()}
+          disabled={props.disabled}
+          closeOnSelect={false}
+          style={itemStyle(false)}
+          onSelect={() => host.push(props.id)}
+        >
+          <Label variant="small" style={{ flex: 1 }}>
+            {props.label}
+          </Label>
+          <If when={value()}>
+            {(value) => (
+              <Label
+                variant="small"
+                tone="muted"
+                lines={1}
+                style={{ flexShrink: 1 }}
+              >
+                {value()}
+              </Label>
+            )}
+          </If>
+          <Icon name="right" size={icon.sm} tone="muted" />
+        </MenuRow>
+      }
+    >
+      {props.children}
+    </MenuSub>
   );
 }

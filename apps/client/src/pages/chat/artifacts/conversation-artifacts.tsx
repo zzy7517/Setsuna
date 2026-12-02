@@ -5,6 +5,7 @@ import { keymap, View } from "nsh";
 import {
   ActionItem,
   ActionMenu,
+  ActionSub,
   colors,
   Field,
   grow,
@@ -420,6 +421,19 @@ export function ArtifactBrowser(props: {
   );
 
   function FilterMenu() {
+    // Three decisions, each one row that reads as its answer and opens its own page in place
+    // (DESIGN §11): a menu with every option on screen does not survive its third decision.
+    const onlyLabel = () =>
+      [
+        filters().withTask ? uiText("artifactsWithTask") : undefined,
+        filters().revised ? uiText("artifactsRevised") : undefined,
+      ]
+        .filter(Boolean)
+        .join("、");
+    const publisherName = () =>
+      filters().publisher === null
+        ? uiText("artifactsAll")
+        : publisherLabel(filters().publisher!);
     return (
       <ActionMenu
         label={uiText("artifactsFilter")}
@@ -445,66 +459,59 @@ export function ArtifactBrowser(props: {
           flexShrink: 0,
         }}
       >
-        <MenuSection label={uiText("artifactsSort")} />
-        <Each of={sorts}>
-          {(sort) => (
-            <ActionItem
-              label={uiText(sortLabels[sort()])}
-              checked={filters().sort === sort()}
-              onSelect={() => update({ sort: sort() })}
-            />
-          )}
-        </Each>
-        <MenuSection label={uiText("artifactsOnly")} divided />
-        <ActionItem
-          label={uiText("artifactsWithTask")}
-          detail={String(withTaskCount(props.artifacts))}
-          checked={filters().withTask}
-          onSelect={() => update({ withTask: !filters().withTask })}
-        />
-        <ActionItem
-          label={uiText("artifactsRevised")}
-          checked={filters().revised}
-          onSelect={() => update({ revised: !filters().revised })}
-        />
-        <If when={counts().publishers.length > 1}>
-          <MenuSection label={uiText("artifactsPublishers")} divided />
-          <ActionItem
-            label={uiText("artifactsAll")}
-            detail={String(counts().all)}
-            checked={filters().publisher === null}
-            onSelect={() => update({ publisher: null })}
-          />
-          <Each of={counts().publishers} key={(entry) => entry.id}>
-            {(entry) => (
+        <ActionSub
+          id="sort"
+          label={uiText("artifactsSort")}
+          value={() => uiText(sortLabels[filters().sort])}
+        >
+          <Each of={sorts}>
+            {(sort) => (
               <ActionItem
-                label={publisherLabel(entry().id)}
-                detail={String(entry().count)}
-                checked={filters().publisher === entry().id}
-                onSelect={() => update({ publisher: entry().id })}
+                label={uiText(sortLabels[sort()])}
+                checked={filters().sort === sort()}
+                onSelect={() => update({ sort: sort() })}
               />
             )}
           </Each>
+        </ActionSub>
+        <ActionSub id="only" label={uiText("artifactsOnly")} value={onlyLabel}>
+          <ActionItem
+            label={uiText("artifactsWithTask")}
+            detail={String(withTaskCount(props.artifacts))}
+            checked={filters().withTask}
+            onSelect={() => update({ withTask: !filters().withTask })}
+          />
+          <ActionItem
+            label={uiText("artifactsRevised")}
+            checked={filters().revised}
+            onSelect={() => update({ revised: !filters().revised })}
+          />
+        </ActionSub>
+        <If when={counts().publishers.length > 1}>
+          <ActionSub
+            id="publishers"
+            label={uiText("artifactsPublishers")}
+            value={publisherName}
+          >
+            <ActionItem
+              label={uiText("artifactsAll")}
+              detail={String(counts().all)}
+              checked={filters().publisher === null}
+              onSelect={() => update({ publisher: null })}
+            />
+            <Each of={counts().publishers} key={(entry) => entry.id}>
+              {(entry) => (
+                <ActionItem
+                  label={publisherLabel(entry().id)}
+                  detail={String(entry().count)}
+                  checked={filters().publisher === entry().id}
+                  onSelect={() => update({ publisher: entry().id })}
+                />
+              )}
+            </Each>
+          </ActionSub>
         </If>
       </ActionMenu>
-    );
-  }
-
-  function MenuSection(section: { label: string; divided?: boolean }) {
-    return (
-      <View
-        style={{
-          ...row,
-          minHeight: props.phone ? control.md : space[24],
-          paddingHorizontal: props.phone ? space[16] : space[8],
-          borderTopWidth: section.divided ? 1 : 0,
-          borderColor: c().border,
-        }}
-      >
-        <Label variant="caption" tone="faint">
-          {section.label}
-        </Label>
-      </View>
     );
   }
 }
