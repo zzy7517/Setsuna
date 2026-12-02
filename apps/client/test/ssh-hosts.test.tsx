@@ -632,6 +632,33 @@ test("Edit opens the form with the host as it is", async () => {
   await app.waitUntil(() => !app.shows("label:Edit SSH host"));
 });
 
+test("Remove… in a row's menu is an item as the others; the red is in its confirmation", async () => {
+  const app = await pane();
+  await menu(app, "box");
+  await settled(app, "label:Remove…");
+  // On the page, the way out reads as every other item: only once it is asked about is it red.
+  expect(app.spanStyle("text:Remove…").color).toBe(
+    app.spanStyle("text:Edit…").color,
+  );
+  await app.press("label:Remove…");
+  await app.waitFor("text:Remove this SSH host?");
+  expect(app.spanStyle("text:Remove…").color).not.toBe(
+    app.spanStyle("text:Cancel").color,
+  );
+});
+
+test("Add host opens with the focus on the host field, and Cancel is a quiet way out", async () => {
+  const app = await pane();
+  await app.press("label:Add host");
+  await app.waitFor("text:Add SSH host");
+  // The field a person starts with has the focus: a key pressed lands in it.
+  await app.keyboard.press("b");
+  expect(app.value("label:Host or alias")).toBe("b");
+  // Cancel is bare text, as a way out is; the affirmative action is the one with a box.
+  expect(app.viewStyle(inAdd("Cancel"))?.backgroundColor).toBeUndefined();
+  expect(app.viewStyle(inAdd("Add host"))?.backgroundColor).toBeDefined();
+});
+
 test("Remove asks first, then forgets the host; how many projects left with it is said", async () => {
   const app = await pane();
   await menu(app, "nas");

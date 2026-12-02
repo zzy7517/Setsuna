@@ -535,6 +535,8 @@ export function SshHostForm(props: {
                   label={uiText("sshHostField")}
                   placeholder={uiText("sshHostPlaceholder")}
                   value={target()}
+                  // The field a person starts with, focused as the form opens off a phone.
+                  autoFocus={!phone()}
                   onChange={target.set}
                   onSubmit={() => void save()}
                   invalid={target().trim() === "" && failure() !== undefined}
@@ -664,6 +666,7 @@ export function SshHostForm(props: {
           <If when={!phone()}>{canFill() ? fillButton() : undefined}</If>
           <Button
             label={uiText("cancel")}
+            tone="ghost"
             size={size()}
             disabled={busy()}
             onPress={close}

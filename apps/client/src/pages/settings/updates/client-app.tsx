@@ -120,6 +120,7 @@ export function ClientUpdateConfirm(props: { onClose: () => void }) {
         <View style={{ ...row, justifyContent: "flex-end", gap: space[8] }}>
           <Button
             label={uiText("cancel")}
+            tone="ghost"
             disabled={update.restarting()}
             onPress={props.onClose}
           />

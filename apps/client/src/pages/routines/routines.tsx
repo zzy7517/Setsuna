@@ -227,7 +227,6 @@ export function Routines(props: {
           />
           <ActionItem
             label={uiText("deleteRoutineMenu")}
-            tone="red"
             disabled={!canDelete()}
             onSelect={() => deleting.set(info() ?? null)}
           />

@@ -29,6 +29,7 @@ import {
   weight,
 } from "../../../components/tokens";
 import { uiText } from "../../../i18n";
+import { Disclosure } from "../../../ui";
 import { problemText } from "../../../services/problem-text";
 import { SkillFileTree } from "./file-tree";
 import { SkillFile, skillFileLink } from "./reader";
@@ -316,32 +317,25 @@ export function SkillDetail(props: {
               borderColor: c().border,
             }}
           >
-            <View
-              role="button"
-              accessibilityLabel={uiText("metadata")}
-              accessibilityState={{ expanded: metadata() }}
-              onPress={() => metadata.set(!metadata())}
-              style={{
-                ...row,
-                gap: space[4],
-                alignSelf: "flex-start",
-                cursor: "pointer",
-              }}
-            >
-              <Icon name={metadata() ? "down" : "right"} size={icon.sm} />
-              <Label variant="small">{uiText("metadata")}</Label>
-            </View>
-            <If when={metadata()}>
-              <View style={{ paddingLeft: space[16], gap: space[2] }}>
-                <Each of={preview()!.metadata!.split("\n")}>
-                  {(line) => (
-                    <Label variant="caption" tone="muted">
-                      {line()}
-                    </Label>
-                  )}
-                </Each>
-              </View>
-            </If>
+            <Disclosure.Root open={metadata} onOpenChange={metadata.set}>
+              <Disclosure.Trigger
+                label={uiText("metadata")}
+                style={{ gap: space[4], alignSelf: "flex-start" }}
+              >
+                <Label variant="small">{uiText("metadata")}</Label>
+              </Disclosure.Trigger>
+              <Disclosure.Content style={{ paddingLeft: space[16] }}>
+                <View style={{ gap: space[2] }}>
+                  <Each of={preview()!.metadata!.split("\n")}>
+                    {(line) => (
+                      <Label variant="caption" tone="muted">
+                        {line()}
+                      </Label>
+                    )}
+                  </Each>
+                </View>
+              </Disclosure.Content>
+            </Disclosure.Root>
           </View>
         </If>
         <If

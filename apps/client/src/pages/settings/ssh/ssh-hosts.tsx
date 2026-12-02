@@ -53,7 +53,8 @@ const menuSize = space[24];
 interface RowAction {
   label: string;
   disabled?: boolean;
-  red?: boolean;
+  /** Set apart from the ones before it by a rule: the way out, whose red is in its confirmation (DESIGN §12). */
+  apart?: boolean;
   run: () => void;
 }
 
@@ -205,7 +206,7 @@ export function SshHostRow(props: {
     if (host.can("sshHosts.remove"))
       out.push({
         label: uiText("sshRemoveDots"),
-        red: true,
+        apart: true,
         run: () => dialog.set("remove"),
       });
     return out;
@@ -378,7 +379,7 @@ export function SshHostRow(props: {
             <Each of={actions()} key={(entry) => entry.label}>
               {(entry, index) => (
                 <>
-                  <If when={index() > 0 && entry().red}>
+                  <If when={index() > 0 && entry().apart}>
                     <MenuRule
                       style={{
                         height: 1,
@@ -390,7 +391,6 @@ export function SshHostRow(props: {
                   <ActionItem
                     label={entry().label}
                     disabled={entry().disabled}
-                    tone={entry().red ? "red" : undefined}
                     onSelect={entry().run}
                   />
                 </>

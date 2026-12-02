@@ -110,6 +110,8 @@ export function ProviderEditor(props: {
           label={uiText("sourceName")}
           placeholder={uiText("name")}
           value={name()}
+          // The field a person starts with, focused as the editor opens off a phone.
+          autoFocus={!props.phone}
           onChange={name.set}
         />
         <Field

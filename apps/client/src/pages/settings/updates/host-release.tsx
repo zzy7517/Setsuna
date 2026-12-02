@@ -6,6 +6,7 @@ import { chatText } from "../../../components/eta-editor";
 import { Spinner } from "../../../components/spinner";
 import { StatusDot } from "../../../components/status-dot";
 import { control, icon, space, weight } from "../../../components/tokens";
+import { Disclosure } from "../../../ui";
 import { uiText } from "../../../i18n";
 import { useHost } from "../../../services/host";
 import { isDesktopPlatform } from "../../connection/local-host";
@@ -249,7 +250,7 @@ export function HostRelease(props: {
   );
 
   return (
-    <>
+    <Disclosure.Root open={notes} onOpenChange={notes.set}>
       <View
         style={{
           ...(props.phone ? {} : row),
@@ -283,27 +284,16 @@ export function HostRelease(props: {
           <Label variant="small" tone="muted">
             {desktopTitle()}
           </Label>
+          {/* What's new folds from the `Disclosure` primitive: its arrow before its name. */}
           <If when={offer() && note() && !active()}>
-            <View
-              role="button"
-              accessibilityState={{ expanded: notes() }}
-              onPress={() => notes.set(!notes())}
-              style={{
-                ...row,
-                gap: space[4],
-                alignSelf: "flex-start",
-                cursor: "pointer",
-              }}
+            <Disclosure.Trigger
+              label={uiText("whatsNew")}
+              style={{ gap: space[4], alignSelf: "flex-start" }}
             >
               <Label variant="small" tone="mutedInk">
                 {uiText("whatsNew")}
               </Label>
-              <Icon
-                name={notes() ? "down" : "right"}
-                size={icon.sm}
-                tone="muted"
-              />
-            </View>
+            </Disclosure.Trigger>
           </If>
         </View>
         <If
@@ -326,31 +316,33 @@ export function HostRelease(props: {
           </If>
         </If>
       </View>
-      <If when={notes() && offer() && !active() ? note() : undefined}>
-        {(release) => (
-          <View
-            style={{
-              padding: space[16],
-              gap: space[8],
-              borderBottomWidth: 1,
-              borderColor: c().border,
-            }}
-          >
-            <chatText.View
-              text={{ text: release().text }}
-              label={uiText("releaseNotes")}
-            />
-            <If when={release().url}>
-              {(url) => (
-                <Button
-                  label={uiText("readFullReleaseNotes")}
-                  onPress={() => void host.action(() => openUrl(url()))}
-                />
-              )}
-            </If>
-          </View>
-        )}
-      </If>
+      <Disclosure.Content>
+        <If when={offer() && !active() ? note() : undefined}>
+          {(release) => (
+            <View
+              style={{
+                padding: space[16],
+                gap: space[8],
+                borderBottomWidth: 1,
+                borderColor: c().border,
+              }}
+            >
+              <chatText.View
+                text={{ text: release().text }}
+                label={uiText("releaseNotes")}
+              />
+              <If when={release().url}>
+                {(url) => (
+                  <Button
+                    label={uiText("readFullReleaseNotes")}
+                    onPress={() => void host.action(() => openUrl(url()))}
+                  />
+                )}
+              </If>
+            </View>
+          )}
+        </If>
+      </Disclosure.Content>
       <If when={active() || starting()}>
         <View
           testID="update-progress"
@@ -445,6 +437,6 @@ export function HostRelease(props: {
           </If>
         </View>
       </If>
-    </>
+    </Disclosure.Root>
   );
 }

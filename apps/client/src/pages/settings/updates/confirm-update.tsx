@@ -48,6 +48,7 @@ export function ConfirmHostUpdate(props: {
           >
             <Button
               label={uiText("cancel")}
+              tone="ghost"
               disabled={!!pending()}
               onPress={() => {
                 confirm.set(false);

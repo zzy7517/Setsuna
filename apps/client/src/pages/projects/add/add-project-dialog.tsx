@@ -1031,6 +1031,7 @@ function OpenAsFolder(props: {
         >
           <Button
             label={uiText("cancel")}
+            tone="ghost"
             disabled={props.busy}
             onPress={props.onClose}
           />
