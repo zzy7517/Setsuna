@@ -2,8 +2,8 @@ import { expect, open, test } from "nsh/test";
 import { border, control, icon, sizes, space } from "../src/components/tokens";
 import { PRODUCT } from "../src/product";
 
-/** The wordmark the sidebar draws (`src/product.ts`). */
-const WORDMARK = PRODUCT.toUpperCase();
+/** The wordmark the sidebar draws (`src/product.ts`): the name as it is written, beside its dot. */
+const WORDMARK = PRODUCT;
 
 const fixture = "./fixtures/sidebar-alignment.tsx";
 
@@ -25,6 +25,13 @@ test("desktop sidebar aligns every trailing control and compact section nav icon
   const innerRight = sidebar.x + sidebar.width - border.hair;
   const rightGuide = innerRight - space[16];
   const leftGuide = sidebar.x + space[16];
+
+  // The wordmark's dot starts on the left guide; the name follows it.
+  const mark = app.layout("id:sidebar-mark")!;
+  const name = app.layout(`text:${WORDMARK}`)!;
+  expect(Math.abs(mark.x - leftGuide)).toBeLessThanOrEqual(1);
+  expect(name.x).toBeGreaterThan(mark.x);
+  expect(app.shows("text:SETSUNA")).toBe(false);
 
   const collapseIcon = app.layout("id:sidebar-collapse-icon")!;
   const captainStatus = app.layout("text:Idle")!;
@@ -63,8 +70,8 @@ test("desktop sidebar aligns every trailing control and compact section nav icon
   expect(innerRight - rightEdge(collapseButton)).toBeGreaterThanOrEqual(8);
   expect(innerRight - rightEdge(newGroupButton)).toBeGreaterThanOrEqual(8);
 
-  // Left edge alignment across wordmark, compact section nav icons, Groups heading, project name, and Settings.
-  const wordmark = app.layout(`text:${WORDMARK}`)!;
+  // Left edge alignment across the wordmark's dot, compact section nav icons, Groups heading,
+  // project name, and Settings (the name beside the dot follows it, 20 along).
   const chatIcon = app.layout("id:sidebar-nav-icon-chat")!;
   const tasksIcon = app.layout("id:sidebar-nav-icon-tasks")!;
   const routinesIcon = app.layout("id:sidebar-nav-icon-routines")!;
@@ -74,7 +81,7 @@ test("desktop sidebar aligns every trailing control and compact section nav icon
   const settingsIcon = app.layout("id:sidebar-nav-icon-settings")!;
 
   for (const box of [
-    wordmark,
+    mark,
     chatIcon,
     tasksIcon,
     routinesIcon,
@@ -134,7 +141,7 @@ test("desktop sidebar keeps trailing controls aligned in zh-CN locale", async ()
   }
 
   for (const box of [
-    app.layout(`text:${WORDMARK}`)!,
+    app.layout("id:sidebar-mark")!,
     app.layout("id:sidebar-nav-icon-chat")!,
     app.layout("id:sidebar-nav-icon-tasks")!,
     app.layout("text:群组")!,

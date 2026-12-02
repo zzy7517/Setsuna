@@ -80,10 +80,11 @@ function metaOf(item: SshHostView): JSX.Element {
   );
 }
 
-/** The dot and the word of a status; nothing at all while the host is simply not connected. */
+/** The dot and the word of a status; nothing at all while the host is simply not connected. A failure's dot is a cross, a connection being brought up breathes (DESIGN §9). */
 function StatusWord(props: {
   word: string | undefined;
   tone: SshTone | undefined;
+  running?: boolean;
 }) {
   const c = colors();
   return (
@@ -91,7 +92,13 @@ function StatusWord(props: {
       {(word) => (
         <View style={{ ...row, gap: space[4], flexShrink: 0 }}>
           <If when={props.tone}>
-            {(tone) => <StatusDot color={c()[tone()]} />}
+            {(tone) => (
+              <StatusDot
+                color={c()[tone()]}
+                running={props.running}
+                failed={tone() === "red"}
+              />
+            )}
           </If>
           <Label variant="small" tone="mutedInk" lines={1}>
             {word()}
@@ -217,7 +224,11 @@ export function SshHostRow(props: {
   /** The status and the button, together at the end of the row's first line, so what is said under it has the whole width; on a phone, on a line of their own under it. */
   const trailing = () => (
     <View style={{ ...row, gap: space[8], flexShrink: 0, marginLeft: "auto" }}>
-      <StatusWord word={lane().word} tone={lane().tone} />
+      <StatusWord
+        word={lane().word}
+        tone={lane().tone}
+        running={!testing() && stood().verb === "connecting"}
+      />
       {mainButton()}
     </View>
   );

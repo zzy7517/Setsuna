@@ -15,6 +15,9 @@ export const motion = {
   minShown: 500,
   /** One turn of a continuous indeterminate spinner. */
   spin: 800,
+  /** A dot that is under way (a run, a connection being made) breathes: it dims to `low` of
+   * itself and comes back over `ms`, on the engine (`components/status-dot.tsx`). */
+  pulse: { ms: 1600, low: 0.35 },
   /** Action-icon spin (SpinningIcon): accelerates over the first 18%, sustains at ~600°/s,
    * decelerates over the last 18%, minimum 640 ms for one full turn, landing on a whole turn. */
   spinAction: {

@@ -589,7 +589,13 @@ function ConnectionPanel(props: {
       >
         <View style={{ ...row, alignItems: "center", gap: space[8] }}>
           <If when={status().tone}>
-            {(tone) => <StatusDot color={c()[tone()]} />}
+            {(tone) => (
+              <StatusDot
+                color={c()[tone()]}
+                running={sshSettling(said.host())}
+                failed={tone() === "red"}
+              />
+            )}
           </If>
           <Label variant="small" weight={weight.strong}>
             {status().word}

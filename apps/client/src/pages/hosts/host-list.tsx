@@ -274,7 +274,14 @@ function HostRow(props: {
         </Label>
         <View style={{ ...row, gap: space[4] }}>
           <If when={said().tone}>
-            {(tone) => <StatusDot color={c()[tone()]} size={space[4]} />}
+            {(tone) => (
+              <StatusDot
+                color={c()[tone()]}
+                size={space[4]}
+                running={said().settling}
+                failed={tone() === "red"}
+              />
+            )}
           </If>
           <Label variant="caption" tone="muted" lines={1}>
             {said().detail}
