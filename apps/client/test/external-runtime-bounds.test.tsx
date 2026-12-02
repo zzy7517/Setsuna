@@ -56,7 +56,7 @@ test("agent editor keeps the agent's machine, said and no choice; an external ru
   expect(app.enabled("label:Follow the project")).toBe(false);
   expect(app.shows("label:studio (primary)")).toBe(false);
   expect(app.texts()).toContain(
-    "An agent keeps the machine it was made on: its folder, its chats and its sessions are there. To run on another machine, make another agent.",
+    "An agent keeps the machine it was made on: its folder, its conversations and its sessions are there. To run on another machine, make another agent.",
   );
 
   // An external runtime needs a machine: the form pins it to this computer, where the host
@@ -94,7 +94,7 @@ test("a saved external agent keeps its machine too: the row says which, and noth
   expect(app.shows("label:gpu-box")).toBe(false);
   expect(app.shows("label:Follow the project")).toBe(false);
   expect(app.texts()).toContain(
-    "An agent keeps the machine it was made on: its folder, its chats and its sessions are there. To run on another machine, make another agent.",
+    "An agent keeps the machine it was made on: its folder, its conversations and its sessions are there. To run on another machine, make another agent.",
   );
 });
 

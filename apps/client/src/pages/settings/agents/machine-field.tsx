@@ -166,7 +166,7 @@ export function MachineField(props: { form: AgentForm }) {
           {(item) => rowOf(item(), () => machineId.set(item().id))}
         </Each>,
       );
-    // An agent keeps the machine it was made on: its folder, its chats and its sessions are
+    // An agent keeps the machine it was made on: its folder, its conversations and its sessions are
     // there, and the host refuses a change (`machine_fixed`). Where it runs is said, not chosen;
     // another machine means another agent.
     const kept = () =>

@@ -59,7 +59,7 @@ test("plugin switches (compact, full, Composio) and steward picker update optimi
   await app.press("label:Reject");
   expect(app.accessibility("label:Enabled >> nth=0")?.checked).toBe("true");
   expect(app.shows("id:toast")).toBe(true);
-  expect(app.texts()).toContain("Couldn’t save");
+  expect(app.texts()).toContain("Couldn't save");
   expect(app.texts()).toContain("Host rejected");
   expect(app.shows("id:toast >> label:Retry")).toBe(true);
   checkAllStable();
@@ -190,7 +190,7 @@ test("routine pause/resume toggles optimistically with zero layout shift, rolls 
   // Rolled back to Pause with toast Retry and zero layout shift.
   expect(app.shows("label:Pause")).toBe(true);
   expect(app.shows("id:toast")).toBe(true);
-  expect(app.texts()).toContain("Couldn’t save");
+  expect(app.texts()).toContain("Couldn't save");
   expect(app.texts()).toContain("Host rejected");
   expect(app.shows("id:toast >> label:Retry")).toBe(true);
   checkRoutineStable("label:Pause", pause0);
@@ -228,7 +228,7 @@ test("archive restore hides row optimistically with zero layout shift, brings it
   await app.press("label:Reject");
   expect(app.texts()).toContain("Archived cleanup");
   expect(app.shows("id:toast")).toBe(true);
-  expect(app.texts()).toContain("Couldn’t save");
+  expect(app.texts()).toContain("Couldn't save");
   expect(app.texts()).toContain("Host rejected");
   expect(app.shows("id:toast >> label:Retry")).toBe(true);
   checkArchiveStable();
@@ -268,7 +268,7 @@ test("model source toggle updates optimistically with zero layout shift, rolls b
   expect(app.texts()).toContain("Working");
   expect(app.texts()).not.toContain("Disabled");
   expect(app.shows("id:toast")).toBe(true);
-  expect(app.texts()).toContain("Couldn’t save");
+  expect(app.texts()).toContain("Couldn't save");
   expect(app.texts()).toContain("Host rejected");
   expect(app.shows("id:toast >> label:Retry")).toBe(true);
   checkModelsStable();
@@ -308,7 +308,7 @@ test("task inline rename and description edit update optimistically with zero la
   expect(app.texts()).toContain("Initial title");
   expect(app.texts()).not.toContain("Updated title");
   expect(app.shows("id:toast")).toBe(true);
-  expect(app.texts()).toContain("Couldn’t save");
+  expect(app.texts()).toContain("Couldn't save");
   expect(app.texts()).toContain("Host rejected");
   expect(app.shows("id:toast >> label:Retry")).toBe(true);
   checkTaskStable();
@@ -376,7 +376,7 @@ test("task comment posts optimistically with zero layout shift, rolls back on er
   // Draft preserved when post fails.
   expect(app.enabled("label:Send comment")).toBe(true);
   expect(app.shows("id:toast")).toBe(true);
-  expect(app.texts()).toContain("Couldn’t save");
+  expect(app.texts()).toContain("Couldn't save");
   expect(app.texts()).toContain("Host rejected");
   expect(app.shows("id:toast >> label:Retry")).toBe(true);
   checkCommentStable();

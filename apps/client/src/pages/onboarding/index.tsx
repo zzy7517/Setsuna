@@ -547,7 +547,7 @@ export function Onboard(props: { phone: boolean; onClose: () => void }) {
             </If>
             <If when={step() === 3}>
               <Button
-                label={uiText("done")}
+                label={uiText("finishSetup")}
                 tone="primary"
                 size={props.phone ? phoneButton : undefined}
                 onPress={props.onClose}
