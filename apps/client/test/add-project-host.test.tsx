@@ -17,12 +17,17 @@ const added = (app: App) =>
 const has = (app: App, start: string) =>
   app.texts().some((text) => text.startsWith(start));
 
-async function page(urlScheme?: string, width = 1440) {
+async function page(
+  urlScheme?: string,
+  width = 1440,
+  options: { clock?: {} } = {},
+) {
   const app = await open(fixture, {
     width,
     height: 1000,
     locale: "en-US",
     urlScheme: urlScheme ?? "eta://fixture/host",
+    ...(options.clock ? { clock: options.clock } : {}),
   });
   await app.waitFor("label:Add project");
   return app;
@@ -89,6 +94,38 @@ test("a host that is not up is connected where it is chosen, and how that goes i
   expect(app.texts()).toContain(
     "Want to import many repositories at once? Browse to their parent folder",
   );
+});
+
+test("the connection is said to be being brought up only once it has lasted a moment; until then the panel is as it stood, its button closed", async () => {
+  const app = await page("eta://fixture/host-nas-connect-slow", 1440, {
+    clock: {},
+  });
+  await app.press("label:Add a project");
+  await app.waitFor("text:Add a project");
+  await app.press("label:Host");
+  await app.press("label:nas");
+  await app.waitUntil(() => count(app, "sshHosts.connect") === 1);
+  // A refused sign-in, connected again from the picker: from the press nothing more to press,
+  // and nothing new said.
+  await app.clock!.runFor(20);
+  expect(app.texts()).toContain("Auth failed");
+  expect(has(app, "The host did not accept a key")).toBe(true);
+  expect(app.enabled("label:Reconnect")).toBe(false);
+  expect(has(app, "Joining nas")).toBe(false);
+  await app.clock!.runFor(250);
+  expect(app.texts()).toContain("Auth failed");
+  expect(has(app, "Joining nas")).toBe(false);
+  // Said once it has lasted a moment: what is being done, as the SSH hosts page says it.
+  await app.clock!.runFor(100);
+  expect(app.texts()).not.toContain("Auth failed");
+  expect(app.texts()).toContain("Connecting…");
+  expect(has(app, "Checking nas for what it has")).toBe(true);
+  expect(app.enabled("label:Browse folder…")).toBe(false);
+  // Refused as before: said as soon as the host says it, and the way to try again is back.
+  await app.clock!.runFor(1300);
+  expect(app.texts()).toContain("Auth failed");
+  expect(has(app, "Joining nas")).toBe(false);
+  expect(app.enabled("label:Reconnect")).toBe(true);
 });
 
 test("a host whose sign-in was refused shows why when it is chosen, and offers to connect again", async () => {

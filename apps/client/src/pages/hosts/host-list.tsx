@@ -10,6 +10,7 @@ import {
   row,
 } from "../../components";
 import { canHover } from "../../components/menu";
+import { shownWhile } from "../../components/pending";
 import { StatusDot } from "../../components/status-dot";
 import {
   control,
@@ -228,8 +229,15 @@ function HostRow(props: {
   const closed = () => props.choice.closed !== undefined;
   /** Its connection is being brought up, by the host on its own or from the page that lists it. */
   const busy = () => props.choice.settling || props.connecting;
-  /** An SSH host that is not up and not being brought up: Connect beside it does what choosing it does. */
-  const notUp = () => !props.choice.up && !busy();
+  /** Said to be so only once it has lasted a moment (DESIGN §12): until then the row is as it stood, and Connect beside it is not to be pressed. */
+  const saying = shownWhile(busy);
+  let stood = props.choice;
+  effect(() => {
+    if (!busy()) stood = props.choice;
+  });
+  const said = () => (busy() && !saying() ? stood : props.choice);
+  /** An SSH host that is not up and not said to be being brought up: Connect beside it does what choosing it does. */
+  const notUp = () => !said().up && !said().settling;
   return (
     <View
       role="menuitemradio"
@@ -265,15 +273,15 @@ function HostRow(props: {
           {props.choice.name}
         </Label>
         <View style={{ ...row, gap: space[4] }}>
-          <If when={props.choice.tone}>
+          <If when={said().tone}>
             {(tone) => <StatusDot color={c()[tone()]} size={space[4]} />}
           </If>
           <Label variant="caption" tone="muted" lines={1}>
-            {props.choice.detail}
+            {said().detail}
           </Label>
         </View>
       </View>
-      <If when={busy()}>
+      <If when={said().settling}>
         <Button
           label={uiText("sshConnecting")}
           tone="plain"
@@ -289,6 +297,7 @@ function HostRow(props: {
           tone="plain"
           size={control.sm}
           style={{ alignSelf: "center" }}
+          disabled={busy()}
           onPress={props.onPick}
         />
       </If>

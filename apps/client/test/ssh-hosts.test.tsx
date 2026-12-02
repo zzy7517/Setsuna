@@ -39,6 +39,8 @@ async function pane(
     locale?: "en-US" | "zh-CN";
     urlScheme?: string;
     platform?: "web";
+    /** A manual clock, which the test moves. */
+    clock?: {};
     /** What the page shows once it is drawn; a host's name unless it has none to list. */
     ready?: string;
   } = {},
@@ -49,6 +51,7 @@ async function pane(
     locale: options.locale ?? "en-US",
     urlScheme: options.urlScheme ?? "eta://fixture/settings",
     ...(options.platform ? { platform: options.platform } : {}),
+    ...(options.clock ? { clock: options.clock } : {}),
   });
   await app.waitFor(options.ready ?? "text:build");
   return app;
@@ -213,6 +216,95 @@ test("Connect brings a connection up; the row follows it and ends with Disconnec
     () => app.texts().filter((text) => text === "Connected").length === 1,
   );
   expect(app.shows("label:Connect")).toBe(true);
+});
+
+/** How many times a text is on the page. */
+const times = (app: App, text: string) =>
+  app.texts().filter((one) => one === text).length;
+
+test("a connection that comes up at once never says it is being brought up; the button is not to be pressed from the press", async () => {
+  const app = await pane({ clock: {} });
+  // `edge`, being brought up already, is the one row that says so; `box` is simply not connected.
+  expect(times(app, "Connecting…")).toBe(1);
+  const connect = "id:ssh-host-action-s-box >> label:Connect";
+  await app.press(connect);
+  await app.waitUntil(() => count(app, "sshHosts.connect") === 1);
+  // From the press: nothing more to press, and nothing new said.
+  await app.clock!.runFor(20);
+  expect(app.enabled(connect)).toBe(false);
+  expect(times(app, "Connecting…")).toBe(1);
+  // Up within the moment: the row goes from not connected to connected, saying nothing between.
+  await app.clock!.runFor(100);
+  expect(times(app, "Connected")).toBe(2);
+  expect(times(app, "Connecting…")).toBe(1);
+  expect(app.texts().some((text) => text.startsWith("Checking box"))).toBe(
+    false,
+  );
+  expect(app.shows("label:Disconnect >> nth=1")).toBe(true);
+});
+
+test("a connection that lasts is said to be only once it has lasted a moment; until then the row is as it stood, its button closed", async () => {
+  const app = await pane({
+    urlScheme: "eta://fixture/connect-slow",
+    clock: {},
+  });
+  const row = "id:ssh-host-row-s-nas";
+  const again = "id:ssh-host-action-s-nas >> label:Reconnect";
+  const said = (text: string) => app.shows(`${row} >> text:${text}`);
+  // A refused sign-in, with why and what to do, and the way to try again.
+  expect(said("Auth failed")).toBe(true);
+  expect(
+    app
+      .texts()
+      .some((text) => text.startsWith("The host did not accept a key")),
+  ).toBe(true);
+  await app.press(again);
+  await app.waitUntil(() => count(app, "sshHosts.connect") === 1);
+  // From the press: nothing more to press, and nothing new said.
+  await app.clock!.runFor(20);
+  expect(app.enabled(again)).toBe(false);
+  expect(said("Auth failed")).toBe(true);
+  expect(said("Connecting…")).toBe(false);
+  await app.clock!.runFor(250);
+  expect(said("Auth failed")).toBe(true);
+  expect(said("Connecting…")).toBe(false);
+  expect(app.texts().some((text) => text.startsWith("Checking nas"))).toBe(
+    false,
+  );
+  // Once it has lasted a moment: what is being done, as the SSH hosts page says it, and the
+  // button says so too; the failure is not said meanwhile.
+  await app.clock!.runFor(100);
+  expect(said("Connecting…")).toBe(true);
+  expect(app.shows("id:ssh-host-action-s-nas >> label:Connecting")).toBe(true);
+  expect(app.enabled("id:ssh-host-action-s-nas >> label:Connecting")).toBe(
+    false,
+  );
+  expect(app.texts().some((text) => text.startsWith("Checking nas"))).toBe(
+    true,
+  );
+  expect(said("Auth failed")).toBe(false);
+  // Refused as before: said as soon as the host says it, and the way to try again is back.
+  await app.clock!.runFor(1300);
+  expect(said("Auth failed")).toBe(true);
+  expect(said("Connecting…")).toBe(false);
+  expect(app.enabled(again)).toBe(true);
+});
+
+test("a test is said to be under way only once it has lasted a moment; the menu is closed to it from the first moment", async () => {
+  const app = await pane({ urlScheme: "eta://fixture/slow", clock: {} });
+  await menu(app, "box");
+  await settled(app, "label:Test connection");
+  await app.press("label:Test connection");
+  await app.waitUntil(() => count(app, "sshHosts.test") === 1);
+  await app.clock!.runFor(20);
+  expect(app.enabled("label:Actions for box")).toBe(false);
+  expect(app.shows("text:Testing…")).toBe(false);
+  await app.clock!.runFor(350);
+  expect(app.shows("text:Testing…")).toBe(true);
+  expect(app.enabled("label:Actions for box")).toBe(false);
+  await app.clock!.runFor(1200);
+  expect(app.shows("text:Testing…")).toBe(false);
+  expect(app.enabled("label:Actions for box")).toBe(true);
 });
 
 test("a refused sign-in is connected again; what the host then says is a toast too", async () => {

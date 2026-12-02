@@ -21,6 +21,8 @@ async function page(
     width?: number;
     locale?: "en-US" | "zh-CN";
     urlScheme?: string;
+    /** A manual clock, which the test moves. */
+    clock?: {};
   } = {},
 ) {
   const app = await open(fixture, {
@@ -28,6 +30,7 @@ async function page(
     height: 1000,
     locale: options.locale ?? "en-US",
     urlScheme: options.urlScheme ?? "eta://fixture/add",
+    ...(options.clock ? { clock: options.clock } : {}),
   });
   await app.waitFor(
     options.locale === "zh-CN" ? "label:添加项目" : "label:Add project",
@@ -325,6 +328,21 @@ test("while the folder is looked into the start says so, and can be stopped", as
   await app.wait(1600);
   expect(app.shows("text:Import repositories from folder")).toBe(false);
   expect(count(app, "projects.add")).toBe(0);
+});
+
+test("a folder looked into and done with at once never says it was; the ways are closed from the first moment", async () => {
+  const app = await browse({ clock: {} });
+  await enter(app, "work");
+  await enter(app, "monorepo");
+  await app.press("label:Select folder");
+  await app.waitUntil(() => count(app, "projects.scanNested") === 1);
+  // While the machine looks, for as long as that lasts: nothing to press, and nothing said.
+  await app.clock!.runFor(20);
+  expect(app.enabled("label:Browse folder…")).toBe(false);
+  expect(app.shows("text:Scanning for repositories…")).toBe(false);
+  await app.clock!.runFor(60);
+  expect(app.shows("text:Scanning for repositories…")).toBe(false);
+  await app.waitFor("text:Import repositories from folder");
 });
 
 test("on a host that cannot look into a folder, the folder is added as it is", async () => {

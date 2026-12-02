@@ -232,7 +232,8 @@ const projectAt = (path: string, machineId?: string): ProjectView =>
  * The fake host of `ssh-fake.ts` with places and projects over it. What the variant says, on
  * top of that host's own: "no-scan" (no `projects.scanNested`: a folder is added as it is),
  * "no-git" (the machine has no git), "no-capabilities" (an older host that cannot be asked),
- * "clone-exists" / "clone-auth" / "clone-key" / "clone-slow" (how a clone ends), "add-fail"
+ * "clone-exists" / "clone-auth" / "clone-key" / "clone-slow" (how a clone ends), "resolve-slow"
+ * (the machine takes a moment to say whether a path is there), "add-fail"
  * (`projects.add` refused), "create-fail" (`projects.createFresh` refused), "scan-unsupported"
  * (the host cannot look through an SSH host's folders yet), "drops" (`lab`
  * is away while its connection is down; the fixture's buttons take that connection down and
@@ -400,6 +401,10 @@ export function placesFakeHost(variant: string) {
     }
     if (target === "places" && action === "resolve") {
       log(target, action, args);
+      // With "resolve-slow" in the URL, the machine takes a moment to answer, long enough to
+      // see that nothing is to be pressed meanwhile.
+      if (variant.includes("resolve-slow"))
+        await new Promise((done) => setTimeout(done, 400));
       const path = resolvePath(input.path!, input.machineId);
       const node = tree[path];
       return {

@@ -17,6 +17,7 @@ import {
   textFaces,
   textStyle,
 } from "../../../components";
+import { shownWhile } from "../../../components/pending";
 import { control, space } from "../../../components/tokens";
 import { uiText } from "../../../i18n";
 import { follow, useHost } from "../../../services/host";
@@ -71,6 +72,8 @@ export function CreateStep(props: {
     undefined,
   );
   const busy = signal(false);
+  // Said to be creating only once it has lasted a moment (DESIGN §12).
+  const shown = shownWhile(() => busy());
   const failure = signal<ProjectFailure | undefined>(undefined);
   const picking = signal(false);
   effect(() => {
@@ -370,7 +373,7 @@ export function CreateStep(props: {
             />
           </If>
           <Button
-            label={uiText(busy() ? "apCreating" : "apCreateButton")}
+            label={uiText(shown() ? "apCreating" : "apCreateButton")}
             tone="primary"
             size={phone() ? control.touch : control.md}
             expanded

@@ -19,6 +19,7 @@ import {
 } from "../../../components";
 import { EmptyState } from "../../../components/empty-state";
 import { MenuRule, canHover } from "../../../components/menu";
+import { shownWhile } from "../../../components/pending";
 import { StatusDot } from "../../../components/status-dot";
 import { showToast } from "../../../components/toast";
 import { control, icon, space, weight } from "../../../components/tokens";
@@ -33,6 +34,7 @@ import {
   type SshTone,
   useSshConnections,
   useSshHosts,
+  useSshSaid,
 } from "../../../services/ssh-hosts";
 import { ConfirmDialog } from "../../../ui";
 import { emptyStyle, SectionHeader } from "../section";
@@ -121,17 +123,24 @@ export function SshHostRow(props: {
   const focused = signal(false);
   const item = () => props.item;
   const status = () => sshStatus(item(), props.keeps);
+  /** What the row says of the host: as it stood while a connection being brought up is still too young to be said of (DESIGN §12), then as it is. The button alone reads the host as it is, and is not to be pressed from the first moment. */
+  const said = useSshSaid(item);
+  const stood = () => sshStatus(said.host(), props.keeps);
+  /** A test is said to be under way only once it has lasted a moment (DESIGN §12); the menu, and its item, are closed to it from the first moment all the same. */
+  const testingShown = shownWhile(testing);
   /** Why it is not up: the last attempt's; else, on a host that keeps no connection, what the last test came to. */
   const failure = (): SshFailure | undefined =>
     props.keeps
-      ? (item().connection?.failure ?? undefined)
-      : (item().lastTest?.failure ?? undefined);
-  const testLabel = () => uiText(testing() ? "sshTesting" : "sshTest");
+      ? (said.host().connection?.failure ?? undefined)
+      : (said.host().lastTest?.failure ?? undefined);
+  /** The menu's item, and the lane while a test is said to be under way. */
+  const testLabel = () =>
+    uiText(testing() && testingShown() ? "sshTesting" : "sshTest");
   /** The lane says a connection is being tested in the place of the status. */
   const lane = () =>
-    testing()
+    testing() && testingShown()
       ? { word: testLabel(), tone: undefined }
-      : { word: status().word, tone: status().tone };
+      : { word: stood().word, tone: stood().tone };
   /** The button keeps its place (so the row does not move), and shows itself when the row is hovered or focused; one that takes the connection down, or says it is coming up, is always there. */
   const shown = () =>
     status().verb === "disconnect" ||
@@ -202,7 +211,7 @@ export function SshHostRow(props: {
     return out;
   };
   const menuLabel = () => uiText("sshHostActions", { name: item().name });
-  const notes = () => sshConnectionNotes(item());
+  const notes = () => sshConnectionNotes(said.host());
 
   /** The status and the button, together at the end of the row's first line, so what is said under it has the whole width; on a phone, on a line of their own under it. */
   const trailing = () => (
@@ -227,10 +236,10 @@ export function SshHostRow(props: {
         }}
       >
         <Button
-          label={sshVerbLabel(status().verb)}
+          label={sshVerbLabel(stood().verb)}
           // Named for the host, as the menu's own Details is told apart from it.
           accessibilityLabel={
-            status().verb === "details"
+            stood().verb === "details"
               ? uiText("sshDetailsTitle", { name: item().name })
               : undefined
           }
@@ -308,7 +317,7 @@ export function SshHostRow(props: {
               </>
             )}
           </If>
-          <If when={sshProgram(item())}>
+          <If when={sshProgram(said.host())}>
             {(program) => (
               <>
                 <Label

@@ -20,6 +20,7 @@ import {
   row,
   SmoothScroll,
 } from "../../../components";
+import { shownWhile } from "../../../components/pending";
 import { Spinner } from "../../../components/spinner";
 import { StatusDot } from "../../../components/status-dot";
 import { control, opacity, space, weight } from "../../../components/tokens";
@@ -29,10 +30,12 @@ import { uiText } from "../../../i18n";
 import { useHost } from "../../../services/host";
 import {
   sshConnectionNotes,
+  sshSettling,
   sshStatus,
   sshUp,
   sshVerbLabel,
   useSshConnections,
+  useSshSaid,
 } from "../../../services/ssh-hosts";
 import {
   type HostChoice,
@@ -514,7 +517,7 @@ function WayCard(props: {
   );
 }
 
-/** What is being done, with its way to stop it. */
+/** What is being done, with its way to stop it. Drawn only once it is worth saying (DESIGN §12). */
 function BusyBar(props: { busy: Busy }) {
   const c = colors();
   return (
@@ -558,8 +561,12 @@ function ConnectionPanel(props: {
   onRetry: () => void;
 }) {
   const c = colors();
-  const status = () => sshStatus(props.host, true);
-  const notes = () => sshConnectionNotes(props.host);
+  /** The connection is under way: the host says so, or this page started it and the host has not said so yet. */
+  const underway = () => props.connecting || sshSettling(props.host);
+  /** The panel says the host as it stood while the connection is too young to be said of (DESIGN §12), then as it is; the button is not to be pressed from the first moment. */
+  const said = useSshSaid(() => props.host, underway);
+  const status = () => sshStatus(said.host(), true);
+  const notes = () => sshConnectionNotes(said.host());
   // A host never connected, or disconnected, is connected from here too: the panel is where the
   // person is told the host is not up.
   const retry = () =>
@@ -588,7 +595,7 @@ function ConnectionPanel(props: {
             {status().word}
           </Label>
           <View style={grow} />
-          <If when={props.connecting || status().verb === "connecting"}>
+          <If when={said.saying()}>
             <Button
               label={uiText("sshConnecting")}
               tone="plain"
@@ -597,11 +604,12 @@ function ConnectionPanel(props: {
               onPress={() => {}}
             />
           </If>
-          <If when={retry() && !props.connecting}>
+          <If when={retry() && !said.saying()}>
             <Button
               label={sshVerbLabel(status().verb)}
               tone="plain"
               size={control.sm}
+              disabled={underway()}
               onPress={() =>
                 status().verb === "details"
                   ? detailing.set(true)
@@ -610,7 +618,7 @@ function ConnectionPanel(props: {
             />
           </If>
         </View>
-        <If when={status().verb === "connecting"}>
+        <If when={said.saying()}>
           <Label variant="small" tone="muted">
             {uiText("apConnectingHost", { name: props.host.name })}
           </Label>
@@ -622,8 +630,8 @@ function ConnectionPanel(props: {
             )}
           </Each>
         </If>
-        <If when={status().verb !== "connecting"}>
-          <If when={props.host.connection?.failure}>
+        <If when={!said.saying()}>
+          <If when={said.host().connection?.failure}>
             {(why) => (
               <>
                 <Label variant="small" tone="red">
@@ -676,6 +684,9 @@ function StartStep(props: {
 }) {
   const c = colors();
   const ssh = () => props.choice?.ssh;
+  /** The bar that says what is being done waits for `motion.reveal`, as any visible loading does (DESIGN §12); the cards are closed from the first moment. It goes as soon as the work ends: its words are of the present. */
+  const saying = shownWhile(() => props.busy !== undefined);
+  const bar = () => (saying() ? props.busy : undefined);
   const cards = () => [
     {
       way: "browse" as AddWay,
@@ -754,7 +765,7 @@ function StartStep(props: {
             {uiText("apManyRepos")}
           </Label>
         </If>
-        <If when={props.busy}>{(busy) => <BusyBar busy={busy()} />}</If>
+        <If when={bar()}>{(busy) => <BusyBar busy={busy()} />}</If>
         <If when={props.failure}>
           {(why) => (
             <Callout
@@ -790,6 +801,9 @@ function NestedStep(props: {
   const c = colors();
   /** The repositories not chosen; all are until one is put away. */
   const unticked = signal<string[]>([]);
+  /** The bar that says what is being done waits for `motion.reveal` (DESIGN §12), as on the start. */
+  const saying = shownWhile(() => props.busy !== undefined);
+  const bar = () => (saying() ? props.busy : undefined);
   const chosen = () =>
     props.repositories.filter((one) => !unticked().includes(one.path));
   const all = () => chosen().length === props.repositories.length;
@@ -897,7 +911,7 @@ function NestedStep(props: {
               {uiText("apNestedNone")}
             </Label>
           </If>
-          <If when={props.busy}>{(busy) => <BusyBar busy={busy()} />}</If>
+          <If when={bar()}>{(busy) => <BusyBar busy={busy()} />}</If>
           <If when={props.failure}>
             {(why) => (
               <Callout
