@@ -6,7 +6,15 @@ import type {
 import type { JSX, ListRef, ViewRef } from "nsh";
 import type { DeliveryActions } from "./composer-delivery";
 import { isCaptainOutcome } from "@eta/client-contracts";
-import { cleanup, computed, effect, List, signal, View } from "nsh";
+import {
+  cleanup,
+  computed,
+  effect,
+  List,
+  reduceMotion,
+  signal,
+  View,
+} from "nsh";
 import { onWindows } from "../../app/platform";
 import {
   Button,
@@ -19,7 +27,7 @@ import {
 } from "../../components";
 import { EmptyState } from "../../components/empty-state";
 import { settled, shownWhile } from "../../components/pending";
-import { wheelScroll } from "../../components/scroll-follow";
+import { animateFollow, wheelScroll } from "../../components/scroll-follow";
 import { Spinner } from "../../components/spinner";
 import { control, icon, opacity, space } from "../../components/tokens";
 import { uiText } from "../../i18n";
@@ -30,6 +38,14 @@ import { questionRowIndex } from "./question-row";
 import { createQuoteSelection, QuoteSelectionOverlay } from "./quote-selection";
 import { isSystemNotice, SystemNotice } from "./system-notice";
 import { TaskDraftDetail } from "./task-draft-detail";
+
+/** Within this many points of its end the list counts as at it, and keeps following a reply that
+ * grows and a viewport that shrinks (DESIGN §12); further up, the reader is left where they are.
+ * About three lines of a reply. */
+const followThreshold = 64;
+/** How long a press inside the list holds that follow off: past the frame its growth is laid out
+ * in, a few times over. */
+const followHold = 150;
 
 export function ConversationTimeline(props: {
   /** Every project the group is bound to, the first first, for the form that confirms a draft. */
@@ -92,6 +108,24 @@ export function ConversationTimeline(props: {
   let transcriptList: ListRef | undefined;
   const firstVisibleId = signal<string>();
   const phone = () => props.phone;
+  // How far the reader is from the end of the list, and how tall the list is, by the last scroll
+  // event. The way back to the end is offered once the end is more than a screen away (§12).
+  const fromEnd = signal(0);
+  const viewport = signal(0);
+  const farFromEnd = () => fromEnd() > viewport();
+  // A press inside the list, by pointer or by the keyboard, may open a fold there, growing the
+  // content where the reader is: the list must not follow that growth, or the pressed row would
+  // scroll up out of view (§12: a click does not move the page). Follow is held off from the
+  // touch or the key until that growth is laid out; a reply that grows on its own is neither, and
+  // is followed.
+  const following = signal(true);
+  let followTimer: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(followTimer));
+  const holdFollow = () => {
+    following.set(false);
+    clearTimeout(followTimer);
+    followTimer = setTimeout(() => following.set(true), followHold);
+  };
   // Captain's proposal outcome is context for Captain's next turn; the proposal card
   // already shows how it ended, so the timeline skips it (matching apps/web/src/lib/timeline.ts).
   const rows = computed(() =>
@@ -265,6 +299,8 @@ export function ConversationTimeline(props: {
         ref={(node) => {
           timelineFocus = node;
         }}
+        onTouchStartCapture={holdFollow}
+        onKeyDown={holdFollow}
         style={{ ...grow, position: "relative" }}
       >
         <List
@@ -275,12 +311,23 @@ export function ConversationTimeline(props: {
           each={rows()}
           keyExtractor={(message) => message.id}
           initialScrollAtEnd
+          // At the end the list stays there as a reply grows or the composer does; higher up the
+          // reader keeps what they are on, and older rows arriving above never move it (§12).
+          maintainVisibleContentPosition={
+            following()
+              ? { autoscrollToBottomThreshold: followThreshold }
+              : undefined
+          }
           // design-value: a virtual list's first guess at a row's height, not a drawn size
           estimatedItemSize={134}
           scrollEventThrottle={onWindows ? 16 : undefined}
           onScroll={(event) => {
             // The button was placed against the selection where it was.
             quoteSelection.dismiss();
+            fromEnd.set(
+              event.contentSize.height - event.size.height - event.offset.y,
+            );
+            viewport.set(event.size.height);
             if (onWindows) glide.onScroll(event);
           }}
           onViewableItemsChange={({ viewableItems }) => {
@@ -393,6 +440,31 @@ export function ConversationTimeline(props: {
             return onWindows ? <View onWheel={glide.onWheel}>{row}</View> : row;
           }}
         </List>
+        {/* The way back to the end (§12), once the end is more than a screen away: over the list's
+            bottom right, clear of the rail when there is one. */}
+        <If when={farFromEnd()}>
+          <View
+            style={{
+              position: "absolute",
+              right: props.rail ? space[64] : space[16],
+              bottom: space[12],
+            }}
+          >
+            <Button
+              label={uiText("backToLatest")}
+              icon="down"
+              iconOnly
+              tone="plain"
+              size={phone() ? control.touch : control.lg}
+              tooltip={uiText("backToLatest")}
+              onPress={() =>
+                transcriptList?.scrollToEnd({
+                  animated: animateFollow(reduceMotion()),
+                })
+              }
+            />
+          </View>
+        </If>
         <QuoteSelectionOverlay controller={quoteSelection} />
         <If when={selected()}>
           {(message) => (

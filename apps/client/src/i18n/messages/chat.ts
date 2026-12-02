@@ -422,6 +422,7 @@ export const chatMessages = {
     "{{name}} 在等你回答：{{prompt}}",
   ],
   jumpToQuestion: ["Jump to question", "跳到提问"],
+  backToLatest: ["Back to the latest", "回到最新"],
   proposalNewGroup: ["New group", "新建群组"],
   proposalNewAgent: ["New agent", "新建智能体"],
   proposalNewRoutine: ["New routine", "新建定时任务"],
