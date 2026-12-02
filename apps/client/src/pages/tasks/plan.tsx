@@ -877,11 +877,11 @@ export function TaskPlanBoard(props: {
       else={
         <EmptyState
           size="page"
+          width="wide"
           status="empty"
           loading={null}
           error={null}
           empty={{
-            art: "tasks",
             title: uiText("noPlansYet"),
             description: uiText("noPlansYetDescription"),
           }}

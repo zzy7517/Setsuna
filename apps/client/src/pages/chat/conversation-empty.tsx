@@ -40,8 +40,6 @@ export function ConversationEmpty(props: {
       error={
         noCaptain()
           ? {
-              art: "captain",
-              tone: "quiet",
               title: uiText("captainUnavailable"),
               description: uiText("loadFailedUnsupported"),
             }
@@ -53,9 +51,8 @@ export function ConversationEmpty(props: {
             }
       }
       empty={{
-        art: "chats",
         title: uiText("noConversationSelected"),
-        description: uiText("createAConversationOrSelectAn"),
+        description: uiText("noConversationSelectedHint"),
         actions: [
           {
             label: uiText("newConversation"),

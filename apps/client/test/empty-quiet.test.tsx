@@ -1,8 +1,8 @@
 import { expect, open, test } from "nsh/test";
 
-// The empty state's look without art (DESIGN §10, §13): a page is grey text in the regular weight
-// with one button under it; a card and a row are a quiet card with a hairline; a failure keeps an
-// ink title with Retry and Details; the look with art is still there for the chat page.
+// The empty state's look (DESIGN §10, §13), the only one since 2026-12-02: a page is grey text in
+// the regular weight with one button under it; a card and a row are a quiet card with a hairline;
+// a failure keeps an ink title with Retry and Details. There is no art anywhere.
 
 const fixture = "./fixtures/empty-quiet.tsx";
 
@@ -28,7 +28,6 @@ const box = (app: App, selector: string): Box => {
 
 test("a page is grey text in the regular weight, with no art and one button", async () => {
   const app = await page();
-  expect(app.layout("id:empty-art")).toBeNull();
   const title = app.spanStyle("text:No notes yet");
   expect(title.fontWeight).toBe(400);
   expect(title.color).toBe("#66666fff");
@@ -96,7 +95,6 @@ test("a failure keeps an ink title, Retry and Details; a row keeps Retry", async
   expect(app.spanStyle("id:page >> text:Notes didn't load").color).toBe(
     "#09090bff",
   );
-  expect(app.layout("id:empty-art")).toBeNull();
   expect(app.count("id:page >> label:First way out")).toBe(0);
   await app.press("id:page >> label:Retry");
   expect(app.shows("text:presses:1")).toBe(true);
@@ -114,15 +112,6 @@ test("a failure keeps an ink title, Retry and Details; a row keeps Retry", async
   expect(app.shows("text:presses:2")).toBe(true);
 });
 
-test("the look with art is still there: the art, a strong title and two buttons", async () => {
-  const app = await page();
-  await app.press("label:Set art");
-  await app.waitFor("id:page >> label:Second way out");
-  expect(app.layout("id:empty-art")).not.toBeNull();
-  expect(app.spanStyle("text:No notes yet").fontWeight).toBe(600);
-  expect(app.count("id:page >> label:Second way out")).toBe(1);
-});
-
 test("Empty on its own is grey text centred over what is put under it", async () => {
   const app = await page();
   const style = app.spanStyle("text:Nothing here");
@@ -135,12 +124,10 @@ test("Empty on its own is grey text centred over what is put under it", async ()
     Math.abs(title.x + title.width / 2 - (room.x + room.width / 2)),
   ).toBeLessThan(3);
   expect(under.y).toBeGreaterThan(title.y);
-  expect(app.layout("id:empty-art")).toBeNull();
 });
 
-test("in Chinese the button that retries says so, and there is no art", async () => {
+test("in Chinese the button that retries says so", async () => {
   const app = await page("zh-CN");
-  expect(app.layout("id:empty-art")).toBeNull();
   await app.press("label:Set failed");
   await app.waitFor("id:page >> label:重试");
   await app.press("id:page >> label:重试");

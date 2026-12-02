@@ -44,8 +44,11 @@ import { ViewAll } from "./section-heading";
  */
 /** A task's row, and a row with a second line (an artifact, a member). */
 const rowHeight = { task: 48, twoLine: 52 } as const;
-/** An empty section's line, in from the edge as the rows are. */
-const infoEmpty = { paddingHorizontal: space[16] };
+/** An empty section's card, in from the edge as the rows are, with room above and below it. */
+const infoEmpty = {
+  paddingHorizontal: space[16],
+  paddingVertical: space[12],
+};
 
 export function PhoneConversationInfo(props: {
   id: string;
@@ -244,11 +247,13 @@ export function PhoneConversationInfo(props: {
                   retrying: artifactsLoad.retrying(),
                 }}
                 empty={{
-                  art: "artifacts",
                   title: uiText("noArtifactsYet"),
                   description: uiText("artifactsEmptyHelp"),
                 }}
-                style={{ paddingHorizontal: space[16] }}
+                style={{
+                  paddingHorizontal: space[16],
+                  paddingVertical: space[12],
+                }}
               />
             </If>
           </If>

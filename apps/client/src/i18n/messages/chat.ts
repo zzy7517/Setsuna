@@ -226,6 +226,10 @@ export const chatMessages = {
   ],
   conversationDidNotLoad: ["The conversation didn't load", "对话没加载出来"],
   noMessagesYetHint: ["Send the first message below", "在下面发第一条消息"],
+  noConversationSelectedHint: [
+    "Create a conversation or select an agent",
+    "新建对话或选择一个智能体",
+  ],
   noCaptainMessagesYet: [
     "No conversation with Captain yet",
     "还没有和 Captain 说过话",

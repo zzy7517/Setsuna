@@ -111,7 +111,6 @@ export function ConversationArtifacts(props: {
                 retry: props.reload,
               }}
               empty={{
-                art: "artifacts",
                 title: uiText("noArtifactsYet"),
                 description: uiText("artifactsEmptyHelp"),
               }}
@@ -163,11 +162,7 @@ export function ConversationArtifacts(props: {
               retry: props.reload,
             }}
             empty={{ title: uiText("noArtifactsYet") }}
-            style={{
-              paddingHorizontal: space[12],
-              borderBottomWidth: 1,
-              borderColor: c().border,
-            }}
+            style={{ paddingHorizontal: space[12], paddingVertical: space[12] }}
           />
         </If>
         <Each of={recentArtifacts(recent.artifacts)} key={(a) => a.id}>

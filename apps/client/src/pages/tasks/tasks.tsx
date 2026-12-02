@@ -161,22 +161,22 @@ export function Tasks(props: {
     );
   };
   const load = useLoadState({ targets: () => ["tasks"] });
-  /** Clear what hid every task: the search, the filters, or both. */
+  /** The one way out of an empty search (DESIGN §13): the search clears first, and the filters
+   * once it has; they stay on the toolbar either way. */
   const noMatchActions = (): EmptyAction[] =>
     [
       query().trim()
         ? { label: uiText("clearSearch"), onPress: () => query.set("") }
-        : undefined,
-      executor() || part() || project()
-        ? {
-            label: uiText("clearFilters"),
-            onPress: () => {
-              executor.set("");
-              part.set("");
-              project.set("");
-            },
-          }
-        : undefined,
+        : executor() || part() || project()
+          ? {
+              label: uiText("clearFilters"),
+              onPress: () => {
+                executor.set("");
+                part.set("");
+                project.set("");
+              },
+            }
+          : undefined,
     ].filter((action) => action !== undefined);
   /** The name the Project filter shows: the project chosen, or every project's. */
   const projectLabel = () =>
@@ -534,6 +534,7 @@ export function Tasks(props: {
               else={
                 <EmptyState
                   size="page"
+                  width="wide"
                   status={load.shown()}
                   loading={<TaskListSkeleton label={uiText("loadingTasks")} />}
                   error={{
@@ -553,7 +554,6 @@ export function Tasks(props: {
                           actions: noMatchActions(),
                         }
                       : {
-                          art: "tasks",
                           title: uiText("noTasksYet"),
                           // On a project's page the task needs no conversation: the project
                           // is where it works. Where none can be started, that is said.
@@ -832,6 +832,7 @@ function ArchivedTasks(props: {
           else={
             <EmptyState
               size="page"
+              width="wide"
               status={props.load.shown()}
               loading={<TaskListSkeleton label={uiText("loadingTasks")} />}
               error={{
@@ -854,7 +855,6 @@ function ArchivedTasks(props: {
                       ],
                     }
                   : {
-                      art: "archive",
                       title: uiText("noArchivedTasks"),
                       description: uiText("noArchivedTasksDescription"),
                     }

@@ -230,7 +230,6 @@ export function ConversationTimeline(props: {
           error={
             !props.noCachedMessages && load.failure() === "missing"
               ? {
-                  tone: "quiet",
                   title: uiText("conversationCannotOpen"),
                   description: uiText("conversationCannotOpenHint"),
                   actions: [
@@ -243,7 +242,6 @@ export function ConversationTimeline(props: {
                 }
               : props.noCachedMessages || load.failure() === "offline"
                 ? {
-                    art: "offline",
                     title: uiText("lostTheConnectionToTheHost"),
                     description: uiText("agentsKeepRunningOnTheHost"),
                     retry: load.retry,
@@ -338,12 +336,10 @@ export function ConversationTimeline(props: {
               empty={
                 props.captain
                   ? {
-                      art: "captain",
                       title: uiText("noCaptainMessagesYet"),
                       description: uiText("noCaptainMessagesYetHint"),
                     }
                   : {
-                      art: "chats",
                       title: uiText("noMessagesYet"),
                       description: uiText("noMessagesYetHint"),
                     }
