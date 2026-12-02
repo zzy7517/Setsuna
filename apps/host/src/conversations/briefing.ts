@@ -92,13 +92,16 @@ export function briefing(input: {
       continue;
     }
     if (!blocked) seen = Math.max(seen, row.seq);
-    // A reply that ended with nothing to say (stopped before it began) is not news.
-    if (row.text.trim() === "") continue;
+    // A reply that ended with nothing to say (stopped before it began) is not news. A message
+    // that said nothing but carried a file did say something, and is passed on as one.
+    const carried = filesOfRow(row).length;
+    if (row.text.trim() === "" && carried === 0) continue;
     const to = addressee(row, input);
-    const files = filesOfRow(row).length;
     earlier.push(
       `- ${input.nameOf(row)}: ${clip(row.text)}${
-        files === 0 ? "" : ` (${files} file${files === 1 ? "" : "s"})`
+        carried === 0
+          ? ""
+          : `${row.text.trim() === "" ? "" : " "}(with ${carried} file${carried === 1 ? "" : "s"})`
       }${to === "" ? "" : ` ${to}`}`,
     );
   }

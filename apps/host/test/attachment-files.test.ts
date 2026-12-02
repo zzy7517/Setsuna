@@ -204,6 +204,55 @@ describe("a message with a file", () => {
   });
 });
 
+describe("a message that carries a file and no words", () => {
+  it("is passed on to a member that has not seen it, as a message with a file", async () => {
+    const told: string[] = [];
+    const world = await World.start({
+      runtimes: registryOf(
+        runtimeOf("claude", (turn) => {
+          told.push(turn.input);
+          turn.say("Noted.");
+        }),
+      ),
+    });
+    try {
+      const ada = await world.agent("Ada");
+      const bo = await world.agent("Bo");
+      const { project } = await world.project();
+      const conversation = await world.conversation(project.id, [
+        ada.id,
+        bo.id,
+      ]);
+      const made = await attach(
+        world,
+        "conversations",
+        conversation.id,
+        "upload-6",
+        PICTURE,
+      );
+      const first = await world.send({
+        conversationId: conversation.id,
+        text: "",
+        mentions: [ada.id],
+        attachments: [made.id],
+      });
+      await world.settled(conversation.id, first.replies[0]!.id, "done");
+      const second = await world.send({
+        conversationId: conversation.id,
+        text: "Bo, take a look.",
+        mentions: [bo.id],
+      });
+      await world.settled(conversation.id, second.replies[0]!.id, "done");
+      // Bo was not there for the first one: it is news to it, and it is not dropped for having no
+      // words of its own.
+      const boTold = told[told.length - 1]!;
+      expect(boTold).toContain("(with 1 file)");
+    } finally {
+      await world.stop();
+    }
+  });
+});
+
 describe("a comment with a file", () => {
   it("records it, and tells the executor where it is", async () => {
     const told: string[] = [];

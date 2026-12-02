@@ -35,7 +35,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
-import type { Row, Store } from "./store";
+import { newId, type Row, type Store } from "./store";
 import { Refusal } from "./wire";
 
 /** Who a file was uploaded for: the conversation of a message, or the task of a comment. */
@@ -60,13 +60,23 @@ export interface AttachmentChunk {
 /** How long a file uploaded into a draft that was never sent is kept before the sweep takes it. */
 export const DRAFT_ATTACHMENT_TTL = 7 * 24 * 60 * 60 * 1_000;
 
+/** The most of a name that is kept: enough to read, short enough for any file system. */
+const NAME_MAX = 120;
+
 /** The name a file is stored under: never a path, never something that hides. */
 export function storedName(name: string): string {
   const cleaned = name.replace(/[\\/:*?"<>|\p{Cc}]/gu, "-").trim();
   const visible = cleaned.replace(/^\.+/, "");
-  const kept = (visible === "" ? "file" : visible).slice(0, 120);
+  if (visible === "") return "file";
+  // A long name is cut from the middle of its stem, never at its extension: what a file is read
+  // by is often its extension (a screenshot the agent is told to open, a `.diff`, a `.log`).
+  const dot = visible.lastIndexOf(".");
+  const tail = dot > 0 ? visible.slice(dot) : "";
+  const extension = /^\.[A-Za-z0-9]{1,11}$/.test(tail) ? tail : "";
+  const stem = extension === "" ? visible : visible.slice(0, dot);
+  const kept = `${stem.slice(0, NAME_MAX - extension.length)}${extension}`;
   // Dots and dashes say nothing of a file, and one that is only them would hide.
-  return /^[.\-]+$/.test(kept) ? "file" : kept;
+  return /^[.-]+$/.test(kept) ? "file" : kept;
 }
 
 /** A size as a sentence says it: `12 KB`, `1.4 MB`. */
@@ -169,38 +179,58 @@ export class Attachments {
     // arrived stay staged, and the upload goes on when the missing one is sent again.
     const id = chunk.uploadId;
     const path = this.pathOf(id, name);
-    const part = `${path}.part`;
+    // A chunk sent again makes the file again; a name of its own for the making means two of them
+    // in flight at once put their own bytes together instead of into one another's file.
+    const part = `${path}.${newId()}.part`;
     await mkdir(join(this.#dir, id), { recursive: true });
-    await rm(part, { force: true });
     const hash = createHash("sha256");
     let size = 0;
-    for (let index = 0; ; index++) {
-      let bytes: Buffer;
-      try {
-        bytes = await readFile(join(staging, String(index)));
-      } catch {
-        if (index === 0)
-          throw new Refusal("missing_chunks", "no chunk of this file arrived");
-        if (index <= chunk.index)
+    try {
+      for (let index = 0; ; index++) {
+        let bytes: Buffer;
+        try {
+          bytes = await readFile(join(staging, String(index)));
+        } catch {
+          if (index === 0)
+            throw new Refusal(
+              "missing_chunks",
+              "no chunk of this file arrived",
+            );
+          if (index <= chunk.index)
+            throw new Refusal(
+              "missing_chunks",
+              `chunk ${index} of this file did not arrive; send it again`,
+              { index },
+            );
+          break;
+        }
+        size += bytes.byteLength;
+        if (size > MAX_ATTACHMENT_BYTES)
           throw new Refusal(
-            "missing_chunks",
-            `chunk ${index} of this file did not arrive; send it again`,
-            { index },
+            "file_too_large",
+            `a file carried by a message is at most ${fileSize(MAX_ATTACHMENT_BYTES)}`,
           );
-        break;
+        hash.update(bytes);
+        await appendFile(part, bytes);
       }
-      size += bytes.byteLength;
-      if (size > MAX_ATTACHMENT_BYTES) {
-        await rm(part, { force: true });
-        throw new Refusal(
-          "file_too_large",
-          `a file carried by a message is at most ${fileSize(MAX_ATTACHMENT_BYTES)}`,
-        );
-      }
-      hash.update(bytes);
-      await appendFile(part, bytes);
+      await rename(part, path);
+    } catch (error) {
+      // What was being put together is not a file: the chunks stay staged, and the next attempt
+      // starts from them.
+      await rm(part, { force: true });
+      // The chunks of a file that is already made are gone, because a last chunk that arrived
+      // once is sent again (its reply was lost on the way back, or two of them raced): the answer
+      // is the file, not a complaint about bytes that are already in it.
+      const made = this.#row(id);
+      if (
+        error instanceof Refusal &&
+        error.problem.code === "missing_chunks" &&
+        made !== undefined &&
+        Number(made.sent) === 0
+      )
+        return viewOf(made);
+      throw error;
     }
-    await rename(part, path);
     await rm(staging, { recursive: true, force: true });
     const view: AttachmentView = { id, name, contentType, size };
     this.#store.transaction(() => {
@@ -242,6 +272,10 @@ export class Attachments {
    * same ids can be sent again.
    */
   claim(owner: AttachmentOwner, ids: readonly string[]): AttachmentView[] {
+    return this.#store.transaction(() => this.#claimed(owner, ids));
+  }
+
+  #claimed(owner: AttachmentOwner, ids: readonly string[]): AttachmentView[] {
     const wanted = [...new Set(ids)];
     if (wanted.length > MAX_ATTACHMENTS)
       throw new Refusal(
@@ -277,7 +311,12 @@ export class Attachments {
     return views;
   }
 
-  /** One file, by id: whoever the port let in may read one, as they may read the message it is on. */
+  /**
+   * One file, by id — a draft's as well as a message's, because a draft's picture is shown from the
+   * host's copy after the app is opened again. The gate is the port's alone: this host has one
+   * reader (its token already means "run commands as this user"), so a file is not scoped to a
+   * conversation or a task here, and the id is the whole of what is asked.
+   */
   async read(
     id: string,
   ): Promise<{ attachment: AttachmentView; path: string } | undefined> {

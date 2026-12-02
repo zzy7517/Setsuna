@@ -10,7 +10,8 @@
  * A file a message carries is the other thing on the port (`/attachments/<id>`, `attachments.ts`):
  * a picture as itself, so a page draws it; anything else as bytes to save, never as something a
  * browser would run in the host's own origin. The token gate is the pipe's, and it runs before
- * this: whoever may read the socket may read a file the messages carry.
+ * this: whoever may read the socket may read a file, a draft's as well as a message's — this host
+ * has one reader, and the id is the whole of what is asked.
  */
 import type { AttachmentView } from "@eta/client-contracts";
 import { isPictureType } from "@eta/client-contracts";
