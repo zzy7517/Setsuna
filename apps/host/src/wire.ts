@@ -92,6 +92,13 @@ export class Args {
     return value;
   }
 
+  /** An integer that is there. */
+  integer(key: string): number {
+    const value = this.optionalInteger(key);
+    if (value === undefined) throw new TypeError(`${this.#call} needs ${key}`);
+    return value;
+  }
+
   optionalInteger(key: string): number | undefined {
     const value = this.#values[key];
     if (value === undefined) return undefined;

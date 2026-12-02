@@ -6,7 +6,14 @@
  * of the app, and its files at the root. What the build writes is what is served: the engine is a
  * 10 MB WebAssembly file, so the compressed copy of each file (`.br`, `.gz`, beside it) is served
  * to a browser that takes one, and a file named by what it holds is kept for good once fetched.
+ *
+ * A file a message carries is the other thing on the port (`/attachments/<id>`, `attachments.ts`):
+ * a picture as itself, so a page draws it; anything else as bytes to save, never as something a
+ * browser would run in the host's own origin. The token gate is the pipe's, and it runs before
+ * this: whoever may read the socket may read a file the messages carry.
  */
+import type { AttachmentView } from "@eta/client-contracts";
+import { isPictureType } from "@eta/client-contracts";
 import { readFile, stat } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 
@@ -92,9 +99,26 @@ function weight(said: string | null, coding: string): number | undefined {
 /** What the port answers to everything that is not `/ws`. `undefined` is "not found". */
 export type Site = (request: Request) => Promise<Response | undefined>;
 
+/** The files the messages carry, as the port serves them: the module that keeps them. */
+export interface SiteAttachments {
+  read(
+    id: string,
+  ): Promise<{ attachment: AttachmentView; path: string } | undefined>;
+}
+
+/** Where a file a message carries is asked for: `/attachments/<id>`, and nothing under it. */
+const ATTACHMENT_PATH = /^\/attachments\/([^/]+)$/;
+
+/** A name a browser can save as: ASCII where it can, the whole of it when it cannot. */
+function disposition(name: string): string {
+  const ascii = name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+}
+
 export function createSite(options: {
   dir?: string | undefined;
   version: string;
+  attachments?: SiteAttachments | undefined;
 }): Site {
   const root = options.dir === undefined ? undefined : resolve(options.dir);
 
@@ -169,6 +193,44 @@ export function createSite(options: {
     // A client lifted from eta asks this as it connects (is a host upgrade under way?). This host
     // is started again to be upgraded, and has no upgrade to report: said as no content, which
     // such a client reads as a host without the upgrade service, and asks no more.
+    // A file a message carries: a picture as itself, anything else as bytes to save.
+    const asked = ATTACHMENT_PATH.exec(url.pathname);
+    if (asked !== null && options.attachments !== undefined) {
+      let id: string;
+      try {
+        id = decodeURIComponent(asked[1] ?? "");
+      } catch {
+        return new Response("not found", { status: 404 });
+      }
+      const file = await options.attachments.read(id);
+      if (file === undefined) return new Response("not found", { status: 404 });
+      let bytes: Buffer;
+      try {
+        bytes = await readFile(file.path);
+      } catch {
+        return new Response("not found", { status: 404 });
+      }
+      const picture = isPictureType(file.attachment.contentType);
+      return new Response(
+        request.method === "HEAD" ? null : new Uint8Array(bytes),
+        {
+          headers: {
+            "content-type": picture
+              ? file.attachment.contentType
+              : "application/octet-stream",
+            // Never a page, and never sniffed into one: the bytes are the sender's, and this is the
+            // host's own origin.
+            "x-content-type-options": "nosniff",
+            ...(picture
+              ? {}
+              : { "content-disposition": disposition(file.attachment.name) }),
+            "content-length": String(bytes.byteLength),
+            // An id is one file: nothing is written under it twice.
+            "cache-control": "private, max-age=31536000, immutable",
+          },
+        },
+      );
+    }
     if (url.pathname === "/upgrade/status")
       return new Response(null, {
         status: 204,

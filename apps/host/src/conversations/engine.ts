@@ -23,12 +23,14 @@
  */
 import { routeMessage } from "@eta/client-contracts/routing";
 import type {
+  AttachmentView,
   MessageStatus,
   MessageView,
   SendResult,
 } from "@eta/client-contracts";
 import { basename } from "node:path";
 import type { AgentSnapshot } from "../agents";
+import type { Attachments } from "../attachments";
 import { Agents } from "../agents";
 import type { Projects } from "../projects";
 import { Sessions, Unavailable } from "../sessions";
@@ -37,7 +39,7 @@ import { explain } from "../sessions/failure";
 import { type RunOutcome } from "../sessions";
 import { laneKey, messageOf, newId, type Store } from "../store";
 import { Refusal } from "../wire";
-import { briefing } from "./briefing";
+import { briefing, filesOfRow } from "./briefing";
 import { replyOf } from "./reply";
 import {
   type ConversationRecord,
@@ -121,6 +123,8 @@ export interface EngineDeps {
   agents: Agents;
   projects: Projects;
   sessions: Sessions;
+  /** The files a message carries: what it claims, and what its readers are told of them. */
+  attachments: Attachments;
   warn: (message: string) => void;
   /** What a runtime is called in a sentence (a failed reply names it), as the machine it runs on says of it. */
   label: (runtimeId: string, machineId?: string | null) => string;
@@ -155,6 +159,7 @@ export class Engine {
   readonly #agents: Agents;
   readonly #projects: Projects;
   readonly #sessions: Sessions;
+  readonly #attachments: Attachments;
   readonly #warn: (message: string) => void;
   readonly #label: (runtimeId: string, machineId?: string | null) => string;
   readonly #elsewhere: (machineId?: string | null) => string | null;
@@ -176,6 +181,7 @@ export class Engine {
     this.#agents = deps.agents;
     this.#projects = deps.projects;
     this.#sessions = deps.sessions;
+    this.#attachments = deps.attachments;
     this.#warn = deps.warn;
     this.#label = deps.label;
     this.#elsewhere = deps.elsewhere ?? (() => null);
@@ -201,9 +207,11 @@ export class Engine {
    */
   async send(input: SendInput): Promise<SendResult> {
     const conversation = this.#conversations.require(input.conversationId);
-    // Absent and blank are the same complaint: there is nothing to say.
+    const files = input.attachments ?? [];
+    // Absent and blank are the same complaint: there is nothing to say. Files alone are something
+    // to say, though: a screenshot with no words is a message.
     const text = (input.text ?? "").trim();
-    if (text === "")
+    if (text === "" && files.length === 0)
       throw new Refusal("empty", "there is nothing in the message to send");
     // A conversation on an SSH host wakes agents there: while the host is not linked, nothing can
     // be asked of it, and the message is not written (`machine_offline`).
@@ -217,11 +225,6 @@ export class Engine {
       )
         throw offline(project.machineId);
     }
-    if ((input.attachments?.length ?? 0) > 0)
-      throw new Refusal(
-        "no_attachments",
-        "this host cannot take files with a message yet",
-      );
     if (input.clientId !== undefined) {
       if (input.clientId === "" || input.clientId.length > 128)
         throw new Refusal(
@@ -257,6 +260,7 @@ export class Engine {
     const planned: { agentId: string; join: boolean }[] = [];
     const replies: MessageRecord[] = [];
     let message!: MessageRecord;
+    let carried: AttachmentView[] = [];
     this.#store.transaction(() => {
       const routing = routeMessage(conversation.kind, {
         members: this.#conversations
@@ -265,6 +269,12 @@ export class Engine {
         mentions: input.mentions ?? [],
         steward: conversation.stewardId,
       });
+      // The files it carries, claimed in this write: a send that fails leaves them unsent, and the
+      // same ids go with the retry.
+      carried = this.#attachments.claim(
+        { kind: "conversation", id: conversation.id },
+        files,
+      );
       for (const agentId of routing.targets)
         planned.push({
           agentId,
@@ -288,6 +298,8 @@ export class Engine {
           joined: planned
             .filter((target) => target.join)
             .map((target) => target.agentId),
+          // The files it carries, as the page draws them and as its readers are told.
+          ...(carried.length === 0 ? {} : { attachments: carried }),
           // Where the sender's folded pastes sit in `text`, kept as sent and never read.
           ...(blocks.length === 0 ? {} : { blocks }),
         },
@@ -749,6 +761,15 @@ export class Engine {
       nameOf: (message) => this.#nameOf(message),
       agentName: (agentId) =>
         this.#agents.get(agentId)?.name ?? "another agent",
+      // Its own machine, or another one's: a file is openable here, and there it is not
+      // (`Attachments.tell`).
+      filesOf: (message) => {
+        const files = filesOfRow(message);
+        return this.#attachments.tell(
+          files,
+          me.machineId === null || me.machineId === this.#machines?.primaryId,
+        );
+      },
     });
   }
 

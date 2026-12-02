@@ -129,6 +129,11 @@ describe("what the host offers", () => {
         "conversations.send",
         "conversations.stop",
         "conversations.history",
+        // The files a message carries (`attachments.ts`): a chunk at a time, taken back while a
+        // draft has them, and read back as a picture.
+        "conversations.attach",
+        "conversations.unattach",
+        "conversations.attachment",
         "sessions.resync",
         "sessions.history",
         "sessions.image",
@@ -154,15 +159,16 @@ describe("what the host offers", () => {
         // An agent's proposal, and the user's two answers to it.
         "tasks.confirmDraft",
         "tasks.discardDraft",
-      ])
-        expect(ops, op).toContain(op);
-      // What this host does not have is not offered, so a client leaves the place for it empty:
-      // tasks take no files here, and their usage is not counted.
-      for (const op of [
-        "tasks.usage",
+        // The files a comment carries, as a message's are.
         "tasks.attach",
         "tasks.unattach",
         "tasks.attachment",
+      ])
+        expect(ops, op).toContain(op);
+      // What this host does not have is not offered, so a client leaves the place for it empty:
+      // a task's usage is not counted here.
+      for (const op of [
+        "tasks.usage",
         "plugins.update",
         "routines.run",
         "captain.direct",

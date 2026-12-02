@@ -163,6 +163,7 @@ describe("migrations", () => {
       "0010-multi-project-groups",
       "0011-task-questions",
       "0012-workspace-cleanup",
+      "0013-attachments",
     ]);
     // The group works in the one project its own column names, the first of its rows.
     expect(
@@ -219,6 +220,7 @@ describe("migrations", () => {
       "0010-multi-project-groups",
       "0011-task-questions",
       "0012-workspace-cleanup",
+      "0013-attachments",
     ]);
     // The per-machine limit on runs is gone: `machine` no longer carries its column.
     expect(
