@@ -19,6 +19,7 @@ type FieldInputProps = Pick<
   | "accessibilityState"
   | "accessibilityControls"
   | "accessibilityActiveDescendant"
+  | "onKeyDown"
   | "readonly"
   | "onContentSizeChange"
   | "onSelectionChange"
@@ -62,6 +63,7 @@ export function Field(
       accessibilityState={props.accessibilityState}
       accessibilityControls={props.accessibilityControls}
       accessibilityActiveDescendant={props.accessibilityActiveDescendant}
+      onKeyDown={props.onKeyDown}
       readonly={props.readonly}
       onContentSizeChange={props.onContentSizeChange}
       onSelectionChange={props.onSelectionChange}

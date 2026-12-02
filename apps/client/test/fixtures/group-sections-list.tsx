@@ -188,6 +188,7 @@ void Promise.all([
               onConversation={chosen.set}
               onCreate={noop}
               onArchived={noop}
+              onPalette={noop}
             />
           </View>
           {/* The toasts an archive or a restore says itself with. */}

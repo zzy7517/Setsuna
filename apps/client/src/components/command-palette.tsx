@@ -1,0 +1,260 @@
+import type { IconName } from "./icons";
+import type { JSX, ViewRef } from "nsh";
+import { computed, effect, keymap, signal, View } from "nsh";
+import { uiText } from "../i18n";
+import { Modal, dialogWidth } from "../ui/dialog";
+import { Field } from "../ui/input";
+import { createRovingFocus } from "../ui/behaviors/roving-focus";
+import { colors, focusRing, row } from "./theme";
+import { Caption, Icon, Label } from "./text";
+import { control, icon, radius, space } from "./tokens";
+
+/** Something the palette runs: a page to go to, a thing to open, a setting to change. */
+export interface PaletteCommand {
+  id: string;
+  label: string;
+  icon?: IconName;
+  run: () => void;
+}
+
+/** How many of each kind the palette lists at most. */
+const perKind = 8;
+
+type Kind = "group" | "task" | "command";
+interface Entry {
+  key: string;
+  kind: Kind;
+  label: string;
+  /** The part after the label, muted: a task's number. */
+  detail?: string;
+  icon?: IconName;
+  run: () => void;
+}
+
+/**
+ * The command palette (DESIGN §12): one field to type in, and under it what matches: with
+ * nothing typed, the commands; with a query, the groups and tasks whose name or number contains
+ * it, then the commands. Up and Down move the chosen row while the field keeps the focus, so the
+ * typing goes on; Return runs the chosen row and closes the palette; Escape closes it. A sheet
+ * on a phone, a centred dialog elsewhere.
+ */
+export function CommandPalette(props: {
+  open: boolean;
+  phone: boolean;
+  onClose: () => void;
+  groups: () => { id: string; name: string }[];
+  tasks: () => { id: string; number: number; title: string }[];
+  commands: () => PaletteCommand[];
+  onGroup: (id: string) => void;
+  onTask: (id: string) => void;
+}) {
+  const c = colors();
+  const query = signal("");
+  const chosen = signal(0);
+  // Every opening starts empty, at the first row.
+  effect(() => {
+    if (props.open) {
+      query.set("");
+      chosen.set(0);
+    }
+  });
+  const wanted = () => query().trim().toLowerCase();
+  const matches = (text: string) =>
+    !wanted() || text.toLowerCase().includes(wanted());
+  const entries = computed((): Entry[] => {
+    const out: Entry[] = [];
+    if (wanted()) {
+      for (const group of props
+        .groups()
+        .filter((one) => matches(one.name))
+        .slice(0, perKind))
+        out.push({
+          key: `g:${group.id}`,
+          kind: "group",
+          label: group.name,
+          run: () => props.onGroup(group.id),
+        });
+      for (const task of props
+        .tasks()
+        .filter((one) => matches(one.title) || matches(`#${one.number}`))
+        .slice(0, perKind))
+        out.push({
+          key: `t:${task.id}`,
+          kind: "task",
+          label: task.title,
+          detail: `#${task.number}`,
+          run: () => props.onTask(task.id),
+        });
+    }
+    for (const command of props.commands().filter((one) => matches(one.label)))
+      out.push({
+        key: `c:${command.id}`,
+        kind: "command",
+        label: command.label,
+        icon: command.icon,
+        run: command.run,
+      });
+    return out;
+  });
+  // The list changes under the chosen row: keep it on a row.
+  effect(() => {
+    const count = entries().length;
+    if (chosen() >= count) chosen.set(Math.max(count - 1, 0));
+  });
+  const run = (entry: Entry | undefined) => {
+    if (!entry) return;
+    props.onClose();
+    entry.run();
+  };
+  // The rows keep no focus of their own: the field does, so the typing goes on, and the row the
+  // keys land on is pointed at with aria-activedescendant.
+  const rows = new Map<string, ViewRef>();
+  const roving = createRovingFocus({
+    orientation: "vertical",
+    loop: false,
+    moveFocus: false,
+    activeId: () => entries()[chosen()]?.key,
+    items: () => entries().map((one) => ({ id: one.key })),
+    onFocusChange: (id) => {
+      const at = entries().findIndex((one) => one.key === id);
+      if (at >= 0) chosen.set(at);
+    },
+  });
+  const attachRow = (key: string, node: ViewRef | null) => {
+    roving.register(key, node);
+    if (node) rows.set(key, node);
+    else rows.delete(key);
+  };
+  const activeRow = () => rows.get(entries()[chosen()]?.key ?? "") ?? null;
+  // The field keeps the focus, so typing goes on, and the row the keys land on is pointed at with
+  // aria-activedescendant. A native input swallows the arrows itself, so they are bound as app
+  // shortcuts while the palette is open, and dropped as it closes.
+  effect(() => {
+    if (!props.open) return;
+    const unbind = keymap.bind(
+      {
+        down: () => roving.move(1),
+        up: () => roving.move(-1),
+        home: () => roving.focusEdge("first"),
+        end: () => roving.focusEdge("last"),
+      },
+      { when: "always" },
+    );
+    return () => unbind();
+  });
+  return (
+    <If when={props.open}>
+      <Modal
+        title={uiText("paletteTitle")}
+        width={dialogWidth.lg}
+        phone={props.phone}
+        sheet={props.phone}
+        hideHeader
+        onClose={props.onClose}
+      >
+        <View
+          testID="command-palette"
+          style={{ gap: space[8], padding: space[12] }}
+        >
+          <Field
+            label={uiText("paletteSearch")}
+            value={query()}
+            placeholder={uiText("palettePlaceholder")}
+            autoFocus
+            accessibilityActiveDescendant={activeRow()}
+            onChange={(value) => {
+              query.set(value);
+              chosen.set(0);
+            }}
+            onSubmit={() => run(entries()[chosen()])}
+          />
+          <View testID="palette-rows" role="listbox" style={{ gap: space[2] }}>
+            <If when={entries().length === 0}>
+              <Label
+                variant="small"
+                tone="muted"
+                style={{
+                  paddingVertical: space[12],
+                  paddingHorizontal: space[4],
+                }}
+              >
+                {uiText("paletteNothing")}
+              </Label>
+            </If>
+            <Each of={entries()} key={(entry) => entry.key}>
+              {(entry, index) => (
+                <>
+                  <If
+                    when={
+                      index() === 0 ||
+                      entries()[index() - 1]!.kind !== entry().kind
+                    }
+                  >
+                    <Caption
+                      text={uiText(kindName(entry().kind))}
+                      style={{
+                        paddingTop: space[8],
+                        paddingHorizontal: space[4],
+                      }}
+                    />
+                  </If>
+                  <View
+                    ref={(node) => attachRow(entry().key, node)}
+                    testID={`palette-row:${index()}`}
+                    role="option"
+                    accessibilityState={{ selected: index() === chosen() }}
+                    onPress={() => run(entry())}
+                    hoverStyle={{ backgroundColor: c().selected }}
+                    focusVisibleStyle={focusRing(c(), "inset")}
+                    style={{
+                      ...row,
+                      minHeight: props.phone ? control.touch : control.lg,
+                      paddingHorizontal: space[12],
+                      gap: space[8],
+                      borderRadius: radius.md,
+                      backgroundColor:
+                        index() === chosen() ? c().selected : undefined,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <If when={entry().icon}>
+                      {(name) => (
+                        <Icon name={name()} size={icon.md} tone="muted" />
+                      )}
+                    </If>
+                    <Label variant="small" lines={1} style={{ flex: 1 }}>
+                      {entry().label}
+                    </Label>
+                    <If when={entry().detail}>
+                      <Label
+                        variant="small"
+                        tone="muted"
+                        mono
+                        style={{ flexShrink: 0 }}
+                      >
+                        {entry().detail}
+                      </Label>
+                    </If>
+                  </View>
+                </>
+              )}
+            </Each>
+          </View>
+        </View>
+      </Modal>
+    </If>
+  );
+}
+
+function kindName(
+  kind: Kind,
+): "paletteGroups" | "paletteTasks" | "paletteCommands" {
+  switch (kind) {
+    case "group":
+      return "paletteGroups";
+    case "task":
+      return "paletteTasks";
+    default:
+      return "paletteCommands";
+  }
+}

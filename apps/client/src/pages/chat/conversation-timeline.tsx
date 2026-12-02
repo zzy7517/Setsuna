@@ -15,6 +15,7 @@ import {
   signal,
   View,
 } from "nsh";
+import { useFocusArea } from "../../app/focus-areas";
 import { onWindows } from "../../app/platform";
 import {
   Button,
@@ -176,6 +177,14 @@ export function ConversationTimeline(props: {
   let top: { id: string; offset: number } | undefined;
   let focusTimer: ReturnType<typeof setTimeout>;
   cleanup(() => clearTimeout(focusTimer));
+  // F6 moves the keyboard here (DESIGN §12): the region takes the focus, and with
+  // focus in it the reader's place stays put.
+  const holdsFocus = signal(false);
+  useFocusArea({
+    id: "timeline",
+    focus: () => timelineFocus?.focus(),
+    focused: () => holdsFocus(),
+  });
 
   function readDraft(message: MessageView) {
     pendingFocus = undefined;
@@ -299,6 +308,8 @@ export function ConversationTimeline(props: {
         ref={(node) => {
           timelineFocus = node;
         }}
+        onFocusIn={() => holdsFocus.set(true)}
+        onFocusOut={() => holdsFocus.set(false)}
         onTouchStartCapture={holdFollow}
         onKeyDown={holdFollow}
         style={{ ...grow, position: "relative" }}

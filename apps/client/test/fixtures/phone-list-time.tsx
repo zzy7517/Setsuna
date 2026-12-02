@@ -236,6 +236,7 @@ function Fixture(props: { mode: string; showRefs: boolean }) {
                   onConversation={noop}
                   onCreate={noop}
                   onArchived={noop}
+                  onPalette={noop}
                 />
               }
             >

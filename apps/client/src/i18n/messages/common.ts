@@ -109,6 +109,7 @@ export const commonMessages = {
   panel: ["Panel", "面板"],
   hidePanel: ["Hide panel", "收起面板"],
   showPanel: ["Show panel", "展开面板"],
+  sidebarLabel: ["Chats and tasks", "会话与任务"],
   parentDirectory: ["Parent directory", "上级目录"],
   pending: ["Pending", "待处理"],
   plugins: ["Plugins", "插件"],
