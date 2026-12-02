@@ -5,13 +5,17 @@
  * A file arrives a chunk at a time (`conversations.attach`, `tasks.attach`), because a phone sends
  * a screenshot over a link that drops: chunks are staged under
  * `<data dir>/attachments/.incoming/<upload id>/<index>`, and the last one makes the file — one
- * pass to count its bytes and hash them, one write under `<data dir>/attachments/<id>/<name>`, one
- * row. So the catalogue is the database and the bytes are a file on disk: a reader streams one from
- * disk (`http.ts`) and nothing holds twenty megabytes in a string.
+ * pass to count its bytes and hash them, one write under
+ * `<data dir>/attachments/<owner>/<id>-<name>`, one row. So the catalogue is the database and the
+ * bytes are a file on disk: a reader streams one from disk (`http.ts`) and nothing holds twenty
+ * megabytes in a string.
  *
- * An upload belongs to the conversation or the task it was made for, and `sent` says whether a
- * message carries it yet: taking a file out of a draft drops it, a draft nobody sends is swept, and
- * a file never moves to another owner — which is what makes its id safe to hand to an agent.
+ * An upload belongs to the conversation or the task it was made for — one of `conversation_id` and
+ * `task_id`, a foreign key either way, so a place that goes takes its rows with it — and `sent`
+ * says whether a message carries it yet: taking a file out of a draft drops it, a draft nobody
+ * sends is swept, and a file never moves to another owner, which is what makes its id safe to hand
+ * to an agent. A file's own row is what says it is still wanted (`sweep`), so no delete path has
+ * to remember it.
  *
  * Two owners, one module: eta's client asks the same three questions of a message's file and a
  * comment's (`attach`, `unattach`, `attachment`), and a second copy of the chunking, the limits and
@@ -44,6 +48,11 @@ export interface AttachmentOwner {
   id: string;
 }
 
+/** The directory of one place's files: a conversation's id, or `task-<task id>`. */
+export function ownerDir(owner: AttachmentOwner): string {
+  return owner.kind === "task" ? `task-${owner.id}` : owner.id;
+}
+
 /** One chunk of a file on its way: the wire's `attach`, less the owner. */
 export interface AttachmentChunk {
   /** The client's own id for the upload, which becomes the attachment's id. */
@@ -58,7 +67,7 @@ export interface AttachmentChunk {
 }
 
 /** How long a file uploaded into a draft that was never sent is kept before the sweep takes it. */
-export const DRAFT_ATTACHMENT_TTL = 7 * 24 * 60 * 60 * 1_000;
+export const DRAFT_ATTACHMENT_TTL = 24 * 60 * 60 * 1_000;
 
 /** The most of a name that is kept: enough to read, short enough for any file system. */
 const NAME_MAX = 120;
@@ -93,7 +102,7 @@ export function fileSize(bytes: number): string {
 }
 
 const COLUMNS =
-  "id, owner_kind, owner_id, name, content_type, size, sha256, sent, created_at";
+  "id, conversation_id, task_id, name, content_type, size, sha256, sent, created_at";
 
 function viewOf(row: Row): AttachmentView {
   return {
@@ -125,9 +134,31 @@ export class Attachments {
     this.#now = options.now ?? Date.now;
   }
 
-  /** Where a file's bytes are, once it has arrived. */
-  pathOf(id: string, name: string): string {
-    return join(this.#dir, id, storedName(name));
+  /** Where a file's bytes are, once it has arrived: `<owner>/<id>-<name>`. */
+  pathOf(owner: AttachmentOwner, id: string, name: string): string {
+    return join(this.#dir, ownerDir(owner), `${id}-${storedName(name)}`);
+  }
+
+  /**
+   * Where a row's file is, from the place it says it belongs to: a row names its owner in the
+   * column a delete follows, so that is the column a path is built from.
+   */
+  #pathOf(row: Row): string {
+    return this.pathOf(this.#ownerOf(row), row.id as string, row.name as string);
+  }
+
+  /** The place a row says it belongs to, from the column a delete follows. */
+  #ownerOf(row: Row): AttachmentOwner {
+    return row.task_id === null || row.task_id === undefined
+      ? { kind: "conversation", id: row.conversation_id as string }
+      : { kind: "task", id: row.task_id as string };
+  }
+
+  /** Whether this row is one of that place's files, and not another's. */
+  #mine(row: Row, owner: AttachmentOwner): boolean {
+    return owner.kind === "conversation"
+      ? row.conversation_id === owner.id
+      : row.task_id === owner.id;
   }
 
   /**
@@ -167,7 +198,7 @@ export class Attachments {
           "already_sent",
           "a message already carries this file",
         );
-      if (earlier.owner_kind !== owner.kind || earlier.owner_id !== owner.id)
+      if (!this.#mine(earlier, owner))
         throw new Refusal("not_yours", "this file belongs to another place");
     }
     const staging = join(this.#dir, ".incoming", chunk.uploadId);
@@ -178,11 +209,11 @@ export class Attachments {
     // the name it will keep. A chunk that is not there is a file that is not whole: the ones that
     // arrived stay staged, and the upload goes on when the missing one is sent again.
     const id = chunk.uploadId;
-    const path = this.pathOf(id, name);
+    const path = this.pathOf(owner, id, name);
     // A chunk sent again makes the file again; a name of its own for the making means two of them
     // in flight at once put their own bytes together instead of into one another's file.
     const part = `${path}.${newId()}.part`;
-    await mkdir(join(this.#dir, id), { recursive: true });
+    await mkdir(join(this.#dir, ownerDir(owner)), { recursive: true });
     const hash = createHash("sha256");
     let size = 0;
     try {
@@ -235,10 +266,10 @@ export class Attachments {
     const view: AttachmentView = { id, name, contentType, size };
     this.#store.transaction(() => {
       this.#store.run(
-        "INSERT INTO attachment (id, owner_kind, owner_id, name, content_type, size, sha256, sent, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, content_type = excluded.content_type, size = excluded.size, sha256 = excluded.sha256",
+        "INSERT INTO attachment (id, conversation_id, task_id, name, content_type, size, sha256, sent, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, content_type = excluded.content_type, size = excluded.size, sha256 = excluded.sha256",
         id,
-        owner.kind,
-        owner.id,
+        owner.kind === "conversation" ? owner.id : null,
+        owner.kind === "task" ? owner.id : null,
         name,
         contentType,
         size,
@@ -252,15 +283,10 @@ export class Attachments {
   /** Takes back a file no message carries yet. False when there is none to take back. */
   async drop(owner: AttachmentOwner, id: string): Promise<boolean> {
     const row = this.#row(id);
-    if (
-      row === undefined ||
-      Number(row.sent) === 1 ||
-      row.owner_kind !== owner.kind ||
-      row.owner_id !== owner.id
-    )
+    if (row === undefined || Number(row.sent) === 1 || !this.#mine(row, owner))
       return false;
     this.#store.run("DELETE FROM attachment WHERE id = ?", id);
-    await rm(join(this.#dir, id), { recursive: true, force: true });
+    await this.#discard(owner, id, row.name as string);
     return true;
   }
 
@@ -284,11 +310,7 @@ export class Attachments {
       );
     const views = wanted.map((id) => {
       const row = this.#row(id);
-      if (
-        row === undefined ||
-        row.owner_id !== owner.id ||
-        row.owner_kind !== owner.kind
-      )
+      if (row === undefined || !this.#mine(row, owner))
         throw new Refusal(
           "unknown_attachment",
           "there is no such file to send",
@@ -322,7 +344,7 @@ export class Attachments {
   ): Promise<{ attachment: AttachmentView; path: string } | undefined> {
     const row = this.#row(id);
     if (row === undefined) return undefined;
-    const path = this.pathOf(id, row.name as string);
+    const path = this.#pathOf(row);
     try {
       await stat(path);
     } catch {
@@ -338,30 +360,94 @@ export class Attachments {
    * files at all.
    */
   tell(
+    owner: AttachmentOwner,
     files: readonly AttachmentView[],
     onThisMachine: boolean,
   ): readonly string[] {
     return files.map((file) => {
       const what = `${file.name} (${file.contentType || "a file"}, ${fileSize(file.size)})`;
       return onThisMachine
-        ? `- ${what}: open it at ${this.pathOf(file.id, file.name)}`
+        ? `- ${what}: open it at ${this.pathOf(owner, file.id, file.name)}`
         : `- ${what}: it stays on this host, so you cannot open it from your machine`;
     });
   }
 
-  /** Drops uploads no draft ever sent, and any staging left behind. `now - older` is the cut. */
+  /** Takes one file out of disk, and its owner's directory when that was the last of it. */
+  async #discard(owner: AttachmentOwner, id: string, name: string): Promise<void> {
+    const dir = join(this.#dir, ownerDir(owner));
+    await rm(this.pathOf(owner, id, name), { force: true });
+    try {
+      if ((await readdir(dir)).length > 0) return;
+    } catch {
+      // The directory is gone already: nothing to tidy.
+      return;
+    }
+    await rm(dir, { recursive: true, force: true });
+  }
+
+  /**
+   * Drops uploads no draft ever sent, files whose row is gone, and any staging left behind.
+   * `now - older` is the cut.
+   *
+   * A row is what says a file is wanted: the unsent ones older than the cut go first, with their
+   * bytes. Then each place's directory is read against the catalogue — a `<id>-<name>` no row
+   * spells is a file whose owner was deleted (a conversation, a task, and its row with it), and a
+   * `.part` is a making that stopped — and either is taken once it is older than the cut. A file
+   * a row still names stays, carried by a message or waiting in a draft.
+   */
   async sweep(older: number = DRAFT_ATTACHMENT_TTL): Promise<number> {
     const cut = this.#now() - older;
     const rows = this.#store.all<Row>(
-      "SELECT id FROM attachment WHERE sent = 0 AND created_at < ?",
+      "SELECT id, conversation_id, task_id, name FROM attachment WHERE sent = 0 AND created_at < ?",
       cut,
     );
     for (const row of rows) {
       this.#store.run("DELETE FROM attachment WHERE id = ?", row.id as string);
-      await rm(join(this.#dir, row.id as string), {
-        recursive: true,
-        force: true,
-      });
+      await this.#discard(
+        this.#ownerOf(row),
+        row.id as string,
+        row.name as string,
+      );
+    }
+    // A file nothing names has no delete path to ride on: the rows went with the place, and the
+    // bytes stayed. The catalogue is the whole of what says a file is wanted, so the sweep is
+    // what takes the rest.
+    let places: string[] = [];
+    try {
+      places = await readdir(this.#dir);
+    } catch {
+      places = [];
+    }
+    for (const place of places) {
+      if (place === ".incoming") continue;
+      const dir = join(this.#dir, place);
+      let names: string[] = [];
+      try {
+        names = await readdir(dir);
+      } catch {
+        continue;
+      }
+      for (const name of names) {
+        const wanted =
+          !name.endsWith(".part") &&
+          this.#store.value<number>(
+            "SELECT 1 FROM attachment WHERE id || '-' || name = ?",
+            name,
+          ) !== undefined;
+        if (wanted) continue;
+        try {
+          const info = await stat(join(dir, name));
+          if (info.mtimeMs < cut) await rm(join(dir, name), { force: true });
+        } catch {
+          // Gone already: nothing to sweep.
+        }
+      }
+      try {
+        if ((await readdir(dir)).length === 0)
+          await rm(dir, { recursive: true, force: true });
+      } catch {
+        // Gone already: nothing to tidy.
+      }
     }
     // Chunks that never became a file: a host stopped mid-upload leaves these.
     let staged: string[] = [];

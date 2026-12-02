@@ -94,8 +94,8 @@ describe("a message with a file", () => {
         `- shot.png (image/png, ${PICTURE.byteLength} B): open it at ${join(
           world.dataDir,
           "attachments",
-          made.id,
-          "shot.png",
+          conversation.id,
+          `${made.id}-shot.png`,
         )}`,
       );
       // The port gives the bytes back as the picture it is.
@@ -298,7 +298,7 @@ describe("a comment with a file", () => {
         one.includes("It carries this file:"),
       )!;
       expect(carried).toContain(
-        `open it at ${join(world.dataDir, "attachments", file.id, "shot.png")}`,
+        `open it at ${join(world.dataDir, "attachments", `task-${made.id}`, `${file.id}-shot.png`)}`,
       );
       // A comment cannot name a file of another task's, or one nobody uploaded.
       const other = (

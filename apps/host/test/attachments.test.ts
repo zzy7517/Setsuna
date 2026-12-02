@@ -45,6 +45,13 @@ function open(now: () => number = () => NOW): Opened {
     ),
   );
   const store = new Store(db);
+  // A file's row names the place it was uploaded for, so the place has to be there.
+  for (const sql of [
+    "INSERT INTO machine (id, kind, name, created_at) VALUES ('m-1', 'primary', 'Here', 0)",
+    "INSERT INTO project (id, machine_id, path, name, created_at, updated_at) VALUES ('p-1', 'm-1', '/work', 'Work', 0, 0)",
+    "INSERT INTO conversation (id, project_id, kind, name, created_at, updated_at) VALUES ('c-1', 'p-1', 'group', 'A group', 0, 0)",
+  ])
+    store.run(sql);
   const files = join(root, "attachments");
   const one: Opened = {
     attachments: new Attachments(store, { dir: files, now }),
@@ -135,7 +142,7 @@ describe("a file carried by a message", () => {
     expect(read?.attachment).toEqual(made);
     expect(readFileSync(read!.path)).toEqual(bytes);
     // Its name is what the row says, and it is not where the chunks were staged.
-    expect(read!.path.endsWith("/up-1/shot.png")).toBe(true);
+    expect(read!.path.endsWith("/c-1/up-1-shot.png")).toBe(true);
     expect(read!.path).not.toContain(".incoming");
   });
 
@@ -220,8 +227,8 @@ describe("a file carried by a message", () => {
     });
     const read = await one.attachments.read(made.id);
     // It is inside the upload's own directory, whatever the name says: no segment climbs out.
-    expect(read!.path).toBe(`${one.files}/${made.id}/-..-outside.png`);
-    expect(dirname(read!.path)).toBe(`${one.files}/${made.id}`);
+    expect(read!.path).toBe(`${one.files}/c-1/${made.id}-${made.name}`);
+    expect(dirname(read!.path)).toBe(`${one.files}/c-1`);
     // The name a page shows is the one that was sent, less what could not be stored.
     expect(made.name).toBe("-..-outside.png");
   });
@@ -237,10 +244,10 @@ describe("what a reader is told of a file", () => {
 
   it("is where it is on this machine, or that it is not on its own", () => {
     const at = open().attachments;
-    expect(at.tell([file], true)).toEqual([
-      `- shot.png (image/png, 240 KB): open it at ${at.pathOf(file.id, file.name)}`,
+    expect(at.tell(owner, [file], true)).toEqual([
+      `- shot.png (image/png, 240 KB): open it at ${at.pathOf(owner, file.id, file.name)}`,
     ]);
-    expect(at.tell([file], false)).toEqual([
+    expect(at.tell(owner, [file], false)).toEqual([
       "- shot.png (image/png, 240 KB): it stays on this host, so you cannot open it from your machine",
     ]);
   });
@@ -254,7 +261,7 @@ describe("what a reader is told of a file", () => {
 });
 
 describe("a draft's uploads", () => {
-  it("are swept once a week has passed, and not before", async () => {
+  it("are swept once a day has passed, and not before", async () => {
     let now = NOW;
     const one = open(() => now);
     await whole(one.attachments, "up-9", Buffer.from("abc"));
