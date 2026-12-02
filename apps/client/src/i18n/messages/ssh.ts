@@ -11,16 +11,16 @@ export const sshMessages = {
   sshHostsCount: ["{{count}} hosts", "{{count}} 台主机"],
   sshHostsCountOne: ["1 host", "1 台主机"],
   sshFilterHosts: ["Filter hosts", "筛选主机"],
-  sshNoHostsMatch: ["No hosts match.", "没有匹配的主机。"],
+  sshNoHostsMatch: ["No hosts match", "没有匹配的主机"],
   sshFromConfigGroup: ["From ~/.ssh/config", "来自 ~/.ssh/config"],
   sshManualGroup: ["Added by hand", "手动添加"],
-  sshNoHostsYet: ["No SSH hosts yet.", "还没有 SSH 主机。"],
+  sshNoHostsYet: ["No SSH hosts yet", "还没有 SSH 主机"],
 
   /* How the standing connection is, as a row says it */
   sshStatusConnected: ["Connected", "已连接"],
-  sshStatusConnecting: ["Connecting…", "连接中…"],
-  sshStatusDeploying: ["Deploying…", "部署中…"],
-  sshStatusReconnecting: ["Reconnecting…", "重连中…"],
+  sshStatusConnecting: ["Connecting…", "正在连接…"],
+  sshStatusDeploying: ["Deploying…", "正在部署…"],
+  sshStatusReconnecting: ["Reconnecting…", "正在重连…"],
   sshStatusAuthFailed: ["Auth failed", "认证失败"],
   sshStatusReconnectFailed: ["Reconnection failed", "重连失败"],
   // A first connection that keeps failing is not "re-": it is being made, again and again.
@@ -33,10 +33,10 @@ export const sshMessages = {
   sshStatusDisconnected: ["Disconnected", "未连接"],
   sshForgetKeyCommand: [
     "In your own known_hosts, to forget the old key:",
-    "在你自己的 known_hosts 里忘掉旧钥匙：",
+    "在你自己的 known_hosts 里删掉旧的主机密钥：",
   ],
   sshDisconnect: ["Disconnect", "断开"],
-  sshConnecting: ["Connecting", "连接中"],
+  sshConnecting: ["Connecting", "正在连接"],
   sshReconnect: ["Reconnect", "重新连接"],
   sshRetry: ["Retry", "重试"],
   sshConnectingNote: [
@@ -63,12 +63,12 @@ export const sshMessages = {
   ],
   sshStageJoining: ["Joining {{name}}…", "正在连接 {{name}}…"],
   sshStageNote: [
-    "The program runs on {{name}}, reached over your own SSH connection. Your code and files stay where they are.",
-    "程序运行在 {{name}} 上，经你自己的 SSH 连接访问；代码和文件留在原地。",
+    "The program runs on {{name}}, reached over your own SSH connection. Your code and files stay where they are",
+    "程序运行在 {{name}} 上，经你自己的 SSH 连接访问；代码和文件留在原地",
   ],
 
   /* Testing a connection */
-  sshTestOk: ["Connection successful", "连接成功"],
+  sshTestOk: ["Connected", "已连接"],
   sshTestFailed: ["Connection test failed", "连接测试失败"],
   sshTestAgain: ["Test again", "再测一次"],
   sshEditDots: ["Edit…", "编辑…"],
@@ -95,16 +95,13 @@ export const sshMessages = {
   sshDetailsHome: ["Home", "主目录"],
   sshDetailsLog: ["Log", "日志"],
   sshDetailsNoLog: [
-    "Nothing is logged for this host yet.",
-    "这台主机还没有日志。",
+    "Nothing is logged for this host yet",
+    "这台主机还没有日志",
   ],
   sshCopyLog: ["Copy log", "复制日志"],
   // The sessions the remote program has on the computer, in Details.
   sshDetailsSessions: ["Sessions on that computer", "那台机器上的会话"],
-  sshSessionsNone: [
-    "No session is running there.",
-    "那台机器上没有在跑的会话。",
-  ],
+  sshSessionsNone: ["No session is running there", "那台机器上没有在跑的会话"],
   sshSessionsShowEnded: ["Show ended ({{count}})", "显示已结束（{{count}}）"],
   sshSessionsHideEnded: ["Hide ended ({{count}})", "收起已结束（{{count}}）"],
   sshSessionsUnavailable: [
@@ -124,7 +121,7 @@ export const sshMessages = {
     "Ending it interrupts the run of task #{{number}}.",
     "结束它会打断任务 #{{number}} 的这一轮运行。",
   ],
-  sshSessionStopFailed: ["The session was not ended.", "会话没有结束。"],
+  sshSessionStopFailed: ["The session was not ended", "会话没有结束"],
   // The link to an SSH machine is down while work goes on there (a disconnect interrupts nothing).
   linkReconnectingRun: [
     "The connection to {{machine}} dropped; getting it back. The run goes on there, and its log catches up once it is back.",
@@ -204,8 +201,8 @@ export const sshMessages = {
   sshHostAddRemote: ["Add remote host", "添加远程主机"],
   sshHostAddSsh: ["Add SSH host", "添加 SSH 主机"],
   sshHostAddSshDetail: [
-    "Use an existing machine over SSH.",
-    "通过 SSH 使用一台现成的机器。",
+    "Use an existing machine over SSH",
+    "通过 SSH 使用一台现成的机器",
   ],
 
   /* Choosing an alias of ~/.ssh/config, a page of its own */
@@ -217,24 +214,24 @@ export const sshMessages = {
   sshConfigFilterPlaceholder: ["Filter hosts…", "筛选主机…"],
   sshConfigReading: ["Reading ~/.ssh/config…", "正在读取 ~/.ssh/config…"],
   sshConfigNoHostsHint: [
-    "Add a Host entry there, or go back and type the details by hand.",
-    "在那里加一条 Host，或者返回后手动填写。",
+    "Add a Host entry there, or go back and type the details by hand",
+    "在那里加一条 Host，或者返回后手动填写",
   ],
   sshConfigNoMatch: ["No matching hosts", "没有匹配的主机"],
   sshConfigNoMatchHint: [
-    "Try another filter, or go back and type by hand.",
-    "换个筛选词，或者返回后手动填写。",
+    "Try another filter, or go back and type by hand",
+    "换个筛选词，或者返回后手动填写",
   ],
   sshConfigAddAll: ["Add all ({{count}})", "全部添加（{{count}}）"],
   sshConfigNoNew: ["No new hosts to add", "没有可添加的新主机"],
   sshConfigFilled: [
-    "Filled from {{alias}}. Check it, then save.",
-    "已从 {{alias}} 填入，检查一下再保存。",
+    "Filled from {{alias}}. Check it, then save",
+    "已从 {{alias}} 填入，检查一下再保存",
   ],
   sshConfigFailed: ["~/.ssh/config could not be read", "读不了 ~/.ssh/config"],
   sshSigninNote: [
-    "Sign in with a key: one loaded in your ssh agent, or the key file named here. A key's passphrase or the account's password is asked for when you connect, and never kept.",
-    "用密钥登录：ssh agent 里的，或者在这里指定的密钥文件。需要密钥口令或账号密码时会在连接时问你，不会保存。",
+    "Sign in with a key: one loaded in your ssh agent, or the key file named here. A key's passphrase or the account's password is asked for when you connect, and never kept",
+    "用密钥登录：ssh agent 里的，或者在这里指定的密钥文件。需要密钥口令或账号密码时会在连接时问你，不会保存",
   ],
 
   /* The form, and the config's aliases that fill it */
@@ -258,19 +255,19 @@ export const sshMessages = {
   sshPort: ["Port", "端口"],
   sshIdentityFile: ["Identity file", "Identity file"],
   sshIdentityHint: [
-    "A key file on this machine. Leave empty to use the ssh agent and your default keys.",
-    "这台机器上的密钥文件。留空则使用 ssh agent 和默认密钥。",
+    "A key file on this machine. Leave empty to use the ssh agent and your default keys",
+    "这台机器上的密钥文件。留空则使用 ssh agent 和默认密钥",
   ],
   sshAdvanced: ["Advanced", "高级"],
   sshProxyCommand: ["Proxy command", "Proxy command"],
   sshProxyCommandHint: [
-    "ssh runs this command in a shell on this computer when it connects. Paste only one you understand.",
-    "连接时 ssh 会在本机的 shell 里执行这条命令，只粘贴你看得懂的。",
+    "ssh runs this command in a shell on this computer when it connects. Paste only one you understand",
+    "连接时 ssh 会在本机的 shell 里执行这条命令，只粘贴你看得懂的",
   ],
   sshJumpHost: ["Jump host", "Jump host"],
   sshJumpHostHint: [
-    "Connect through this host instead (ssh -J). Leave the proxy command empty when you use it.",
-    "经由这台主机连过去（ssh 的 -J）。用它时不要填 ProxyCommand。",
+    "Connect through this host instead (ssh -J). Leave the proxy command empty when you use it",
+    "经由这台主机连过去（ssh 的 -J）。用它时不要填 ProxyCommand",
   ],
   sshFromConfigPicker: ["Fill from ~/.ssh/config…", "从 ~/.ssh/config 填入…"],
   sshNoConfigHosts: ["No hosts in ~/.ssh/config", "~/.ssh/config 里没有主机"],
@@ -288,14 +285,14 @@ export const sshMessages = {
   sshHostAddedAlready: ["{{name}} was added already", "{{name}} 之前就添加过"],
   sshAddHost: ["Add host", "添加主机"],
   sshChangesApply: [
-    "Changes apply the next time the host is reached.",
-    "改动在下次连接这台主机时生效。",
+    "Changes apply the next time the host is reached",
+    "改动在下次连接这台主机时生效",
   ],
   sshKeysOnly: [
-    "Only keys and the ssh agent are used, never a password. The host's key has to be trusted in your known_hosts already: run ssh to it once in a terminal if it is not.",
-    "只使用密钥和 ssh agent，不会使用密码。主机的密钥必须已经在你的 known_hosts 里受信任；还没有的话，先在终端里 ssh 一次。",
+    "Only keys and the ssh agent are used, never a password. The host's key has to be trusted in your known_hosts already: run ssh to it once in a terminal if it is not",
+    "只使用密钥和 ssh agent，不会使用密码。主机的密钥必须已经在你的 known_hosts 里受信任；还没有的话，先在终端里 ssh 一次",
   ],
-  sshRemoveTitle: ["Forget this SSH host?", "移除这台 SSH 主机？"],
+  sshRemoveTitle: ["Remove this SSH host?", "移除这台 SSH 主机？"],
   /* What the host does on a removal (`SshHosts.remove`): the connection is taken down, nothing
    * is asked of the computer, no project, group or task is deleted. */
   sshRemoveDescription: [
@@ -304,7 +301,7 @@ export const sshMessages = {
   ],
   /* Said too while the host is connected: its connection is the one thing closed here. */
   sshRemoveCloses: ["The connection to it is closed.", "并断开和它的连接。"],
-  sshHostForgotten: ["Forgot {{name}}", "已忘掉 {{name}}"],
+  sshHostForgotten: ["Removed {{name}}", "已移除 {{name}}"],
   /* How many projects left the list with a forgotten host: one, or more than one. */
   sshRemoveProject: [
     "Its 1 project left the list; it comes back if you add the host again.",

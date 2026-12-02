@@ -49,7 +49,7 @@ test("a host that is not up is connected where it is chosen, and how that goes i
   expect(args(app, "sshHosts.connect")).toEqual({ hostId: "s-box" });
   // The ways wait for the connection; what it is doing is said, as the SSH hosts page says it.
   await app.waitFor(
-    "text:Bringing up the connection to box. Adding a project here waits for it.",
+    "text:Bringing up the connection to box. Adding a project here waits for it",
   );
   expect(has(app, "Joining box")).toBe(true);
   expect(has(app, "The program runs on box")).toBe(true);
@@ -87,7 +87,7 @@ test("a host that is not up is connected where it is chosen, and how that goes i
     "Existing Git repository or folder on this host",
   );
   expect(app.texts()).toContain(
-    "Want to import many repos at once? Browse to the parent folder.",
+    "Want to import many repositories at once? Browse to their parent folder",
   );
 });
 
@@ -125,7 +125,7 @@ test("on a host that reaches its hosts for a command at a time, an SSH host is r
   expect(app.enabled("label:Browse folder…")).toBe(true);
   expect(
     app.shows(
-      "text:Bringing up the connection to box. Adding a project here waits for it.",
+      "text:Bringing up the connection to box. Adding a project here waits for it",
     ),
   ).toBe(false);
 });
@@ -165,7 +165,7 @@ test("a folder on an SSH host that is no repository asks first, saying where it 
   await app.waitFor("label:proj");
   await enter(app, "proj");
   await app.press("label:Select folder");
-  await app.waitUntil(() => has(app, "This path was checked on lab."));
+  await app.waitUntil(() => has(app, "This path was checked on lab"));
   expect(has(app, "This folder isn't a Git repository.")).toBe(true);
   await app.press("label:Open as folder >> label:Open as folder");
   await app.waitUntil(() => count(app, "projects.add") === 1);
@@ -185,7 +185,7 @@ test("cloning and creating on an SSH host say the host, and go where that machin
   await app.press("label:Clone from URL…");
   await app.waitFor("label:Git URL");
   expect(app.texts()).toContain(
-    "Enter the Git URL and choose where to clone it on lab.",
+    "Enter the Git URL and choose where to clone it on lab",
   );
   expect(app.value("label:Parent folder")).toBe("/home/lab/clones");
 
@@ -207,7 +207,7 @@ test("on a phone the host is chosen in a sheet, the connection is drawn as a pag
   await app.press("label:box");
   await app.waitUntil(() => count(app, "sshHosts.connect") === 1);
   await app.waitFor(
-    "text:Bringing up the connection to box. Adding a project here waits for it.",
+    "text:Bringing up the connection to box. Adding a project here waits for it",
   );
   expect(app.shows("text:⏎")).toBe(false);
   await app.waitFor("text:SSH key passphrase");
@@ -233,10 +233,10 @@ test("in Chinese the connection is drawn in the host's words too", async () => {
   await app.press("label:主机");
   await app.press("label:box");
   await app.waitUntil(() => count(app, "sshHosts.connect") === 1);
-  await app.waitFor("text:正在连接 box，连上以后才能在这台主机上添加项目。");
+  await app.waitFor("text:正在连接 box，连上以后才能在这台主机上添加项目");
   expect(app.texts()).toContain("正在连接 box…");
   expect(app.texts()).toContain(
-    "程序运行在 box 上，经你自己的 SSH 连接访问；代码和文件留在原地。",
+    "程序运行在 box 上，经你自己的 SSH 连接访问；代码和文件留在原地",
   );
   expect(app.enabled("label:浏览目录…")).toBe(false);
 });
@@ -249,7 +249,7 @@ test("a way the menu opened on a host that is not up waits for the connection on
   await app.waitUntil(() => count(app, "sshHosts.connect") === 1);
   await app.press("label:Browse folder…");
   await app.waitFor(
-    "text:Bringing up the connection to box. Adding a project here waits for it.",
+    "text:Bringing up the connection to box. Adding a project here waits for it",
   );
   // Nothing is asked of the host before it is up.
   expect(app.shows("label:Home")).toBe(false);
@@ -288,13 +288,13 @@ test("a host disconnected while the panel is on it offers the way to connect it,
   await app.waitUntil(() => !app.shows("label:lab"));
   await app.press("label:Drop lab");
   await app.waitUntil(() => count(app, "sshHosts.disconnect") === 1);
-  await app.waitFor("text:Connect to lab to add a project on it.");
+  await app.waitFor("text:Connect to lab to add a project on it");
   // Not a dead end: the panel's own button connects it.
   await app.press("label:Connect");
   await app.waitUntil(() => count(app, "sshHosts.connect") === 1);
   // Brought up from here: the panel's word goes as the connection stands.
   await app.waitUntil(() =>
-    app.shows("text:Connect to lab to add a project on it.") ? false : true,
+    app.shows("text:Connect to lab to add a project on it") ? false : true,
   );
   expect(app.enabled("label:Browse folder…")).toBe(true);
 });

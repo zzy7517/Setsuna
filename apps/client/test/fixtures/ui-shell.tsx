@@ -1,6 +1,6 @@
 import { mount, signal, Text, View } from "nsh";
 import { paneWidth } from "../../src/app/pane-width";
-import { Empty, emptyWidth, Header, PaneHandle } from "../../src/ui";
+import { Empty, Header, PaneHandle } from "../../src/ui";
 
 function App() {
   const backs = signal(0);
@@ -16,10 +16,9 @@ function App() {
       <Text>{`backs:${backs()} width:${paneWidth("sidebar")}`}</Text>
       <View style={{ position: "relative", width: 320, height: 120 }}>
         <Empty
-          icon="archive"
           title="Nothing yet"
-          description="Items will appear here."
-          descriptionWidth={emptyWidth.narrow}
+          description="Items will appear here"
+          width="narrow"
         />
         <PaneHandle pane="sidebar" />
       </View>

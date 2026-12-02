@@ -2,6 +2,7 @@ import type { Flavor, PaletteId } from "../components/palettes";
 import type { ChatWidth, Theme } from "../pages/settings/appearance";
 import { setColorScheme, signal, Storage } from "nsh";
 import { flavors, paletteIds } from "../components/palettes";
+import { isLocalId } from "../components/local-themes";
 const themeKey = "eta.appearance";
 
 const chatWidthKey = "eta.chat.width";
@@ -21,8 +22,10 @@ export function createAppearancePreferences() {
   const flavor = signal<Flavor>("mocha");
   void Storage.getItem(paletteKey)
     .then((stored) => {
-      const id = paletteIds.find((candidate) => candidate === stored);
-      if (id) paletteId.set(id);
+      // A theme of the user's own is kept by its id; which one that is, the device says later.
+      if (stored && isLocalId(stored)) paletteId.set(stored);
+      else if (paletteIds.some((candidate) => candidate === stored))
+        paletteId.set(stored as (typeof paletteIds)[number]);
     })
     .catch(() => {});
   void Storage.getItem(flavorKey)

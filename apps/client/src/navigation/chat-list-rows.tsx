@@ -2,11 +2,18 @@ import type { ConversationSummary } from "@eta/client-contracts";
 import type { JSX, PanEvent, Point, PressEvent, ViewRef } from "nsh";
 import type { Layout } from "../components";
 import { View } from "nsh";
-import { colors, focusRing, Label, row, RowChevron } from "../components";
+import {
+  Button,
+  colors,
+  focusRing,
+  Label,
+  row,
+  RowChevron,
+} from "../components";
 import { AgentFace } from "../components/agent-face";
 import { touchScreen } from "../components/menu";
 import { StatusDot } from "../components/status-dot";
-import { avatar, opacity, space, weight } from "../components/tokens";
+import { avatar, control, opacity, space, weight } from "../components/tokens";
 import { relativeTime, useHost } from "../services/host";
 import { RailEntry } from "./rail-controls";
 
@@ -20,6 +27,11 @@ export function GroupRow(props: {
   layout: Layout;
   collapsed?: boolean;
   onPress: () => void;
+  /**
+   * An archived group's row: it opens nothing, its name is quiet, and "Restore group" stands at
+   * its end (always, as that is what the row is for).
+   */
+  restore?: { label: string; onPress: () => void };
   /** A right click, or a long press on a touch screen, asked for its menu here (in the row). */
   onMenu?: (at: Point) => void;
   /** The row can be dragged up or down the list; the handlers come from `groupRowsDrag`. */
@@ -49,6 +61,7 @@ export function GroupRow(props: {
   };
   const c = colors();
   const phone = () => props.layout === "phone";
+  const archived = () => !!props.restore;
   const people = () => props.group.participants.slice(0, 3);
   const project = () =>
     host.projects().find((project) => project.id === props.group.projectId);
@@ -56,20 +69,30 @@ export function GroupRow(props: {
     relativeTime(
       Math.max(props.group.lastMessageAt ?? 0, props.group.updatedAt),
     );
+  const restore = () => (
+    <Button
+      label={props.restore!.label}
+      tone="ghost"
+      size={phone() ? control.touch : control.sm}
+      labelTone="muted"
+      hoverTone="ink"
+      onPress={props.restore!.onPress}
+    />
+  );
   const detailed = () => (
     <View
-      role="button"
-      accessibilityLabel={props.group.name}
-      accessibilityState={{ selected: props.selected }}
-      onPress={() => props.onPress()}
+      role={archived() ? undefined : "button"}
+      accessibilityLabel={archived() ? undefined : props.group.name}
+      accessibilityState={archived() ? undefined : { selected: props.selected }}
+      onPress={archived() ? undefined : () => props.onPress()}
       onPressDown={props.drag?.gesture.onPressDown}
       onPanStart={
         props.drag?.enabled() ? props.drag.gesture.onPanStart : undefined
       }
       onPanEnd={props.drag?.enabled() ? props.drag.gesture.onPanEnd : undefined}
       {...menu}
-      hoverStyle={{ backgroundColor: c().selected }}
-      focusVisibleStyle={focusRing(c())}
+      hoverStyle={archived() ? undefined : { backgroundColor: c().selected }}
+      focusVisibleStyle={archived() ? undefined : focusRing(c())}
       style={{
         minHeight: phone() ? groupRowHeight.phone : groupRowHeight.regular,
         flexShrink: 0,
@@ -80,9 +103,14 @@ export function GroupRow(props: {
         gap: phone() ? space[12] : space[2],
         borderBottomWidth: 1,
         borderColor: c().border,
-        cursor: props.drag?.enabled() ? "grab" : "pointer",
+        cursor: archived()
+          ? "default"
+          : props.drag?.enabled()
+            ? "grab"
+            : "pointer",
         opacity: props.drag?.active() ? opacity.muted : undefined,
-        backgroundColor: props.selected ? c().selected : "transparent",
+        backgroundColor:
+          props.selected && !archived() ? c().selected : "transparent",
         ...(phone() ? row : {}),
       }}
     >
@@ -104,25 +132,38 @@ export function GroupRow(props: {
           </Each>
         </View>
         <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
-          <Label lines={1} weight={weight.medium}>
+          <Label
+            lines={1}
+            weight={weight.medium}
+            tone={archived() ? "muted" : "ink"}
+          >
             {props.group.name}
           </Label>
           <Label variant="caption" tone="muted" lines={1}>
             {props.group.preview}
           </Label>
         </View>
-        <If when={props.group.unread > 0}>
-          <StatusDot color={c().blue} />
-        </If>
-        <Label
-          variant="caption"
-          tone="muted"
-          lines={1}
-          style={{ textAlign: "right", flexShrink: 0 }}
+        <If
+          when={archived()}
+          else={
+            <>
+              <If when={props.group.unread > 0}>
+                <StatusDot color={c().blue} />
+              </If>
+              <Label
+                variant="caption"
+                tone="muted"
+                lines={1}
+                style={{ textAlign: "right", flexShrink: 0 }}
+              >
+                {time()}
+              </Label>
+              <RowChevron />
+            </>
+          }
         >
-          {time()}
-        </Label>
-        <RowChevron />
+          {restore()}
+        </If>
       </If>
       <If when={!phone()}>
         <View style={{ ...row, gap: space[4] }}>
@@ -131,12 +172,24 @@ export function GroupRow(props: {
               {(person) => <AgentFace id={person().agentId} size={avatar.sm} />}
             </Each>
           </View>
-          <Label variant="subtitle" lines={1} style={{ flex: 1 }}>
+          <Label
+            variant="subtitle"
+            lines={1}
+            tone={archived() ? "muted" : "ink"}
+            style={{ flex: 1 }}
+          >
             {props.group.name}
           </Label>
-          <Label variant="caption" tone="muted">
-            {time()}
-          </Label>
+          <If
+            when={archived()}
+            else={
+              <Label variant="caption" tone="muted">
+                {time()}
+              </Label>
+            }
+          >
+            {restore()}
+          </If>
         </View>
         <Label variant="caption" tone="muted" lines={1}>
           {project()?.display ?? ""}

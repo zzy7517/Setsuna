@@ -1,4 +1,5 @@
 import type { TextStyle, ViewStyle } from "nsh";
+import { catppuccin, localPalette, shared } from "./palettes";
 import type { Flavor, PaletteId } from "./palettes";
 import type { DensityName } from "./tokens";
 import { context } from "nsh";
@@ -11,7 +12,7 @@ import "../../assets/Geist-Medium.woff2";
 import "../../assets/Geist-SemiBold.woff2";
 import jetbrains from "../../assets/JetBrainsMono-Regular.woff2";
 import "../../assets/JetBrainsMono-Bold.woff2";
-import { catppuccin, shared } from "./palettes";
+import { isLocalId } from "./local-themes";
 import { densities, focus } from "./tokens";
 
 export const light = {
@@ -94,8 +95,12 @@ const dark: typeof light = {
 
 export const Palette = context<() => typeof light>(() => light);
 
-/** The colors of `mode` in a palette: `default` is the app's own; Catppuccin is Latte in light and
- * the chosen `flavor` in dark; the other palettes have one light and one dark. */
+/**
+ * The colors of `mode` in a palette: `default` is the app's own; Catppuccin is Latte in light and
+ * the chosen `flavor` in dark; the other palettes have one light and one dark; a theme of the
+ * user's own (`local:…`) has what its file gave, its one set drawn for both modes when it has
+ * but one, and the app's own until the device has said what it is.
+ */
 export const palette = (
   mode: "light" | "dark",
   paletteId: PaletteId = "default",
@@ -109,7 +114,9 @@ export const palette = (
       ? mode === "dark"
         ? dark
         : light
-      : shared[paletteId][mode];
+      : isLocalId(paletteId)
+        ? (localPalette(paletteId, mode) ?? (mode === "dark" ? dark : light))
+        : shared[paletteId][mode];
 
 export function colors() {
   return Palette();

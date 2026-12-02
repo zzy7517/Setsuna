@@ -3,7 +3,6 @@ import type {
   ConversationSummary,
   TaskBoardSettings,
 } from "@eta/client-contracts";
-import type { ViewStyle } from "nsh";
 import {
   DEFAULT_TASK_ARCHIVE_DAYS,
   TASK_ARCHIVE_DAYS,
@@ -28,10 +27,8 @@ import { useHost } from "../../services/host";
 import { useLoadState } from "../../services/load-status";
 import { messageTime } from "../chat/message-time";
 import { TaskGlyph } from "../tasks/status";
+import { SettingGroup, SettingRow, settingTriggerStyle } from "../../ui";
 import { EntityRow, SectionHeader } from "./section";
-
-/** The quiet-period menu beside its label. */
-const quietPeriodWidth = 160;
 
 export function ArchiveSettings(props: { phone?: boolean }) {
   const host = useHost();
@@ -127,72 +124,32 @@ export function ArchiveSettings(props: { phone?: boolean }) {
         });
       });
   };
-  const quietPeriod = (style: ViewStyle) => (
-    <ActionMenu
-      label={uiText("autoArchiveQuietPeriod")}
-      value={saving() ? uiText("autoArchiveSaving") : dayLabel(days())}
-      triggerStyle={style}
-    >
-      <Each of={[...TASK_ARCHIVE_DAYS, null]}>
-        {(choice) => (
-          <ActionItem
-            label={dayLabel(choice())}
-            checked={choice() === days()}
-            onSelect={() => void setDays(choice())}
-          />
-        )}
-      </Each>
-    </ActionMenu>
-  );
   return (
     <View style={grow}>
       <If when={host.can("tasks.setSettings")}>
-        <SectionHeader title={uiText("autoArchive")} phone={props.phone} />
-        <If
-          when={props.phone}
-          else={
-            <View
-              style={{
-                ...row,
-                minHeight: space[40],
-                gap: space[16],
-                paddingHorizontal: space[16],
-                paddingVertical: space[8],
-                borderBottomWidth: 1,
-                borderColor: c().border,
-              }}
-            >
-              <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
-                <Label>{uiText("archiveFinishedTasksAfterTheyAre")}</Label>
-                <Label variant="small" tone="muted">
-                  {uiText("autoArchiveHint")}
-                </Label>
-              </View>
-              {quietPeriod({
-                width: quietPeriodWidth,
-                height: space[24],
-                paddingLeft: space[12],
-                paddingRight: space[8],
-              })}
-            </View>
-          }
-        >
-          <View
-            style={{
-              gap: space[4],
-              paddingHorizontal: space[16],
-              paddingVertical: space[8],
-              borderBottomWidth: 1,
-              borderColor: c().border,
-            }}
+        <SettingGroup>
+          <SettingRow
+            wide
+            name={uiText("autoArchive")}
+            hint={uiText("autoArchiveHint")}
           >
-            <Label>{uiText("archiveFinishedTasksAfterTheyAre")}</Label>
-            {quietPeriod({ height: space[32], paddingHorizontal: space[12] })}
-            <Label variant="small" tone="muted">
-              {uiText("autoArchivePhoneHint")}
-            </Label>
-          </View>
-        </If>
+            <ActionMenu
+              label={uiText("autoArchive")}
+              value={saving() ? uiText("autoArchiveSaving") : dayLabel(days())}
+              triggerStyle={settingTriggerStyle()}
+            >
+              <Each of={[...TASK_ARCHIVE_DAYS, null]}>
+                {(choice) => (
+                  <ActionItem
+                    label={dayLabel(choice())}
+                    checked={choice() === days()}
+                    onSelect={() => void setDays(choice())}
+                  />
+                )}
+              </Each>
+            </ActionMenu>
+          </SettingRow>
+        </SettingGroup>
       </If>
       <SmoothScroll style={grow} scrollbar={false}>
         <SectionHeader
@@ -205,6 +162,7 @@ export function ArchiveSettings(props: { phone?: boolean }) {
           else={
             <EmptyState
               size="row"
+              quiet
               status={conversationsLoad.shown()}
               loading={uiText("loadingConversations")}
               error={{
@@ -216,8 +174,6 @@ export function ArchiveSettings(props: { phone?: boolean }) {
               style={{
                 paddingHorizontal: space[16],
                 paddingVertical: space[12],
-                borderBottomWidth: 1,
-                borderColor: c().border,
               }}
             />
           }
@@ -276,6 +232,7 @@ export function ArchiveSettings(props: { phone?: boolean }) {
           else={
             <EmptyState
               size="card"
+              quiet
               status={tasksLoad.shown()}
               loading={uiText("loadingTasks")}
               error={{
@@ -284,7 +241,6 @@ export function ArchiveSettings(props: { phone?: boolean }) {
                 retrying: tasksLoad.retrying(),
               }}
               empty={{
-                art: "archive",
                 title: uiText("archivedTasksEmpty"),
                 description: uiText("archivedTasksEmptyHint"),
               }}

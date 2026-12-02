@@ -77,6 +77,7 @@ export function McpSettings(props: { layout: Layout; onBack: () => void }) {
             else={
               <EmptyState
                 size="page"
+                quiet
                 width="narrow"
                 style={emptyStyle}
                 status={load.shown()}
@@ -88,7 +89,6 @@ export function McpSettings(props: { layout: Layout; onBack: () => void }) {
                   retrying: load.retrying(),
                 }}
                 empty={{
-                  art: "servers",
                   title: uiText("mcpEmptyTitle"),
                   description: uiText("mcpEmptyHint"),
                 }}

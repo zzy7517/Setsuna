@@ -25,16 +25,24 @@ import { motion } from "./motion";
 import { Icon, Label } from "./text";
 import { colors, Fonts, monoFontFamily, row, Screen } from "./theme";
 import { control, icon, space, weight } from "./tokens";
+import { Empty, emptyWidth } from "../ui/empty";
+import { Card } from "../ui/surface";
 
 /**
  * What a region shows while it has nothing to show (#378): one component for every empty, loading,
- * failed and unopenable state, at four sizes.
+ * failed and unopenable state, at four sizes, in one of two looks.
  *
- * - `page`: a pane or a page with nothing in it: the art, a title, a line on what comes here, up
- *   to two buttons, centred in the content area (the page's header, tabs, search and filters stay
- *   above it).
- * - `card`: one line in a card: a 40 tile with the art, the title, a ghost button at the end.
- * - `row`: one line in a list, at the list's own row height: muted text, a ghost button at the end.
+ * `quiet` is the look of DESIGN §10 and §13, and every page but the chat page's asks for it: no
+ * art, a grey title in the regular weight, at most one button. Without it the art is drawn and a
+ * page may have two buttons; the chat page still has that look (§16), so it is the default.
+ *
+ * - `page`: a pane or a page with nothing in it: a title, a line on what comes here, one button
+ *   (`quiet`: `ui/empty.tsx`'s `Empty`; else the art over them and up to two buttons), centred in
+ *   the content area (the page's header, tabs, search and filters stay above it).
+ * - `card`: one line in a side panel: the title, a line under it, a ghost button at the end
+ *   (`quiet`: all inside a quiet card with a hairline; else a 40 tile with the art leads).
+ * - `row`: one line in a list, at the list's own row height: the title, a ghost button at the end
+ *   (`quiet`: the same card).
  * - `menu`: one muted line in a menu or a picker: no art, no button.
  *
  * Every caller says what the region shows in each of its three states, so "nothing here yet" is
@@ -90,11 +98,15 @@ export interface EmptyStateProps {
   announce?: boolean;
   /** A page's description width: `narrow` in a side panel, `wide` in a main column. */
   width?: keyof typeof emptyWidth;
+  /** The look without art (DESIGN §10, §13): a grey title in the regular weight, one button, and
+   * at the `card` and `row` sizes a quiet card with a hairline. A failure keeps an ink title,
+   * Retry and Details. Off: the art, a strong title and up to two buttons (the chat page, §16). */
+  quiet?: boolean;
+  /** In the look without art, names the state itself: the text block of a page, the card of a
+   * card or a row. */
+  testID?: string;
   style?: ViewStyle;
 }
-
-/** How wide a page-size state's description runs. */
-const emptyWidth = { narrow: 320, wide: 448 } as const;
 
 export function EmptyState(props: EmptyStateProps) {
   // Read once: each read of a JSX prop builds it again, and a skeleton that is built again starts
@@ -114,6 +126,8 @@ export function EmptyState(props: EmptyStateProps) {
               content={props.empty}
               announce={props.announce}
               width={props.width}
+              quiet={props.quiet}
+              testID={props.testID}
               style={props.style}
             />
           }
@@ -122,6 +136,8 @@ export function EmptyState(props: EmptyStateProps) {
             size={props.size}
             failure={props.error!}
             width={props.width}
+            quiet={props.quiet}
+            testID={props.testID}
             style={props.style}
           />
         </If>
@@ -157,6 +173,8 @@ function Failed(props: {
   size: EmptySize;
   failure: EmptyFailure;
   width?: keyof typeof emptyWidth;
+  quiet?: boolean;
+  testID?: string;
   style?: ViewStyle;
 }) {
   const failure = () => props.failure;
@@ -190,6 +208,8 @@ function Failed(props: {
       spinning={failure().retrying}
       problem={failure().problem}
       width={props.width}
+      quiet={props.quiet}
+      testID={props.testID}
       style={props.style}
     />
   );
@@ -224,21 +244,132 @@ function frame(size: EmptySize, phone = false): ViewStyle {
   }
 }
 
-function Shown(props: {
+interface ShownProps {
   size: EmptySize;
   content: EmptyContent;
+  /** Given by a failure: the art's colour, and in the look without art that the title is ink. */
   tone?: "danger" | "quiet";
   spinning?: boolean;
   problem?: unknown;
   announce?: boolean;
   width?: keyof typeof emptyWidth;
+  quiet?: boolean;
+  testID?: string;
+  style?: ViewStyle;
+}
+
+function Shown(props: ShownProps) {
+  return (
+    <If
+      when={props.quiet === true && props.size !== "menu"}
+      else={<Art {...props} />}
+    >
+      <Quiet
+        size={props.size}
+        content={props.content}
+        failed={props.tone !== undefined}
+        spinning={props.spinning}
+        problem={props.problem}
+        announce={props.announce}
+        width={props.width}
+        testID={props.testID}
+        style={props.style}
+      />
+    </If>
+  );
+}
+
+/**
+ * The look without art (DESIGN §10, §13). A page is `ui/empty.tsx`'s `Empty`: grey text centred,
+ * one button under it. A card or a row is a quiet card with a hairline: the text, a ghost button
+ * at its end. A failure keeps an ink title, so it does not read as "nothing here", with Retry and
+ * Details.
+ */
+function Quiet(props: {
+  size: EmptySize;
+  content: EmptyContent;
+  failed: boolean;
+  spinning?: boolean;
+  problem?: unknown;
+  announce?: boolean;
+  width?: keyof typeof emptyWidth;
+  testID?: string;
   style?: ViewStyle;
 }) {
+  const content = () => props.content;
+  // One button: the first. A failure's first is its Retry.
+  const action = () => content().actions?.[0];
+  const spinning = () =>
+    props.spinning === true && action()?.icon === "refresh";
+  return (
+    <If
+      when={props.size === "page"}
+      else={
+        <View
+          accessibilityLiveRegion={props.announce ? "polite" : undefined}
+          style={props.style}
+        >
+          <Card
+            testID={props.testID}
+            padding={space[12]}
+            style={{ ...row, alignItems: "center", gap: space[12] }}
+          >
+            <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
+              <Label variant="small" tone={props.failed ? "ink" : "muted"}>
+                {content().title}
+              </Label>
+              <If when={content().description}>
+                <Label variant="small" tone="muted">
+                  {content().description}
+                </Label>
+              </If>
+              <Details problem={props.problem} size={props.size} />
+            </View>
+            <If when={action()}>
+              {(one) => (
+                <ActionButton
+                  action={one()}
+                  primary={false}
+                  spinning={spinning()}
+                />
+              )}
+            </If>
+          </Card>
+        </View>
+      }
+    >
+      <Empty
+        title={content().title}
+        description={content().description}
+        tone={props.failed ? "ink" : "muted"}
+        width={props.width}
+        announce={props.announce}
+        testID={props.testID}
+        style={props.style}
+      >
+        <View
+          style={{ alignItems: "center", gap: space[8], marginTop: space[8] }}
+        >
+          <If when={action()}>
+            {(one) => (
+              <ActionButton action={one()} primary spinning={spinning()} />
+            )}
+          </If>
+          <Details problem={props.problem} size="page" />
+        </View>
+      </Empty>
+    </If>
+  );
+}
+
+/** The look with art: the chat page's (§16). */
+function Art(props: ShownProps) {
   const content = () => props.content;
   const layout = Screen();
   const large = () => props.size === "page" || props.size === "card";
   return (
     <View
+      testID={props.testID}
       accessibilityLiveRegion={props.announce ? "polite" : undefined}
       style={{
         ...frame(props.size, layout() === "phone"),
@@ -452,6 +583,7 @@ function ArtImage(props: {
   return (
     <Image
       src={src()}
+      testID="empty-art"
       fadeDuration={0}
       accessible={false}
       style={{

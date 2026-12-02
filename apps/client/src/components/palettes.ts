@@ -1,9 +1,14 @@
 import type { ThemeColors, ThemeId } from "@eta/client-contracts/themes";
 import type { light } from "./theme";
 import { themeIds, themes } from "@eta/client-contracts/themes";
+import { localTheme } from "./local-themes";
 
+/** The palettes that ship, in the order Appearance offers them; the user's own come after. */
 export const paletteIds = ["default", "catppuccin", ...themeIds] as const;
-export type PaletteId = (typeof paletteIds)[number];
+export type BuiltInPaletteId = (typeof paletteIds)[number];
+/** A theme of the user's own (`./local-themes`), as Appearance names it. */
+export type LocalPaletteId = `local:${string}`;
+export type PaletteId = BuiltInPaletteId | LocalPaletteId;
 
 export const flavors = ["frappe", "macchiato", "mocha"] as const;
 export type Flavor = (typeof flavors)[number];
@@ -179,14 +184,34 @@ export const shared = Object.fromEntries(
 ) as Record<ThemeId, { light: Colors; dark: Colors }>;
 
 function sharedTheme(t: { light: ThemeColors; dark: ThemeColors }) {
-  return {
-    light: colors(t.light, {
-      scrim: "#0000001e",
-      sheetScrim: `${t.light.text}29`,
-    }),
-    dark: colors(t.dark, {
-      scrim: "#00000048",
-      sheetScrim: `${t.dark.base}99`,
-    }),
-  };
+  return { light: ofSet(t.light, "light"), dark: ofSet(t.dark, "dark") };
+}
+
+function scrimsOf(t: ThemeColors, mode: "light" | "dark") {
+  return mode === "light"
+    ? { scrim: "#0000001e", sheetScrim: `${t.text}29` }
+    : { scrim: "#00000048", sheetScrim: `${t.base}99` };
+}
+
+/** A `ThemeColors` set drawn as the palette of `mode`, by the same roles the shared themes use. */
+export function ofSet(t: ThemeColors, mode: "light" | "dark"): Colors {
+  return colors(t, scrimsOf(t, mode));
+}
+
+/**
+ * A theme of the user's own as a palette: the set it has for `mode`, or its other set (a theme
+ * with one set draws both modes with it). Undefined for a theme not known here, as one still
+ * loading from the device: the caller draws a built-in palette until it is.
+ */
+export function localPalette(
+  id: LocalPaletteId,
+  mode: "light" | "dark",
+): Colors | undefined {
+  const theme = localTheme(id);
+  const set =
+    theme &&
+    (mode === "dark"
+      ? (theme.dark ?? theme.light)
+      : (theme.light ?? theme.dark));
+  return set ? ofSet(set, mode) : undefined;
 }

@@ -516,6 +516,7 @@ export function RuntimeList(props: {
       <If when={!machines().length}>
         <EmptyState
           size="page"
+          quiet
           width="narrow"
           style={emptyStyle}
           status={load.shown()}
@@ -527,7 +528,6 @@ export function RuntimeList(props: {
             retrying: load.retrying(),
           }}
           empty={{
-            art: "machines",
             title: uiText("noMachinesYet"),
             description: uiText("noMachinesYetHint"),
           }}

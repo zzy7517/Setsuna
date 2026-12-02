@@ -116,7 +116,7 @@ test("the start offers the host, the way taken first as one card, and the two ot
   const shown = app.texts().join("\n");
   for (const text of [
     "Add a project",
-    "Add a project to get started.",
+    "Add a project to get started",
     "Host",
     "This computer",
     "Local project, Git repo, or folder with many repos",
@@ -187,7 +187,7 @@ test("the browser walks a folder a level at a time, with the files beside the fo
   // lists what is around it, so it can be seen where the way stopped.
   await say(app, "/nowhere");
   await app.waitFor("text:/nowhere doesn't exist");
-  await app.waitFor("text:No matches for 'nowhere'");
+  await app.waitFor("text:No matches for “nowhere”");
   await say(app, "/nowhere/deep");
   await app.waitUntil(() =>
     app.texts().includes("/nowhere/deep doesn't exist"),
@@ -237,7 +237,7 @@ test("a folder with repositories in it offers them to import apart; all are chos
   await enter(app, "monorepo");
   await app.press("label:Select folder");
   await app.waitFor("text:Import repositories from folder");
-  expect(app.texts()).toContain("Found 3 repositories in ~/work/monorepo.");
+  expect(app.texts()).toContain("Found 3 repositories in ~/work/monorepo");
   expect(app.texts()).toContain("Select all");
   expect(app.texts()).toContain("3 of 3 selected");
   for (const name of ["a", "b", "c"]) expect(app.texts()).toContain(name);
@@ -299,7 +299,7 @@ test("with none chosen, the folder itself can be opened as it is; and a folder t
   await app.waitFor("label:plain");
   await enter(app, "plain");
   await app.press("label:Select folder");
-  await app.waitFor("text:This path was checked on this computer.");
+  await app.waitFor("text:This path was checked on this computer");
   const shown = app.texts().join("\n");
   expect(shown).toContain("Only three folders down were looked at");
   expect(shown).toContain("~/plain");
@@ -398,7 +398,7 @@ test("in Chinese", async () => {
   await enter(zh, "monorepo");
   await zh.press("label:选择目录");
   await zh.waitFor("text:从目录导入仓库");
-  expect(zh.texts()).toContain("在 ~/work/monorepo 里找到 3 个仓库。");
+  expect(zh.texts()).toContain("在 ~/work/monorepo 里找到 3 个仓库");
   expect(zh.texts()).toContain("全选");
   await zh.press("label:分别导入");
   await zh.waitFor("id:toast");

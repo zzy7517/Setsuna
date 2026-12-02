@@ -10,16 +10,16 @@ import { ActionItem, Button, Label, Modal, row } from "../components";
 import { FieldDialog } from "../components/field-dialog";
 import { MenuFrame } from "../components/menu";
 import { colors } from "../components/theme";
-import { showToast } from "../components/toast";
+import { showToast, undoMs } from "../components/toast";
 import { control, shadow, space, weight } from "../components/tokens";
 import { uiText } from "../i18n";
 import { useHost } from "../services/host";
 import { problemText } from "../services/problem-text";
+import { openReplies } from "./group-sections";
 
 const menuWidth = 188;
 /** The group's name atop the phone's action sheet. */
 const sheetHeaderHeight = 36;
-
 /** Renaming and archiving go through `conversations.update`; a connection without it sees both dimmed. */
 function useGroupsEditable() {
   const host = useHost();
@@ -32,11 +32,15 @@ export function GroupMenu(props: {
   at: Point;
   onClose: () => void;
   onRename: () => void;
+  /** Archives the group: at once when no reply of its members is open, else after `ArchiveGroup` asked. */
   onArchive: () => void;
   onResetContext: () => void;
 }) {
   const c = colors();
   const editable = useGroupsEditable();
+  // The ellipsis says a dialog follows, which is only so while a reply stands open.
+  const archiveLabel = () =>
+    uiText(openReplies(props.group) > 0 ? "archiveGroupMenu" : "archive");
   return (
     <View
       style={{
@@ -87,8 +91,7 @@ export function GroupMenu(props: {
           onSelect={props.onResetContext}
         />
         <ActionItem
-          label={uiText("archiveGroupMenu")}
-          tone="red"
+          label={archiveLabel()}
           disabled={!editable()}
           onSelect={props.onArchive}
         />
@@ -158,16 +161,8 @@ export function RenameGroup(props: {
   );
 }
 
-/** Replies that have not ended yet: archiving only marks the group, so they go on. */
-function runningReplies(group: ConversationSummary) {
-  return group.participants.filter(
-    (member) =>
-      member.status === "queued" ||
-      member.status === "working" ||
-      member.status === "waiting_for_input",
-  ).length;
-}
-
+/** Asks before a group with an open reply is archived. One without is archived at once from its
+ * menu (`archiveGroupAhead`): archiving only marks the group, so a toast can take it back. */
 export function ArchiveGroup(props: {
   group: ConversationSummary;
   phone: boolean;
@@ -178,13 +173,13 @@ export function ArchiveGroup(props: {
   const busy = signal(false);
   // Closing ends the dialog's group: hold on to which one it was.
   const id = props.group.id;
-  const running = () => runningReplies(props.group);
+  const running = () => openReplies(props.group);
   async function archive() {
     if (busy()) return;
     // A group with no reply running is archived ahead of the host (#380), with a toast to take it
     // back; stopping replies cannot be taken back quietly, so that one waits for the host.
     if (!running()) {
-      archiveGroupAhead(host, id);
+      archiveGroupAhead(host, props.group);
       props.onArchived(id);
       props.onClose();
       return;
@@ -302,7 +297,7 @@ export function ResetGroupContext(props: {
 }) {
   const host = useHost();
   const busy = signal(false);
-  const running = () => runningReplies(props.group);
+  const running = () => openReplies(props.group);
   async function reset() {
     if (busy() || running() > 0) return;
     busy.set(true);
@@ -374,29 +369,66 @@ export function ResetGroupContext(props: {
   );
 }
 
-/** Archives a group ahead of the host: it leaves the sidebar at once, and a toast can bring it back. */
-function archiveGroupAhead(host: ReturnType<typeof useHost>, id: string) {
-  const update = (archived: boolean) =>
-    host.optimistic(id, { archived }, () =>
-      host.call("conversations", "update", { conversationId: id, archived }),
-    );
-  const archived = update(true);
+type Host = ReturnType<typeof useHost>;
+
+/** Marks a group archived or live ahead of the host: it moves in the list at once, and the host's
+ * copy says the same a moment later (`optimistic`). */
+function markArchived(host: Host, id: string, archived: boolean) {
+  return host.optimistic(id, { archived }, () =>
+    host.call("conversations", "update", { conversationId: id, archived }),
+  );
+}
+
+const problemBody = (problem: unknown) =>
+  problem instanceof Error ? problem.message : String(problem);
+
+/**
+ * Archives a group ahead of the host: it leaves the sidebar at once, and a toast can bring it
+ * back for `undoMs`. "Undo" marks it live again once the host has it archived; it stands
+ * where it did before, as the arrangement (`groupsOrder`) kept its place while it was away, as
+ * it does for any group that is archived.
+ */
+export function archiveGroupAhead(host: Host, group: ConversationSummary) {
+  const archived = markArchived(host, group.id, true);
   archived.catch((problem: unknown) =>
     showToast({
       title: uiText("groupArchiveFailed"),
-      body: problem instanceof Error ? problem.message : String(problem),
+      body: problemBody(problem),
       tone: "red",
       action: {
         label: uiText("retry"),
-        onPress: () => archiveGroupAhead(host, id),
+        onPress: () => archiveGroupAhead(host, group),
       },
     }),
   );
   showToast({
-    title: uiText("groupArchivedToast"),
+    title: uiText("groupArchivedToast", { name: group.name }),
+    duration: undoMs,
     action: {
       label: uiText("undo"),
-      onPress: () => void archived.then(() => update(false)).catch(() => {}),
+      onPress: () =>
+        void archived
+          .then(() => markArchived(host, group.id, false))
+          .catch(() => {}),
     },
   });
+}
+
+/**
+ * Brings an archived group back ahead of the host (its row in the archived section). It says so:
+ * the group goes back into a section that may be folded, where its row may not show.
+ */
+export function restoreGroup(host: Host, group: ConversationSummary) {
+  markArchived(host, group.id, false).catch((problem: unknown) =>
+    showToast({
+      title: uiText("groupRestoreFailed"),
+      body: problemBody(problem),
+      tone: "red",
+      action: {
+        label: uiText("retry"),
+        onPress: () => restoreGroup(host, group),
+      },
+    }),
+  );
+  showToast({ title: uiText("groupRestoredToast", { name: group.name }) });
 }

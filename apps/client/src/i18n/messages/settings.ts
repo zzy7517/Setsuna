@@ -21,20 +21,20 @@ export const settingsMessages = {
     "允许访问本机服务（localhost）",
   ],
   privateNetworkLoopbackHint: [
-    "Services on the host itself, such as Ollama or a local docs site.",
-    "主机本机上的服务，比如 Ollama 或本地文档站。",
+    "Such as Ollama or a local docs site",
+    "比如 Ollama 或本地文档站",
   ],
   privateNetworkNote: [
-    "Cloud metadata and link-local addresses are never allowed. This is not a security boundary: agents can still reach the network from a terminal.",
-    "云元数据和链路本地地址始终不允许。这不是安全边界：agent 仍可通过终端访问网络。",
+    "Cloud metadata and link-local addresses are never allowed. This is not a security boundary: agents can still reach the network from a terminal",
+    "云元数据和链路本地地址始终不允许。这不是安全边界：智能体仍可以通过终端访问网络",
   ],
   privateNetworkApplies: [
-    "Changes apply to the next fetch, without restarting the host.",
-    "修改后对下一次抓取生效，不用重启 host。",
+    "Changes apply to the next fetch, without restarting the host",
+    "修改后对下一次抓取生效，不用重启主机",
   ],
   privateNetworkUnsupported: [
-    "Update the host to set this here.",
-    "升级 host 后才能在这里设置。",
+    "Update the host to set this here",
+    "升级主机后才能在这里设置",
   ],
   privateNetworkIgnored: ["Ignored: {{reason}}", "已忽略：{{reason}}"],
   privateNetworkSyntax: [
@@ -54,10 +54,6 @@ export const settingsMessages = {
   privateNetworkLoopbackEntry: [
     "for localhost, use the local services switch",
     "本机地址请用「允许访问本机服务」开关",
-  ],
-  autoArchivePhoneHint: [
-    "Done or cancelled tasks whose timeline has had nothing new go to Archived. Anything new brings them back.",
-    "时间线没有新内容的已完成或已取消任务会移到「已归档」。有新内容时会自动回来。",
   ],
   autoArchiveSaving: ["Saving…", "正在保存…"],
   agentNoInstructions: ["No instructions set", "未设置指令"],
@@ -100,7 +96,7 @@ export const settingsMessages = {
   ],
   modelReadHostUnsupported: [
     "Balance lookup unavailable on this host",
-    "当前 Host 未提供余额查询",
+    "当前主机未提供余额查询",
   ],
   modelReadSpendOnly: ["Only usage or spend is available", "仅提供用量或花费"],
   modelBalanceQueryFeeUnknown: [
@@ -109,8 +105,8 @@ export const settingsMessages = {
   ],
   settingsNoAgents: ["No agents yet", "还没有智能体"],
   settingsNoAgentsHint: [
-    "Agents do the work for you. Make one, then add it to a group.",
-    "智能体替你干活。先建一个，再把它拉进群组。",
+    "Make one, then add it to a group",
+    "先建一个，再把它拉进群组",
   ],
   newAgent: ["New agent", "新建智能体"],
   taskSettingsUnsupported: [
@@ -127,8 +123,8 @@ export const settingsMessages = {
   ],
   settingsNoExternalAgents: ["No external agents yet", "还没有外部智能体"],
   settingsNoExternalAgentsHint: [
-    "Add an agent that speaks the Agent Client Protocol (ACP) by the command that starts it.",
-    "按启动命令添加一个支持 Agent Client Protocol（ACP）的智能体。",
+    "Add an agent that speaks the Agent Client Protocol (ACP) by the command that starts it",
+    "按启动命令添加一个支持 Agent Client Protocol（ACP）的智能体",
   ],
   copyLink: ["Copy link", "复制链接"],
   signOut: ["Sign out", "退出登录"],
@@ -154,18 +150,17 @@ export const settingsMessages = {
     "Overridden by {{source}}. This plugin server is not started: the server of the same name in {{source}} is used instead.",
     "已被 {{source}} 覆盖。这个插件服务器不会启动，改用 {{source}} 中的同名服务器。",
   ],
-  // design-value: eta's copy on a page this host does not serve (no `mcp`); shorten it if the page comes back
   mcpServersHint: [
-    "The tools agents reach through MCP, from their plugins, ~/.eta/mcp.json and project .mcp.json files; a later one replaces an earlier server of the same name. A project’s .mcp.json only applies in sessions in that project. Servers start on first use.",
-    "智能体通过 MCP 使用插件、~/.eta/mcp.json 和项目 .mcp.json 文件中定义的工具；后定义的同名服务器会替换先前的。项目的 .mcp.json 只在该项目的会话中生效。服务器在首次使用时启动。",
+    "Tools agents reach through MCP, from their plugins, ~/.eta/mcp.json and a project's .mcp.json; a later server of the same name replaces an earlier one",
+    "智能体经 MCP 用到的工具，来自插件、~/.eta/mcp.json 和项目的 .mcp.json；同名的后来者替换先前的",
   ],
   mcpSignInHint: [
-    "Sign in to let agents use this server's tools. Once signed in, its tools are listed here and the button becomes Sign out.",
-    "登录后，智能体即可使用此服务器的工具。这里会显示可用工具，按钮会变为「退出登录」。",
+    "Sign in to let agents use this server's tools. Once signed in, its tools are listed here and the button becomes Sign out",
+    "登录后，智能体即可使用此服务器的工具。这里会显示可用工具，按钮会变为「退出登录」",
   ],
   mcpReturnHint: [
-    "After signing in, paste the address the provider redirected you to if this page does not update automatically.",
-    "登录后，如果此页没有自动更新，请粘贴提供方重定向到的地址。",
+    "After signing in, paste the address the provider redirected you to if this page does not update automatically",
+    "登录后，如果此页没有自动更新，请粘贴提供方重定向到的地址",
   ],
   mcpReload: ["Reload server", "重新连接服务器"],
   mcpReloadFailed: [
@@ -194,12 +189,7 @@ export const settingsMessages = {
   ],
   apiKeySaved: ["API key saved", "API 密钥已保存"],
   apiKeySavedOnTheHost: ["API key saved on the host", "API 密钥已保存在主机"],
-  archiveFinishedTasksAfterTheyAre: [
-    "Archive finished tasks after they are quiet for",
-    "完成的任务多久没动静后自动归档",
-  ],
   autoArchive: ["Auto-archive", "自动归档"],
-  autoArchiveQuietPeriod: ["Auto-archive quiet period", "自动归档前的静默期"],
   callbackUrl: ["Callback URL", "回调 URL"],
   confirmRemove: ["Confirm remove", "确认移除"],
   disable: ["Disable", "停用"],
@@ -228,15 +218,15 @@ export const settingsMessages = {
   pasteTheRedirectedUrl: ["Paste the redirected URL", "粘贴重定向后的 URL"],
   persona: ["Persona", "人格"],
   pickWhereTheModelsComeFrom: [
-    "Pick where the models come from. Next: Connect.",
-    "选择模型来源。下一步：连接。",
+    "Pick where the models come from. Next: Connect",
+    "选择模型来源。下一步：连接",
   ],
   providerApiKeys: ["Provider API keys", "服务商 API key"],
   reconnect: ["Reconnect", "重新连接"],
   refreshList: ["Refresh list", "刷新列表"],
   refreshTheListToFindModels: [
-    "Refresh the list to find models for this source.",
-    "刷新列表以查找此来源的模型。",
+    "Refresh the list to find models for this source",
+    "刷新列表以查找此来源的模型",
   ],
   removeAgent: ["Remove agent", "移除智能体"],
   removeExternalAgent: ["Remove external agent?", "移除外部智能体？"],
@@ -272,16 +262,16 @@ export const settingsMessages = {
   runtimeProbeFailed: ["Probe failed", "探测失败"],
   runtimeAvailable: ["Available", "可用"],
   runtimeMissingHint: [
-    "{{runtime}} isn't installed on this machine.",
-    "这台机器上没有安装 {{runtime}}。",
+    "{{runtime}} isn't installed on this machine",
+    "这台机器上没有安装 {{runtime}}",
   ],
   runtimeMissingHintThere: [
-    "{{runtime}} isn't installed on {{machine}}.",
-    "{{machine}} 上没有安装 {{runtime}}。",
+    "{{runtime}} isn't installed on {{machine}}",
+    "{{machine}} 上没有安装 {{runtime}}",
   ],
   runtimeErrorHint: [
-    "{{runtime}} could not be asked.",
-    "问不到 {{runtime}} 的状态。",
+    "{{runtime}} could not be asked",
+    "问不到 {{runtime}} 的状态",
   ],
   runtimeDetails: ["Details", "详情"],
   runtimeRetry: ["Retry", "重试"],
@@ -306,10 +296,9 @@ export const settingsMessages = {
     "{{runtime}} 还没登录：在那台机器的终端运行 {{command}} 登录，再点重试。",
   ],
   runtimeSeeInSettings: ["See it in Runtimes", "在「运行方式」里查看"],
-  // design-value: over the ceiling; shorten it when the Runtimes page's copy is next touched
   runtimesHint: [
-    "What each machine has to run an agent on: the same list the agent editor's Runtime offers. Read only: signing in, installing and upgrading happen in a terminal on that machine.",
-    "每台机器上能跑智能体的运行方式，和智能体编辑器里「运行方式」是同一份清单。这里只读：登录、安装、升级都在那台机器的终端里做。",
+    "What each machine has to run an agent on; signing in, installing and upgrading happen in a terminal on that machine",
+    "每台机器上能跑智能体的运行方式；登录、安装、升级都在那台机器的终端里做",
   ],
   runtimeBuiltIn: ["Built-in", "内置"],
   runtimeCustom: ["External agent", "外部智能体"],
@@ -352,7 +341,7 @@ export const settingsMessages = {
     "{{usage}} tokens in the last 7 days, every machine together",
     "最近 7 天 {{usage}} tokens，所有机器合计",
   ],
-  runtimeNoModels: ["No models listed.", "没有列出模型。"],
+  runtimeNoModels: ["No models listed", "没有列出模型"],
   runtimeDefaultModel: ["default", "默认"],
   runtimeEfforts: ["Thinking: {{levels}}", "思考档：{{levels}}"],
   runtimeDiagnostics: ["Diagnostics", "诊断"],
@@ -360,7 +349,7 @@ export const settingsMessages = {
     "Edit in External agents",
     "在「外部智能体」里编辑",
   ],
-  runtimeDefault: ["Runtime default", "运行时默认模型"],
+  runtimeDefault: ["Runtime default", "默认模型"],
   saveSource: ["Save source", "保存来源"],
   signIn: ["Sign in", "登录"],
   signInToOnThenChoose: [
@@ -389,19 +378,18 @@ export const settingsMessages = {
     "这个模型没有声明思考档，eta 不会发送思考参数。可以刷新模型源重新读取。",
   ],
   thinkingNone: [
-    "This runtime has no thinking level for this model.",
-    "这个运行时不能给这个模型设思考档。",
+    "This runtime has no thinking level for this model",
+    "这个运行方式不能给这个模型设思考档",
   ],
-  // design-value: eta's copy on a page this host does not serve (no `externalAgents`); shorten it if the page comes back
   externalAgentsHint: [
-    "An agent can run on the external agents (ACP agents) of the machine it runs on. Each is offered as the runtime acp.<id> and kept in that machine's ~/.eta/acp.json.",
-    "智能体可以使用其所在机器上的外部智能体（ACP 智能体）。每个都以运行方式 acp.<id> 提供，保存在该机器的 ~/.eta/acp.json 中。",
+    "The external agents (ACP) of the machine an agent runs on, offered to it as the runtime acp.<id> and kept in that machine's ~/.eta/acp.json",
+    "智能体所在机器上的外部智能体（ACP），以运行方式 acp.<id> 提供给它，存在那台机器的 ~/.eta/acp.json 里",
   ],
   acpAddAgent: ["Add agent", "添加智能体"],
   acpAddTitle: ["Add external agent", "添加外部智能体"],
   acpEditTitle: ["Edit {{label}}", "编辑 {{label}}"],
   acpEditAgent: ["Edit agent", "编辑智能体"],
-  acpPrimarySuffix: [" (primary)", "（主机）"],
+  acpPrimarySuffix: [" (primary)", "（本机）"],
   acpOfflineOption: ["{{name}} · Offline", "{{name}} · 离线"],
   acpMachineAddHint: [
     "eta starts the command below on this machine, in the session's working directory, and talks ACP to it over stdio.",
@@ -423,9 +411,9 @@ export const settingsMessages = {
     "智能体选择它时的运行方式是 {{runtime}}。",
   ],
   acpArgs: ["Arguments", "参数"],
-  acpArgsHint: ["One per line.", "一行一个。"],
+  acpArgsHint: ["One per line", "一行一个"],
   acpEnv: ["Environment variables", "环境变量"],
-  acpEnvHint: ["One KEY=VALUE per line.", "一行一个 KEY=VALUE。"],
+  acpEnvHint: ["One KEY=VALUE per line", "一行一个 KEY=VALUE"],
   acpAdd: ["Add", "添加"],
   acpTestingOn: ["Testing on {{machine}}…", "正在 {{machine}} 上测试…"],
   acpTestOk: ["{{label}} answered: {{agent}}", "{{label}} 有响应：{{agent}}"],
@@ -457,7 +445,7 @@ export const settingsMessages = {
     "Line {{line}}: this variable is already set above.",
     "第 {{line}} 行：这个变量上面已经设置过。",
   ],
-  externalAgentPrimary: ["primary", "主机"],
+  externalAgentPrimary: ["primary", "本机"],
   externalAgentCount: ["{{count}} agents", "{{count}} 个智能体"],
   externalAgentOne: ["{{count}} agent", "{{count}} 个智能体"],
   externalAgentsOffline: [
@@ -466,10 +454,10 @@ export const settingsMessages = {
   ],
   noModelSources: ["No model sources yet", "还没有模型来源"],
   noModelSourcesHint: [
-    "Add one so agents have a model to run on.",
-    "添加一个来源，智能体才有模型可用。",
+    "Add one so agents have a model to run on",
+    "添加一个来源，智能体才有模型可用",
   ],
-  addEtaTokenPlan: ["Add Eta Token Plan", "添加 Eta Token Plan"],
+  addEtaTokenPlan: ["Add Eta's gateway", "添加 Eta 网关"],
   sourceModelCount: ["{{count}} models", "{{count}} 个模型"],
   sourceWorking: ["Working", "正常"],
   sourceNeedsKey: ["Needs a key", "需要 key"],
@@ -492,16 +480,17 @@ export const settingsMessages = {
     "模型用量：{{usage}} tokens",
   ],
   settingsEdit: ["Edit", "编辑"],
+  agentEdit: ["Edit agent", "编辑智能体"],
   settingsDetails: ["Details", "详情"],
   autoArchiveHint: [
-    "Done or cancelled tasks whose timeline has had nothing new for this long go to Archived. Anything new brings them back.",
-    "已完成或已取消的任务，时间线在这段时间内没有新内容，就会移到「已归档」。有新内容时会自动回来。",
+    "Done or cancelled tasks; anything new brings them back.",
+    "已完成或已取消的任务；有新内容时会回来。",
   ],
   taskFollowUp: ["Task follow-up", "任务跟进"],
   reactToResults: ["Review finished tasks", "任务完成后让负责人验收"],
   reactToResultsHint: [
-    "When on, a finished task wakes the agent that made it to review the result and follow up.",
-    "开启后，任务完成时会叫醒创建任务的负责人去验收并跟进。",
+    "A finished task wakes the agent that made it to review the result.",
+    "任务完成后叫醒创建它的负责人去验收结果。",
   ],
   taskDraftTimeout: ["Task drafts", "任务草稿"],
   draftTimeoutEnabled: [
@@ -509,13 +498,13 @@ export const settingsMessages = {
     "自动处理超时未答复的草稿",
   ],
   draftTimeoutEnabledHint: [
-    "A draft nobody confirms or discards in time is handled for you, and the card says it was automatic. Drafts already waiting count from when they were written.",
-    "超过设定时间仍没有被确认或丢弃的草稿会自动处理，卡片上会标明是自动处理。已在等待的草稿按它们创建的时间计算。",
+    "Drafts already waiting count from when they were written.",
+    "已在等待的草稿按写下的时间算",
   ],
   draftTimeoutMinutes: ["Wait before handling", "等待时间"],
   draftTimeoutMinutesHint: [
-    "Whole minutes, {{min}} to {{max}}.",
-    "整数分钟，{{min}} 到 {{max}}。",
+    "Whole minutes, {{min}} to {{max}}",
+    "整数分钟，{{min}} 到 {{max}}",
   ],
   draftTimeoutMinutesInvalid: [
     "Enter a whole number of minutes from {{min}} to {{max}}.",
@@ -524,28 +513,27 @@ export const settingsMessages = {
   draftTimeoutMinutesUnit: ["min", "分钟"],
   draftTimeoutAction: ["When time is up", "超时后"],
   draftTimeoutActionHint: [
-    "Accepting makes the task and starts it at once, with nobody watching. Discarding makes no task.",
-    "接受会直接创建任务并立刻开始执行，期间可能没人盯着；丢弃则不创建任务。",
+    "Accept starts it at once, with nobody watching.",
+    "接受会立刻开始执行，没人盯着",
   ],
   draftTimeoutAccept: ["Accept the draft", "接受草稿"],
   draftTimeoutDiscard: ["Discard the draft", "丢弃草稿"],
   draftDiscardedAuto: [
-    "Discarded automatically: nobody decided in time.",
-    "超时无人处理，已自动丢弃。",
+    "Discarded automatically: nobody decided in time",
+    "超时无人处理，已自动丢弃",
   ],
   autoArchiveDefault: ["{{label}} (default)", "{{label}}（默认）"],
   taskAsksMakerFirst: [
     "Let the task's maker answer first",
     "先由创建任务的负责人回答",
   ],
-  // design-value: over the ceiling; shorten it when the Tasks settings' copy is next touched
   taskAsksHint: [
-    "When on, an agent's question in a task goes first to the agent that made the task. It answers if it can, and sends the rest to you. Each answer it gives is written on the task's timeline.",
-    "开启后，任务里 agent 的提问先由创建任务的负责人回答，答不了再转给你，自答会记在任务时间线。",
+    "Questions in a task go to its maker first; the rest come to you.",
+    "任务里的提问先给创建它的负责人，答不了才转给你。",
   ],
   pluginsHint: [
-    "Tick the plugins this agent may use.",
-    "勾选这个智能体可以使用的插件。",
+    "Tick the plugins this agent may use",
+    "勾选这个智能体可以使用的插件",
   ],
   pluginNeedsSetup: ["Needs setup", "待配置"],
   pluginNeedsConfiguring: ["Needs configuring", "需要配置"],
@@ -558,8 +546,8 @@ export const settingsMessages = {
   modelThinking: ["Thinking: {{level}}", "思考：{{level}}"],
   modelThinkingDefault: ["Provider default", "跟随服务商"],
   modelDelisted: [
-    "Delisted. Kept until you turn it off.",
-    "已下架。关闭前会一直保留。",
+    "Delisted. Kept until you turn it off",
+    "已下架。关闭前会一直保留",
   ],
   sourceConnectionTab: ["Connection", "连接"],
   sourceAdvanced: ["Advanced: URL, headers", "高级：URL、请求头"],
@@ -575,8 +563,8 @@ export const settingsMessages = {
   archivedTasks: ["Archived tasks", "已归档的任务"],
   archivedTasksEmpty: ["No archived tasks yet", "还没有已归档的任务"],
   archivedTasksEmptyHint: [
-    "Done or cancelled tasks are archived after a quiet while, and any task can be archived from its … menu.",
-    "完成或取消的任务没有动静一段时间后会自动归档，也可以在任务的「…」菜单里手动归档。",
+    "Done or cancelled tasks are archived after a quiet while, and any task can be archived from its … menu",
+    "完成或取消的任务没有动静一段时间后会自动归档，也可以在任务的「…」菜单里手动归档",
   ],
   archivedByAuto: ["Auto", "自动"],
   archivedByUser: ["You", "你"],
@@ -584,7 +572,7 @@ export const settingsMessages = {
   loadingMcpServers: ["Loading MCP servers…", "正在读取 MCP 服务器…"],
   mcpDidNotLoad: ["MCP servers didn't load", "MCP 服务器没加载出来"],
   mcpEmptyHint: [
-    "Add servers to ~/.eta/mcp.json or a project’s .mcp.json.",
-    "在 ~/.eta/mcp.json 或项目的 .mcp.json 里添加。",
+    "Add servers to ~/.eta/mcp.json or a project’s .mcp.json",
+    "在 ~/.eta/mcp.json 或项目的 .mcp.json 里添加",
   ],
 } as const;

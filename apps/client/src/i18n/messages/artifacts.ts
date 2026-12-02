@@ -3,8 +3,8 @@ export const artifactsMessages = {
   artifactLoadError: ["Artifacts didn't load", "产物没加载出来"],
   artifactsLoading: ["Loading artifacts…", "正在加载产物…"],
   artifactsEmptyHelp: [
-    "Pages published by agents in this group appear here.",
-    "群组里的智能体发布的页面会出现在这里。",
+    "Pages published by agents in this group appear here",
+    "群组里的智能体发布的页面会出现在这里",
   ],
   artifactVersionOption: [
     "Version {{number}}{{latest}}",
@@ -23,7 +23,7 @@ export const artifactsMessages = {
   copyPublicLink: ["Copy public link", "复制公开链接"],
   artifactUnexpectedDownload: [
     "The host returned a file that is not a ZIP archive.",
-    "Host 返回的文件不是 ZIP 压缩包。",
+    "主机返回的文件不是 ZIP 压缩包。",
   ],
   artifactDownloadFailed: [
     "The ZIP download failed (HTTP {{status}}).",
@@ -43,11 +43,11 @@ export const artifactsMessages = {
   ],
   artifactPdfResourcesError: [
     "Some of the files in this artifact could not be loaded. Reopen the preview and retry.",
-    "部分制品文件无法加载。请重新打开预览后重试。",
+    "部分产物文件无法加载。请重新打开预览后重试。",
   ],
   artifactPreviewLoadError: [
     "The artifact couldn't be loaded from the host.",
-    "无法从主机加载制品。",
+    "无法从主机加载产物。",
   ],
   artifactsFilter: ["Filter", "筛选"],
   artifactsSort: ["Sort", "排序"],
@@ -84,10 +84,10 @@ export const artifactsMessages = {
   openInNewWindow: ["Open in new window", "新窗口打开"],
   previewUnavailable: ["The preview didn't open", "预览没打开"],
   previewNoVersion: [
-    "This artifact has no version to show yet.",
-    "这个产物还没有可以预览的版本。",
+    "This artifact has no version to show yet",
+    "这个产物还没有可以预览的版本",
   ],
-  previewSafe: ["The page itself is fine.", "页面本身没有问题。"],
+  previewSafe: ["The page itself is fine", "页面本身没有问题"],
   searchArtifacts: ["Search artifacts", "搜索产物"],
   searchTitles: ["Search titles", "搜索标题"],
   sharePublicly: ["Share publicly", "公开分享"],

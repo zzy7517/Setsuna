@@ -1,6 +1,6 @@
 import type { LlmModel, ProvidersView } from "@eta/client-contracts";
 import type { TextStyle, ViewStyle } from "nsh";
-import type { SelectProps } from "nsh/base";
+import type { SelectItem, SelectProps } from "nsh/base";
 import { etaModelThinking } from "@eta/client-contracts";
 import { safeArea, signal, View } from "nsh";
 import { Select } from "nsh/base";
@@ -27,7 +27,14 @@ import {
   textFaces,
   textStyle,
 } from "../components/theme";
-import { control, icon, radius, space, weight } from "../components/tokens";
+import {
+  control,
+  icon,
+  opacity,
+  radius,
+  space,
+  weight,
+} from "../components/tokens";
 import { uiText, useText } from "../i18n";
 import { useHost } from "../services/host";
 import { createTypeahead } from "./behaviors";
@@ -271,6 +278,11 @@ export function ModelSelect(props: {
   onChange: (value: string) => void;
   /** Drawn as the caller's form draws its other fields, when it has an opinion. */
   triggerStyle?: ViewStyle;
+  /** What there is to choose, where it is not the host's model services: a runtime's own
+   * models, as NSH's `Select` lists them. Without it the host's models are the choice. */
+  items?: readonly SelectItem[];
+  /** It does not open, while a choice is being kept. */
+  disabled?: boolean;
 }) {
   const c = colors();
   const type = textFaces();
@@ -281,22 +293,27 @@ export function ModelSelect(props: {
   const bottomInset = () => Math.max(safeArea().bottom, surfaceInsets().bottom);
   const models = useModels();
   const items = () => {
-    const all = models().map((model) => ({
-      value: model.id,
-      title: model.name,
-      group: model.provider,
-    }));
+    const given = props.items;
+    const all: SelectItem[] = given
+      ? [...given]
+      : models().map((model) => ({
+          value: model.id,
+          title: model.name,
+          group: model.provider,
+        }));
+    // A model no list names any more stays choosable, by its id, until another is chosen.
     if (props.value && !all.some((item) => item.value === props.value))
-      all.unshift({
-        value: props.value,
-        title: props.value,
-        group: "Current model",
-      });
+      all.unshift(
+        given
+          ? { value: props.value, title: props.value }
+          : { value: props.value, title: props.value, group: "Current model" },
+      );
     return all;
   };
   return (
     <Select
       accessibilityLabel={uiText("model")}
+      disabled={props.disabled}
       items={items()}
       value={props.value || null}
       placeholder={props.placeholder ?? uiText("selectModel")}
@@ -413,7 +430,8 @@ export function ModelSelect(props: {
             borderColor: c().border,
             borderRadius: radius.md,
             backgroundColor: c().canvas,
-            cursor: "pointer",
+            cursor: props.disabled ? "default" : "pointer",
+            opacity: props.disabled ? opacity.disabled : undefined,
             ...props.triggerStyle,
           }}
         >

@@ -69,7 +69,7 @@ export function compareGroupNames(a: string, b: string): number {
 }
 
 /** When a group last said anything: its newest message, else when it was last changed. */
-function activityOf(group: ConversationSummary): number {
+export function activityOf(group: ConversationSummary): number {
   return Math.max(group.lastMessageAt ?? 0, group.updatedAt);
 }
 

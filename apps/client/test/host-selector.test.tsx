@@ -58,7 +58,7 @@ test("the list names this computer first, then each SSH host with how its connec
     "Error - SSH",
     "Disconnected - SSH",
     "Add remote host",
-    "Add SSH host · Use an existing machine over SSH.",
+    "Add SSH host · Use an existing machine over SSH",
   ])
     expect(shown).toContain(text);
   // This computer first; the config's hosts are not set apart here, every host is one of a kind.
@@ -258,10 +258,10 @@ test("in Chinese", async () => {
     "本机",
     "studio - 本机",
     "已连接 - SSH",
-    "部署中… - SSH",
+    "正在部署… - SSH",
     "未连接 - SSH",
     "添加远程主机",
-    "添加 SSH 主机 · 通过 SSH 使用一台现成的机器。",
+    "添加 SSH 主机 · 通过 SSH 使用一台现成的机器",
   ])
     expect(shown).toContain(text);
   expect(app.shows("label:box >> label:连接")).toBe(true);

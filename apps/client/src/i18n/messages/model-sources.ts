@@ -1,20 +1,20 @@
 // Adding a model source: the words of each step.
 export const modelSourcesMessages = {
   addSourceConnectHint: [
-    "Connecting lists the models, which is the check. Next: Models.",
-    "连接会列出模型，这一步就是校验。下一步：选模型。",
+    "Connecting lists the models, which is the check. Next: Models",
+    "连接会列出模型，这一步就是校验。下一步：选模型",
   ],
   addSourceSignInHint: [
-    "Sign in on the provider's page. This step ends by itself once you approve.",
-    "在服务商的页面登录。批准后这一步会自己结束。",
+    "Sign in on the provider's page. This step ends by itself once you approve",
+    "在服务商的页面登录。批准后这一步会自己结束",
   ],
   addSourceModelsHint: [
-    "Tick the models agents may use.",
-    "勾选智能体可以用的模型。",
+    "Tick the models agents may use",
+    "勾选智能体可以用的模型",
   ],
   addSourceAccountHint: [
-    "Nothing to choose: every model of the account is offered.",
-    "不用选：账号的模型都会提供。",
+    "Nothing to choose: every model of the account is offered",
+    "不用选：账号的模型都会提供",
   ],
   addSourceCustom: ["OpenAI-compatible API", "OpenAI 兼容接口"],
   addSourceKeyLabel: ["{{name}} API key", "{{name}} 的 API key"],
@@ -24,12 +24,12 @@ export const modelSourcesMessages = {
   addSourceConnect: ["Connect", "连接"],
   addSourceConnecting: ["Connecting…", "正在连接…"],
   addSourceBack: ["Back", "上一步"],
-  addSourceDone: ["Done", "完成"],
+  addSourceDone: ["Use these models", "使用这些模型"],
   addSourceGetKey: ["Get a key", "获取 key"],
   addSourceCommandCodeGetKey: ["Create a key in Studio", "去 Studio 创建 key"],
   addSourceCommandCodeNote: [
-    "The Go plan has no API access; GOAT, Pro, Max, Team and Provider plans do. Claude models only speak the Anthropic protocol, which eta does not support yet.",
-    "Go 计划没有 API 权限；GOAT、Pro、Max、Team 和 Provider 计划可以用。Claude 模型只走 Anthropic 协议，eta 暂不支持。",
+    "The Go plan has no API access; GOAT, Pro, Max, Team and Provider plans do. Claude models only speak the Anthropic protocol, which eta does not support yet",
+    "Go 计划没有 API 权限；GOAT、Pro、Max、Team 和 Provider 计划可以用。Claude 模型只走 Anthropic 协议，eta 暂不支持",
   ],
   addSourceUnsupported: [
     "Not supported yet ({{protocol}} protocol)",
@@ -43,15 +43,15 @@ export const modelSourcesMessages = {
     "Not supported yet (incomplete data)",
     "暂不支持（资料不全）",
   ],
-  addSourceNoModels: ["This source lists no models.", "这个来源没有列出模型。"],
+  addSourceNoModels: ["This source lists no models", "这个来源没有列出模型"],
   addSourceSelected: ["{{count}} selected", "已选 {{count}} 个"],
   addSourceAccountReady: [
-    "{{name}} is connected, with {{count}} models.",
-    "已连上 {{name}}，带来 {{count}} 个模型。",
+    "{{name}} is connected, with {{count}} models",
+    "已连上 {{name}}，带来 {{count}} 个模型",
   ],
   addSourceAccountReadyOne: [
-    "{{name}} is connected, with 1 model.",
-    "已连上 {{name}}，带来 1 个模型。",
+    "{{name}} is connected, with 1 model",
+    "已连上 {{name}}，带来 1 个模型",
   ],
   addSourceSearch: ["Search models", "搜索模型"],
   addSourceNoMatches: ["No matching models", "没有匹配的模型"],
@@ -75,28 +75,27 @@ export const modelSourcesMessages = {
     "等待授权… {{minutes}}:{{seconds}} 后过期",
   ],
   addSourceLoadingCode: ["Getting a code…", "正在获取验证码…"],
-  addSourceLoginFailed: ["Sign-in failed. Try again.", "登录失败，请重试。"],
+  addSourceLoginFailed: ["Sign-in failed", "登录失败"],
   addSourceRetry: ["Retry", "重试"],
-  // design-value: eta's copy on a page this host does not serve (no `models`); shorten it if the page comes back
   addSourceCodexHint: [
-    "Sign in with your ChatGPT account. If the authorization page says device-code login isn't allowed, turn on device code authorization for Codex under Security in ChatGPT settings first.",
-    "使用 ChatGPT 账号登录。如果授权页提示不允许设备码登录，请先在 ChatGPT 设置的“安全”中开启 Codex 的设备码授权。",
+    "Sign in with your ChatGPT account; if it says device-code login isn't allowed, turn it on for Codex under Security in ChatGPT's settings first",
+    "用 ChatGPT 账号登录；如果授权页提示不允许设备码登录，先在 ChatGPT 设置的「安全」里为 Codex 开启设备码授权",
   ],
   addSourceXaiHint: [
-    "Requires an xAI account that can use the Grok API (for example, a SuperGrok subscription).",
-    "需要可以使用 Grok API 的 xAI 账号（例如 SuperGrok 订阅）。",
+    "Requires an xAI account that can use the Grok API (for example, a SuperGrok subscription)",
+    "需要可以使用 Grok API 的 xAI 账号（例如 SuperGrok 订阅）",
   ],
   addSourceGeminiHint: [
-    "Create an API key in Google AI Studio, then enter it here.",
-    "在 Google AI Studio 创建 API key 后填入。",
+    "Create an API key in Google AI Studio, then enter it here",
+    "在 Google AI Studio 创建 API key 后填入",
   ],
   addSourceDiscoveryInvalidConnection: [
     "Use an HTTP(S) base URL without credentials or query parameters.",
     "接口地址不对，请使用不含账号、密码或查询参数的 HTTP(S) 地址。",
   ],
   addSourceDiscoveryUnsupported: [
-    "This source does not publish a model list.",
-    "这个来源不提供模型列表。",
+    "This source does not publish a model list",
+    "这个来源不提供模型列表",
   ],
   addSourceDiscoveryNetwork: [
     "Cannot reach the model endpoint: {{reason}}. Check the URL, network, key and headers, then retry.",
@@ -136,10 +135,10 @@ export const modelSourcesMessages = {
     "config.json 读不出来，先修好这个文件。",
   ],
   addSourceDisconnected: [
-    "The connection to the host was lost.",
-    "与宿主的连接已断开。",
+    "The connection to the host was lost",
+    "与主机的连接已断开",
   ],
-  addSourceTimeout: ["The host did not respond in time.", "宿主没有及时回应。"],
+  addSourceTimeout: ["The host did not respond in time", "主机没有及时回应"],
   llmProblemLoginExpired: [
     "The login has expired. Sign in again.",
     "登录已失效，请重新登录。",
@@ -149,8 +148,8 @@ export const modelSourcesMessages = {
     "API key 无效，请重新填写。",
   ],
   llmProblemLoginStartFailed: [
-    "Couldn't start the {{provider}} login. Try again later.",
-    "无法发起 {{provider}} 登录，请稍后再试。",
+    "Couldn't start the {{provider}} login",
+    "无法发起 {{provider}} 登录",
   ],
   llmProblemLoginTimeout: [
     "Timed out. Enter the key again.",
@@ -160,10 +159,10 @@ export const modelSourcesMessages = {
     "The code expired. Start again.",
     "验证码已过期，请重新发起。",
   ],
-  llmProblemLoginFailed: ["Login failed. Try again.", "登录失败，请重试。"],
+  llmProblemLoginFailed: ["Login failed", "登录失败"],
   llmProblemLoginSaveFailed: [
-    "Logged in, but the credentials couldn't be saved. Try again.",
-    "登录成功但保存凭据失败，请重试。",
+    "Signed in, but the credentials were not saved",
+    "已登录，但凭据没有保存",
   ],
   llmProblemApiKeyRequired: ["Enter an API key.", "请填写 API key。"],
   llmProblemDuplicateApiKey: [
@@ -183,7 +182,7 @@ export const modelSourcesMessages = {
     "未知错误（{{code}}）：{{message}}",
   ],
   modelReadOffline: [
-    "Offline. The balance is read again once connected.",
-    "离线中，连上后再读余额。",
+    "Offline. The balance is read again once connected",
+    "离线中，连上后再读余额",
   ],
 } as const;

@@ -18,18 +18,18 @@ export const pluginsMessages = {
   marketEmpty: ["No plugins in these sources yet", "这些来源里还没有插件"],
   marketEmptyHint: [
     "Add another source in Settings → Plugins to browse more.",
-    "在“设置 → 插件”里再添加来源，就能浏览更多。",
+    "在「设置 → 插件」里再添加来源，就能浏览更多",
   ],
   marketUpdatedAt: ["Updated {{time}}", "更新于 {{time}}"],
   marketKeptCopy: [
     "{{name}}: showing the copy kept from {{time}}. Reading it again didn't work: {{reason}}",
-    "{{name}}：显示 {{time}} 保存的副本。重新读取没有成功：{{reason}}",
+    "{{name}}：显示 {{time}} 保存的副本。重新读取失败：{{reason}}",
   ],
   marketClearCache: ["Clear cache", "清除缓存"],
   marketNoSources: ["No plugin sources yet", "还没有插件来源"],
   marketNoSourcesHint: [
     "Add a source, or switch one on, in Settings → Plugins to browse it. Installed plugins are not affected.",
-    "在“设置 → 插件”里添加来源或打开一个来源后才能浏览。已安装的插件不受影响。",
+    "在「设置 → 插件」里添加来源或打开一个来源后才能浏览。已安装的插件不受影响",
   ],
   marketFrom: ["From {{name}}", "来自 {{name}}"],
   marketSource: ["Plugin source", "插件来源"],
@@ -64,10 +64,9 @@ export const pluginsMessages = {
     "该地址已在列表中。",
   ],
   pluginsProxyTitle: ["GitHub proxy", "GitHub 代理"],
-  // design-value: eta's copy on a page this host does not serve (no `plugins`); shorten it if the page comes back
   pluginsProxyHint: [
-    "Optional. A prefix put in front of the whole address of github.com and raw.githubusercontent.com, for catalogs and git. Other hosts are never proxied. Empty means no proxy. The commit you confirm is still the one that is installed.",
-    "可选。放在 github.com 和 raw.githubusercontent.com 完整地址前面的前缀，目录和 git 都会用。其他主机不会走代理。留空表示不用代理。安装的仍是你确认的那个提交。",
+    "Optional. A prefix put in front of github.com and raw.githubusercontent.com addresses, for catalogs and git; empty means no proxy",
+    "可选。放在 github.com 和 raw.githubusercontent.com 地址前面的前缀，目录和 git 都会用；留空表示不用代理",
   ],
   pluginsProxy: ["Proxy prefix (http or https)", "代理前缀（http 或 https）"],
   pluginsProxySave: ["Save proxy", "保存代理"],
@@ -85,7 +84,7 @@ export const pluginsMessages = {
   marketUnsupported: ["Format not supported", "格式不支持"],
   marketCommitLatest: [
     "Not pinned by the catalog; the current commit is read and pinned when you look at it",
-    "目录未固定提交;查看时读取当前提交并钉死",
+    "目录未固定提交；查看时读取当前提交并钉死",
   ],
   marketNameTaken: [
     "A plugin with this name is installed from another source",
@@ -113,7 +112,7 @@ export const pluginsMessages = {
   pluginOffForAll: ["Off for all agents", "已对所有智能体关闭"],
   marketSummary: [
     "{{skills}} skills, {{servers}} MCP servers",
-    "{{skills}} 个技能,{{servers}} 个 MCP 服务器",
+    "{{skills}} 个技能，{{servers}} 个 MCP 服务器",
   ],
   marketFixedEnv: ["Sets", "固定的环境变量"],
   marketEnv: [
@@ -132,12 +131,12 @@ export const pluginsMessages = {
   serverSignedIn: ["Signed in", "已登录"],
   serverSavedNotAccepted: [
     "Sign-in saved; the server wants {{header}}",
-    "登录已保存,但服务器要求 {{header}}",
+    "登录已保存，但服务器要求 {{header}}",
   ],
   cursorLogin: ["Sign in with Cursor account", "用 Cursor 账号登录"],
   cursorLoginNote: [
     "Two steps, in this order: 1. sign in with your Cursor account, 2. then sign in to the service itself (Google, for google-drive). Step 1 saves your Cursor session credential, which can do more than an API key, as an encrypted header sent only to this server. Unofficial; it may stop working.",
-    "分两步,按顺序:1. 先用 Cursor 账号登录,2. 再登录服务本身(google-drive 是 Google)。第 1 步会把你的 Cursor 会话凭据(权限比 API key 宽)加密保存为请求头,只发给这个服务器。非官方方式,可能失效。",
+    "分两步，按顺序：1. 先用 Cursor 账号登录，2. 再登录服务本身（google-drive 是 Google）。第 1 步会把你的 Cursor 会话凭据（权限比 API key 宽）加密保存为请求头，只发给这个服务器。非官方方式，可能失效。",
   ],
   cursorRelogin: [
     "Sign in with Cursor account again",
@@ -145,31 +144,31 @@ export const pluginsMessages = {
   ],
   cursorReloginNote: [
     "The server did not accept the sign-in. Either the saved Cursor credential no longer works, or the service's own sign-in (Google, for google-drive) has to be done again: sign in with Cursor first, then to the service. Unofficial; it may stop working.",
-    "服务器没有接受登录:可能是已保存的 Cursor 凭据失效,也可能是服务本身(google-drive 是 Google)的登录要重做。先重新用 Cursor 账号登录,再登录服务。非官方方式,可能失效。",
+    "服务器没有接受登录：可能是已保存的 Cursor 凭据失效，也可能是服务本身（google-drive 是 Google）的登录要重做。先重新用 Cursor 账号登录，再登录服务。非官方方式，可能失效。",
   ],
   cursorNeedsLogin: ["Needs Cursor sign-in", "需要 Cursor 登录"],
   cursorLoginWaiting: [
     "Waiting for the browser to confirm. This is an unofficial way and may stop working.",
-    "等待浏览器确认。这是非官方方式,可能失效。",
+    "等待浏览器确认。这是非官方方式，可能失效。",
   ],
   cursorLoginCancel: ["Cancel", "取消"],
   cursorLoginFailed: [
     "Cursor sign-in failed: {{reason}}",
-    "Cursor 登录失败:{{reason}}",
+    "Cursor 登录失败：{{reason}}",
   ],
   cursorLoginDone: [
     "Signed in to Cursor; testing again",
-    "已登录 Cursor,正在重测",
+    "已登录 Cursor，正在重测",
   ],
   cursorLoginValid: [
     "About {{days}} days of validity left (read from the credential, not checked); after that, sign in again",
-    "剩余有效期约 {{days}} 天(读自凭据,未校验);过期后请重新登录",
+    "剩余有效期约 {{days}} 天（读自凭据，未校验）；过期后请重新登录",
   ],
   serverExpired: ["Sign-in expired", "登录已过期"],
   serverNeedsLogin: ["Needs login", "需要登录"],
   serverNotChecked: ["Not checked", "未检测"],
-  lastTestOk: ["Last test: passed, {{time}}", "上次测试:成功 {{time}}"],
-  lastTestFailed: ["Last test: failed, {{time}}", "上次测试:失败 {{time}}"],
+  lastTestOk: ["Last test: passed, {{time}}", "上次测试通过 {{time}}"],
+  lastTestFailed: ["Last test: failed, {{time}}", "上次测试：失败 {{time}}"],
   loginButton: ["Log in", "登录"],
   logoutButton: ["Log out", "退出登录"],
   serverNeedsSetup: ["Needs setup", "需要配置"],
@@ -181,17 +180,17 @@ export const pluginsMessages = {
   pluginNoSkills: ["No skills", "没有技能"],
   testConnection: ["Test connection", "测试连接"],
   testing: ["Testing…", "正在测试…"],
-  testOk: ["Connected", "连接成功"],
+  testOk: ["Connected", "已连接"],
   testFailed: ["Failed", "连接失败"],
   testNeedsLogin: ["Needs login", "需要登录"],
   testOff: ["The plugin is off", "插件已关闭"],
   testStdioHint: [
     "Starts the process once, then stops it.",
-    "会启动该进程一次,测试后停止。",
+    "会启动该进程一次，测试后停止",
   ],
-  toolsHeading: ["Tools ({{count}})", "工具({{count}})"],
-  resourcesHeading: ["Resources ({{count}})", "资源({{count}})"],
-  promptsHeading: ["Prompts ({{count}})", "提示({{count}})"],
+  toolsHeading: ["Tools ({{count}})", "工具（{{count}}）"],
+  resourcesHeading: ["Resources ({{count}})", "资源（{{count}}）"],
+  promptsHeading: ["Prompts ({{count}})", "提示（{{count}}）"],
   showAllItems: ["Show all {{count}}", "显示全部 {{count}} 项"],
   showFewerItems: ["Show fewer", "收起"],
   toolExpand: ["Show more", "展开"],
@@ -204,7 +203,7 @@ export const pluginsMessages = {
   countPrompt1: ["{{n}} prompt", "{{n}} 个提示"],
   hostNeedsUpdate: [
     "This host is too old for request headers. Update the host to set them.",
-    "此 host 版本过旧，不支持请求头。请先更新 host。",
+    "这台主机的版本过旧，不支持请求头。请先更新主机。",
   ],
   marketReports: ["Problems found in the plugin", "在插件中发现的问题"],
   marketNone: ["None", "无"],
@@ -224,8 +223,8 @@ export const pluginsMessages = {
     "分支、标签或提交（默认 HEAD）",
   ],
   checkThisValueAgainstThePlugins: [
-    "Check this value against the plugin’s requirements.",
-    "请核对这个值是否符合插件要求。",
+    "Check this value against the plugin’s requirements",
+    "请核对这个值是否符合插件要求",
   ],
   clear: ["Clear", "清除"],
   clearSaved: ["Clear saved {{title}}", "清除已保存的 {{title}}"],
@@ -238,8 +237,8 @@ export const pluginsMessages = {
   localDirectory: ["Local directory", "本地目录"],
   noPluginsInstalled: ["No plugins yet", "还没有插件"],
   noPluginsInstalledHint: [
-    "Plugins you add on the Plugins page can be ticked here.",
-    "在插件页添加插件后，就能在这里勾选。",
+    "Plugins you add on the Plugins page can be ticked here",
+    "在插件页添加插件后，就能在这里勾选",
   ],
   noPluginsYet: ["No plugins yet", "还没有插件"],
   noPluginsHint: [
@@ -256,7 +255,7 @@ export const pluginsMessages = {
   pluginReadAgo: ["{{time}} ago", "{{time}}前"],
   pluginRequiredMissing: [
     'Required field "{{title}}" is missing.',
-    "缺少必填项“{{title}}”。",
+    "缺少必填项「{{title}}」。",
   ],
   pluginSkipped: [
     "{{agents}} enabled this, but its configuration no longer fits. It is skipped until that is fixed.",
@@ -292,10 +291,9 @@ export const pluginsMessages = {
   ],
   valueSaved: ["Value saved", "已保存值"],
   headersTitle: ["Request headers", "请求标头"],
-  // design-value: eta's copy on a page this host does not serve (no `plugins`); shorten it if the page comes back
   headersHint: [
-    "Headers sent to this server only, for authentication (for example Authorization or x-api-key). A secret is saved encrypted and not shown again; typing a new value replaces it.",
-    "仅发送给该服务器的请求标头，用于认证（如 Authorization 或 x-api-key）。机密值加密保存且不会再次显示，重新输入即可替换。",
+    "Headers sent to this server only, for authentication (for example Authorization or x-api-key); a secret is saved encrypted and not shown again",
+    "仅发送给该服务器的请求标头，用于认证（如 Authorization 或 x-api-key）；机密值加密保存，不再显示，重新输入即可替换",
   ],
   headersOff: [
     "This plugin is switched off: nothing is sent, and the headers cannot be changed.",
@@ -318,10 +316,9 @@ export const pluginsMessages = {
     "每个标头都需要名称和值。",
   ],
   envTitle: ["Environment variables", "环境变量"],
-  // design-value: eta's copy on a page this host does not serve (no `plugins`); shorten it if the page comes back
   envHint: [
-    "Variables passed to this local server only. A secret is saved encrypted and not shown again; typing a new value replaces it. Variables the plugin fixes cannot be changed.",
-    "仅传给该本地服务器的环境变量。机密值加密保存且不会再次显示，重新输入即可替换。插件固定的变量不可修改。",
+    "Variables passed to this local server only; a secret is saved encrypted and not shown again, and a variable the plugin fixes cannot be changed",
+    "仅传给该本地服务器的环境变量。机密值加密保存，不再显示，重新输入即可替换；插件固定的变量不可修改",
   ],
   envOff: [
     "This plugin is switched off: nothing is started, and the variables cannot be changed.",
@@ -363,7 +360,7 @@ export const pluginsMessages = {
   composioNeedsKey: ["Composio needs an API key", "Composio 需要 API 密钥"],
   composioNeedsKeyHint: [
     "Set one in Settings → Plugins to list its toolkits. The other sources are not affected.",
-    "请在 设置 → 插件 中设置,才能列出它的 toolkit。其他来源不受影响。",
+    "请在 设置 → 插件 中设置，才能列出它的 toolkit。其他来源不受影响",
   ],
   composioKeyRejected: [
     "Composio rejected the API key",
@@ -383,60 +380,54 @@ export const pluginsMessages = {
   composioAuthUnknown: ["Other", "其他"],
   composioAuthApiKeyHelp: [
     "API key type: on Composio's page you paste your own key for this app.",
-    "API 密钥型:在 Composio 的页面里粘贴你自己的这个应用的密钥。",
+    "API 密钥型：在 Composio 的页面里粘贴你自己的这个应用的密钥。",
   ],
   composioAuthOauthHelp: [
     "OAuth type: you are sent to the app's authorization page to sign in and allow access.",
-    "OAuth 型:会跳到该应用的授权页,登录并允许访问。",
+    "OAuth 型：会跳到该应用的授权页，登录并允许访问。",
   ],
   composioAuthNoneHelp: [
     "This toolkit needs no sign-in, so there is nothing to authorize. Add it to make it a plugin of your agents.",
-    "这个 toolkit 不需要认证,没有要授权的内容。添加后它会成为你的智能体可用的插件。",
+    "这个 toolkit 不需要认证，没有要授权的内容。添加后它会成为你的智能体可用的插件。",
   ],
   composioAuthUnknownHelp: [
     "eta does not know this sign-in method. Composio's page shows what it asks for.",
-    "eta 不认识这种登录方式,具体要求以 Composio 的页面为准。",
+    "eta 不认识这种登录方式，具体要求以 Composio 的页面为准。",
   ],
   composioNotManaged: [
     "Composio has no ready-made sign-in for this toolkit; you may need your own OAuth app.",
-    "Composio 没有为这个 toolkit 提供现成的登录,可能需要你自己的 OAuth 应用。",
+    "Composio 没有为这个 toolkit 提供现成的登录，可能需要你自己的 OAuth 应用。",
   ],
   composioNoManagedLogin: [
     "Composio has no managed sign-in for this service. Create your own auth config for it in the Composio dashboard (you bring your own OAuth app's client ID and secret), then come back and press Connect.",
-    "Composio 没有为这个服务提供托管登录。请先在 Composio 控制台为它建一个自己的 auth config(需要自带 OAuth 应用的 client ID 和 secret),建好后回来再点「连接」。",
+    "Composio 没有为这个服务提供托管登录。请先在 Composio 控制台为它建一个自己的 auth config（需要自带 OAuth 应用的 client ID 和 secret），建好后回来再点「连接」。",
   ],
   composioOpenDashboard: ["Open Composio dashboard", "打开 Composio 控制台"],
   composioConnectNote: [
     "Connect opens Composio's page in your browser. Connected only means the account is linked on Composio; eta's agents cannot use it yet.",
-    "「连接」会在浏览器里打开 Composio 的页面。「已连接」只表示账户已在 Composio 上连上,eta 的智能体暂时还用不上。",
+    "「连接」会在浏览器里打开 Composio 的页面。「已连接」只表示账户已在 Composio 上连上，eta 的智能体暂时还用不上。",
   ],
   composioConnected: ["Connected", "已连接"],
   composioAdd: ["Add", "添加"],
   composioAdded: ["Added", "已添加"],
   composioRemove: ["Remove", "移除"],
-  composioAddFailed: [
-    "Could not add it. Try again later.",
-    "没能添加,请稍后再试。",
-  ],
-  composioGroup: ["In Composio ({{count}})", "Composio 中({{count}})"],
-  composioPluginSwitch: ["Enabled: {{name}}", "已启用:{{name}}"],
+  composioAddFailed: ["Could not add it", "没能添加"],
+  composioGroup: ["In Composio ({{count}})", "Composio 中（{{count}}）"],
+  composioPluginSwitch: ["Enabled: {{name}}", "已启用：{{name}}"],
   composioUnavailable: ["Unavailable", "不可用"],
   composioPluginError: [
     "Its session did not check out, so no agent gets it.",
-    "它的会话没有通过检查,智能体暂时用不了。",
+    "它的会话没有通过检查，智能体暂时用不了",
   ],
   composioReconnect: ["Re-authenticate", "重新认证"],
   composioDisconnect: ["Disconnect", "取消连接"],
-  composioDisconnectTitle: ["Disconnect {{name}}?", "取消连接 {{name}}?"],
+  composioDisconnectTitle: ["Disconnect {{name}}?", "取消连接 {{name}}？"],
   composioDisconnectBody: [
     "This disconnects {{name}} on Composio: every {{name}} account linked from this eta is deleted there, and it cannot be restored. Other toolkits are not touched.",
-    "这会在 Composio 上断开 {{name}}:eta 名下该 toolkit 的所有账户都会在 Composio 上被删除,无法恢复。其他 toolkit 不受影响。",
+    "这会在 Composio 上断开 {{name}}：eta 名下该 toolkit 的所有账户都会在 Composio 上被删除，无法恢复。其他 toolkit 不受影响。",
   ],
   composioDisconnectConfirm: ["Delete on Composio", "在 Composio 删除"],
-  composioDisconnectFailed: [
-    "Could not disconnect. Try again later.",
-    "没能取消连接,请稍后再试。",
-  ],
+  composioDisconnectFailed: ["Could not disconnect", "没能取消连接"],
   composioTools: ["Tools", "工具数"],
   composioCategories: ["Categories", "分类"],
   composioHomepage: ["App page", "应用主页"],

@@ -228,7 +228,7 @@ test("a failed Disconnect says so, keeps the mark and the dialog, and shows no t
   await app.press("label:Gmail");
   await app.press("label:Disconnect");
   await app.press("label:Delete on Composio");
-  await app.waitFor("text:Could not disconnect. Try again later.");
+  await app.waitFor("text:Could not disconnect");
   expect(app.count("id:composio-connected")).toBeGreaterThan(0);
 });
 

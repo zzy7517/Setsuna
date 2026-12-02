@@ -56,14 +56,14 @@ async function create(urlScheme?: string) {
 test("cloning asks for the URL and where it goes, which is where the machine keeps clones by default", async () => {
   const app = await clone();
   const shown = app.texts().join("\n");
-  expect(shown).toContain("Enter the Git URL and choose where to clone it.");
+  expect(shown).toContain("Enter the Git URL and choose where to clone it");
   expect(app.value("label:Parent folder")).toBe("/home/dev/clones");
-  expect(app.enabled("label:Clone")).toBe(false);
+  expect(app.enabled("label:Clone repository")).toBe(false);
   expect(app.shows("label:Folder name")).toBe(false);
   // Nothing is a folder name until the one the repository would have is taken.
   await app.type("label:Git URL", "https://example.com/user/repo.git");
-  expect(app.enabled("label:Clone")).toBe(true);
-  await app.press("label:Clone");
+  expect(app.enabled("label:Clone repository")).toBe(true);
+  await app.press("label:Clone repository");
   // Asked of the machine first, then started; its progress is drawn under the button.
   await app.waitUntil(() => count(app, "places.clone") === 1);
   expect(args(app, "places.resolve")).toEqual({
@@ -88,7 +88,7 @@ test("a folder already where the clone would go is a folder name to fill before 
   await app.type("label:Git URL", "https://example.com/user/alpha.git");
   await app.clear("label:Parent folder");
   await app.type("label:Parent folder", "~/projects");
-  await app.press("label:Clone");
+  await app.press("label:Clone repository");
   await app.waitFor("label:Folder name");
   expect(app.value("label:Folder name")).toBe("alpha-2");
   expect(
@@ -101,7 +101,7 @@ test("a folder already where the clone would go is a folder name to fill before 
       ),
   ).toBe(true);
   expect(count(app, "places.clone")).toBe(0);
-  await app.press("label:Clone");
+  await app.press("label:Clone repository");
   await app.waitUntil(() => count(app, "places.clone") === 1);
   expect(args(app, "places.clone")).toEqual({
     url: "https://example.com/user/alpha.git",
@@ -114,10 +114,10 @@ test("a folder already where the clone would go is a folder name to fill before 
 test("a clone that finds its folder taken is said, and the folder name is asked for then", async () => {
   const app = await clone("eta://fixture/steps-clone-exists");
   await app.type("label:Git URL", "https://example.com/user/repo.git");
-  await app.press("label:Clone");
+  await app.press("label:Clone repository");
   await app.waitFor("label:Folder name");
   expect(app.value("label:Folder name")).toBe("repo-2");
-  await app.press("label:Clone");
+  await app.press("label:Clone repository");
   await app.waitUntil(() => count(app, "places.clone") === 2);
   expect(args(app, "places.clone").name).toBe("repo-2");
 });
@@ -125,7 +125,7 @@ test("a clone that finds its folder taken is said, and the folder name is asked 
 test("a clone that fails says why in a line above the button, with what to do about the three a person can act on", async () => {
   const key = await clone("eta://fixture/steps-clone-key");
   await key.type("label:Git URL", "git@example.com:user/repo.git");
-  await key.press("label:Clone");
+  await key.press("label:Clone repository");
   await key.waitUntil(() =>
     key.texts().some((text) => text.startsWith("A passphrase-protected key")),
   );
@@ -136,7 +136,7 @@ test("a clone that fails says why in a line above the button, with what to do ab
 
   const auth = await clone("eta://fixture/steps-clone-auth");
   await auth.type("label:Git URL", "https://example.com/user/repo.git");
-  await auth.press("label:Clone");
+  await auth.press("label:Clone repository");
   await auth.waitUntil(() =>
     auth.texts().some((text) => text.startsWith("Git could not authenticate")),
   );
@@ -148,7 +148,7 @@ test("a clone that fails says why in a line above the button, with what to do ab
 test("Back while a clone runs stops it and returns to the start; the X and Escape wait for it", async () => {
   const app = await cloneFromStart();
   await app.type("label:Git URL", "https://example.com/user/slow.git");
-  await app.press("label:Clone");
+  await app.press("label:Clone repository");
   await app.waitUntil(() =>
     app.texts().some((text) => text === "Receiving objects"),
   );
@@ -184,9 +184,7 @@ test("the folder a clone goes into can be browsed to", async () => {
 test("a new project is named first, and made where the machine keeps clones unless another folder is chosen", async () => {
   const app = await create();
   await app.waitFor("text:Git repository in ~/clones");
-  expect(app.texts()).toContain(
-    "Name it and Setsuna will create a real project with sensible defaults.",
-  );
+  expect(app.texts()).toContain("Name it and choose where its folder is made");
   expect(app.enabled("label:Create project")).toBe(false);
   // The fold over the location is closed on this computer; the line under it says where it will be.
   await app.type("label:Name", "my-app");

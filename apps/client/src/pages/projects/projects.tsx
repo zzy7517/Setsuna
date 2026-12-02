@@ -690,6 +690,9 @@ export function ProjectList(props: {
         else={
           <EmptyState
             size="page"
+            quiet
+            testID="projects-empty"
+            width="wide"
             status={load.shown()}
             loading={<ListSkeleton label={uiText("loadingProjects")} />}
             error={{
@@ -705,7 +708,6 @@ export function ProjectList(props: {
                     actions: noMatchActions(),
                   }
                 : {
-                    art: "projects",
                     title: uiText("projectsEmptyTitle"),
                     description: uiText("projectsEmptyDescription"),
                     actions: [

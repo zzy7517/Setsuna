@@ -78,6 +78,7 @@ export function AgentPlugins(props: { form: AgentForm }) {
         else={
           <EmptyState
             size="card"
+            quiet
             status={load.shown()}
             loading={uiText("loadingPlugins")}
             error={{
@@ -86,7 +87,6 @@ export function AgentPlugins(props: { form: AgentForm }) {
               retrying: load.retrying(),
             }}
             empty={{
-              art: "plugins",
               title: uiText("noPluginsInstalled"),
               description: uiText("noPluginsInstalledHint"),
             }}

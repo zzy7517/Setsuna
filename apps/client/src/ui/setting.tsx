@@ -1,0 +1,209 @@
+import type { JSX, TextStyle, ViewStyle } from "nsh";
+import { View } from "nsh";
+import { colors, row, Screen, textFaces, textStyle } from "../components/theme";
+import { border, control, radius, space, weight } from "../components/tokens";
+import { Label } from "./text";
+
+/** A setting's row off a phone: a 24px control with 8 over it and under. */
+const settingRowHeight = 40;
+/** A group's title off a phone: 24, as a list's section header; 28 on a phone, with its buttons. */
+const groupTitleHeight = 24;
+
+/**
+ * A group's title in Settings: outside the group's card, above it, with what the group offers
+ * at the title's right end.
+ */
+export function SettingTitle(props: {
+  title: string;
+  /** What the group offers at its title's right end. */
+  actions?: JSX.Element;
+}) {
+  const layout = Screen();
+  return (
+    <View
+      style={{
+        paddingHorizontal: space[16],
+        paddingTop: space[8],
+        paddingBottom: space[12],
+      }}
+    >
+      <View
+        style={{
+          ...row,
+          height: layout() === "phone" ? control.md : groupTitleHeight,
+          gap: space[8],
+        }}
+      >
+        <Label weight={weight.strong} lines={1} style={{ flex: 1 }}>
+          {props.title}
+        </Label>
+        <If when={props.actions}>
+          <View style={{ ...row, gap: space[8] }}>{props.actions}</View>
+        </If>
+      </View>
+    </View>
+  );
+}
+
+/**
+ * A group of settings as Settings draws them (`docs/DESIGN.md` §10): one card holding the
+ * group's cells, a hairline between two of them and none under the last, and the group's title
+ * (`SettingTitle`) outside the card, above it. A cell is a `SettingRow`, or anything else of the
+ * group's (a list of entries, a row of previews) in a `SettingCell`. A cell that is not always
+ * there may come and go: one that is not drawn takes its rule with it.
+ */
+export function SettingGroup(props: {
+  title?: string;
+  /** What the group offers at its title's right end. */
+  actions?: JSX.Element;
+  style?: ViewStyle;
+  /** The card's, for a test. */
+  testID?: string;
+  children?: JSX.Element;
+}) {
+  const c = colors();
+  return (
+    <>
+      <If when={props.title}>
+        {(title) => <SettingTitle title={title()} actions={props.actions} />}
+      </If>
+      <View
+        testID={props.testID}
+        style={{
+          marginHorizontal: space[16],
+          marginBottom: space[12],
+          borderWidth: border.hair,
+          borderColor: c().border,
+          borderRadius: radius.lg,
+          overflow: "hidden",
+          ...props.style,
+        }}
+      >
+        {/* Every cell rules itself off from the one above it, the first one too: the cells start
+            a hairline up, under the card's own top border, which is that rule, and the card clips
+            what lies under its border. */}
+        <View style={{ marginTop: -border.hair }}>{props.children}</View>
+      </View>
+    </>
+  );
+}
+
+/**
+ * One cell of a settings card: what it holds, ruled off from the cell above it by a hairline.
+ */
+export function SettingCell(props: {
+  style?: ViewStyle;
+  testID?: string;
+  children?: JSX.Element;
+}) {
+  const c = colors();
+  return (
+    <View
+      testID={props.testID}
+      style={{
+        borderTopWidth: border.hair,
+        borderColor: c().border,
+        ...props.style,
+      }}
+    >
+      {props.children}
+    </View>
+  );
+}
+
+/**
+ * One setting: its name, and where the name alone does not say it, one line under the name
+ * (§13: what it is, its range, its conditions and what follows from it, never how it is stored
+ * or how it works); its control at the row's end, or across the row under the name on a phone
+ * where the control is wide (`wide`).
+ */
+export function SettingRow(props: {
+  name: string;
+  /** At most one line; none where the name is enough. */
+  hint?: string;
+  /** Said in the hint's place, in red, while what was entered is refused. */
+  error?: string;
+  /** The control is wide, a menu or a field: on a phone it stands across the row under the
+   * name, where a finger gets its whole width. A switch stays at the row's end. */
+  wide?: boolean;
+  /** The cell's, for a test. */
+  testID?: string;
+  children: JSX.Element;
+}) {
+  const layout = Screen();
+  const stacked = () => props.wide === true && layout() === "phone";
+  return (
+    <SettingCell
+      testID={props.testID}
+      style={{
+        ...(stacked()
+          ? {
+              flexDirection: "column",
+              alignItems: "stretch",
+              gap: space[8],
+            }
+          : { ...row, gap: space[16] }),
+        paddingHorizontal: space[16],
+        minHeight: stacked() ? control.touch : settingRowHeight,
+        paddingVertical: space[8],
+        flexShrink: 0,
+      }}
+    >
+      <View
+        style={stacked() ? undefined : { flex: 1, minWidth: 0, gap: space[2] }}
+      >
+        <Label>{props.name}</Label>
+        <If when={props.error}>
+          {(error) => (
+            <Label variant="small" tone="red">
+              {error()}
+            </Label>
+          )}
+        </If>
+        <If when={!props.error && props.hint}>
+          {(hint) => (
+            <Label variant="small" tone="muted">
+              {hint()}
+            </Label>
+          )}
+        </If>
+      </View>
+      {props.children}
+    </SettingCell>
+  );
+}
+
+/** How wide a setting's choice is off a phone: as wide as its longest name, and no wider. */
+export const settingChoiceWidth = 160;
+
+/** The box a setting's wide control stands in (a `SettingRow wide`): `width` off a phone and
+ * the row's full width on a phone, where a finger gets `control.lg`; 24 tall off a phone, as
+ * the editor's selects. */
+function settingControl(width: number | undefined): ViewStyle {
+  const layout = Screen();
+  return layout() === "phone"
+    ? { width: "100%", height: control.lg }
+    : { width: width ?? settingChoiceWidth, height: control.sm };
+}
+
+/** A menu's trigger at a setting's end (an `ActionMenu`'s `triggerStyle`). */
+export function settingTriggerStyle(width?: number): ViewStyle {
+  return {
+    ...settingControl(width),
+    paddingLeft: space[12],
+    paddingRight: space[8],
+  };
+}
+
+/** A typed value at a setting's end (a `Field`'s `style`), in the box a trigger stands in: the
+ * trigger's text and its resting line, the line red while `invalid`. */
+export function settingFieldStyle(width?: number, invalid = false): TextStyle {
+  const c = colors();
+  const type = textFaces();
+  return {
+    ...settingControl(width),
+    ...textStyle(type("small")),
+    paddingHorizontal: space[12],
+    borderColor: invalid ? c().red : c().strong,
+  };
+}

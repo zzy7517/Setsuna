@@ -5,11 +5,11 @@ import type {
 import { signal, View } from "nsh";
 import {
   Button,
-  colors,
   Field,
   grow,
   Label,
   row,
+  Screen,
   SmoothScroll,
 } from "../../components";
 import { ToggleSwitch } from "../../components/toggle-switch";
@@ -17,7 +17,12 @@ import { control, space } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
 import { problemText } from "../../services/problem-text";
+import { SettingCell, SettingGroup, SettingRow } from "../../ui";
 import { SectionHeader } from "./section";
+
+/** An inset shared by the card's cells that are not a setting's row: the list of entries and the
+ * field that adds to it. */
+const cellInset = { paddingHorizontal: space[16], paddingVertical: space[12] };
 
 /** Why an entry has no effect, in the reader's language. */
 const entryProblem = {
@@ -41,9 +46,10 @@ const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
  * checks each new entry and refuses one it cannot use, naming why, and lists the entries already
  * in the file that have no effect.
  */
-export function NetworkSettings(props: { phone?: boolean }) {
+export function NetworkSettings() {
   const host = useHost();
-  const c = colors();
+  const layout = Screen();
+  const tall = () => layout() === "phone";
   const draft = signal("");
   const problem = signal("");
   const saving = signal(false);
@@ -91,141 +97,127 @@ export function NetworkSettings(props: { phone?: boolean }) {
       draft.set("");
   }
 
-  const rowStyle = {
-    ...row,
-    minHeight: space[40],
-    gap: space[16],
-    paddingHorizontal: space[16],
-    paddingVertical: space[8],
-    borderBottomWidth: 1,
-    borderColor: c().border,
-  };
   return (
     <SmoothScroll style={grow} scrollbar={false}>
       <SectionHeader
         title={uiText("privateNetwork")}
         description={uiText("privateNetworkSubtitle")}
-        phone={props.phone}
+        phone={tall()}
       />
       <If
         when={editable()}
         else={
-          <View style={rowStyle}>
-            <Label variant="small" tone="warning">
-              {uiText("privateNetworkUnsupported")}
-            </Label>
-          </View>
+          <SettingGroup>
+            <SettingCell style={cellInset}>
+              <Label variant="small" tone="warning">
+                {uiText("privateNetworkUnsupported")}
+              </Label>
+            </SettingCell>
+          </SettingGroup>
         }
       >
-        <If
-          when={allow().length}
-          else={
-            <View style={rowStyle}>
-              <Label variant="small" tone="muted">
-                {uiText("privateNetworkNone")}
-              </Label>
-            </View>
-          }
-        >
-          <Each of={allow()} key={(entry) => entry}>
-            {(entry) => (
-              <View style={{ ...rowStyle, gap: space[8] }}>
-                <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
-                  <Label tone={invalid(entry()) ? "muted" : "ink"} lines={1}>
-                    {entry()}
-                  </Label>
-                  <If when={invalid(entry())}>
-                    {(reason) => (
-                      <Label variant="small" tone="red">
-                        {uiText("privateNetworkIgnored", {
-                          reason: uiText(entryProblem[reason()]),
-                        })}
-                      </Label>
-                    )}
-                  </If>
-                </View>
-                <Button
-                  label={uiText("privateNetworkRemove", { entry: entry() })}
-                  icon="close"
-                  iconOnly
-                  tone="ghost"
-                  disabled={saving()}
-                  onPress={() =>
-                    void save({
-                      allow: allow().filter((item) => item !== entry()),
-                      loopback: loopback(),
-                    })
-                  }
-                />
-              </View>
-            )}
-          </Each>
-        </If>
-        <View
-          style={{
-            gap: space[4],
-            paddingHorizontal: space[16],
-            paddingVertical: space[12],
-            borderBottomWidth: 1,
-            borderColor: c().border,
-          }}
-        >
-          <View style={{ ...row, gap: space[8] }}>
-            <Field
-              label={uiText("privateNetworkAllowed")}
-              value={draft()}
-              placeholder={uiText("privateNetworkPlaceholder")}
-              style={{ flex: 1, minWidth: 0 }}
-              onChange={(value) => {
-                draft.set(value);
-                problem.set("");
-              }}
-              onSubmit={() => void add()}
-            />
-            <Button
-              label={uiText("privateNetworkAdd")}
-              icon="plus"
-              size={control.lg}
-              disabled={saving() || draft().trim().length === 0}
-              onPress={() => void add()}
-            />
-          </View>
+        <SettingGroup>
           <If
-            when={problem()}
+            when={allow().length}
             else={
-              <Label variant="small" tone="muted">
-                {uiText("privateNetworkEntryHint")}
-              </Label>
+              <SettingCell style={cellInset}>
+                <Label variant="small" tone="muted">
+                  {uiText("privateNetworkNone")}
+                </Label>
+              </SettingCell>
             }
           >
-            <Label variant="small" tone="red">
-              {problem()}
-            </Label>
+            <Each of={allow()} key={(entry) => entry}>
+              {(entry) => (
+                <SettingCell
+                  style={{
+                    ...row,
+                    minHeight: tall() ? control.touch : space[40],
+                    gap: space[8],
+                    paddingHorizontal: space[16],
+                    paddingVertical: space[8],
+                  }}
+                >
+                  <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
+                    <Label tone={invalid(entry()) ? "muted" : "ink"} lines={1}>
+                      {entry()}
+                    </Label>
+                    <If when={invalid(entry())}>
+                      {(reason) => (
+                        <Label variant="small" tone="red">
+                          {uiText("privateNetworkIgnored", {
+                            reason: uiText(entryProblem[reason()]),
+                          })}
+                        </Label>
+                      )}
+                    </If>
+                  </View>
+                  <Button
+                    label={uiText("privateNetworkRemove", { entry: entry() })}
+                    icon="close"
+                    iconOnly
+                    tone="ghost"
+                    disabled={saving()}
+                    onPress={() =>
+                      void save({
+                        allow: allow().filter((item) => item !== entry()),
+                        loopback: loopback(),
+                      })
+                    }
+                  />
+                </SettingCell>
+              )}
+            </Each>
           </If>
-        </View>
-        <View style={rowStyle}>
-          <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
-            <Label>{uiText("privateNetworkLoopback")}</Label>
-            <Label variant="small" tone="muted">
-              {uiText("privateNetworkLoopbackHint")}
-            </Label>
-          </View>
-          <ToggleSwitch
-            label={uiText("privateNetworkLoopback")}
-            checked={loopback()}
-            disabled={saving()}
-            onChange={(checked) =>
-              void save({ allow: allow(), loopback: checked })
-            }
-          />
-        </View>
-        <View
-          style={{
-            gap: space[4],
-            paddingHorizontal: space[16],
-            paddingVertical: space[12],
-          }}
-        >
+          <SettingCell style={{ gap: space[4], ...cellInset }}>
+            <View style={{ ...row, gap: space[8] }}>
+              <Field
+                label={uiText("privateNetworkAllowed")}
+                value={draft()}
+                placeholder={uiText("privateNetworkPlaceholder")}
+                style={{ flex: 1, minWidth: 0 }}
+                onChange={(value) => {
+                  draft.set(value);
+                  problem.set("");
+                }}
+                onSubmit={() => void add()}
+              />
+              <Button
+                label={uiText("privateNetworkAdd")}
+                icon="plus"
+                size={control.lg}
+                disabled={saving() || draft().trim().length === 0}
+                onPress={() => void add()}
+              />
+            </View>
+            <If
+              when={problem()}
+              else={
+                <Label variant="small" tone="muted">
+                  {uiText("privateNetworkEntryHint")}
+                </Label>
+              }
+            >
+              <Label variant="small" tone="red">
+                {problem()}
+              </Label>
+            </If>
+          </SettingCell>
+          <SettingRow
+            name={uiText("privateNetworkLoopback")}
+            hint={uiText("privateNetworkLoopbackHint")}
+          >
+            <ToggleSwitch
+              label={uiText("privateNetworkLoopback")}
+              checked={loopback()}
+              disabled={saving()}
+              onChange={(checked) =>
+                void save({ allow: allow(), loopback: checked })
+              }
+            />
+          </SettingRow>
+        </SettingGroup>
+        <View style={{ paddingHorizontal: space[16], gap: space[4] }}>
           <Label variant="small" tone="muted">
             {uiText("privateNetworkNote")}
           </Label>

@@ -1,6 +1,6 @@
 export const machinesMessages = {
   machineMethod: ["Method", "连接方式"],
-  machinePrimary: ["Primary", "主机"],
+  machinePrimary: ["Primary", "本机"],
   machineOnline: ["Online", "在线"],
   machineOffline: ["Offline", "离线"],
   machinePending: ["Awaiting approval", "等待批准"],
@@ -26,7 +26,7 @@ export const machinesMessages = {
   machineBack: ["Back to machines", "返回机器列表"],
   machineWaitingForCommand: [
     "Waiting for the machine to run the command…",
-    "等待目标机器运行命令…",
+    "正在等待那台机器运行命令…",
   ],
   machineInstallConnecting: ["Connecting over SSH…", "正在通过 SSH 连接…"],
   machineInstallSending: [
@@ -62,7 +62,7 @@ export const machinesMessages = {
   ],
   phoneCantReachThisAddress: [
     "A phone can't reach this address. Have the host listen on your LAN or Tailscale address, then open this page from there.",
-    "这个地址手机连不到。让 host 监听局域网或 Tailscale 地址，再从那个地址打开这个页面。",
+    "这个地址手机连不到。让主机监听局域网或 Tailscale 地址，再从那个地址打开这个页面。",
   ],
   phoneCodeFailed: [
     "The code couldn't be generated. Check the host address and retry.",
@@ -88,8 +88,8 @@ export const machinesMessages = {
     "正在检查将被删除的内容…",
   ],
   removeMachineNoDependents: [
-    "No pinned agents, projects, or conversations on this machine.",
-    "这台机器上没有绑定的智能体、项目或对话。",
+    "No pinned agents, projects, or conversations on this machine",
+    "这台机器上没有绑定的智能体、项目或对话",
   ],
   removeMachineAgents: [
     "Pinned agents ({{count}})",
@@ -116,8 +116,8 @@ export const machinesMessages = {
   runACommand: ["Run a command", "运行命令"],
   runningOnThisMachine: ["Running on this machine", "在这台机器上运行"],
   runTheCommandInThatMachines: [
-    "Run the command in that machine’s terminal. It installs the Eta daemon as a background service.",
-    "在目标机器的终端运行此命令，将 Eta daemon 安装为后台服务。",
+    "Run the command in that machine’s terminal. It installs the Eta daemon as a background service",
+    "在目标机器的终端运行此命令，将 Eta daemon 安装为后台服务",
   ],
   scanWithYourPhone: ["Scan with your phone", "用手机扫一下"],
   sshTarget: ["Target", "目标"],
@@ -132,8 +132,8 @@ export const machinesMessages = {
   ],
   sshInstall: ["Install", "安装"],
   thisOneTimeCommandIsValid: [
-    "This one-time command is valid until {{toLocaleString}}.",
-    "此一次性命令的有效期至 {{toLocaleString}}。",
+    "This one-time command is valid until {{toLocaleString}}",
+    "此一次性命令的有效期至 {{toLocaleString}}",
   ],
   updateMachine: ["Update machine", "更新机器"],
   machineRunWorking: ["Working", "运行中"],
@@ -152,12 +152,12 @@ export const machinesMessages = {
   machinesDidNotLoad: ["Machines didn't load", "机器没加载出来"],
   noMachinesYet: ["No machines yet", "还没有机器"],
   noMachinesYetHint: [
-    "Add a machine so agents can run on it.",
-    "添加一台机器，智能体就能在上面运行。",
+    "Add a machine so agents can run on it",
+    "添加一台机器，智能体就能在上面运行",
   ],
   runtimesNoneFound: [
-    "No runtimes found on {{name}}.",
-    "{{name}} 上没找到运行方式。",
+    "No runtimes found on {{name}}",
+    "{{name}} 上没找到运行方式",
   ],
   runtimesHostUnsupported: [
     "This host can't list runtimes yet. Updating the host adds it.",

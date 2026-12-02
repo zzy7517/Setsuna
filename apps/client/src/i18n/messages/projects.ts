@@ -8,8 +8,8 @@ export const projectsMessages = {
   addProject: ["Add project", "添加项目"],
   projectsEmptyTitle: ["No projects yet", "还没有项目"],
   projectsEmptyDescription: [
-    "Add a directory to see its tasks and what the agents should know about it in one place.",
-    "添加一个目录，在一个地方看它的任务，以及智能体该知道的事。",
+    "Add a folder or clone a repository to work in it with agents",
+    "添加一个目录或克隆一个仓库，智能体在里面干活",
   ],
   projectsNoMatchTitle: ["No projects match", "没有匹配的项目"],
   projectsClearSearch: ["Clear search", "清除搜索"],
@@ -61,7 +61,7 @@ export const projectsMessages = {
   projectNameRequired: ["The project needs a name.", "项目需要一个名称。"],
   projectNameInvalid: [
     'The name is one folder\'s name: no slash or control character in it, and not ".", ".." or ".git".',
-    '名称是一个目录的名字：不能有斜杠或控制字符，也不能是 "."、".." 或 ".git"。',
+    "名称是一个目录的名字：不能有斜杠或控制字符，也不能是「.」「..」「.git」。",
   ],
   projectTargetNotEmpty: [
     '"{{name}}" already exists at this location and is not empty.',
@@ -103,8 +103,8 @@ export const projectsMessages = {
     "它只会从列表里消失。磁盘上的文件不会删除，任务和对话都留着。",
   ],
   projectArchivedNote: [
-    "This project was removed. Restore it to see it in the list again.",
-    "这个项目已被移除。恢复后它会回到列表里。",
+    "This project was removed. Restore it to see it in the list again",
+    "这个项目已被移除。恢复后它会回到列表里",
   ],
   projectDescriptionLabel: ["Description", "描述"],
   projectDescriptionPlaceholder: [
@@ -112,59 +112,59 @@ export const projectsMessages = {
     "智能体在这里干活之前应该知道什么？怎么运行、要避开什么……",
   ],
   projectDescriptionHint: [
-    "Agents read this when a task of this project starts.",
-    "这个项目的任务开始时，智能体会读到这段话。",
+    "Agents read this when a task of this project starts",
+    "这个项目的任务开始时，智能体会读到这段话",
   ],
   projectDescriptionSaved: ["Description saved", "描述已保存"],
   projectDescriptionEmpty: [
-    "Nothing yet. What you write here is told to the agents that take this project's tasks.",
-    "还没有内容。这里写的话会告诉接手这个项目任务的智能体。",
+    "Write what agents should know before they start a task here",
+    "写上智能体开始这个项目的任务前该知道的事",
   ],
   /* The same three for a project on an SSH host this host cannot run tasks on: said as it is, not as if one did. */
   projectDescriptionPlaceholderRemote: [
-    "Notes on this project, kept with it.",
-    "关于这个项目的备注，跟着项目留着。",
+    "Notes on this project, kept with it",
+    "关于这个项目的备注，跟着项目留着",
   ],
   projectDescriptionHintRemote: [
     "No task reads this yet: tasks can't be started in a project on an SSH host.",
     "暂时没有任务会读到它：SSH 主机上的项目还不能开始任务。",
   ],
   projectDescriptionEmptyRemote: [
-    "Nothing yet. What you write here is kept with the project; no task reads it yet.",
-    "还没有内容。这里写的话会跟着项目留着，暂时没有任务会读到它。",
+    "Write notes for this project; they are kept with it, and no task reads them yet",
+    "写上这个项目的备注，跟着项目留着，暂时没有任务会读到它",
   ],
   projectProperties: ["Properties", "属性"],
   projectProgressSection: ["Progress", "进度"],
   projectResources: ["Resources", "资源"],
   projectSeeTasks: ["See the tasks", "查看任务"],
   projectActions: ["Project actions", "项目操作"],
-  projectNoTasksYet: ["No tasks in this project yet.", "这个项目还没有任务。"],
+  projectNoTasksYet: ["No tasks in this project yet", "这个项目还没有任务"],
   renameProjectTitle: ["Rename project", "重命名项目"],
 
   /* A project on an SSH host */
   projectThisMachine: ["This machine", "本机"],
   projectHostFact: ["Machine", "所在机器"],
   projectRemoteNote: [
-    "This project is on the SSH host {{name}}. Here you can rename it, change its description and put it away; tasks and conversations can only be started in projects on this machine.",
-    "这个项目在 SSH 主机 {{name}} 上。这里可以改名、改描述、把它移出列表；任务和对话只能在本机的项目里开始。",
+    "This project is on the SSH host {{name}}. Here you can rename it, change its description and put it away; tasks and conversations can only be started in projects on this machine",
+    "这个项目在 SSH 主机 {{name}} 上。这里可以改名、改描述、把它移出列表；任务和对话只能在本机的项目里开始",
   ],
   /** The same, on a host that runs the remote program there: groups are made in it too. */
   projectRemoteNoteRunning: [
-    "This project is on the SSH host {{name}}: its groups run there, over the SSH connection kept to it.",
-    "这个项目在 SSH 主机 {{name}} 上：群组在那台机器上运行，经留着的那条 SSH 连接。",
+    "This project is on the SSH host {{name}}: its groups run there, over the SSH connection kept to it",
+    "这个项目在 SSH 主机 {{name}} 上：群组在那台机器上运行，经留着的那条 SSH 连接",
   ],
   projectTabGroups: ["Groups", "群组"],
   projectGroupsEmpty: [
-    "No groups in this project yet. A group works in this project's folder, with the agents on its machine.",
-    "这个项目里还没有群组。群组在这个项目的目录里干活，成员是它所在机器上的智能体。",
+    "No groups in this project yet. A group works in this project's folder, with the agents on its machine",
+    "这个项目里还没有群组。群组在这个项目的目录里干活，成员是它所在机器上的智能体",
   ],
   projectNewGroup: ["New group", "新建群组"],
   projectGroupsMembers: ["{{count}} agents", "{{count}} 个智能体"],
   projectGroupsMembersOne: ["1 agent", "1 个智能体"],
   projectGroupsNoMessages: ["No messages yet", "还没有消息"],
   projectRemoteNoTasks: [
-    "This host can't start tasks in a project on an SSH host.",
-    "这台主机不能在 SSH 主机上的项目里开始任务。",
+    "This host can't start tasks in a project on an SSH host",
+    "这台主机不能在 SSH 主机上的项目里开始任务",
   ],
 
   /* The Tasks page's filter */

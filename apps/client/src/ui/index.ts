@@ -14,6 +14,15 @@ export { ActionItem, ActionMenu } from "./menu";
 export { Popover } from "./popover";
 export { SearchField } from "./search-field";
 export { LayoutSelect, ModelSelect, useModels } from "./select";
+export {
+  settingChoiceWidth,
+  SettingCell,
+  settingFieldStyle,
+  SettingGroup,
+  SettingRow,
+  settingTriggerStyle,
+  SettingTitle,
+} from "./setting";
 export { CheckControl, ToggleSwitch } from "./selection-controls";
 export { PaneHandle } from "./split-pane";
 export { Card, Separator } from "./surface";

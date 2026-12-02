@@ -229,6 +229,7 @@ export function Settings(
                   else={
                     <EmptyState
                       size="page"
+                      quiet
                       width="narrow"
                       style={emptyStyle}
                       status={agentsLoad.shown()}
@@ -240,7 +241,6 @@ export function Settings(
                         retrying: agentsLoad.retrying(),
                       }}
                       empty={{
-                        art: "agents",
                         title: uiText("settingsNoAgents"),
                         description: uiText("settingsNoAgentsHint"),
                         actions: [
@@ -261,6 +261,7 @@ export function Settings(
                           agent={item()}
                           avatar={props.layout === "tablet" ? 28 : undefined}
                           phone={phone()}
+                          listing={runtimes}
                           onPress={() => agent.set(item().id)}
                         />
                       )}
@@ -277,6 +278,7 @@ export function Settings(
                       else={
                         <EmptyState
                           size="page"
+                          quiet
                           width="narrow"
                           style={emptyStyle}
                           status={sourcesLoad.shown()}
@@ -292,7 +294,6 @@ export function Settings(
                             retrying: sourcesLoad.retrying(),
                           }}
                           empty={{
-                            art: "plug",
                             title: uiText("noModelSources"),
                             description: uiText("noModelSourcesHint"),
                             actions: [
@@ -372,6 +373,7 @@ export function Settings(
                   else={
                     <EmptyState
                       size="page"
+                      quiet
                       width="narrow"
                       style={emptyStyle}
                       status={acpLoad.shown()}
@@ -385,7 +387,6 @@ export function Settings(
                         retrying: acpLoad.retrying(),
                       }}
                       empty={{
-                        art: "terminal",
                         title: uiText("settingsNoExternalAgents"),
                         description: uiText("settingsNoExternalAgentsHint"),
                         actions:
@@ -434,13 +435,13 @@ export function Settings(
                 </SmoothScroll>
               </If>
               <If when={current() === "Tasks"}>
-                <TaskSettings phone={phone()} />
+                <TaskSettings />
               </If>
               <If when={current() === "Workspaces"}>
                 <WorkspaceSettings phone={phone()} />
               </If>
               <If when={current() === "Network"}>
-                <NetworkSettings phone={phone()} />
+                <NetworkSettings />
               </If>
               <If when={current() === "Archived"}>
                 <ArchiveSettings phone={phone()} />

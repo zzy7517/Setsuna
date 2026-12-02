@@ -245,6 +245,7 @@ export function RoutineDetail(props: {
         <If when={!props.runs.length}>
           <EmptyState
             size="row"
+            quiet
             status="empty"
             loading={null}
             error={null}
@@ -255,12 +256,7 @@ export function RoutineDetail(props: {
                   })
                 : uiText("routineNoRunsYet"),
             }}
-            style={{
-              paddingVertical: space[16],
-              paddingHorizontal: inset(),
-              borderTopWidth: 1,
-              borderColor: c().border,
-            }}
+            style={{ paddingVertical: space[16], paddingHorizontal: inset() }}
           />
         </If>
         <If when={latest()}>

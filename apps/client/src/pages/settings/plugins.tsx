@@ -182,6 +182,7 @@ export function PluginSettings(props: { phone?: boolean }) {
           else={
             <EmptyState
               size="card"
+              quiet
               status={read()}
               loading={uiText("loadingPluginSources")}
               error={{
@@ -189,11 +190,9 @@ export function PluginSettings(props: { phone?: boolean }) {
                 retry: readSources,
               }}
               empty={{
-                art: "plugins",
                 title: uiText("pluginsNoSources"),
                 description: uiText("pluginsNoSourcesHint"),
               }}
-              style={{ borderWidth: 1, borderColor: c().border }}
             />
           }
         >

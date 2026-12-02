@@ -19,7 +19,7 @@ async function settings(width = 1440, height = 900, ending = "") {
     locale: "en-US",
     ...(ending ? { urlScheme: `eta://fixture/${ending}` } : {}),
   });
-  await app.waitFor("label:Add Eta Token Plan");
+  await app.waitFor("label:Add Eta's gateway");
   return app;
 }
 
@@ -37,7 +37,7 @@ async function addSource(app: App, source: string) {
 for (const [width, height] of sizes) {
   test(`a key source at ${width}: key, models, saved with the ticked ones`, async () => {
     const app = await settings(width, height);
-    await app.press("label:Add Eta Token Plan");
+    await app.press("label:Add Eta's gateway");
     expect(app.shows("label:Eta Token Plan API key")).toBe(true);
     expect(app.texts()).toContain("Get a key");
     expect(app.enabled("label:Connect")).toBe(false);
@@ -50,7 +50,7 @@ for (const [width, height] of sizes) {
     await app.press("label:Alpha Small");
     expect(app.texts()).toContain("1 selected");
 
-    await app.press("label:Done");
+    await app.press("label:Use these models");
     const [save] = called(app, "providers.save");
     expect(save).toContain('"id":"eta-token-plan"');
     expect(save).toContain('"name":"Eta Token Plan"');
@@ -61,7 +61,7 @@ for (const [width, height] of sizes) {
     expect(called(app, "providers.check")).toEqual([
       'providers.check {"id":"eta-token-plan"}',
     ]);
-    expect(app.shows("label:Done")).toBe(false);
+    expect(app.shows("label:Use these models")).toBe(false);
   });
 }
 
@@ -118,7 +118,7 @@ test("a custom endpoint: its address, its protocol, an optional key", async () =
   expect(called(app, "providers.discover").at(-1)).toContain(
     '"kind":"openai-responses"',
   );
-  await app.press("label:Done");
+  await app.press("label:Use these models");
   const [save] = called(app, "providers.save");
   expect(save).toContain('"name":"llm.example.com"');
   expect(save).toContain('"kind":"openai-responses"');
@@ -131,7 +131,7 @@ test("local models start at Ollama's address and are named for it", async () => 
   expect(app.value("label:URL")).toBe("http://127.0.0.1:11434/v1");
   await app.press("label:Connect");
   await app.waitFor("text:2 selected");
-  await app.press("label:Done");
+  await app.press("label:Use these models");
   expect(called(app, "providers.save")[0]).toContain('"name":"Ollama"');
 });
 
@@ -140,7 +140,7 @@ for (const [width, height] of sizes) {
     const app = await settings(width, height, "approve");
     const backs = app.count("label:Back");
     await addSource(app, "Codex");
-    await app.waitFor("text:Codex is connected, with 2 models.");
+    await app.waitFor("text:Codex is connected, with 2 models");
     expect(called(app, "llm.loginStart")).toEqual([
       'llm.loginStart {"connector":"codex"}',
     ]);
@@ -148,8 +148,8 @@ for (const [width, height] of sizes) {
     expect(app.texts()).toContain("GPT-5.4 mini");
     // Nothing to go back to: the account is linked.
     expect(app.count("label:Back")).toBe(backs);
-    await app.press("label:Done");
-    expect(app.shows("text:Codex is connected, with 2 models.")).toBe(false);
+    await app.press("label:Use these models");
+    expect(app.shows("text:Codex is connected, with 2 models")).toBe(false);
     expect(called(app, "llm.loginCancel")).toEqual([]);
   });
 }
@@ -170,7 +170,7 @@ test("a subscription sign-in shows its code while it waits, and Cancel ends it",
 test("a refused sign-in says so, and Retry starts a new code", async () => {
   const app = await settings(1440, 900, "deny");
   await addSource(app, "Codex");
-  await app.waitFor("text:Login failed. Try again.");
+  await app.waitFor("text:Login failed");
   expect(app.shows("label:Code ABCD-1234")).toBe(false);
   await app.press("label:Retry");
   expect(called(app, "llm.loginStart")).toHaveLength(2);
@@ -185,7 +185,7 @@ test("a gateway key is checked with the provider before it is kept", async () =>
   await app.clear("label:Google AI Studio API key");
   await app.type("label:Google AI Studio API key", "good-key");
   await app.press("label:Connect");
-  await app.waitFor("text:Google AI Studio is connected, with 0 models.");
+  await app.waitFor("text:Google AI Studio is connected, with 0 models");
   expect(called(app, "llm.loginSubmit").at(-1)).toContain(
     '"apiKey":"good-key"',
   );

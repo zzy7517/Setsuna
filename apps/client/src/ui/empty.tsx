@@ -1,67 +1,62 @@
 import type { JSX, ViewStyle } from "nsh";
-import type { IconName } from "../components/icons";
-import type { light, TextVariant } from "../components/theme";
 import { View } from "nsh";
-import { grow } from "../components/theme";
-import { icon, space, weight } from "../components/tokens";
-import { Icon, Label } from "./text";
+import { grow, Screen } from "../components/theme";
+import { space } from "../components/tokens";
+import { Label } from "./text";
 
-/**
- * The design's empty and error state: an icon, a `body` title and a `small`
- * description up to 280 wide, 8 apart. Panes whose design draws it smaller or
- * bolder pass the roles, weights and tones they need.
- */
-/** How wide an empty state's description runs: `narrow` by default, `wide` in a page's main
+/** How wide an empty state's description runs: `narrow` by default (320), `wide` (448) in a main
  * column. */
 export const emptyWidth = { narrow: 320, wide: 448 } as const;
 
+/**
+ * An empty state (DESIGN §10, §13): centred grey text that says what can be done here, and at
+ * most one button, passed as its children. No illustration. A region that also loads and fails
+ * is drawn by `components/empty-state.tsx`, which uses this for its page size.
+ */
 export function Empty(props: {
   title: string;
   description?: string;
-  icon?: IconName;
-  iconSize?: number;
-  iconTone?: keyof typeof light;
-  titleVariant?: TextVariant;
-  titleWeight?: number;
-  titleTone?: keyof typeof light;
-  descriptionVariant?: TextVariant;
-  descriptionWidth?: number;
+  /** `ink` when what the region waited for did not load, so a failure does not read as "nothing
+   * here"; `muted` when there is nothing. */
+  tone?: "ink" | "muted";
+  width?: keyof typeof emptyWidth;
+  /** A search or a filter's no-result: say it politely to a screen reader as it changes. */
+  announce?: boolean;
+  /** At most one button. */
   children?: JSX.Element;
+  testID?: string;
   style?: ViewStyle;
 }) {
+  const layout = Screen();
+  const phone = () => layout() === "phone";
   return (
     <View
+      testID={props.testID}
+      accessibilityLiveRegion={props.announce ? "polite" : undefined}
       style={{
         ...grow,
         justifyContent: "center",
         alignItems: "center",
         gap: space[8],
-        paddingHorizontal: space[24],
+        paddingHorizontal: phone() ? space[16] : space[24],
+        paddingVertical: phone() ? space[32] : space[48],
         ...props.style,
       }}
     >
-      <If when={props.icon !== undefined}>
-        <Icon
-          name={props.icon!}
-          size={props.iconSize ?? icon.lg}
-          tone={props.iconTone ?? "muted"}
-        />
-      </If>
       <Label
-        variant={props.titleVariant ?? "body"}
-        weight={props.titleWeight ?? weight.regular}
-        tone={props.titleTone ?? (props.description ? "ink" : "muted")}
+        variant="body"
+        tone={props.tone ?? "muted"}
         style={{ textAlign: "center" }}
       >
         {props.title}
       </Label>
-      <If when={props.description !== undefined}>
+      <If when={props.description}>
         <Label
+          variant="small"
           tone="muted"
-          variant={props.descriptionVariant ?? "small"}
           style={{
             textAlign: "center",
-            maxWidth: props.descriptionWidth ?? emptyWidth.narrow,
+            maxWidth: emptyWidth[props.width ?? "narrow"],
           }}
         >
           {props.description}

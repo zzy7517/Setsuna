@@ -1,6 +1,11 @@
+import type {
+  CaptainOperationView,
+  ConversationSummary,
+} from "@eta/client-contracts";
 import type { Point, ViewRef } from "nsh";
 import type { Layout } from "../components";
 import type { GroupSortMode } from "./group-sort";
+import type { GroupSectionName } from "./group-sections";
 import { signal, View } from "nsh";
 import {
   ActionItem,
@@ -13,6 +18,7 @@ import {
   grow,
   Header,
   Icon,
+  Label,
   row,
   sizes,
   SmoothScroll,
@@ -23,14 +29,18 @@ import { control, icon, space } from "../components/tokens";
 import { uiText, useText } from "../i18n";
 import { useHost } from "../services/host";
 import { useLoadState } from "../services/load-status";
+import { Disclosure } from "../ui";
 import { GroupRow } from "./chat-list-rows";
 import { groupRowsDrag } from "./group-drag";
 import {
   ArchiveGroup,
+  archiveGroupAhead,
   GroupMenu,
   RenameGroup,
   ResetGroupContext,
+  restoreGroup,
 } from "./group-actions";
+import { sectionFolded, setSectionFolded } from "./group-fold";
 import { arrangeAfterDrop, arrangeGroups, groupSortModes } from "./group-sort";
 import {
   groupsOrder,
@@ -38,12 +48,62 @@ import {
   setGroupsOrder,
   setGroupsSortMode,
 } from "./group-sort-preference";
+import {
+  groupAttention,
+  openReplies,
+  sectionGroups,
+  shownWhenFolded,
+} from "./group-sections";
 import { RailButton } from "./rail-controls";
 
-/** A phone's section heading over the list ("Groups"). */
+/** A phone's section heading over the list ("Groups"), and a section's own heading there. */
 const sectionHeight = 36;
+/** A section's heading in the sidebar and the tablet's list. */
+const headingHeight = space[32];
 /** Negative right margin to align a centered icon-only button's glyph with `space[16]`. */
 const newGroupButtonRightInset = -(control.sm - icon.sm) / 2;
+
+const sectionLabels: Record<GroupSectionName, Parameters<typeof uiText>[0]> = {
+  waiting: "groupSectionWaiting",
+  working: "groupSectionWorking",
+  other: "groupSectionOther",
+  archived: "groupSectionArchived",
+};
+
+/**
+ * A section's heading: the arrow before its name (pointing down while it is open, right while
+ * it is folded), its name, and how many groups stand under it. The whole row folds the section.
+ */
+function SectionHeading(props: {
+  section: GroupSectionName;
+  count: number;
+  layout: Layout;
+}) {
+  const c = colors();
+  const label = uiText(sectionLabels[props.section]);
+  return (
+    <Disclosure.Root
+      open={() => !sectionFolded(props.section)}
+      onOpenChange={(open) => setSectionFolded(props.section, !open)}
+    >
+      <Disclosure.Trigger
+        label={`${label} ${props.count}`}
+        style={{
+          height: props.layout === "phone" ? sectionHeight : headingHeight,
+          paddingHorizontal: space[16],
+          flexShrink: 0,
+          borderBottomWidth: 1,
+          borderColor: c().border,
+        }}
+      >
+        <Caption text={label} style={grow} />
+        <Label variant="caption" tone="muted">
+          {props.count}
+        </Label>
+      </Disclosure.Trigger>
+    </Disclosure.Root>
+  );
+}
 
 export interface ChatListProps {
   layout: Layout;
@@ -77,36 +137,79 @@ export function ChatList(
   const named = (id: string) =>
     host.conversations().find((group) => group.id === id);
   const phone = () => props.layout === "phone";
-  /** What the search leaves: live groups, and no Captain (its own row is elsewhere). */
-  const listed = () =>
+  /** The live groups (`kind` is `group`: Captain's own row is elsewhere). */
+  const live = () =>
     host
       .conversations()
-      .filter(
-        (group) =>
-          !group.archived &&
-          group.kind === "group" &&
-          group.name.toLowerCase().includes(query().trim().toLowerCase()),
-      );
-  const groups = () => arrangeGroups(listed(), groupsSortMode(), groupsOrder());
+      .filter((group) => !group.archived && group.kind === "group");
+  /** What the search leaves of them: a few rows by name, not the list's places. */
+  const matches = () => {
+    const wanted = query().trim().toLowerCase();
+    return arrangeGroups(
+      live().filter((group) => group.name.toLowerCase().includes(wanted)),
+      groupsSortMode(),
+      groupsOrder(),
+    );
+  };
+  /** The live groups under their sections, most needing the user first. */
+  const sections = () =>
+    sectionGroups(
+      live(),
+      groupsSortMode(),
+      groupsOrder(),
+      groupAttention(
+        host.pending(),
+        host.tasks(),
+        host.list<CaptainOperationView>("captain", "operations"),
+      ),
+    );
+  /** The archived groups, the foot of the list, in the order the live ones read. */
+  const archived = () =>
+    arrangeGroups(
+      host
+        .conversations()
+        .filter((group) => group.archived && group.kind === "group"),
+      groupsSortMode(),
+      groupsOrder(),
+    );
+  const searchingNow = () => !!query().trim();
+  /** Every row the list draws in its order: the sections', or the search's few. */
+  const listed = () =>
+    searchingNow()
+      ? matches()
+      : sections().flatMap((section) => section.groups);
   /**
    * Dragging arranges the list, so only manual mode hears it (a sorted list has no place to take),
    * and only a pointer that can hold a row does: a finger on a row scrolls, or holds it for its
-   * menu. A search's few rows are not the list's places, so they are left alone.
+   * menu. The first two sections order themselves, so only "other" takes a drag, and a search's
+   * few rows are not the list's places either.
    */
   const draggable = () =>
-    groupsSortMode() === "manual" && canHover && !query().trim();
+    groupsSortMode() === "manual" && canHover && !searchingNow();
+  const other = () =>
+    sections().find((section) => section.id === "other")?.groups ?? [];
   const drag = groupRowsDrag(
-    () => groups().map((group) => group.id),
+    () => (searchingNow() ? [] : other().map((group) => group.id)),
     (id, to) =>
       setGroupsOrder(
         arrangeAfterDrop(
           groupsOrder(),
-          groups().map((group) => group.id),
+          other().map((group) => group.id),
           id,
           to,
         ),
       ),
   );
+  /** Archives a group its menu named: at once unless a reply of a member stands open, which is
+   * asked about first (`ArchiveGroup`), as stopping it cannot be taken back quietly. */
+  const archive = (group: ConversationSummary) => {
+    if (openReplies(group) > 0) {
+      archiving.set(group.id);
+      return;
+    }
+    archiveGroupAhead(host, group);
+    props.onArchived(group.id);
+  };
   const sortLabels: Record<GroupSortMode, Parameters<typeof uiText>[0]> = {
     manual: "groupsSortManual",
     recent: "groupsSortRecent",
@@ -145,6 +248,99 @@ export function ChatList(
     borderBottomWidth: 1,
     flexShrink: 0,
   } as const;
+  /**
+   * One group's row, with its menu where it was asked for; `dragged` says its section takes a
+   * drag. A choice closes the menu before it acts (`choose`): the menu's own closing waits on
+   * its animation, and the row may be gone before that (archived at once), and come back.
+   */
+  const rowOf = (group: () => ConversationSummary, dragged: boolean) => {
+    const held = drag.gesture(group().id);
+    const enabled = () => draggable() && dragged;
+    const choose = (then: () => void) => () => {
+      menu.set(undefined);
+      then();
+    };
+    return (
+      <GroupRow
+        group={group()}
+        layout={props.layout}
+        selected={props.selected === group().id}
+        onPress={() => props.onConversation(group().id)}
+        onMenu={(at) => menu.set({ id: group().id, at })}
+        drag={{
+          active: () => drag.active() === group().id,
+          enabled,
+          register: (view) => drag.register(group().id, view),
+          gesture: held,
+        }}
+      >
+        <If when={menu()?.id === group().id ? menu() : undefined}>
+          {(open) => (
+            <GroupMenu
+              group={group()}
+              at={open().at}
+              onClose={() => menu.set(undefined)}
+              onRename={choose(() => renaming.set(group().id))}
+              onArchive={choose(() => archive(group()))}
+              onResetContext={choose(() => resetting.set(group().id))}
+            />
+          )}
+        </If>
+      </GroupRow>
+    );
+  };
+  /** The sections, each a heading and its rows; a folded one keeps only what is unread and the
+   * open group (`shownWhenFolded`). Then the archived groups, folded at the foot unless opened. */
+  const sectionsView = () => (
+    <>
+      <Each of={sections()}>
+        {(section) => (
+          <If when={section().groups.length}>
+            <SectionHeading
+              section={section().id}
+              count={section().groups.length}
+              layout={props.layout}
+            />
+            <Each
+              of={
+                sectionFolded(section().id)
+                  ? section().groups.filter((group) =>
+                      shownWhenFolded(group, props.selected),
+                    )
+                  : section().groups
+              }
+              key={(group) => group.id}
+            >
+              {(group) => rowOf(group, section().id === "other")}
+            </Each>
+          </If>
+        )}
+      </Each>
+      <If when={archived().length}>
+        <SectionHeading
+          section="archived"
+          count={archived().length}
+          layout={props.layout}
+        />
+        <If when={!sectionFolded("archived")}>
+          <Each of={archived()} key={(group) => group.id}>
+            {(group) => (
+              <GroupRow
+                group={group()}
+                layout={props.layout}
+                selected={false}
+                onPress={() => {}}
+                restore={{
+                  label: uiText("restoreGroup"),
+                  onPress: () => restoreGroup(host, group()),
+                }}
+              />
+            )}
+          </Each>
+        </If>
+      </If>
+    </>
+  );
   return (
     <Compact when={!phone()}>
       <View
@@ -274,74 +470,65 @@ export function ChatList(
               <View>{sortMenu()}</View>
             </View>
           </If>
-          <Each of={groups()} key={(group) => group.id}>
-            {(group) => {
-              const held = drag.gesture(group().id);
-              return (
-                <GroupRow
-                  group={group()}
-                  layout={props.layout}
-                  collapsed={props.collapsed}
-                  selected={props.selected === group().id}
-                  onPress={() => props.onConversation(group().id)}
-                  onMenu={(at) => menu.set({ id: group().id, at })}
-                  drag={{
-                    active: () => drag.active() === group().id,
-                    enabled: draggable,
-                    register: (view) => drag.register(group().id, view),
-                    gesture: held,
-                  }}
-                >
-                  <If when={menu()?.id === group().id ? menu() : undefined}>
-                    {(open) => (
-                      <GroupMenu
-                        group={group()}
-                        at={open().at}
-                        onClose={() => menu.set(undefined)}
-                        onRename={() => renaming.set(group().id)}
-                        onArchive={() => archiving.set(group().id)}
-                        onResetContext={() => resetting.set(group().id)}
-                      />
-                    )}
-                  </If>
-                </GroupRow>
-              );
-            }}
-          </Each>
-          <If when={!props.collapsed && groups().length === 0}>
-            <EmptyState
-              size="row"
-              status={query() ? "empty" : load.shown()}
-              loading={uiText("loadingConversations")}
-              error={{
-                title: uiText("conversationsDidNotLoad"),
-                retry: load.retry,
-                retrying: load.retrying(),
-              }}
-              empty={
-                query()
-                  ? {
-                      title: uiText("noGroupsMatch", { query: query() }),
-                      actions: [
-                        {
-                          label: uiText("clearSearch"),
-                          onPress: () => query.set(""),
-                        },
-                      ],
-                    }
-                  : {
-                      title: text("noConversations"),
-                      actions: [
-                        { label: text("newGroup"), onPress: props.onCreate },
-                      ],
-                    }
-              }
-              announce={!!query()}
-              style={{
-                paddingHorizontal: space[16],
-                paddingVertical: space[12],
-              }}
-            />
+          {/* A search's few rows by name; a rail (the folded sidebar) every group in the sections'
+              order under no heading; else the sections, and when nothing is live, the empty state
+              under them (the archived may still be there). */}
+          <If when={searchingNow()}>
+            <Each of={matches()} key={(group) => group.id}>
+              {(group) => rowOf(group, false)}
+            </Each>
+            <If when={matches().length === 0}>
+              <EmptyState
+                size="row"
+                status="empty"
+                loading={null}
+                error={null}
+                empty={{
+                  title: uiText("noGroupsMatch", { query: query() }),
+                  actions: [
+                    {
+                      label: uiText("clearSearch"),
+                      onPress: () => query.set(""),
+                    },
+                  ],
+                }}
+                announce
+                style={{
+                  paddingHorizontal: space[16],
+                  paddingVertical: space[12],
+                }}
+              />
+            </If>
+          </If>
+          <If when={!searchingNow() && props.collapsed}>
+            <Each of={listed()} key={(group) => group.id}>
+              {(group) => rowOf(group, false)}
+            </Each>
+          </If>
+          <If when={!searchingNow() && !props.collapsed}>
+            {sectionsView()}
+            <If when={live().length === 0}>
+              <EmptyState
+                size="row"
+                status={load.shown()}
+                loading={uiText("loadingConversations")}
+                error={{
+                  title: uiText("conversationsDidNotLoad"),
+                  retry: load.retry,
+                  retrying: load.retrying(),
+                }}
+                empty={{
+                  title: text("noConversations"),
+                  actions: [
+                    { label: text("newGroup"), onPress: props.onCreate },
+                  ],
+                }}
+                style={{
+                  paddingHorizontal: space[16],
+                  paddingVertical: space[12],
+                }}
+              />
+            </If>
           </If>
         </SmoothScroll>
         <If when={named(renaming())}>

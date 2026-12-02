@@ -36,14 +36,58 @@ import { WorkspaceRemoveDialog } from "./workspace-remove-dialog";
 import { factsText, verdictText } from "../../components/workspace-text";
 import { formatLocale, uiText } from "../../i18n";
 import { useHost } from "../../services/host";
+import {
+  SettingCell,
+  SettingGroup,
+  SettingRow,
+  settingTriggerStyle,
+} from "../../ui";
 import { emptyStyle, SectionHeader } from "./section";
 
 /** The day menus' width: as wide as "30 days" and its chevron. */
 const daysWidth = 108;
+/** A days menu: "Never", or one of `choices` numbers of days. */
+function DaysMenu<T extends number>(props: {
+  name: string;
+  choices: readonly T[];
+  value: T | null;
+  disabled?: boolean;
+  set: (days: T | null) => void;
+}) {
+  return (
+    <ActionMenu
+      label={props.name}
+      value={daysOf(props.value)}
+      disabled={props.disabled}
+      triggerStyle={settingTriggerStyle(daysWidth)}
+    >
+      <ActionItem
+        label={uiText("workspacesRuleOff")}
+        checked={props.value === null}
+        onSelect={() => props.set(null)}
+      />
+      <Each of={[...props.choices]}>
+        {(count) => (
+          <ActionItem
+            label={daysOf(count())}
+            checked={props.value === count()}
+            onSelect={() => props.set(count())}
+          />
+        )}
+      </Each>
+    </ActionMenu>
+  );
+}
+
+/** "Never", or a number of days as the menus say it. */
+function daysOf(count: number | null) {
+  return count === null
+    ? uiText("workspacesRuleOff")
+    : uiText("workspacesDays", { days: count });
+}
 
 export function WorkspaceSettings(props: { phone?: boolean }) {
   const host = useHost();
-  const c = colors();
   const saving = signal(false);
   const working = signal(false);
   const picked = signal<readonly string[]>([]);
@@ -75,10 +119,6 @@ export function WorkspaceSettings(props: { phone?: boolean }) {
     await host.action(() => host.call("workspaces", "runNow", {}));
     working.set(false);
   }
-  const days = (count: number | null) =>
-    count === null
-      ? uiText("workspacesRuleOff")
-      : uiText("workspacesDays", { days: count });
   const time = (at: number) =>
     new Intl.DateTimeFormat(formatLocale(), {
       hour: "2-digit",
@@ -88,26 +128,17 @@ export function WorkspaceSettings(props: { phone?: boolean }) {
     const scanned = list().filter((one) => one.facts === null);
     return scanned.length;
   };
-  const rowStyle = {
-    ...row,
-    minHeight: space[40],
-    gap: space[16],
-    paddingHorizontal: space[16],
-    paddingVertical: space[8],
-    borderBottomWidth: 1,
-    borderColor: c().border,
-  };
   return (
     <View style={grow}>
       <If when={!host.can("workspaces.setSettings")}>
         <EmptyState
           size="page"
+          quiet
           width="narrow"
           style={emptyStyle}
           status={host.state().ops.length ? "error" : "loading"}
           loading={uiText("loadingEllipsis")}
           error={{
-            art: "tasks",
             tone: "quiet",
             title: uiText("workspacesUnsupported"),
             description: uiText("loadFailedUnsupported"),
@@ -117,118 +148,67 @@ export function WorkspaceSettings(props: { phone?: boolean }) {
       </If>
       <If when={host.can("workspaces.setSettings")}>
         <SmoothScroll style={grow} scrollbar={false}>
-          <SectionHeader
-            title={uiText("workspacesRules")}
-            phone={props.phone}
-          />
-          <View style={rowStyle}>
-            <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
-              <Label>{uiText("workspacesRuleFinished")}</Label>
-              <Label variant="small" tone="muted">
-                {uiText("workspacesRuleFinishedHint")}
-              </Label>
-            </View>
-            <ToggleSwitch
-              label={uiText("workspacesRuleFinished")}
-              checked={settings().finished}
-              disabled={saving()}
-              onChange={(value) => void save({ finished: value })}
-            />
-          </View>
-          <View style={rowStyle}>
-            <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
-              <Label>{uiText("workspacesRuleMerged")}</Label>
-              <Label variant="small" tone="muted">
-                {uiText("workspacesRuleMergedHint")}
-              </Label>
-            </View>
-            <ActionMenu
-              label={uiText("workspacesRuleMerged")}
-              value={days(settings().merged)}
-              triggerStyle={{
-                width: daysWidth,
-                height: space[24],
-                paddingLeft: space[12],
-                paddingRight: space[8],
-              }}
+          <SettingGroup title={uiText("workspacesRules")}>
+            <SettingRow
+              name={uiText("workspacesRuleFinished")}
+              hint={uiText("workspacesRuleFinishedHint")}
             >
-              <ActionItem
-                label={uiText("workspacesRuleOff")}
-                checked={settings().merged === null}
-                onSelect={() => void save({ merged: null })}
+              <ToggleSwitch
+                label={uiText("workspacesRuleFinished")}
+                checked={settings().finished}
+                disabled={saving()}
+                onChange={(value) => void save({ finished: value })}
               />
-              <Each of={[...MERGED_DAYS]}>
-                {(count) => (
-                  <ActionItem
-                    label={days(count())}
-                    checked={settings().merged === count()}
-                    onSelect={() => void save({ merged: count() })}
-                  />
-                )}
-              </Each>
-            </ActionMenu>
-          </View>
-          <View style={rowStyle}>
-            <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
-              <Label>{uiText("workspacesRuleIdle")}</Label>
-              <Label variant="small" tone="muted">
-                {uiText("workspacesRuleIdleHint")}
-              </Label>
-            </View>
-            <ActionMenu
-              label={uiText("workspacesRuleIdle")}
-              value={days(settings().idle)}
-              triggerStyle={{
-                width: daysWidth,
-                height: space[24],
-                paddingLeft: space[12],
-                paddingRight: space[8],
-              }}
+            </SettingRow>
+            <SettingRow
+              wide
+              name={uiText("workspacesRuleMerged")}
+              hint={uiText("workspacesRuleMergedHint")}
             >
-              <ActionItem
-                label={uiText("workspacesRuleOff")}
-                checked={settings().idle === null}
-                onSelect={() => void save({ idle: null })}
+              <DaysMenu
+                name={uiText("workspacesRuleMerged")}
+                choices={MERGED_DAYS}
+                value={settings().merged}
+                disabled={saving()}
+                set={(merged) => void save({ merged })}
               />
-              <Each of={[...IDLE_DAYS]}>
-                {(count) => (
-                  <ActionItem
-                    label={days(count())}
-                    checked={settings().idle === count()}
-                    onSelect={() => void save({ idle: count() })}
-                  />
-                )}
-              </Each>
-            </ActionMenu>
-          </View>
-          <View style={rowStyle}>
-            <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
-              <Label>{uiText("workspacesKeepIgnored")}</Label>
-              <Label variant="small" tone="muted">
-                {uiText("workspacesKeepIgnoredHint")}
-              </Label>
-            </View>
-            <ToggleSwitch
-              label={uiText("workspacesKeepIgnored")}
-              checked={settings().keepIgnoredFiles}
-              disabled={saving()}
-              onChange={(value) => void save({ keepIgnoredFiles: value })}
-            />
-          </View>
-          <View style={rowStyle}>
-            <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
-              <Label>{uiText("workspacesDeleteMergedBranch")}</Label>
-              <Label variant="small" tone="muted">
-                {uiText("workspacesDeleteMergedBranchHint")}
-              </Label>
-            </View>
-            <ToggleSwitch
-              label={uiText("workspacesDeleteMergedBranch")}
-              checked={settings().deleteMergedBranch}
-              disabled={saving()}
-              onChange={(value) => void save({ deleteMergedBranch: value })}
-            />
-          </View>
+            </SettingRow>
+            <SettingRow
+              wide
+              name={uiText("workspacesRuleIdle")}
+              hint={uiText("workspacesRuleIdleHint")}
+            >
+              <DaysMenu
+                name={uiText("workspacesRuleIdle")}
+                choices={IDLE_DAYS}
+                value={settings().idle}
+                disabled={saving()}
+                set={(idle) => void save({ idle })}
+              />
+            </SettingRow>
+            <SettingRow
+              name={uiText("workspacesKeepIgnored")}
+              hint={uiText("workspacesKeepIgnoredHint")}
+            >
+              <ToggleSwitch
+                label={uiText("workspacesKeepIgnored")}
+                checked={settings().keepIgnoredFiles}
+                disabled={saving()}
+                onChange={(value) => void save({ keepIgnoredFiles: value })}
+              />
+            </SettingRow>
+            <SettingRow
+              name={uiText("workspacesDeleteMergedBranch")}
+              hint={uiText("workspacesDeleteMergedBranchHint")}
+            >
+              <ToggleSwitch
+                label={uiText("workspacesDeleteMergedBranch")}
+                checked={settings().deleteMergedBranch}
+                disabled={saving()}
+                onChange={(value) => void save({ deleteMergedBranch: value })}
+              />
+            </SettingRow>
+          </SettingGroup>
 
           <SectionHeader title={uiText("workspacesList")} phone={props.phone}>
             <Button
@@ -270,25 +250,26 @@ export function WorkspaceSettings(props: { phone?: boolean }) {
           >
             <EmptyState
               size="page"
+              quiet
               width="narrow"
               style={emptyStyle}
               status={unsigned() > 0 ? "loading" : "empty"}
               loading={uiText("workspacesScanning")}
               error={null}
               empty={{
-                art: "tasks",
                 title: uiText("workspacesEmpty"),
                 description: uiText("workspacesEmptyHint"),
               }}
             />
           </If>
 
-          <SectionHeader
-            title={uiText("workspacesReport")}
-            phone={props.phone}
-          />
-          <View style={{ ...rowStyle, borderBottomWidth: 0 }}>
-            <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
+          <SettingGroup title={uiText("workspacesReport")}>
+            <SettingCell
+              style={{
+                paddingHorizontal: space[16],
+                paddingVertical: space[12],
+              }}
+            >
               <Label variant="small" tone="muted">
                 <If
                   when={report()?.runs[0]}
@@ -302,7 +283,11 @@ export function WorkspaceSettings(props: { phone?: boolean }) {
                   }
                 </If>
               </Label>
-              <Label variant="small" tone="muted">
+              <Label
+                variant="small"
+                tone="muted"
+                style={{ marginTop: space[4] }}
+              >
                 <If
                   when={report()?.nextRunAt}
                   else={uiText("workspacesNoNextLook")}
@@ -310,8 +295,8 @@ export function WorkspaceSettings(props: { phone?: boolean }) {
                   {(at) => uiText("workspacesNextLook", { time: time(at()) })}
                 </If>
               </Label>
-            </View>
-          </View>
+            </SettingCell>
+          </SettingGroup>
         </SmoothScroll>
       </If>
       <If when={picked().length > 0}>

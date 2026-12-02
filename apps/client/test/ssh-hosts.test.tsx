@@ -85,7 +85,7 @@ test("each host is listed in its group with how it is reached, its key, and how 
     "ada@box.internal",
     "Deploying…",
     "Putting Setsuna's program on build…",
-    "The program runs on build, reached over your own SSH connection. Your code and files stay where they are.",
+    "The program runs on build, reached over your own SSH connection. Your code and files stay where they are",
     "Connecting…",
     "Checking edge for what it has…",
     "Reconnecting…",
@@ -264,7 +264,7 @@ test("Test connection asks the host to connect once; the row says it, then a toa
   expect(app.enabled("label:Actions for box")).toBe(false);
   await app.waitUntil(() => !app.shows("text:Testing…"));
   await app.waitFor("id:toast");
-  expect(app.texts()).toContain("Connection successful");
+  expect(app.texts()).toContain("Connected");
 
   // One that fails: the toast says what to do about it, in the host's sentences.
   await menu(app, "nas");
@@ -439,7 +439,7 @@ test("a host that lists the sessions but cannot end them shows no End; none runn
   await noStop.waitFor("text:Claude Code");
   expect(noStop.shows("label:End")).toBe(false);
   const empty = await details("sessions-none");
-  await empty.waitFor("text:No session is running there.");
+  await empty.waitFor("text:No session is running there");
   expect(empty.shows("label:End")).toBe(false);
   const refused = await details("sessions-refused");
   await refused.waitFor(
@@ -457,7 +457,7 @@ test("when ending a session fails, it is said in the dialog and the session stil
     hostId: "s-lab",
     sessionId: "rs-1",
   });
-  await app.waitFor("text:The session was not ended.");
+  await app.waitFor("text:The session was not ended");
   // The host's own sentence, as it wrote it.
   expect(
     app
@@ -544,7 +544,7 @@ test("Remove asks first, then forgets the host; how many projects left with it i
   const app = await pane();
   await menu(app, "nas");
   await app.press("label:Remove…");
-  await app.waitFor("text:Forget this SSH host?");
+  await app.waitFor("text:Remove this SSH host?");
   // What comes of it is said first; a host that is not connected has no connection to close.
   expect(app.texts()).toContain(
     "nas is forgotten. Nothing on the computer is removed, and the sessions running there go on. Its projects leave the list; the groups and tasks on them are kept, and the projects come back if you add the host again.",
@@ -555,19 +555,19 @@ test("Remove asks first, then forgets the host; how many projects left with it i
       .some((text) => text.includes("The connection to it is closed.")),
   ).toBe(false);
   await app.press("label:Cancel");
-  await app.waitUntil(() => !app.texts().includes("Forget this SSH host?"));
+  await app.waitUntil(() => !app.texts().includes("Remove this SSH host?"));
   expect(app.texts()).toContain("admin@nas.local:2222");
 
   await menu(app, "nas");
   await app.press("label:Remove…");
-  const confirm = "label:Forget this SSH host? >> label:Remove…";
+  const confirm = "label:Remove this SSH host? >> label:Remove…";
   await app.waitFor(confirm);
   await settled(app, confirm);
   await app.press(confirm);
   await app.waitUntil(() => !app.texts().includes("admin@nas.local:2222"));
   expect(args(app, "sshHosts.remove")).toEqual({ hostId: "s-nas" });
   await app.waitFor("id:toast");
-  expect(app.texts()).toContain("Forgot nas");
+  expect(app.texts()).toContain("Removed nas");
   expect(app.texts()).toContain(
     "Its 1 project left the list; it comes back if you add the host again.",
   );
@@ -575,14 +575,14 @@ test("Remove asks first, then forgets the host; how many projects left with it i
   // A host that is connected: that its connection is closed is said too.
   await menu(app, "lab");
   await app.press("label:Remove…");
-  await app.waitFor("text:Forget this SSH host?");
+  await app.waitFor("text:Remove this SSH host?");
   expect(
     app
       .texts()
       .some((text) => text.includes("The connection to it is closed.")),
   ).toBe(true);
   await app.press("label:Cancel");
-  await app.waitUntil(() => !app.texts().includes("Forget this SSH host?"));
+  await app.waitUntil(() => !app.texts().includes("Remove this SSH host?"));
 });
 
 test("Sync ~/.ssh/config brings in every alias not added yet; with nothing new it says so", async () => {
@@ -650,10 +650,10 @@ test("Advanced says what each of its two fields is", async () => {
   await app.waitFor("label:Jump host");
   const shown = app.texts().join("\n");
   expect(shown).toContain(
-    "ssh runs this command in a shell on this computer when it connects. Paste only one you understand.",
+    "ssh runs this command in a shell on this computer when it connects. Paste only one you understand",
   );
   expect(shown).toContain(
-    "Connect through this host instead (ssh -J). Leave the proxy command empty when you use it.",
+    "Connect through this host instead (ssh -J). Leave the proxy command empty when you use it",
   );
 });
 
@@ -700,7 +700,7 @@ test("the config's aliases are a page of their own: one fills the form in, or al
     "Keys in the config: /home/dev/.ssh/id_edge, /home/dev/.ssh/id_old",
   );
   await app.waitFor("id:toast");
-  expect(app.texts()).toContain("Filled from edge. Check it, then save.");
+  expect(app.texts()).toContain("Filled from edge. Check it, then save");
   expect(app.enabled(inAdd("Add host"))).toBe(true);
 
   // Advanced holds the proxy command and the jump host, closed until asked.
@@ -859,7 +859,7 @@ test("a host without the section's op shows none of it", async () => {
 test("with no host yet the page says so, and with many the count gives way to a filter", async () => {
   const app = await pane({
     urlScheme: "eta://fixture/empty",
-    ready: "text:No SSH hosts yet.",
+    ready: "text:No SSH hosts yet",
   });
   expect(app.shows("text:0 hosts")).toBe(false);
   expect(app.shows("label:Add host")).toBe(true);
@@ -868,7 +868,7 @@ test("with no host yet the page says so, and with many the count gives way to a 
   await app.type("label:Host or alias", "edge");
   await app.press(inAdd("Add host"));
   await app.waitUntil(() => count(app, "sshHosts.add") === 1);
-  await app.waitUntil(() => !app.texts().includes("No SSH hosts yet."));
+  await app.waitUntil(() => !app.texts().includes("No SSH hosts yet"));
 
   const many = await pane({
     urlScheme: "eta://fixture/many",
@@ -880,7 +880,7 @@ test("with no host yet the page says so, and with many the count gives way to a 
   await many.waitUntil(() => !many.texts().includes("box-12"));
   expect(many.texts()).toContain("box-11");
   await many.type("label:Filter hosts", "zzz");
-  await many.waitFor("text:No hosts match.");
+  await many.waitFor("text:No hosts match");
 });
 
 test("in Chinese", async () => {
@@ -895,11 +895,11 @@ test("in Chinese", async () => {
     "来自 ~/.ssh/config",
     "手动添加",
     "已连接",
-    "部署中…",
+    "正在部署…",
     "正在把 Setsuna 的程序放到 build 上…",
-    "程序运行在 build 上，经你自己的 SSH 连接访问；代码和文件留在原地。",
-    "连接中…",
-    "重连中…",
+    "程序运行在 build 上，经你自己的 SSH 连接访问；代码和文件留在原地",
+    "正在连接…",
+    "正在重连…",
     "认证失败",
     "连接失败",
     "出错",
@@ -962,8 +962,8 @@ test("a host whose first connection keeps failing is being connected, not re-con
     urlScheme: "eta://fixture/box-retrying",
   });
   await zh.waitFor("text:连接失败，正在重试（第 2 次）…");
-  expect(zh.texts()).toContain("连接中…");
-  expect(zh.texts()).toContain("重连中…");
+  expect(zh.texts()).toContain("正在连接…");
+  expect(zh.texts()).toContain("正在重连…");
 });
 
 test("the command that forgets a changed key names the host as OpenSSH writes it: [host]:port off the default port, quoted then", async () => {

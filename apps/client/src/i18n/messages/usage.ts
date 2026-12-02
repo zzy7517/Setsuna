@@ -3,8 +3,8 @@ export const usageMessages = {
   usageView: ["View", "视图"],
   usageShowTokens: ["Show token usage", "显示 token 用量"],
   usageShowTokensHint: [
-    "Total tokens and main model on task cards and rows, here and in chat. Details stay on the task page either way.",
-    "在任务卡片和列表行上显示总 token 和主要模型，这里和聊天里都是。任务页上的详情始终显示。",
+    "Total tokens and main model on task cards and rows, here and in chat. Details stay on the task page either way",
+    "在任务卡片和列表行上显示总 token 和主要模型，这里和聊天里都是。任务页上的详情始终显示",
   ],
   usageShowTokensPhoneHint: [
     "Tokens on each task row, and tok/s while a run is going. A task's page shows its usage either way.",
@@ -76,8 +76,8 @@ export const usageMessages = {
     "运行中的那一行随消息累加；它的 tok/s 是实时速度，其余是平均速度",
   ],
   usageFootnoteFold: [
-    "A subtask's runs fold into one line past three. Only eta's own runtime reports a live tok/s.",
-    "某个子任务超过三次运行时折成一行。只有 eta 自己的运行时有实时 tok/s。",
+    "A subtask's runs fold into one line past three. Only eta's own runtime reports a live tok/s",
+    "某个子任务超过三次运行时折成一行。只有 eta 自己的运行方式有实时 tok/s",
   ],
   usageFoldedRuns: [
     "#{{number}} · {{runs}} · {{tokens}}",

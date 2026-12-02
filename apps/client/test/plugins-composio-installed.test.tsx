@@ -122,7 +122,7 @@ test("a failed Disconnect on an item says so and keeps the item", async () => {
   await app.waitFor("id:composio-connected-item");
   await app.press("label:Disconnect >> nth=0");
   await app.press("label:Delete on Composio");
-  await app.waitFor("text:Could not disconnect. Try again later.");
+  await app.waitFor("text:Could not disconnect");
   expect(app.count("id:composio-connected-item")).toBe(2);
 });
 

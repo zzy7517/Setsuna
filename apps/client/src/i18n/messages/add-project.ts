@@ -6,7 +6,7 @@ export const addProjectMessages = {
 
   /* The start step */
   apStartTitle: ["Add a project", "添加项目"],
-  apStartNone: ["Add a project to get started.", "先添加一个项目，开始使用。"],
+  apStartNone: ["Add a project to get started", "先添加一个项目，开始使用"],
   apBrowseDetail: [
     "Local project, Git repo, or folder with many repos",
     "本机的项目、Git 仓库，或含多个仓库的目录",
@@ -15,24 +15,24 @@ export const addProjectMessages = {
     "Existing Git repository or folder on this host",
     "这台主机上已有的 Git 仓库或目录",
   ],
-  apOtherWays: ["OTHER WAYS TO ADD", "其他添加方式"],
+  apOtherWays: ["Other ways to add", "其他添加方式"],
   apCloneDetail: ["Clone a remote Git repository", "克隆一个远端 Git 仓库"],
   apCreateDetail: ["Start from an empty folder", "从一个空目录开始"],
   apManyRepos: [
-    "Want to import many repos at once? Browse to the parent folder.",
-    "想一次导入多个仓库？浏览到它们的上一级目录。",
+    "Want to import many repositories at once? Browse to their parent folder",
+    "想一次导入多个仓库？浏览到它们的上一级目录",
   ],
   apScanning: ["Scanning for repositories…", "正在扫描仓库…"],
   apOpening: ["Opening project…", "正在打开项目…"],
   apImporting: ["Adding repositories…", "正在添加仓库…"],
   apStop: ["Stop", "停止"],
   apConnectingHost: [
-    "Bringing up the connection to {{name}}. Adding a project here waits for it.",
-    "正在连接 {{name}}，连上以后才能在这台主机上添加项目。",
+    "Bringing up the connection to {{name}}. Adding a project here waits for it",
+    "正在连接 {{name}}，连上以后才能在这台主机上添加项目",
   ],
   apConnectFirst: [
-    "Connect to {{name}} to add a project on it.",
-    "连接 {{name}} 以后才能在它的目录里添加项目。",
+    "Connect to {{name}} to add a project on it",
+    "连接 {{name}} 以后才能在它的目录里添加项目",
   ],
 
   /* The browser that walks to a folder on this computer or on an SSH host */
@@ -46,7 +46,7 @@ export const addProjectMessages = {
   apBrowserClear: ["Clear", "清除"],
   apBrowserEmpty: ["Empty directory", "空目录"],
   apBrowserNoMatch: [
-    "No matches for '{{query}}'",
+    "No matches for “{{query}}”",
     "没有匹配「{{query}}」的内容",
   ],
   apBrowserFile: ["Files can't be opened as a project", "文件不能作为项目打开"],
@@ -64,31 +64,31 @@ export const addProjectMessages = {
   apFolderTitle: ["Open as folder", "作为目录打开"],
   apFolderBody: [
     "This folder isn't a Git repository. It will be added as a plain folder: tasks in it run in the folder itself, with no worktree of their own.",
-    "这个目录不是 Git 仓库。会作为普通目录添加：里面的任务直接在目录里运行，没有自己的 worktree。",
+    "这个目录不是 Git 仓库。会作为普通目录添加：里面的任务直接在目录里运行，没有自己的工作树。",
   ],
   apCheckedHere: [
-    "This path was checked on this computer.",
-    "路径是在本机检查的。",
+    "This path was checked on this computer",
+    "路径是在本机检查的",
   ],
   apCheckedHost: [
-    "This path was checked on {{name}}.",
-    "路径是在 {{name}} 上检查的。",
+    "This path was checked on {{name}}",
+    "路径是在 {{name}} 上检查的",
   ],
   apOpenAsFolder: ["Open as folder", "作为目录打开"],
   apLookedThreeDown: [
-    "Only three folders down were looked at, so there may be repositories deeper still.",
-    "只看到第三层，更深处可能还有仓库。",
+    "Only three folders down were looked at, so there may be repositories deeper still",
+    "只看到第三层，更深处可能还有仓库",
   ],
 
   /* Cloning from a URL */
   apCloneTitle: ["Clone from URL", "从 URL 克隆"],
   apCloneHint: [
-    "Enter the Git URL and choose where to clone it.",
-    "输入 Git URL，选择克隆到哪里。",
+    "Enter the Git URL and choose where to clone it",
+    "输入 Git URL，选择克隆到哪里",
   ],
   apCloneHintHost: [
-    "Enter the Git URL and choose where to clone it on {{name}}.",
-    "输入 Git URL，选择克隆到 {{name}} 的哪里。",
+    "Enter the Git URL and choose where to clone it on {{name}}",
+    "输入 Git URL，选择克隆到 {{name}} 的哪里",
   ],
   apGitUrl: ["Git URL", "Git URL"],
   apParentFolder: ["Parent folder", "父目录"],
@@ -99,7 +99,7 @@ export const addProjectMessages = {
     "{{name}} already exists in this folder, so this clone needs its own folder.",
     "{{name}} 已经在这个目录里了，这次克隆需要自己的文件夹。",
   ],
-  apCloneButton: ["Clone", "克隆"],
+  apCloneButton: ["Clone repository", "克隆仓库"],
   apCloning: ["Cloning…", "正在克隆…"],
   apCloneExists: [
     "Destination already exists and is not empty: {{path}}. Clone into a different folder name, delete the existing folder, or add the existing repository instead.",
@@ -117,8 +117,8 @@ export const addProjectMessages = {
   /* Making a new project */
   apCreateTitle: ["Create a new project", "新建项目"],
   apCreateHint: [
-    "Name it and Setsuna will create a real project with sensible defaults.",
-    "起个名字，Setsuna 会按合理的默认值创建一个真正的项目。",
+    "Name it and choose where its folder is made",
+    "起个名字，选好它的目录建在哪里",
   ],
   apName: ["Name", "名称"],
   apNamePlaceholder: ["my-project", "my-project"],
@@ -140,12 +140,12 @@ export const addProjectMessages = {
   /* The repositories found inside a folder */
   apNestedTitle: ["Import repositories from folder", "从目录导入仓库"],
   apNestedFound: [
-    "Found {{count}} repositories in {{path}}.",
-    "在 {{path}} 里找到 {{count}} 个仓库。",
+    "Found {{count}} repositories in {{path}}",
+    "在 {{path}} 里找到 {{count}} 个仓库",
   ],
   apNestedFoundOne: [
-    "Found 1 repository in {{path}}.",
-    "在 {{path}} 里找到 1 个仓库。",
+    "Found 1 repository in {{path}}",
+    "在 {{path}} 里找到 1 个仓库",
   ],
   apSelectAll: ["Select all", "全选"],
   apSelectedCount: [
@@ -153,8 +153,8 @@ export const addProjectMessages = {
     "已选 {{chosen}} / {{count}}",
   ],
   apNestedNone: [
-    "No repositories are selected. Open the parent folder instead to use it as it is.",
-    "没有选中任何仓库。可以改为把上一级目录原样打开。",
+    "No repositories are selected. Open the parent folder instead to use it as it is",
+    "没有选中任何仓库。可以改为把上一级目录原样打开",
   ],
   apImportSeparately: ["Import separately", "分别导入"],
   apImported: ["Added {{count}} projects", "已添加 {{count}} 个项目"],
