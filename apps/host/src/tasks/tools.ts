@@ -10,7 +10,7 @@
  * Changed from eta:
  * - A tool is an oar host tool (a name, a description, a JSON schema and what a call does), not a
  *   kernel tool of the eta harness; the model sees each under the server's name
- *   (`mcp__setsuna__finish_task`).
+ *   (`mcp__yuki__finish_task`).
  * - A server of its own for each task session, since a call says neither which session nor which
  *   run made it: the tools made for a session speak for that session's agent on that session's
  *   task, and which tools those are is by who the agent is to the task, as in eta (`taskTools`):
@@ -18,7 +18,7 @@
  *   delegate, for the same reason.) Which run of the task the session is working on is asked at
  *   each call, as in eta: a session outlives its runs, since a comment that arrives later wakes
  *   another one in the same session.
- * - The branch is `setsuna/task-<N>`, where eta's is `eta/task-<N>`.
+ * - The branch is `yuki/task-<N>`, where eta's is `eta/task-<N>`.
  * - The tools that write do so only for a run that is going of its own will. One that was stopped
  *   (its task made done, cancelled or archived; its agent deleted) is in its last turn for a
  *   moment yet, and what the model says in it is not written; eta takes it.
@@ -48,7 +48,7 @@ import {
 } from "@eta/client-contracts";
 import { serveMcpTools } from "@botiverse/oar";
 import type { HostTool, HostToolResult, ServedMcpTools } from "@botiverse/oar";
-import { branchOf } from "@setsuna/reposcan";
+import { branchOf } from "@yuki/reposcan";
 import type { TaskBoard } from "./board";
 import { ARCHIVED_RULE, archivedNote, archivedSaid } from "./archived";
 import type { TaskDrafts } from "./drafts";
@@ -57,7 +57,7 @@ import type { TaskRunner } from "./runner";
 import { executorOf, type TaskRecord } from "./store";
 
 /** The MCP server the task tools are served under: what a runtime builds its spellings from. */
-export const TOOLS_SERVER = "setsuna";
+export const TOOLS_SERVER = "yuki";
 
 /** What the tools need: the board's rules, the runner's, and a name for an agent. */
 export interface TaskToolDeps {

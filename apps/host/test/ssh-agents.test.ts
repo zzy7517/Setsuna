@@ -30,7 +30,7 @@ import type {
   SshHostResults,
   TaskResults,
 } from "@eta/client-contracts";
-import { offered } from "@setsuna/runtimes";
+import { offered } from "@yuki/runtimes";
 import {
   CLAUDE,
   LOOKS,
@@ -167,7 +167,7 @@ const longTurns = (
   more: Record<string, unknown> = {},
 ): void => {
   writeFileSync(
-    join(repo, ".setsuna-script-cli.json"),
+    join(repo, ".yuki-script-cli.json"),
     JSON.stringify({ TICK_MS: 150, COUNT: count, ...more }),
   );
   for (const args of [
@@ -220,9 +220,7 @@ describe("agents and tasks on an SSH machine", { timeout: 180_000 }, () => {
       const far = await farAgent(world, host.machineId);
       // Its directory is on the machine, under the program's root, and its home project is there.
       expect(far.machineId).toBe(host.machineId);
-      expect(far.home).toBe(
-        join(lab.home, ".setsuna-remote", "agents", far.id),
-      );
+      expect(far.home).toBe(join(lab.home, ".yuki-remote", "agents", far.id));
       expect(existsSync(far.home)).toBe(true);
       expect(far.homeProjectId).not.toBe("");
       expect(
@@ -302,7 +300,7 @@ describe("agents and tasks on an SSH machine", { timeout: 180_000 }, () => {
         task.id,
       );
       expect(worktree).toBe(
-        join(lab.home, ".setsuna-remote", "worktrees", project.id, "task-1"),
+        join(lab.home, ".yuki-remote", "worktrees", project.id, "task-1"),
       );
       expect(existsSync(worktree!)).toBe(true);
       await world.follow(`sessions.${run.session_id!}`);
@@ -363,7 +361,7 @@ describe("agents and tasks on an SSH machine", { timeout: 180_000 }, () => {
       });
       const task = made.tasks[0]!;
       const at = (projectId: string) =>
-        join(lab.home, ".setsuna-remote", "worktrees", projectId, "task-1");
+        join(lab.home, ".yuki-remote", "worktrees", projectId, "task-1");
       const run = await runIs(world, task.id, "completed");
       expect(run).toMatchObject({ error: null, reported: 1 });
       // One worktree on the machine a project, each under its own project's id, and the session
@@ -386,12 +384,12 @@ describe("agents and tasks on an SSH machine", { timeout: 180_000 }, () => {
         {
           project_id: web.id,
           path: at(web.id),
-          branch: "setsuna/task-1",
+          branch: "yuki/task-1",
         },
         {
           project_id: api.id,
           path: at(api.id),
-          branch: "setsuna/task-1",
+          branch: "yuki/task-1",
         },
       ]);
       // Finished: the remote program is asked for both, and both go.
@@ -635,7 +633,7 @@ describe("agents and tasks on an SSH machine", { timeout: 180_000 }, () => {
         "the first pieces",
         20_000,
       );
-      const root = join(lab.home, ".setsuna-remote");
+      const root = join(lab.home, ".yuki-remote");
       const letGoOf = (id: string): string[] =>
         readFileSync(join(root, "logs", "daemon.log"), "utf8")
           .split("\n")
@@ -805,7 +803,7 @@ describe("agents and tasks on an SSH machine", { timeout: 180_000 }, () => {
       await world.halt();
       const daemonLog = (): string =>
         readFileSync(
-          join(lab.home, ".setsuna-remote", "logs", "daemon.log"),
+          join(lab.home, ".yuki-remote", "logs", "daemon.log"),
           "utf8",
         );
       await until(
@@ -953,7 +951,7 @@ describe("agents and tasks on an SSH machine", { timeout: 180_000 }, () => {
       );
       // With nothing alive in it, the program goes as the connection is taken down.
       await lab.disconnect(host.id);
-      const pidFile = join(lab.home, ".setsuna-remote", "run", "agent-1.pid");
+      const pidFile = join(lab.home, ".yuki-remote", "run", "agent-1.pid");
       await until(() => !existsSync(pidFile), "the daemon to stop", 30_000);
       expect((await lab.details(host.id)).log).toContain(
         "the remote program stopped: no session was alive in it",
@@ -1348,7 +1346,7 @@ describe("agents and tasks on an SSH machine", { timeout: 180_000 }, () => {
       );
       expect(
         readFileSync(
-          join(lab.home, ".setsuna-remote", "logs", "daemon.log"),
+          join(lab.home, ".yuki-remote", "logs", "daemon.log"),
           "utf8",
         ),
       ).not.toContain("shim asked for an unknown bridge");
@@ -1370,7 +1368,7 @@ describe("agents and tasks on an SSH machine", { timeout: 180_000 }, () => {
       // it shares: a worktree of the machine's repository on the name that would be this task's.
       const other = join(
         lab.home,
-        ".setsuna-remote",
+        ".yuki-remote",
         "worktrees",
         "another-project",
         "task-1",
@@ -1382,7 +1380,7 @@ describe("agents and tasks on an SSH machine", { timeout: 180_000 }, () => {
         "worktree",
         "add",
         "-b",
-        "setsuna/task-1",
+        "yuki/task-1",
         other,
       ]);
       const { tasks } = await world.call<TaskResults["create"]>(
@@ -1396,7 +1394,7 @@ describe("agents and tasks on an SSH machine", { timeout: 180_000 }, () => {
       const task = tasks[0]!;
       await runIs(world, task.id, "completed");
       // The next of its names, with the project's mark in it; the worktree where it always is.
-      const marked = `setsuna/task-1-${project.id.replaceAll("-", "").slice(0, 8)}`;
+      const marked = `yuki/task-1-${project.id.replaceAll("-", "").slice(0, 8)}`;
       expect(
         world.host.store.value<string>(
           "SELECT worktree_branch FROM task WHERE id = ?",
@@ -1405,7 +1403,7 @@ describe("agents and tasks on an SSH machine", { timeout: 180_000 }, () => {
       ).toBe(marked);
       expect(
         existsSync(
-          join(lab.home, ".setsuna-remote", "worktrees", project.id, "task-1"),
+          join(lab.home, ".yuki-remote", "worktrees", project.id, "task-1"),
         ),
       ).toBe(true);
       // The other's is left as it was.
@@ -1496,7 +1494,7 @@ describe("agents and tasks on an SSH machine", { timeout: 180_000 }, () => {
         existsSync(
           join(
             lab.home,
-            ".setsuna-remote",
+            ".yuki-remote",
             "worktrees",
             project.id,
             "task-1",
@@ -1532,7 +1530,7 @@ describe("agents and tasks on an SSH machine", { timeout: 180_000 }, () => {
       await runIs(world, task.id, "completed");
       const worktree = join(
         lab.home,
-        ".setsuna-remote",
+        ".yuki-remote",
         "worktrees",
         project.id,
         "task-1",

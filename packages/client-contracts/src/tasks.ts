@@ -45,7 +45,7 @@ export const TASK_WORKSPACE_MODES = ["worktree", "local"] as const;
 
 /**
  * Where a worktree starts: a branch name or commit, as the agent that proposed the task wrote it
- * (a `#number` naming another task is resolved to that task's `setsuna/task-<number>` branch before
+ * (a `#number` naming another task is resolved to that task's `yuki/task-<number>` branch before
  * it is stored). Null is the old default: the project checkout's HEAD.
  */
 export type TaskBaseBranch = string | null;
@@ -138,7 +138,7 @@ export interface BoardTaskView {
   /** The conversation it is discussed in, if linked. */
   conversationId: string | null;
   /**
-   * The project it works in: the first of `projectIds`. Said on the board's rows too (Setsuna's
+   * The project it works in: the first of `projectIds`. Said on the board's rows too (Yuki's
    * own), so a page can pick a project's tasks out of the list; absent from a host that does not
    * say it here.
    */
@@ -290,7 +290,7 @@ export interface TaskWorkspace {
   /** The worktree's directory, once a run has made it; kept after the run. */
   path: string | null;
   /**
-   * The worktree's branch: `setsuna/task-<number>`, or `setsuna/task-<number>-<the project's mark>`
+   * The worktree's branch: `yuki/task-<number>`, or `yuki/task-<number>-<the project's mark>`
    * when another task of the repository has that name (a name to show as it is, never to parse).
    * Null in `local`.
    */
@@ -596,7 +596,7 @@ export interface TaskDraftData {
   status?: TaskDraftStatus | undefined;
   /**
    * The branch (or `#number` of another task) the worktree starts at; the board resolves a
-   * `#number` to `setsuna/task-<number>` when it makes the task. Absent is the project checkout's
+   * `#number` to `yuki/task-<number>` when it makes the task. Absent is the project checkout's
    * HEAD, the old behavior.
    */
   base?: string | undefined;
@@ -823,7 +823,7 @@ export interface NewTaskArgs {
   under?: number;
   /**
    * Where its worktree starts, as `create_task`'s `base`: a branch, a commit, or `#N` (that task's
-   * `setsuna/task-<N>` branch). An empty string is the project checkout's HEAD, whatever it waits
+   * `yuki/task-<N>` branch). An empty string is the project checkout's HEAD, whatever it waits
    * for.
    * Absent is what the host derives when the run starts: the branch of the one unfinished task it
    * waits for in the same project, else HEAD. Only a worktree reads it.
@@ -843,7 +843,7 @@ export interface CreateTasksArgs {
   conversationId?: string;
   /**
    * Where they work when there is no parent and no conversation: a task made from a project's
-   * page (Setsuna's own). It must be a project there is (`unknown_project` otherwise), and is
+   * page (Yuki's own). It must be a project there is (`unknown_project` otherwise), and is
    * not read under a parent or in a conversation, whose project is theirs.
    */
   projectId?: string;

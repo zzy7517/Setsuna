@@ -8,8 +8,8 @@ import { uiText } from "../../../i18n";
 /**
  * The command that forgets a host's old key in the user's own `known_hosts`, as a person runs it
  * in a terminal: `ssh-keygen -R`, on the host as OpenSSH writes it there (`[host]:port` off the
- * default port). The key Setsuna kept itself is forgotten by the command in the host's Details,
- * which names Setsuna's file.
+ * default port). The key Yuki kept itself is forgotten by the command in the host's Details,
+ * which names Yuki's file.
  */
 export function forgetKeyCommand(
   host: Pick<SshHostView, "host" | "port">,

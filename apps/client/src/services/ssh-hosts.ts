@@ -210,7 +210,7 @@ export const sshUp = (host: SshHostView) =>
 /** How the remote program stands on a connected host, as a row says of it. */
 export interface SshProgramNote {
   tone: "warning" | "muted";
-  /** Setsuna's own sentence; what came of it is the host's, under it. */
+  /** Yuki's own sentence; what came of it is the host's, under it. */
   title: string;
   failure: SshFailure | null;
 }

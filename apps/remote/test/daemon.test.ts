@@ -137,7 +137,7 @@ function repository(dir: string): void {
  * run. Asked in any other way it says so, and fails.
  */
 function loginShell(exported: Record<string, string>): string {
-  const dir = mkdtempSync(join(tmpdir(), "setsuna-login-shell-"));
+  const dir = mkdtempSync(join(tmpdir(), "yuki-login-shell-"));
   dirs.push(dir);
   const path = join(dir, "bash");
   writeFileSync(
@@ -229,7 +229,7 @@ function answerMcp(
           reply({
             protocolVersion: "2025-06-18",
             capabilities: { tools: {} },
-            serverInfo: { name: "setsuna-test", version: "0" },
+            serverInfo: { name: "yuki-test", version: "0" },
           });
           break;
         case "tools/list":
@@ -392,7 +392,7 @@ describe("the daemon", { timeout: 90_000 }, () => {
     );
     // The socket not there (as after a crash) but the pid file naming a living process: refused,
     // so that two daemons never fight over one socket and one file; the file is left as it was.
-    const other = mkdtempSync(join(tmpdir(), "setsuna-remote-pid-"));
+    const other = mkdtempSync(join(tmpdir(), "yuki-remote-pid-"));
     dirs.push(other);
     mkdirSync(join(other, "run"), { recursive: true });
     const kept = readFileSync(one.paths.pidFile, "utf8");
@@ -442,7 +442,7 @@ describe("the daemon", { timeout: 90_000 }, () => {
     // The file is written before the listen (a relay reads it as it connects, and ends when the
     // process it names is gone), so a listen that is refused must not leave it: it would name a
     // process that is going. The socket's place is taken by what is no socket.
-    const other = mkdtempSync(join(tmpdir(), "setsuna-remote-socket-"));
+    const other = mkdtempSync(join(tmpdir(), "yuki-remote-socket-"));
     dirs.push(other);
     mkdirSync(join(other, "run", "agent-1.sock"), { recursive: true });
     const refused = await daemonAlone(other);
@@ -457,11 +457,11 @@ describe("the daemon", { timeout: 90_000 }, () => {
     const started = await client.ask<{ sessionId: string; lastSeq: number }>(
       "session.start",
       sessionStart(one, "task-1", {
-        SETSUNA_SCRIPT_TICK_MS: "10",
-        SETSUNA_SCRIPT_COUNT: "4",
+        YUKI_SCRIPT_TICK_MS: "10",
+        YUKI_SCRIPT_COUNT: "4",
         // The second piece alone makes a record over 4 MiB (said twice in it: the frame and
         // its event): as a picture read, or a tool's whole output, does.
-        SETSUNA_SCRIPT_BIG_BYTES: String(3 * 1024 * 1024),
+        YUKI_SCRIPT_BIG_BYTES: String(3 * 1024 * 1024),
       }),
     );
     const { sessionId } = started;
@@ -500,11 +500,11 @@ describe("the daemon", { timeout: 90_000 }, () => {
         native: Record<string, unknown>;
       };
     const left = own.filter(
-      (one) => body(one.record).type === "setsuna/record-left-out",
+      (one) => body(one.record).type === "yuki/record-left-out",
     );
     expect(left).toHaveLength(1);
     expect(body(left[0]!.record)).toMatchObject({
-      type: "setsuna/record-left-out",
+      type: "yuki/record-left-out",
       events: [],
       native: {
         leftOut: "too-large",
@@ -534,8 +534,8 @@ describe("the daemon", { timeout: 90_000 }, () => {
     const next = await client.ask<{ sessionId: string }>(
       "session.start",
       sessionStart(one, "task-2", {
-        SETSUNA_SCRIPT_TICK_MS: "10",
-        SETSUNA_SCRIPT_COUNT: "2",
+        YUKI_SCRIPT_TICK_MS: "10",
+        YUKI_SCRIPT_COUNT: "2",
       }),
     );
     expect(
@@ -852,7 +852,7 @@ describe("the daemon", { timeout: 90_000 }, () => {
     expect(first).toEqual({
       path: made,
       cwd: made,
-      branch: "setsuna/task-7",
+      branch: "yuki/task-7",
       created: true,
     });
     expect(readFileSync(join(first.path, "README.md"), "utf8")).toContain(
@@ -878,7 +878,7 @@ describe("the daemon", { timeout: 90_000 }, () => {
       projectPath: project,
       projectId: "p1",
       number: 8,
-      base: "setsuna/task-2",
+      base: "yuki/task-2",
     });
     expect(fromCheckout).toMatchObject({ created: true, baseGone: true });
     expect(
@@ -925,7 +925,7 @@ describe("the daemon", { timeout: 90_000 }, () => {
       projectId: "p2",
       number: 7,
     });
-    expect(other).toMatchObject({ branch: "setsuna/task-7-p2", created: true });
+    expect(other).toMatchObject({ branch: "yuki/task-7-p2", created: true });
     expect(other.path).toBe(join(one.paths.root, "worktrees", "p2", "task-7"));
     expect(
       await client.ask("worktree.create", {
@@ -984,7 +984,7 @@ describe("the daemon", { timeout: 90_000 }, () => {
   it("makes a task's worktree of the project's own repository, whatever repository the machine's environment names", async () => {
     // A machine's login shell may export a repository (`GIT_DIR`), as a wrapper of the user's
     // sets one: the git of a worktree is not given it, and answers of the project alone.
-    const dir = mkdtempSync(join(tmpdir(), "setsuna-remote-gitdir-"));
+    const dir = mkdtempSync(join(tmpdir(), "yuki-remote-gitdir-"));
     dirs.push(dir);
     const project = join(dir, "project");
     const other = join(dir, "other");
@@ -1010,7 +1010,7 @@ describe("the daemon", { timeout: 90_000 }, () => {
     expect(made).toEqual({
       path: join(one.paths.root, "worktrees", "p1", "task-7"),
       cwd: join(one.paths.root, "worktrees", "p1", "task-7"),
-      branch: "setsuna/task-7",
+      branch: "yuki/task-7",
       created: true,
     });
     expect(readFileSync(join(made.path, "README.md"), "utf8")).toContain(
@@ -1022,7 +1022,7 @@ describe("the daemon", { timeout: 90_000 }, () => {
     expect(of(other, "worktree", "list", "--porcelain")).not.toContain(
       made.path,
     );
-    expect(of(other, "branch", "--list", "setsuna/task-7")).toBe("");
+    expect(of(other, "branch", "--list", "yuki/task-7")).toBe("");
     expect(
       await client.ask("worktree.remove", {
         projectPath: project,
@@ -1069,7 +1069,7 @@ describe("the daemon", { timeout: 90_000 }, () => {
       });
     expect(await inspect({})).toMatchObject({
       state: "present",
-      branch: "setsuna/task-7",
+      branch: "yuki/task-7",
       changed: { staged: 0, unstaged: 0, untracked: 0 },
       ahead: 0,
       atRisk: { count: 0, complete: true },
@@ -1130,12 +1130,13 @@ describe("the daemon", { timeout: 90_000 }, () => {
       projectPath: project,
       projectId: "p1",
       number: 7,
-      known: "setsuna/task-7",
+      known: "yuki/task-7",
     });
-    expect(
-      await take({ branch: "setsuna/task-7", deleteBranch: true }),
-    ).toEqual({ result: "removed", branch: "kept" });
-    expect(gitOf(project, "log", "--oneline", "-1", "setsuna/task-7")).toMatch(
+    expect(await take({ branch: "yuki/task-7", deleteBranch: true })).toEqual({
+      result: "removed",
+      branch: "kept",
+    });
+    expect(gitOf(project, "log", "--oneline", "-1", "yuki/task-7")).toMatch(
       /Work$/,
     );
     // Nothing git can read goes as plain files; a leftover whose repository is gone does.
@@ -1143,7 +1144,7 @@ describe("the daemon", { timeout: 90_000 }, () => {
       projectPath: project,
       projectId: "p1",
       number: 7,
-      known: "setsuna/task-7",
+      known: "yuki/task-7",
     });
     await client.refuse("worktree.removeDead", { path }, ErrorCode.bad_request);
     expect(existsSync(path)).toBe(true);
@@ -1170,8 +1171,8 @@ describe("the daemon", { timeout: 90_000 }, () => {
     }>(
       "session.start",
       sessionStart(one, "task-1", {
-        SETSUNA_SCRIPT_TICK_MS: "40",
-        SETSUNA_SCRIPT_COUNT: "40",
+        YUKI_SCRIPT_TICK_MS: "40",
+        YUKI_SCRIPT_COUNT: "40",
       }),
     );
     expect(started.lastSeq).toBeGreaterThanOrEqual(2);
@@ -1390,8 +1391,8 @@ describe("the daemon", { timeout: 90_000 }, () => {
     const client = await Client.open(one.paths.socket);
     const started = await client.ask<{ sessionId: string }>("session.start", {
       ...sessionStart(one, "task-2", {
-        SETSUNA_SCRIPT_TICK_MS: "10",
-        SETSUNA_SCRIPT_COUNT: "60",
+        YUKI_SCRIPT_TICK_MS: "10",
+        YUKI_SCRIPT_COUNT: "60",
       }),
     });
     await client.ask("session.control", {
@@ -1488,8 +1489,8 @@ describe("the daemon", { timeout: 90_000 }, () => {
           id: 1,
           method: "session.start",
           params: sessionStart(one, "window-1", {
-            SETSUNA_SCRIPT_TICK_MS: "10",
-            SETSUNA_SCRIPT_COUNT: "40",
+            YUKI_SCRIPT_TICK_MS: "10",
+            YUKI_SCRIPT_COUNT: "40",
           }),
         },
         1,
@@ -1540,11 +1541,11 @@ describe("the daemon", { timeout: 90_000 }, () => {
       "session.start",
       {
         ...sessionStart(one, "task-mcp", {
-          SETSUNA_SCRIPT_TOOL: "call",
-          SETSUNA_SCRIPT_TICK_MS: "100",
-          SETSUNA_SCRIPT_COUNT: "10",
+          YUKI_SCRIPT_TOOL: "call",
+          YUKI_SCRIPT_TICK_MS: "100",
+          YUKI_SCRIPT_COUNT: "10",
         }),
-        mcp: [{ name: "setsuna", bridgeId: "bridge-1" }],
+        mcp: [{ name: "yuki", bridgeId: "bridge-1" }],
       },
       30_000,
     );
@@ -1578,7 +1579,7 @@ describe("the daemon", { timeout: 90_000 }, () => {
     expect(bridged.bridges).toEqual([
       expect.objectContaining({
         bridgeId: "bridge-1",
-        name: "setsuna",
+        name: "yuki",
         connected: true,
         shim: true,
         pending: 1,
@@ -1618,13 +1619,13 @@ describe("the daemon", { timeout: 90_000 }, () => {
     expect(ended).toHaveLength(1);
     expect(ended[0]).toMatchObject({ result: "failed" });
     expect(JSON.stringify(ended[0])).toContain(
-      "the Setsuna host disconnected before answering",
+      "the Yuki host disconnected before answering",
     );
     expect(
       eventsOf(back, sessionId).find(
         (event) => event.kind === "tool_call_started",
       ),
-    ).toMatchObject({ tool: "mcp__setsuna__finish_task" });
+    ).toMatchObject({ tool: "mcp__yuki__finish_task" });
     // With the host back, the bridge speaks over the new connection.
     const taken = await back.ask<{
       bridges: { connected: boolean; shim: boolean }[];
@@ -1689,7 +1690,7 @@ describe("the daemon", { timeout: 90_000 }, () => {
       "session.start",
       {
         ...sessionStart(one, "task-early-bridge"),
-        mcp: [{ name: "setsuna", bridgeId: "bridge-early" }],
+        mcp: [{ name: "yuki", bridgeId: "bridge-early" }],
       },
       30_000,
     );
@@ -1762,7 +1763,7 @@ describe("the daemon", { timeout: 90_000 }, () => {
       "session.start",
       {
         ...sessionStart(one, "task-bridge-again"),
-        mcp: [{ name: "setsuna", bridgeId: "bridge-again" }],
+        mcp: [{ name: "yuki", bridgeId: "bridge-again" }],
       },
       30_000,
     );
@@ -1896,7 +1897,7 @@ describe("the daemon", { timeout: 90_000 }, () => {
     // `~/.local/bin/claude` is: the machine's Node, the file, and what it was asked. The daemon
     // is told of it where the adapter looks first, and is given no scripted runtime: the
     // runtime is oar's own Claude one, and the CLI it runs is the fake.
-    const dir = mkdtempSync(join(tmpdir(), "setsuna-fake-claude-"));
+    const dir = mkdtempSync(join(tmpdir(), "yuki-fake-claude-"));
     dirs.push(dir);
     const bin = join(dir, "claude");
     writeFileSync(
@@ -1906,7 +1907,7 @@ describe("the daemon", { timeout: 90_000 }, () => {
     );
     // The knobs, as a repository of the lab's has them: in the directory it works in.
     writeFileSync(
-      join(dir, ".setsuna-script-cli.json"),
+      join(dir, ".yuki-script-cli.json"),
       `{"TICK_MS":50,"COUNT":3}`,
     );
     const one = await daemon({
@@ -1961,7 +1962,7 @@ describe("the daemon", { timeout: 90_000 }, () => {
         runtimeId: "claude",
         installation,
         options: { cwd: dir },
-        mcp: [{ name: "setsuna", bridgeId: "bridge-1" }],
+        mcp: [{ name: "yuki", bridgeId: "bridge-1" }],
       },
       60_000,
     );
@@ -1996,7 +1997,7 @@ describe("the daemon", { timeout: 90_000 }, () => {
       {
         kind: "tool_call_started",
         callId: "toolu_1",
-        tool: "mcp__setsuna__finish_task",
+        tool: "mcp__yuki__finish_task",
         input: JSON.stringify({
           summary:
             "Done, from the scripted claude: call finish_task when the work is done",
@@ -2067,8 +2068,8 @@ describe("the daemon", { timeout: 90_000 }, () => {
     const client = await Client.open(one.paths.socket);
     const started = await client.ask<{ sessionId: string }>("session.start", {
       ...sessionStart(one, "task-3", {
-        SETSUNA_SCRIPT_TICK_MS: "60",
-        SETSUNA_SCRIPT_COUNT: "60",
+        YUKI_SCRIPT_TICK_MS: "60",
+        YUKI_SCRIPT_COUNT: "60",
       }),
     });
     await client.ask("session.control", {
@@ -2124,8 +2125,8 @@ describe("the daemon", { timeout: 90_000 }, () => {
     const running = await client.ask<{ sessionId: string }>(
       "session.start",
       sessionStart(one, "task-7", {
-        SETSUNA_SCRIPT_TICK_MS: "40",
-        SETSUNA_SCRIPT_COUNT: "250",
+        YUKI_SCRIPT_TICK_MS: "40",
+        YUKI_SCRIPT_COUNT: "250",
       }),
     );
     await client.ask("session.control", {

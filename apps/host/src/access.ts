@@ -35,10 +35,10 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 
-const COOKIE = "setsuna_session";
+const COOKIE = "yuki_session";
 /** The same cookie over https, under a name of its own: a `Secure` cookie is not sent to the
  * plain http address of the same name. */
-const SECURE_COOKIE = "__Secure-setsuna_session";
+const SECURE_COOKIE = "__Secure-yuki_session";
 /** Thirty days: a browser that was let in once should not be asked again on Monday. */
 const COOKIE_MAX_AGE = 30 * 24 * 60 * 60;
 const MIN_TOKEN_LENGTH = 16;
@@ -148,7 +148,7 @@ export function createAccess(options: AccessOptions): Access {
       : (() => {
           // What the cookie holds: derived from the token, so a leaked cookie is not the token.
           const cookie = createHash("sha256")
-            .update(`setsuna-cookie:${token}`)
+            .update(`yuki-cookie:${token}`)
             .digest("base64url");
           return { token: digest(token), cookie, cookieDigest: digest(cookie) };
         })();

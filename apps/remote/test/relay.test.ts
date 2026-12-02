@@ -1,5 +1,5 @@
 /*
- * The relay (`relay.ts`), run as the host runs it: `node setsuna-remote-relay.cjs connect`,
+ * The relay (`relay.ts`), run as the host runs it: `node yuki-remote-relay.cjs connect`,
  * its stdin and stdout a pipe standing for the SSH channel, the daemon a socket of the test's
  * that says what it heard. It prints the sentinel once the daemon took the socket and copies
  * both ways; with no daemon it says so in the sentinel's place and goes.
@@ -44,7 +44,7 @@ async function fakeDaemon(): Promise<{
   send(bytes: Buffer): void;
   close(): Promise<void>;
 }> {
-  const dir = mkdtempSync(join(tmpdir(), "setsuna-relay-"));
+  const dir = mkdtempSync(join(tmpdir(), "yuki-relay-"));
   dirs.push(dir);
   const socketPath = join(dir, "run", "agent-1.sock");
   mkdirSync(join(dir, "run"), { recursive: true, mode: 0o700 });
@@ -161,7 +161,7 @@ describe("the relay", { timeout: 60_000 }, () => {
   });
 
   it("says in the sentinel's place that there is no daemon, and goes with 2", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "setsuna-relay-"));
+    const dir = mkdtempSync(join(tmpdir(), "yuki-relay-"));
     dirs.push(dir);
     const run = await relay(dir);
     const gone = await run.exit;
@@ -221,7 +221,7 @@ describe("the relay", { timeout: 60_000 }, () => {
     const bundle = await built();
     const text = readFileSync(bundle.relay, "utf8");
     expect(text.length).toBeLessThan(16 * 1024);
-    expect(text).toContain("SETSUNA-REMOTE v1 READY");
+    expect(text).toContain("YUKI-REMOTE v1 READY");
     expect(text).not.toContain("botiverse");
     expect(bundle.meta.relay.bytes).toBe(text.length);
     const program = readFileSync(bundle.program, "utf8");

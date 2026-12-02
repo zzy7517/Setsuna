@@ -82,7 +82,7 @@ test("a member on another runtime says it has no breakdown instead of eta's side
   await app.press(inspect(1));
   await app.press(tab("Context"));
   expect(app.texts()).toContain(
-    "Cody runs on Claude Code, which keeps its own system prompt and tools. Setsuna cannot see what it sends, so there is no breakdown here",
+    "Cody runs on Claude Code, which keeps its own system prompt and tools. Yuki cannot see what it sends, so there is no breakdown here",
   );
   expect(app.texts()).not.toContain("base");
   expect(app.texts()).not.toContain("esmrun");

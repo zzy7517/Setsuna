@@ -59,7 +59,7 @@ function oar(): { version: string; node: string } {
 function release(
   options: { gives?: "other" | "nothing"; words?: string } = {},
 ) {
-  const dir = mkdtempSync(join(tmpdir(), "setsuna-node-"));
+  const dir = mkdtempSync(join(tmpdir(), "yuki-node-"));
   const inside = join(dir, "release");
   mkdirSync(inside);
   writeFileSync(
@@ -237,16 +237,16 @@ describe("the Node the host brings", () => {
       const failure = failureOf(
         await ask("linux-x64", "tar.gz", {
           dir: join(data, "node"),
-          fetch: "setsuna-no-such-fetch",
+          fetch: "yuki-no-such-fetch",
           builds: r.builds,
         }),
       );
       expect(failure.text).toBe(
-        "setsuna-no-such-fetch is not on this computer, so Node.js could not be fetched to be brought to the host.",
+        "yuki-no-such-fetch is not on this computer, so Node.js could not be fetched to be brought to the host.",
       );
       expect(reads(failure.text)).toBe(true);
       expect(failure.next).toBe(
-        `Install setsuna-no-such-fetch, or install Node.js ${MIN_NODE} or later on the host, then connect again.`,
+        `Install yuki-no-such-fetch, or install Node.js ${MIN_NODE} or later on the host, then connect again.`,
       );
       expect(reads(failure.next)).toBe(true);
       expect(failure.said).toMatch(/ENOENT/);
@@ -264,7 +264,7 @@ describe("the Node the host brings", () => {
       writeFileSync(join(data, "node"), "a file\n");
       const failure = failureOf(await ask("linux-x64", "tar.gz", r.node(data)));
       expect(failure.text).toBe(
-        "Node.js could not be kept under Setsuna's data directory on this computer, so it was not fetched to be brought to the host.",
+        "Node.js could not be kept under Yuki's data directory on this computer, so it was not fetched to be brought to the host.",
       );
       expect(reads(failure.text)).toBe(true);
       expect(reads(failure.next)).toBe(true);

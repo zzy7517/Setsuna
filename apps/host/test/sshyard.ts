@@ -10,7 +10,7 @@
  * the real one's does. The repositories on the "host" are real git, in a temporary directory; the
  * user's own `~/.ssh` is never read: the host is given a config directory of the test's own.
  *
- * Setsuna's remote program, put on the "host" by a connection, runs there for real: a daemon of
+ * Yuki's remote program, put on the "host" by a connection, runs there for real: a daemon of
  * this machine's under the scratch home, started by the scripts as on any machine. `close` ends
  * it after the host is stopped, so that nothing of a test's is left running.
  */
@@ -51,8 +51,8 @@ import { CLAUDE, registryOf, World } from "./world";
 export async function anotherBuild() {
   // Three up from this file's directory: the checkout's root.
   const first = await bundleOf(join(import.meta.dirname, "..", "..", ".."))();
-  const dir = mkdtempSync(join(tmpdir(), "setsuna-build-"));
-  const program = join(dir, "setsuna-remote.cjs");
+  const dir = mkdtempSync(join(tmpdir(), "yuki-build-"));
+  const program = join(dir, "yuki-remote.cjs");
   writeFileSync(
     program,
     `${readFileSync(first.program, "utf8")}\n// another build of the same program\n`,
@@ -179,7 +179,7 @@ const ask = (told) => {
   if (told === undefined || helper === undefined) return null;
   const question = told.question ?? "lab@127.0.0.1's password: ";
   const run = spawnSync(helper, [question], { encoding: "utf8", env: process.env });
-  appendFileSync(ASKED, JSON.stringify({ question, status: run.status, stdout: run.stdout, socket: process.env.SETSUNA_SSH_ASKPASS ?? null }) + "\\n");
+  appendFileSync(ASKED, JSON.stringify({ question, status: run.status, stdout: run.stdout, socket: process.env.YUKI_SSH_ASKPASS ?? null }) + "\\n");
   return run.status === 0 ? run.stdout.replace(/\\n$/, "") : null;
 };
 /** What a connection says when the word it was given did not do. */
@@ -227,7 +227,7 @@ const command = async (p, over, dies) => {
 };
 const main = async () => {
   // What the call was given, and told of asking, in one line written at once: a test reads each ssh's own, whatever the order they began in.
-  const told = { askpass: process.env.SSH_ASKPASS ?? null, require: process.env.SSH_ASKPASS_REQUIRE ?? null, display: process.env.DISPLAY ?? null, socket: process.env.SETSUNA_SSH_ASKPASS ?? null };
+  const told = { askpass: process.env.SSH_ASKPASS ?? null, require: process.env.SSH_ASKPASS_REQUIRE ?? null, display: process.env.DISPLAY ?? null, socket: process.env.YUKI_SSH_ASKPASS ?? null };
   appendFileSync(LOG, JSON.stringify({ args, told }) + "\\n");
   const p = plan();
   if (args.includes("-G")) {
@@ -419,7 +419,7 @@ export const FAILURES: Record<SshFailureKind, string> = {
 };
 
 /** What the script prints before its answer. */
-export const FENCE = "@@setsuna@@";
+export const FENCE = "@@yuki@@";
 
 /** A host on a scratch directory with the fake `ssh`, and a yard that stands for the computer it reaches. */
 export async function yard(
@@ -445,7 +445,7 @@ export async function yard(
   } = {},
   make: (home: string) => void = () => undefined,
 ) {
-  const dir = mkdtempSync(join(tmpdir(), "setsuna-ssh-"));
+  const dir = mkdtempSync(join(tmpdir(), "yuki-ssh-"));
   const home = join(dir, "the-host", "home");
   mkdirSync(home, { recursive: true });
   make(home);
@@ -571,10 +571,10 @@ export async function yard(
   };
   /** The remote program put on the "host" by a connection, if a test left it running: ended, as a daemon ends. */
   const stopDaemon = async (): Promise<void> => {
-    const pidFile = join(home, ".setsuna-remote", "run", "agent-1.pid");
+    const pidFile = join(home, ".yuki-remote", "run", "agent-1.pid");
     // Nothing was ever put there: no daemon to stop. Something was, and no pid file is there
     // yet: a daemon the host was starting as the test ended writes one a moment after it is up.
-    if (!existsSync(join(home, ".setsuna-remote"))) return;
+    if (!existsSync(join(home, ".yuki-remote"))) return;
     for (
       const end = Date.now() + 3_000;
       !existsSync(pidFile) && Date.now() < end;

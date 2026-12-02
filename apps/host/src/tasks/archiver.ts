@@ -21,7 +21,7 @@ import type {
   TaskDraftTimeout,
 } from "@eta/client-contracts";
 import type { Settings } from "../settings";
-import type { DepsTidy } from "@setsuna/reposcan";
+import type { DepsTidy } from "@yuki/reposcan";
 import type { TaskBoard } from "./board";
 import type { TaskQuestions } from "./questions";
 import {

@@ -1,5 +1,5 @@
 /*
- * The wire protocol between the Setsuna host and its remote program (`apps/remote`): what a
+ * The wire protocol between the Yuki host and its remote program (`apps/remote`): what a
  * connection carries, framed for `ssh`'s stdio.
  *
  * The framing is orca's first-generation relay's (stablyai/orca, MIT, at the commit in
@@ -24,9 +24,9 @@ import { StringDecoder } from "node:string_decoder";
 export const PROTOCOL = 1;
 
 /** What the relay prints first when it is joined to the daemon. */
-export const SENTINEL = "SETSUNA-REMOTE v1 READY\n";
+export const SENTINEL = "YUKI-REMOTE v1 READY\n";
 /** What it prints instead when there is no daemon to join (`<why>`: `no-daemon`, `socket`). */
-export const SENTINEL_REFUSED = "SETSUNA-REMOTE v1 REFUSED";
+export const SENTINEL_REFUSED = "YUKI-REMOTE v1 REFUSED";
 /** Noise a login script may print before the sentinel. */
 export const MAX_PREAMBLE = 64 * 1024;
 /** How long the host waits for the sentinel. */

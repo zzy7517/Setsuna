@@ -53,12 +53,12 @@ export const machinesMessages = {
   connectPhone: ["Connect phone", "连接手机"],
   copyConnectLink: ["Copy connect link", "复制连接链接"],
   copyInstallCommand: ["Copy install command", "复制安装命令"],
-  etaPairingCode: ["Setsuna pairing code", "Setsuna 配对码"],
+  etaPairingCode: ["Yuki pairing code", "Yuki 配对码"],
   generateCode: ["Generate code", "生成配对码"],
   generatingTheCode: ["Generating the code…", "正在生成配对码…"],
   inEtaOnYourPhoneTap: [
-    "In Setsuna on your phone, tap “Scan the code on your computer”. The code holds your access token, so keep it to yourself.",
-    "在手机的 Setsuna 里点「扫电脑上的二维码」。二维码里有访问令牌，别给别人看。",
+    "In Yuki on your phone, tap “Scan the code on your computer”. The code holds your access token, so keep it to yourself.",
+    "在手机的 Yuki 里点「扫电脑上的二维码」。二维码里有访问令牌，别给别人看。",
   ],
   phoneCantReachThisAddress: [
     "A phone can't reach this address. Have the host listen on your LAN or Tailscale address, then open this page from there.",

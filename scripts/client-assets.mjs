@@ -1,10 +1,10 @@
 /**
  * What the client imports and git does not keep: three assets copied out of node_modules, and
- * the icons `apps/client/nsh.json` names, written from the logo (`assets/Setsuna-Logo.svg`).
+ * the icons `apps/client/nsh.json` names, written from the logo (`assets/Yuki-Logo.svg`).
  *
  * Ported to Node from eta's `scripts/client-icons.ts` and the asset copies in its
  * `scripts/nsh-client.ts` (0xfe-project/eta, MIT; see VENDORED.md). The logo it reads is
- * Setsuna's own; eta's stayed with eta.
+ * Yuki's own; eta's stayed with eta.
  */
 import {
   copyFileSync,
@@ -20,7 +20,7 @@ import { initWasm, Resvg } from "@resvg/resvg-wasm";
 
 const size = 1024;
 const inset = 824;
-const logo = "Setsuna-Logo.svg";
+const logo = "Yuki-Logo.svg";
 
 /**
  * - The web, Windows, Linux and Android draw the icon file as it is: the logo (its plate's
@@ -36,7 +36,7 @@ async function writeIcons(client) {
   const out = join(client, ".nsh", "icons");
   const macos = join(out, "macos.png");
   const ios = join(out, "ios.png");
-  const square = join(assets, "Setsuna-Logo.png");
+  const square = join(assets, "Yuki-Logo.png");
   if ([macos, ios, square].every(existsSync)) return;
   await initWasm(
     readFileSync(

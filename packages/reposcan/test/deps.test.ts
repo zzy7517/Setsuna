@@ -33,7 +33,7 @@ let savedPath: string | undefined;
 
 /** A directory of this test's, taken away afterwards. */
 function somewhere(name: string): string {
-  const base = mkdtempSync(join(tmpdir(), `setsuna-deps-${name}-`));
+  const base = mkdtempSync(join(tmpdir(), `yuki-deps-${name}-`));
   dirs.push(base);
   return base;
 }
@@ -178,7 +178,7 @@ describe("giving a worktree its dependencies", () => {
     ).toBe("installed");
     // Kept, with the marker that says the install finished.
     const kept = join(cache, "project", await lockfileKey(first));
-    expect(existsSync(join(kept, ".setsuna-deps.json"))).toBe(true);
+    expect(existsSync(join(kept, ".yuki-deps.json"))).toBe(true);
 
     const two = await prepareDeps({
       projectPath: second,
@@ -210,7 +210,7 @@ describe("giving a worktree its dependencies", () => {
     });
     // The marker is what says an install finished: without it the entry is nobody's.
     const key = await lockfileKey(first);
-    const marker = join(cache, "project", key, ".setsuna-deps.json");
+    const marker = join(cache, "project", key, ".yuki-deps.json");
     expect(existsSync(marker)).toBe(true);
     rmSync(marker);
 
@@ -321,11 +321,11 @@ describe("taking away what nothing asks for", () => {
     const recent = join(cache, "project", "recent");
     for (const at of [old, recent]) {
       mkdirSync(join(at, "node_modules"), { recursive: true });
-      writeFileSync(join(at, ".setsuna-deps.json"), "{}\n");
+      writeFileSync(join(at, ".yuki-deps.json"), "{}\n");
     }
     const long = 40 * 24 * 60 * 60 * 1000;
     const old_ = new Date(Date.now() - long * 2);
-    utimesSync(join(old, ".setsuna-deps.json"), old_, old_);
+    utimesSync(join(old, ".yuki-deps.json"), old_, old_);
 
     expect(await evictStale(cache, long)).toBe(1);
     expect(existsSync(old)).toBe(false);

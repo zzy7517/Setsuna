@@ -783,7 +783,7 @@ function childEnv(
 }
 
 /** Where a session's temporary HOME goes: named for the host that made it, so a later one can tell whose it was. */
-const HOME_PREFIX = "setsuna-cursor-";
+const HOME_PREFIX = "yuki-cursor-";
 
 function newHome(): string {
   sweepHomes();

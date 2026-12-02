@@ -1,5 +1,5 @@
 /*
- * Setsuna's remote program on an SSH host, as the fake `ssh` of `sshyard.ts` stands for one
+ * Yuki's remote program on an SSH host, as the fake `ssh` of `sshyard.ts` stands for one
  * (`ssh/deploy.ts`, `ssh/remote.ts`, `ssh/hosts.ts`): put there by a connection, stage by stage,
  * and joined; the machine's places, repositories, new projects and worktrees asked of it there,
  * by the same code as this machine's; a session that outlives the connection it was opened on and
@@ -54,7 +54,7 @@ function built(): { sha256: string } {
         "..",
         "remote",
         "dist",
-        "setsuna-remote.meta.json",
+        "yuki-remote.meta.json",
       ),
       "utf8",
     ),
@@ -132,7 +132,7 @@ const saysOf = (home: string, lines: string[]): string =>
  * (`-ilc`), as the probe writes them.
  */
 function machineWithoutNode() {
-  const fixture = mkdtempSync(join(tmpdir(), "setsuna-node-fixture-"));
+  const fixture = mkdtempSync(join(tmpdir(), "yuki-node-fixture-"));
   const tools = join(fixture, "tools");
   mkdirSync(tools);
   for (const tool of [
@@ -301,7 +301,7 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
       });
       // On the machine: the two files under the root, named by the build, and the daemon's own
       // files, each the user's alone.
-      const root = join(lab.home, ".setsuna-remote");
+      const root = join(lab.home, ".yuki-remote");
       expect(readdirSync(join(root, "versions")).sort()).toEqual([
         `${sha256}.cjs`,
         `${sha256}.relay.cjs`,
@@ -399,7 +399,7 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
       // The daemon dies without taking its files away, and the number it had is another
       // process's now: as a machine that was restarted leaves them. The file says so before
       // the connection, which comes back by its ladder, asks anything of the machine.
-      const run = join(lab.home, ".setsuna-remote", "run");
+      const run = join(lab.home, ".yuki-remote", "run");
       const pidFile = join(run, "agent-1.pid");
       const stranger = spawn("sleep", ["300"], { stdio: "ignore" });
       outsider = stranger;
@@ -493,7 +493,7 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
         [
           [".config", false, "directory", true],
           // The program's own root, hidden, as it is on any machine it is put on.
-          [".setsuna-remote", false, "directory", true],
+          [".yuki-remote", false, "directory", true],
           ["my docs", false, "directory", false],
           ["notes.txt", false, "file", false],
           ["repo", true, "directory", false],
@@ -720,17 +720,11 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
         projectId: "p1",
         number: 3,
       });
-      const path = join(
-        lab.home,
-        ".setsuna-remote",
-        "worktrees",
-        "p1",
-        "task-3",
-      );
+      const path = join(lab.home, ".yuki-remote", "worktrees", "p1", "task-3");
       expect(made).toEqual({
         path,
         cwd: path,
-        branch: "setsuna/task-3",
+        branch: "yuki/task-3",
         created: true,
       });
       expect(existsSync(join(path, "README.md"))).toBe(true);
@@ -781,7 +775,7 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
           },
           options: {
             cwd: lab.home,
-            env: { SETSUNA_SCRIPT_TICK_MS: "40", SETSUNA_SCRIPT_COUNT: "60" },
+            env: { YUKI_SCRIPT_TICK_MS: "40", YUKI_SCRIPT_COUNT: "60" },
           },
         },
         30_000,
@@ -851,7 +845,7 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
       await second.request("session.control", { sessionId, op: "dispose" });
       await until(() => closed.includes(sessionId), "the closed notice");
       await lab.disconnect(host.id);
-      const pidFile = join(lab.home, ".setsuna-remote", "run", "agent-1.pid");
+      const pidFile = join(lab.home, ".yuki-remote", "run", "agent-1.pid");
       await until(() => !existsSync(pidFile), "the daemon to stop");
       expect((await lab.details(host.id)).log).toContain(
         "the remote program stopped: no session was alive in it",
@@ -895,7 +889,7 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
       expect((await lab.details(host.id)).log).toContain(
         "the remote program keeps running there",
       );
-      const pidFile = join(lab.home, ".setsuna-remote", "run", "agent-1.pid");
+      const pidFile = join(lab.home, ".yuki-remote", "run", "agent-1.pid");
       expect(existsSync(pidFile)).toBe(true);
       const pid = Number(readFileSync(pidFile, "utf8").split(" ")[0]);
       expect(() => process.kill(pid, 0)).not.toThrow();
@@ -952,7 +946,7 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
       const up = await lab.standing(host.id, "connected");
       expect(up.remote).toBeNull();
       const text =
-        "The machine runs Linux on musl (as Alpine does), for which Setsuna brings no Node.js, so its remote program cannot run there.";
+        "The machine runs Linux on musl (as Alpine does), for which Yuki brings no Node.js, so its remote program cannot run there.";
       const next =
         "Install Node.js 24 or later on the machine (its own package will do), then connect again; its folders can be walked meanwhile.";
       expect(reads(text)).toBe(true);
@@ -1025,7 +1019,7 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
       );
       const sum = archive.sha256;
       expect(sha256Of(join(data, "node", "node-fixture.tar.gz"))).toBe(sum);
-      const runtimes = join(lab.home, ".setsuna-remote", "runtimes");
+      const runtimes = join(lab.home, ".yuki-remote", "runtimes");
       expect(existsSync(join(runtimes, `${sum}.tar.gz`))).toBe(true);
       expect(existsSync(join(runtimes, `node-${sum}`, "bin", "node"))).toBe(
         true,
@@ -1042,8 +1036,7 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
       const before = lab.ssh.over().length;
       await lab.disconnect(host.id);
       await until(
-        () =>
-          !existsSync(join(lab.home, ".setsuna-remote", "run", "agent-1.pid")),
+        () => !existsSync(join(lab.home, ".yuki-remote", "run", "agent-1.pid")),
         "the daemon to stop",
       );
       const brought = join(runtimes, `node-${sum}`, "bin", "node");
@@ -1105,9 +1098,9 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
       );
       // Nothing is brought for a machine that has a Node that will do.
       expect(log).not.toContain("bringing nodejs.org's");
-      expect(
-        readdirSync(join(lab.home, ".setsuna-remote", "runtimes")),
-      ).toEqual([]);
+      expect(readdirSync(join(lab.home, ".yuki-remote", "runtimes"))).toEqual(
+        [],
+      );
       // The daemon is started with that Node, by where the login shell has it.
       const start = lab.ssh
         .over()
@@ -1247,7 +1240,7 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
           },
           options: {
             cwd: lab.home,
-            env: { SETSUNA_SCRIPT_TICK_MS: "40", SETSUNA_SCRIPT_COUNT: "3000" },
+            env: { YUKI_SCRIPT_TICK_MS: "40", YUKI_SCRIPT_COUNT: "3000" },
           },
         },
         30_000,
@@ -1271,7 +1264,7 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
         "the remote program there is another build with work under way: it is kept until that ends, and this build takes its place at the next connection",
       );
       // The new build is put beside it, for the next time; the old one still answers.
-      const versions = join(lab.home, ".setsuna-remote", "versions");
+      const versions = join(lab.home, ".yuki-remote", "versions");
       expect(readdirSync(versions).sort()).toEqual(
         [builds.first, builds.another]
           .flatMap((one) => [`${one.sha256}.cjs`, `${one.sha256}.relay.cjs`])
@@ -1287,8 +1280,7 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
         .request("session.control", { sessionId, op: "dispose" });
       await lab.disconnect(host.id);
       await until(
-        () =>
-          !existsSync(join(lab.home, ".setsuna-remote", "run", "agent-1.pid")),
+        () => !existsSync(join(lab.home, ".yuki-remote", "run", "agent-1.pid")),
         "the daemon to stop",
       );
       await lab.connect(host.id);
@@ -1348,7 +1340,7 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
       const cli = records.find(
         (one) => one.record.body?.native?.path0 !== undefined,
       )!.record.body!.native!.pid as number;
-      const run = join(lab.home, ".setsuna-remote", "run");
+      const run = join(lab.home, ".yuki-remote", "run");
       const pidFile = join(run, "agent-1.pid");
       expect(existsSync(pidFile)).toBe(true);
       expect(() => process.kill(cli, 0)).not.toThrow();
@@ -1375,7 +1367,7 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
         15_000,
       );
       const log = readFileSync(
-        join(lab.home, ".setsuna-remote", "logs", "daemon.log"),
+        join(lab.home, ".yuki-remote", "logs", "daemon.log"),
         "utf8",
       );
       expect(log).toContain("let go: open with nothing under way");
@@ -1416,7 +1408,7 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
           installation: installation(),
           options: {
             cwd: lab.home,
-            env: { SETSUNA_SCRIPT_TICK_MS: "20", SETSUNA_SCRIPT_COUNT: "2" },
+            env: { YUKI_SCRIPT_TICK_MS: "20", YUKI_SCRIPT_COUNT: "2" },
           },
         },
         30_000,
@@ -1467,7 +1459,7 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
         await now.request<{ sessions: unknown[] }>("daemon.status"),
       ).toMatchObject({ sessions: [] });
       expect(
-        readdirSync(join(lab.home, ".setsuna-remote", "versions")).sort(),
+        readdirSync(join(lab.home, ".yuki-remote", "versions")).sort(),
       ).toEqual([
         `${builds.another.sha256}.cjs`,
         `${builds.another.sha256}.relay.cjs`,
@@ -1517,15 +1509,14 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
       );
       expect(log).toContain("the remote program is up");
       expect(
-        readdirSync(join(lab.home, ".setsuna-remote", "versions")).sort(),
+        readdirSync(join(lab.home, ".yuki-remote", "versions")).sort(),
       ).toEqual([
         `${builds.another.sha256}.cjs`,
         `${builds.another.sha256}.relay.cjs`,
       ]);
       await next.call("sshHosts", "disconnect", { hostId: host.id });
       await until(
-        () =>
-          !existsSync(join(lab.home, ".setsuna-remote", "run", "agent-1.pid")),
+        () => !existsSync(join(lab.home, ".yuki-remote", "run", "agent-1.pid")),
         "the daemon to stop",
       );
     } finally {
@@ -1542,14 +1533,14 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
     try {
       const { host } = await lab.lab();
       const { sha256 } = built();
-      const versions = join(lab.home, ".setsuna-remote", "versions");
+      const versions = join(lab.home, ".yuki-remote", "versions");
       // The transfers of the first connection are cut after their first kilobyte: what arrives
       // is not what was sent, and nothing of it is kept under the name it was going to have.
       lab.ssh.plan({ truncate: 1024 });
       await lab.connect(host.id);
       const up = await lab.standing(host.id, "connected");
       const text =
-        "Setsuna's remote program could not be put on the machine, or what arrived was not what was sent.";
+        "Yuki's remote program could not be put on the machine, or what arrived was not what was sent.";
       const next =
         "Check that there is room in the home directory on the machine and that it can be written to, then connect again.";
       const log = (await lab.details(host.id)).log;
@@ -1573,7 +1564,7 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
       const log2 = (await lab.details(host.id)).log;
       expect(again.program, log2).toEqual({ status: "running", failure: null });
       expect(log2).toContain(
-        `put ${sha256}.relay.cjs there (${statSync(join(import.meta.dirname, "..", "..", "remote", "dist", "setsuna-remote-relay.cjs")).size} bytes, by its hash)`,
+        `put ${sha256}.relay.cjs there (${statSync(join(import.meta.dirname, "..", "..", "remote", "dist", "yuki-remote-relay.cjs")).size} bytes, by its hash)`,
       );
       expect(sha256Of(join(versions, `${sha256}.cjs`))).toBe(sha256);
       expect(readdirSync(versions).sort()).toEqual([
@@ -1591,13 +1582,12 @@ describe("the remote program on an SSH host", { timeout: 120_000 }, () => {
     try {
       const { host } = await lab.lab();
       const { sha256 } = built();
-      const versions = join(lab.home, ".setsuna-remote", "versions");
+      const versions = join(lab.home, ".yuki-remote", "versions");
       await lab.connect(host.id);
       await lab.standing(host.id, "connected");
       await lab.disconnect(host.id);
       await until(
-        () =>
-          !existsSync(join(lab.home, ".setsuna-remote", "run", "agent-1.pid")),
+        () => !existsSync(join(lab.home, ".yuki-remote", "run", "agent-1.pid")),
         "the daemon to stop",
       );
       // Under the program's name: the first kilobyte of it, as a naming before checking would

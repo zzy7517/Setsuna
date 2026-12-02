@@ -60,7 +60,7 @@ import type {
 } from "@eta/client-contracts";
 import type { AgentSnapshot } from "../agents";
 import type { Wire } from "../pipe/wire-service";
-import { effortFor, effortsFor, type Offering } from "@setsuna/runtimes";
+import { effortFor, effortsFor, type Offering } from "@yuki/runtimes";
 import { type RemoteRuntimes, type Taken, ThinRuntime } from "../ssh/runtimes";
 import { messageOf, newId, type Row, type Store } from "../store";
 import { publish } from "../wire";
@@ -324,7 +324,7 @@ function modelIdOf(model: string | null): string | null {
 /** The session as the runtime's own session list shows it, so a person can tell whose it is. */
 function sessionName(name: string): string {
   const clean = name.replaceAll("\0", "").trim();
-  return clean === "" ? "Setsuna" : clean.slice(0, 80);
+  return clean === "" ? "Yuki" : clean.slice(0, 80);
 }
 
 /** What this runtime, at this version, refuses at open: what every version refuses and what this one adds. */

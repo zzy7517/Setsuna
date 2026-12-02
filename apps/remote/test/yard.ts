@@ -3,7 +3,7 @@
  * scratch directory, and a client speaking the protocol to its socket.
  *
  * The daemon is the real program, built by `scripts/remote.mjs` as the host sends it (CommonJS,
- * minified), started as the host starts it: `node setsuna-remote.cjs daemon --root <dir>`, in a
+ * minified), started as the host starts it: `node yuki-remote.cjs daemon --root <dir>`, in a
  * process group of its own so that a test stops it whole. Its coding CLI is the scripted one
  * (`fixtures/scripted-runtime.cjs`), given to the daemon with `--with-runtimes`: no real CLI is
  * ever run.
@@ -64,12 +64,12 @@ export function built(): Promise<Built> {
       );
     });
     const meta = JSON.parse(
-      readFileSync(join(app, "dist", "setsuna-remote.meta.json"), "utf8"),
+      readFileSync(join(app, "dist", "yuki-remote.meta.json"), "utf8"),
     ) as Built["meta"];
-    const program = join(app, "dist", "setsuna-remote.cjs");
+    const program = join(app, "dist", "yuki-remote.cjs");
     return {
       program,
-      relay: join(app, "dist", "setsuna-remote-relay.cjs"),
+      relay: join(app, "dist", "yuki-remote-relay.cjs"),
       sha256: meta.sha256,
       meta,
     };
@@ -115,7 +115,7 @@ export async function startDaemon(
   options: DaemonOptions = {},
 ): Promise<Daemon> {
   const bundle = await built();
-  const dir = mkdtempSync(join(tmpdir(), "setsuna-remote-"));
+  const dir = mkdtempSync(join(tmpdir(), "yuki-remote-"));
   const paths = {
     root: options.root ?? join(dir, "root"),
     socket: "",
@@ -158,7 +158,7 @@ export async function startDaemon(
     env: {
       ...env,
       ...options.env,
-      SETSUNA_DAEMON_MARKER: "the daemon's environment",
+      YUKI_DAEMON_MARKER: "the daemon's environment",
     },
   });
   let output = "";

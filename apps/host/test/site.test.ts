@@ -8,14 +8,14 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createSite } from "../src/http";
 
-const PAGE = "<!doctype html><title>Setsuna</title>";
+const PAGE = "<!doctype html><title>Yuki</title>";
 
 /**
  * A built client's directory, as `nsh package` writes it: the page and the manifest under their own
  * names, the rest named by what it holds, and a compressed copy (`.br`, `.gz`) beside each.
  */
 function site(): string {
-  const dir = mkdtempSync(join(tmpdir(), "setsuna-site-"));
+  const dir = mkdtempSync(join(tmpdir(), "yuki-site-"));
   const file = (path: string, body: string, compressed = true): void => {
     mkdirSync(join(dir, path, ".."), { recursive: true });
     writeFileSync(join(dir, path), body);
@@ -25,7 +25,7 @@ function site(): string {
     }
   };
   writeFileSync(join(dir, "index.html"), PAGE);
-  writeFileSync(join(dir, "manifest.webmanifest"), '{"name":"Setsuna"}');
+  writeFileSync(join(dir, "manifest.webmanifest"), '{"name":"Yuki"}');
   file("app.70e0c8c17b.js", "console.log('app')");
   file("browser.de8aa0f5a1/address.js", "export const address = 1;");
   file("assets/fonts/Inter.693b77d4f3.woff2", "wOF2");
@@ -100,7 +100,7 @@ describe("a built web client on the port", () => {
       expect(await answer(served, "/manifest.webmanifest")).toMatchObject({
         status: 200,
         type: "application/manifest+json",
-        body: '{"name":"Setsuna"}',
+        body: '{"name":"Yuki"}',
       });
       const head = await served(
         new Request("http://127.0.0.1:8788/", { method: "HEAD" }),
@@ -254,7 +254,7 @@ describe("a built web client on the port", () => {
     expect(await answer(bare, "/version")).toMatchObject({
       status: 200,
       type: "application/json",
-      body: JSON.stringify({ name: "setsuna", version: "0.1.0" }),
+      body: JSON.stringify({ name: "yuki", version: "0.1.0" }),
     });
     // A client lifted from eta asks whether a host upgrade is under way: there is none to report.
     expect(await answer(bare, "/upgrade/status")).toMatchObject({

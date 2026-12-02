@@ -475,7 +475,7 @@ describe("the runtime's side of a conversation", () => {
 
     // A host that did not stop at all (a crash, a kill -9) leaves rows in flight behind: the
     // next one ends them, as interrupted, instead of a row that says `working` for ever.
-    const db = new DatabaseSync(join(dataDir, "setsuna.sqlite"));
+    const db = new DatabaseSync(join(dataDir, "yuki.sqlite"));
     db.prepare("UPDATE message SET status = 'working' WHERE id = ?").run(
       replyId,
     );

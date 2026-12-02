@@ -93,7 +93,7 @@ const ROUTE = {
 
 /** A key file that is there and is nobody's to read: that it is there is all the host may know of it. */
 function keyFile(): { path: string; drop: () => void } {
-  const dir = mkdtempSync(join(tmpdir(), "setsuna-ssh-key-"));
+  const dir = mkdtempSync(join(tmpdir(), "yuki-ssh-key-"));
   const path = join(dir, "id_lab");
   writeFileSync(path, "-----BEGIN OPENSSH PRIVATE KEY-----\nSECRET\n");
   chmodSync(path, 0o000);
@@ -1617,7 +1617,7 @@ describe("connecting to a host", () => {
       expect(ssh.connections()).toHaveLength(2);
       // What it hears takes the place of what was kept: the host says another home now, and a
       // folder asked for goes by that one, without asking again.
-      const elsewhere = "/setsuna-no-such-home";
+      const elsewhere = "/yuki-no-such-home";
       ssh.plan({ says: `${FENCE}\nhome=${elsewhere}\nos=linux\ngit=no\n` });
       expect(await test(host.id)).toMatchObject({
         host: { home: elsewhere, lastTest: { ok: true } },
@@ -1877,7 +1877,7 @@ describe("connecting to a host", () => {
   });
 
   it("says so when there is no ssh to run", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "setsuna-ssh-"));
+    const dir = mkdtempSync(join(tmpdir(), "yuki-ssh-"));
     const world = await World.start({
       runtimes: registryOf(CLAUDE),
       taskRuns: false,

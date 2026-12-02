@@ -8,14 +8,14 @@ test("a task of several projects names its own worktree in each, a line a projec
     height: 800,
     locale: "en-US",
   });
-  await app.waitFor("text:Notes · setsuna/task-4");
+  await app.waitFor("text:Notes · yuki/task-4");
   const texts = app.texts();
-  expect(texts).toContain("Site · setsuna/task-4-site");
+  expect(texts).toContain("Site · yuki/task-4-site");
   // Once in the fields and once in the rail, and never the one place beside them.
-  expect(
-    texts.filter((text) => text === "Notes · setsuna/task-4"),
-  ).toHaveLength(2);
-  expect(texts).not.toContain("setsuna/task-4");
+  expect(texts.filter((text) => text === "Notes · yuki/task-4")).toHaveLength(
+    2,
+  );
+  expect(texts).not.toContain("yuki/task-4");
   // Under each, where that worktree is: under the host's data dir, not in the project.
   expect(
     texts.filter((text) => text === "/home/dev/worktrees/notes-4"),
@@ -47,10 +47,10 @@ test("a host older than several projects is drawn as the page always has", async
     locale: "en-US",
     urlScheme: "eta://fixture/old",
   });
-  await app.waitFor("text:setsuna/task-4");
+  await app.waitFor("text:yuki/task-4");
   const texts = app.texts();
   // Its one worktree, named alone, as a task in one project always was.
-  expect(texts.filter((text) => text === "setsuna/task-4")).toHaveLength(2);
+  expect(texts.filter((text) => text === "yuki/task-4")).toHaveLength(2);
   expect(texts.some((text) => text.startsWith("Notes · "))).toBe(false);
   expect(texts.some((text) => text.startsWith("Site · "))).toBe(false);
   // And the directory that worktree is, twice, as the page says it for one project.

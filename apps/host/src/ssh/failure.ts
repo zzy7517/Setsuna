@@ -80,7 +80,7 @@ export function forgetKeyCommand(target: string, file: string): string {
 
 /**
  * The failure when the host's key changed. `files` are those that have the old key, and `ours`
- * whether Setsuna's own is among them (the rest are the user's). The step names the remedy
+ * whether Yuki's own is among them (the rest are the user's). The step names the remedy
  * orca's does and says whose file to clear; the command for each file is kept for the details
  * of the host (`ssh/connection.ts`).
  */
@@ -92,7 +92,7 @@ export function changedKeyFailure(
     ? "If the host was rebuilt, run ssh-keygen -R on the host to forget its old key, then connect again."
     : files.length === 1
       ? "If the host was rebuilt, forget its old key with ssh-keygen -R as the Details of the host say, then connect again."
-      : "If the host was rebuilt, run ssh-keygen -R on the host and forget the key Setsuna kept as its Details say, then connect again.";
+      : "If the host was rebuilt, run ssh-keygen -R on the host and forget the key Yuki kept as its Details say, then connect again.";
   return {
     kind: "host-key",
     text: "The host's key has changed since it was trusted, so the connection was stopped before signing in.",
@@ -138,7 +138,7 @@ export const UNREADABLE: SshFailure = {
 /** The failure when something of the host's own went wrong, of which ssh said nothing. */
 export const INTERNAL: SshFailure = {
   kind: "other",
-  text: "Setsuna could not make the connection, through a fault of its own.",
+  text: "Yuki could not make the connection, through a fault of its own.",
   next: "Look at what is kept of the attempt in the Details of the host, then try again.",
 };
 
@@ -162,7 +162,7 @@ export const failureOf = (kind: SshFailureKind): SshFailure => ({
 });
 /**
  * What ssh said, sorted into a failure. `own` is the host's own `known_hosts`, to tell a changed
- * key that Setsuna took from one the user did: OpenSSH's warning names the file. Its own
+ * key that Yuki took from one the user did: OpenSSH's warning names the file. Its own
  * sentences are matched, not codes: the order is the one a person would rule them out in (the
  * host's key, then who is asking, then where it is).
  */

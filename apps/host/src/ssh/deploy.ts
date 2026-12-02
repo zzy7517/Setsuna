@@ -1,5 +1,5 @@
 /*
- * Putting Setsuna's remote program on an SSH host, and joining it (`apps/remote`; the host's end
+ * Putting Yuki's remote program on an SSH host, and joining it (`apps/remote`; the host's end
  * of the protocol is `ssh/remote.ts`). This is what a connection does once the master is up
  * (`ssh/connection.ts`), stage by stage, each shown on the host's `connection`:
  *
@@ -7,9 +7,9 @@
  *   its C library, a Node to run the program (on the PATH of a command, else on the PATH of its
  *   login shell, else the one the host brings, `ssh/node-runtime.ts`), the room for it, and
  *   whether a daemon is already there.
- * - `uploading`: the program's two files, named by their content hash under `~/.setsuna-remote/
+ * - `uploading`: the program's two files, named by their content hash under `~/.yuki-remote/
  *   versions`, sent through the connection's stdin and checked by the machine's own `sha256sum`;
- *   and Node, when it is brought, unpacked under `~/.setsuna-remote/runtimes`.
+ *   and Node, when it is brought, unpacked under `~/.yuki-remote/runtimes`.
  * - `updating`: a daemon of another build is there. With no session alive it is stopped and
  *   replaced; with work under way in one (a turn it has not ended), or with what a session said
  *   that no host has read yet, it is left to finish or to be read and the host joins it as it
@@ -195,7 +195,7 @@ const STOP_MS = 10_000;
 
 /** A path under the program's root on the machine, as a word of a script there: `$HOME` is read there. */
 const at = (...parts: string[]): string =>
-  `"$HOME/.setsuna-remote/${parts.join("/")}"`;
+  `"$HOME/.yuki-remote/${parts.join("/")}"`;
 
 /** How many bytes a file of this computer's is, as a machine without `sha256sum` is asked to compare. */
 const sizeOf = (path: string): number => statSync(path).size;
@@ -249,7 +249,7 @@ export class Deployer {
     `if n="$(command -v node 2>/dev/null)"; then printf 'node=%s\\n' "$n"; printf 'nodeversion=%s\\n' "$(node --version 2>/dev/null)"; else printf 'node=none\\n'; fi`,
     `for t in xz sha256sum setsid tar; do if command -v "$t" >/dev/null 2>&1; then printf 'have=%s\\n' "$t"; fi; done`,
     `printf 'room=%s\\n' "$(df -Pk "$HOME" 2>/dev/null | awk 'NR==2 {print $4}')"`,
-    `r="$HOME/.setsuna-remote"`,
+    `r="$HOME/.yuki-remote"`,
     `if [ -r "$r/run/agent-1.pid" ]; then read -r p s h < "$r/run/agent-1.pid"; if kill -0 "$p" 2>/dev/null; then printf 'daemon=%s %s\\n' "$p" "$h"; else printf 'daemon=stale\\n'; fi; else printf 'daemon=none\\n'; fi`,
     `if [ -S "$r/run/agent-1.sock" ]; then printf 'socket=yes\\n'; else printf 'socket=no\\n'; fi`,
     // What is there of the program's and of Node's, each by what the machine itself says it is: a
@@ -269,9 +269,9 @@ export class Deployer {
    * shell prints as it starts is passed over, to a mark of the probe's own.
    */
   static readonly LOGIN_PROBE: readonly string[] = [
-    `printf '%s\\n' ${shellQuote("@@setsuna@@")}`,
+    `printf '%s\\n' ${shellQuote("@@yuki@@")}`,
     `s="\${SHELL:-}"; [ -x "$s" ] || s=/bin/sh`,
-    `"$s" -ilc ${shellQuote('printf "%s\\n" @@setsuna-node@@; command -v node 2>/dev/null; node --version 2>/dev/null')} 2>/dev/null | { while IFS= read -r line; do [ "$line" = "@@setsuna-node@@" ] && break; done; read -r n; read -r v; printf 'login-node=%s\\nlogin-nodeversion=%s\\n' "$n" "$v"; }`,
+    `"$s" -ilc ${shellQuote('printf "%s\\n" @@yuki-node@@; command -v node 2>/dev/null; node --version 2>/dev/null')} 2>/dev/null | { while IFS= read -r line; do [ "$line" = "@@yuki-node@@" ] && break; done; read -r n; read -r v; printf 'login-node=%s\\nlogin-nodeversion=%s\\n' "$n" "$v"; }`,
   ];
 
   /** The machine as the probe's lines say of it. */
@@ -427,7 +427,7 @@ export class Deployer {
       }
       if (running !== null)
         throw new DeployFailure(
-          "Another remote program of Setsuna is running on the machine but does not answer, so this one was not started beside it.",
+          "Another remote program of Yuki is running on the machine but does not answer, so this one was not started beside it.",
           "Log in to the machine and end the process named in the Details of the host, then connect again.",
         );
       link.deploying("uploading");
@@ -524,7 +524,7 @@ export class Deployer {
       );
     // The PATH of the login shell, where a version manager puts its Node.
     const asked = await link.command(Deployer.LOGIN_PROBE.join("\n"));
-    const login = afterFence(asked.stdout, "@@setsuna@@");
+    const login = afterFence(asked.stdout, "@@yuki@@");
     const path = login
       .find((line) => line.startsWith("login-node="))
       ?.slice("login-node=".length);
@@ -541,11 +541,11 @@ export class Deployer {
     if (target === null) {
       if (machine.libc === "musl")
         throw new DeployFailure(
-          "The machine runs Linux on musl (as Alpine does), for which Setsuna brings no Node.js, so its remote program cannot run there.",
+          "The machine runs Linux on musl (as Alpine does), for which Yuki brings no Node.js, so its remote program cannot run there.",
           `Install Node.js ${MIN_NODE} or later on the machine (its own package will do), then connect again; its folders can be walked meanwhile.`,
         );
       throw new DeployFailure(
-        `The machine has no Node.js that Setsuna can use, and Setsuna brings none for ${machine.os === "" ? "its system" : machine.os} on ${machine.arch === "" ? "its processor" : machine.arch}.`,
+        `The machine has no Node.js that Yuki can use, and Yuki brings none for ${machine.os === "" ? "its system" : machine.os} on ${machine.arch === "" ? "its processor" : machine.arch}.`,
         `Install Node.js ${MIN_NODE} or later on the machine, then connect again; its folders can be walked meanwhile.`,
       );
     }
@@ -555,17 +555,17 @@ export class Deployer {
       !glibcOk(machine.glibc)
     )
       throw new DeployFailure(
-        `The machine's C library is glibc ${machine.glibc}, older than the ${MIN_GLIBC} that the Node.js Setsuna brings needs.`,
+        `The machine's C library is glibc ${machine.glibc}, older than the ${MIN_GLIBC} that the Node.js Yuki brings needs.`,
         `Install Node.js ${MIN_NODE} or later on the machine, or update its system, then connect again.`,
       );
     if (!machine.have.has("tar"))
       throw new DeployFailure(
-        "The machine has no tar, which Setsuna needs to unpack the Node.js it brings.",
+        "The machine has no tar, which Yuki needs to unpack the Node.js it brings.",
         `Install tar on the machine, or Node.js ${MIN_NODE} or later, then connect again.`,
       );
     if (machine.room !== null && machine.room < ROOM_NEEDED)
       throw new DeployFailure(
-        "There is not enough room in the home directory on the machine for Node.js and Setsuna's remote program.",
+        "There is not enough room in the home directory on the machine for Node.js and Yuki's remote program.",
         "Free some space in the home directory on the machine, then connect again.",
       );
     const archiveKind: NodeKind = machine.have.has("xz") ? "tar.xz" : "tar.gz";
@@ -618,7 +618,7 @@ export class Deployer {
         `unpacking Node there did not go (${run.code}): ${[run.stdout, run.stderr].join(" ").trim().slice(0, 300)}`,
       );
       throw new DeployFailure(
-        "The Node.js Setsuna brought could not be unpacked or started on the machine.",
+        "The Node.js Yuki brought could not be unpacked or started on the machine.",
         `Install Node.js ${MIN_NODE} or later on the machine, then connect again.`,
       );
     }
@@ -678,7 +678,7 @@ export class Deployer {
         `${name} is there but not what it is named by (the machine says ${saidOf(machine, name)}): it is sent again`,
       );
     const script = [
-      `printf '%s\\n' ${shellQuote("@@setsuna@@")}`,
+      `printf '%s\\n' ${shellQuote("@@yuki@@")}`,
       `f=${remote}`,
       'd="$(dirname "$f")"',
       'mkdir -p "$d" && chmod 700 "$d" 2>/dev/null',
@@ -692,14 +692,14 @@ export class Deployer {
     stream.stdin.end(bytes);
     const run = await stream.done;
     // The script's one line: the first after the fence, whatever else the shell printed around it.
-    const said = afterFence(run.stdout, "@@setsuna@@")[0] ?? "";
+    const said = afterFence(run.stdout, "@@yuki@@")[0] ?? "";
     const checked = said === sha256 || said === `bytes=${bytes.length}`;
     if (run.code !== 0 || !checked) {
       note(
         `sending ${name} did not go (${run.code}): ${[said, run.stderr.trim()].join(" ").trim().slice(0, 300)}`,
       );
       throw new DeployFailure(
-        "Setsuna's remote program could not be put on the machine, or what arrived was not what was sent.",
+        "Yuki's remote program could not be put on the machine, or what arrived was not what was sent.",
         "Check that there is room in the home directory on the machine and that it can be written to, then connect again.",
         said.startsWith("wrong")
           ? `what arrived there was ${said.slice(6)} for ${name}, which is ${sha256}`
@@ -756,7 +756,7 @@ export class Deployer {
         `the start did not go (${started.code}): ${[started.stdout, started.stderr].join(" ").trim().slice(0, 300)}`,
       );
       throw new DeployFailure(
-        "Setsuna's remote program could not be started on the machine.",
+        "Yuki's remote program could not be started on the machine.",
         "Look at what is kept of the attempt in the Details of the host, then connect again.",
       );
     }
@@ -784,7 +784,7 @@ export class Deployer {
             `what the daemon said there (${said.code}): ${said.stdout.trim().slice(0, 600) || said.stderr.trim().slice(0, 300) || "nothing"}`,
           );
         throw new DeployFailure(
-          "Setsuna's remote program did not come up on the machine in time.",
+          "Yuki's remote program did not come up on the machine in time.",
           "Look at what is kept of the attempt in the Details of the host, then connect again.",
         );
       }
@@ -862,7 +862,7 @@ export function bundleOf(root: string): () => Promise<RemoteBundle> {
       const read = (): RemoteBundle | null => {
         try {
           const parsed = JSON.parse(
-            readFileSync(join(dist, "setsuna-remote.meta.json"), "utf8"),
+            readFileSync(join(dist, "yuki-remote.meta.json"), "utf8"),
           ) as {
             file: string;
             sha256: string;
@@ -891,7 +891,7 @@ export function bundleOf(root: string): () => Promise<RemoteBundle> {
                 ? resolve()
                 : reject(
                     new DeployFailure(
-                      "Setsuna's remote program is not built on this computer and could not be built.",
+                      "Yuki's remote program is not built on this computer and could not be built.",
                       "Look at what is kept of the attempt in the Details of the host, then connect again.",
                       `the build ended with ${error.message}; its last words: ${stderr.toString().trim().split("\n").at(-1)?.slice(0, 300) ?? "nothing"}`,
                     ),
@@ -901,7 +901,7 @@ export function bundleOf(root: string): () => Promise<RemoteBundle> {
         bundle = read();
         if (bundle === null)
           throw new DeployFailure(
-            "Setsuna's remote program could not be built on this computer.",
+            "Yuki's remote program could not be built on this computer.",
             "Look at what is kept of the attempt in the Details of the host, then connect again.",
           );
       }
@@ -915,7 +915,7 @@ export function bundleOf(root: string): () => Promise<RemoteBundle> {
 function stale(dist: string, root: string): boolean {
   let built: number;
   try {
-    built = statSync(join(dist, "setsuna-remote.cjs")).mtimeMs;
+    built = statSync(join(dist, "yuki-remote.cjs")).mtimeMs;
   } catch {
     return true;
   }

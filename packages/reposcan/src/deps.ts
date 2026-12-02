@@ -92,7 +92,7 @@ const BUILT_FROM = [
 ] as const;
 
 /** Written last, so an entry without it is an install that did not finish. */
-const MARKER = ".setsuna-deps.json";
+const MARKER = ".yuki-deps.json";
 
 /** Where a directory's dependencies go: every package manager this host reads agrees on this. */
 const DEPENDENCIES = "node_modules";
@@ -281,8 +281,8 @@ async function install(
       maxBuffer: INSTALL_MAX_BUFFER,
       env: {
         ...process.env,
-        SETSUNA_WORKTREE_PATH: input.worktreePath,
-        SETSUNA_ROOT_PATH: input.projectPath,
+        YUKI_WORKTREE_PATH: input.worktreePath,
+        YUKI_ROOT_PATH: input.projectPath,
       },
     });
     return true;

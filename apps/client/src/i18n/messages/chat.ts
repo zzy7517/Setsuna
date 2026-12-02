@@ -21,8 +21,8 @@ export const chatMessages = {
     "读取这个会话的上下文失败。",
   ],
   contextOtherRuntime: [
-    "{{name}} runs on {{runtime}}, which keeps its own system prompt and tools. Setsuna cannot see what it sends, so there is no breakdown here",
-    "{{name}} 运行在 {{runtime}} 上，系统提示词和工具都是它自己的。Setsuna 看不到它实际发送的内容，所以这里没有上下文明细",
+    "{{name}} runs on {{runtime}}, which keeps its own system prompt and tools. Yuki cannot see what it sends, so there is no breakdown here",
+    "{{name}} 运行在 {{runtime}} 上，系统提示词和工具都是它自己的。Yuki 看不到它实际发送的内容，所以这里没有上下文明细",
   ],
   contextCompactions: ["compacted {{count}}×", "已压缩 {{count}} 次"],
   copyBlock: ["Copy {{name}}", "复制 {{name}}"],
@@ -186,8 +186,8 @@ export const chatMessages = {
     "无法添加 {{name}}：{{reason}}",
   ],
   fileUnreadable: [
-    "Setsuna couldn't open {{name}}. It may have been moved or deleted, or Setsuna isn't allowed to read where it is",
-    "Setsuna 打不开 {{name}}：文件可能已被移动或删除，或者 Setsuna 无权读取它所在的位置",
+    "Yuki couldn't open {{name}}. It may have been moved or deleted, or Yuki isn't allowed to read where it is",
+    "Yuki 打不开 {{name}}：文件可能已被移动或删除，或者 Yuki 无权读取它所在的位置",
   ],
   fileIsFolder: [
     "{{name}} is a folder. Attach the files in it instead",

@@ -11,7 +11,7 @@
  * data directory beside a two-line wrapper) with its question as an argument. The helper brings
  * the question to a Unix socket that the host listens on for that one ssh alone (`open`), and
  * waits there for the word. A socket for each ssh, and the socket's path in ssh's environment
- * (`SETSUNA_SSH_ASKPASS`), so that a question is known to be its.
+ * (`YUKI_SSH_ASKPASS`), so that a question is known to be its.
  *
  * What a run does with a channel: the clock of the run stops while the word is waited for and
  * starts again after (`clock`), so a command's time is not spent on the user; and when the word

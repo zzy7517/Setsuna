@@ -11,7 +11,7 @@ import type {
   WorkspaceCleanupRun,
   WorkspaceCleanupRunRow,
 } from "@eta/client-contracts";
-import type { WorktreeFacts } from "@setsuna/reposcan";
+import type { WorktreeFacts } from "@yuki/reposcan";
 import { describe, expect, it, vi } from "vitest";
 import { until } from "./client";
 import { WorkspaceCleanup, type WorkspaceMachine } from "../src/tasks/cleanup";
@@ -24,7 +24,7 @@ const KEY = "task:t1:p1";
 
 const clean: WorktreeFacts = {
   state: "present",
-  branch: "setsuna/task-1",
+  branch: "yuki/task-1",
   head: "abc",
   changed: { staged: 0, unstaged: 0, untracked: 0 },
   ahead: 0,
@@ -43,7 +43,7 @@ const doneTask = (over: Partial<TaskRecord> = {}): TaskRecord =>
     updatedAt: NOW - 10 * DAY,
     baseBranch: null,
     projectId: "p1",
-    workspaces: [{ projectId: "p1", path: PATH, branch: "setsuna/task-1" }],
+    workspaces: [{ projectId: "p1", path: PATH, branch: "yuki/task-1" }],
     ...over,
   }) as unknown as TaskRecord;
 
@@ -256,11 +256,11 @@ describe("the rules at work against a machine", () => {
     const here = machine("here", async () => clean);
     const task = doneTask({
       workspaces: [
-        { projectId: "p1", path: PATH, branch: "setsuna/task-1" },
+        { projectId: "p1", path: PATH, branch: "yuki/task-1" },
         {
           projectId: "p2",
           path: "/worktrees/p2/task-1",
-          branch: "setsuna/task-1",
+          branch: "yuki/task-1",
         },
       ],
     });

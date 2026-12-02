@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 /**
- * Setsuna's remote program, bundled:  node scripts/remote.mjs build [--no-minify]
+ * Yuki's remote program, bundled:  node scripts/remote.mjs build [--no-minify]
  *
  * Two CommonJS files under `apps/remote/dist/`, so that a machine reached over ssh needs nothing
  * but a Node to run them:
  *
- * - `setsuna-remote.cjs`, the program, with everything the daemon needs in it —
- *   `@botiverse/oar`, `@eta/places`, `@setsuna/reposcan`, `@setsuna/runtimes` and the
+ * - `yuki-remote.cjs`, the program, with everything the daemon needs in it —
+ *   `@botiverse/oar`, `@eta/places`, `@yuki/reposcan`, `@yuki/runtimes` and the
  *   packages they pull in. The host sends it as it is and names the build by its sha256
  *   (`apps/host/src/ssh/deploy.ts`), and the daemon says the same hash of itself in `hello`.
- * - `setsuna-remote-relay.cjs`, the relay alone (`relay-main.ts`): a few kilobytes, run by the
+ * - `yuki-remote-relay.cjs`, the relay alone (`relay-main.ts`): a few kilobytes, run by the
  *   host for every connection (`connect`). It is apart because a file is loaded whole: from the
  *   program's file the relay took 160 ms and 87 MB for what is a copy between two streams, where
  *   alone it takes 45 ms and 51 MB, little more than node itself.
@@ -21,7 +21,7 @@
  * oar's optional dependencies are left out on purpose (the Pi SDK alone would be 18 MB), and the
  * daemon says the Pi runtime is not in the build.
  *
- * What is bundled is named in the file: a line at its top, and `node setsuna-remote.cjs
+ * What is bundled is named in the file: a line at its top, and `node yuki-remote.cjs
  * licenses`, which prints every package's notice (oar is Apache-2.0; undici, zod, the ACP SDK
  * and js-yaml, which oar depends on, are MIT), gathered here from each package's own files.
  *
@@ -83,9 +83,9 @@ const cjsMetaPlugin = {
       if (!text.includes("import.meta")) return null;
       return {
         contents: text
-          .replaceAll("import.meta.resolve(", "__setsunaImportMetaResolve(")
-          .replaceAll("import.meta.url", "__setsunaImportMetaUrl")
-          .replaceAll("import.meta.dir", "__setsunaImportMetaDir"),
+          .replaceAll("import.meta.resolve(", "__yukiImportMetaResolve(")
+          .replaceAll("import.meta.url", "__yukiImportMetaUrl")
+          .replaceAll("import.meta.dir", "__yukiImportMetaDir"),
         loader: /\.ts$/.test(loaded.path) ? "ts" : "js",
       };
     });
@@ -94,25 +94,25 @@ const cjsMetaPlugin = {
 
 /** The import.meta shims every bundled file begins with. */
 const shims = [
-  "const __setsunaImportMetaUrl = require('node:url').pathToFileURL(__filename).href;",
-  "const __setsunaImportMetaDir = require('node:path').dirname(__filename);",
-  "const __setsunaImportMetaResolve = (s) => { try { return require('node:url').pathToFileURL(require.resolve(s)).href; } catch { return s; } };",
+  "const __yukiImportMetaUrl = require('node:url').pathToFileURL(__filename).href;",
+  "const __yukiImportMetaDir = require('node:path').dirname(__filename);",
+  "const __yukiImportMetaResolve = (s) => { try { return require('node:url').pathToFileURL(require.resolve(s)).href; } catch { return s; } };",
 ];
 const banner = [
-  `/*! setsuna-remote ${appPackage.version}: Setsuna's remote program (Apache-2.0; the repository's LICENSE).`,
-  ` * Bundles @botiverse/oar ${oarPackage.version} (Apache-2.0) and the packages it depends on, @eta/places (MIT), @setsuna/reposcan and @setsuna/runtimes (Apache-2.0) and their packages;`,
-  ` * the notice of each is printed by: node setsuna-remote.cjs licenses`,
+  `/*! yuki-remote ${appPackage.version}: Yuki's remote program (Apache-2.0; the repository's LICENSE).`,
+  ` * Bundles @botiverse/oar ${oarPackage.version} (Apache-2.0) and the packages it depends on, @eta/places (MIT), @yuki/reposcan and @yuki/runtimes (Apache-2.0) and their packages;`,
+  ` * the notice of each is printed by: node yuki-remote.cjs licenses`,
   ` * A single CommonJS file so that a machine needs nothing but Node to run it; do not edit: built by scripts/remote.mjs. */`,
   ...shims,
 ].join("\n");
 const relayBanner = [
-  `/*! setsuna-remote ${appPackage.version}, the relay of Setsuna's remote program (Apache-2.0; the repository's LICENSE): built by scripts/remote.mjs; do not edit. */`,
+  `/*! yuki-remote ${appPackage.version}, the relay of Yuki's remote program (Apache-2.0; the repository's LICENSE): built by scripts/remote.mjs; do not edit. */`,
   ...shims,
 ].join("\n");
 
 mkdirSync(dist, { recursive: true });
-const outfile = join(dist, "setsuna-remote.cjs");
-const relayOutfile = join(dist, "setsuna-remote-relay.cjs");
+const outfile = join(dist, "yuki-remote.cjs");
+const relayOutfile = join(dist, "yuki-remote-relay.cjs");
 const defines = (licenses) => ({
   __OAR_VERSION__: JSON.stringify(oarPackage.version),
   __REMOTE_VERSION__: JSON.stringify(appPackage.version),
@@ -172,7 +172,7 @@ function nameOf(dir, folder) {
   } catch {
     // Its directory still names it well enough for a notice.
   }
-  return `@setsuna/${folder}`;
+  return `@yuki/${folder}`;
 }
 
 /** The notices of a build: read from what the last build bundled (the metafile is kept beside the file). */
@@ -247,8 +247,8 @@ async function licensesOf(result) {
 let result = await bundle("main.ts", partOf(outfile), banner, "");
 const notices = await licensesOf(result);
 const licenseText = [
-  `setsuna-remote ${appPackage.version}: the notices of everything bundled in this file.`,
-  `Setsuna's remote program is Apache-2.0 (the repository's LICENSE).`,
+  `yuki-remote ${appPackage.version}: the notices of everything bundled in this file.`,
+  `Yuki's remote program is Apache-2.0 (the repository's LICENSE).`,
   "",
   ...notices.flatMap((one) => [
     `== ${one.name}@${one.version} (${one.license})${one.homepage === "" ? "" : ` <${one.homepage}>`}`,
@@ -277,7 +277,7 @@ const packages = Object.entries(output?.inputs ?? {})
       /node_modules\/\.pnpm\/([^/]+)\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(
         one.path,
       );
-    const name = match === null ? "(setsuna-remote)" : match[2];
+    const name = match === null ? "(yuki-remote)" : match[2];
     all.set(name, (all.get(name) ?? 0) + one.bytes);
     return all;
   }, new Map());
@@ -307,7 +307,7 @@ const meta = {
   ],
 };
 writeWhole(
-  join(dist, "setsuna-remote.meta.json"),
+  join(dist, "yuki-remote.meta.json"),
   `${JSON.stringify(meta, null, 2)}\n`,
 );
 console.log(

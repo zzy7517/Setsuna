@@ -49,7 +49,7 @@ function repository(dir: string): void {
 async function yard(
   options: Partial<Omit<WorldOptions, "runtimes" | "taskRuns">> = {},
 ) {
-  const dir = mkdtempSync(join(tmpdir(), "setsuna-projects-"));
+  const dir = mkdtempSync(join(tmpdir(), "yuki-projects-"));
   const world = await World.start({
     runtimes: registryOf(CLAUDE),
     taskRuns: false,
@@ -309,7 +309,7 @@ describe("a new project", () => {
       rmSync(configDir, { recursive: true, force: true });
   });
   function authorConfig(withAuthor: boolean): void {
-    configDir ??= mkdtempSync(join(tmpdir(), "setsuna-gitconfig-"));
+    configDir ??= mkdtempSync(join(tmpdir(), "yuki-gitconfig-"));
     const file = join(configDir, "config");
     writeFileSync(
       file,
@@ -445,7 +445,7 @@ describe("a new project", () => {
 
   it("leaves nothing behind when git cannot even begin the repository", async () => {
     authorConfig(true);
-    const dir = mkdtempSync(join(tmpdir(), "setsuna-projects-"));
+    const dir = mkdtempSync(join(tmpdir(), "yuki-projects-"));
     // A git that fails `init` after starting a repository, and is the machine's own otherwise.
     const real = execFileSync("sh", ["-c", "command -v git"], {
       encoding: "utf8",
@@ -503,7 +503,7 @@ describe("a new project", () => {
 
   it("is not made where there is no git to make it a repository", async () => {
     authorConfig(true);
-    const dir = mkdtempSync(join(tmpdir(), "setsuna-projects-"));
+    const dir = mkdtempSync(join(tmpdir(), "yuki-projects-"));
     const { create, page, close } = await yard({
       git: join(dir, "no-such-git"),
     });
@@ -676,7 +676,7 @@ describe("what a project says of itself and of its tasks", () => {
 
 describe("the projects there already are", () => {
   it("are asked of git once, when the host starts, and not each time they are listed", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "setsuna-probe-"));
+    const dir = mkdtempSync(join(tmpdir(), "yuki-probe-"));
     const code = join(dir, "code");
     repository(code);
     const notes = join(dir, "notes");
@@ -762,7 +762,7 @@ describe("the projects there already are", () => {
   });
 
   it("are left unasked on a machine with no git, and asked the next time there is", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "setsuna-probe-"));
+    const dir = mkdtempSync(join(tmpdir(), "yuki-probe-"));
     const code = join(dir, "code");
     repository(code);
     const notes = join(dir, "notes");

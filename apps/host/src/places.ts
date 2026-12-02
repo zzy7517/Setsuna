@@ -5,7 +5,7 @@
  *
  * This host has one machine of its own, so every op is answered by it: what a daemon would answer
  * over a link in eta is the same code, in this process. A machine that is an SSH host
- * (`ssh/hosts.ts`) is answered over `ssh` by the same code there, in Setsuna's remote program
+ * (`ssh/hosts.ts`) is answered over `ssh` by the same code there, in Yuki's remote program
  * (`ssh/remote.ts`), once the host is connected: its folders are walked, a path resolved, a folder
  * made, a repository searched for and cloned. A host that is not connected, or a machine that
  * cannot run the program, is walked with `sh -c` alone (`ssh/hosts.ts`), and does nothing else

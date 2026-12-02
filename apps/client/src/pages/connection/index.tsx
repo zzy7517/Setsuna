@@ -76,11 +76,11 @@ export function Connection(props: {
     problem() === "token"
       ? "The token is wrong."
       : problem() === "not-eta"
-        ? "That address does not belong to a Setsuna host."
+        ? "That address does not belong to a Yuki host."
         : "The network connection failed.";
   const scanNotice = () =>
     scanFailure() === "invalid"
-      ? "That isn't a Setsuna connect code."
+      ? "That isn't a Yuki connect code."
       : unavailable();
   const connecting = () =>
     props.openingWeb || (!!host.address() && host.failures() === 0);

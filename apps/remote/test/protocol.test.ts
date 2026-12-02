@@ -155,7 +155,7 @@ describe("the sentinel", () => {
     const reader = new SentinelReader();
     expect(
       reader.feed(
-        Buffer.from("Welcome\nSETSUNA-REMOTE v1 REFUSED no-daemon ENOENT\n"),
+        Buffer.from("Welcome\nYUKI-REMOTE v1 REFUSED no-daemon ENOENT\n"),
       ),
     ).toEqual({
       kind: "refused",

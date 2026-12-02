@@ -20,7 +20,7 @@
  *   (`#watchActivity`), which eta's Captain reads to catch a hung run and nothing here reads. A
  *   run's `lastEventAt` moves when the run itself moves, not with every entry of its transcript.
  * - The one sentence added to the prompt is under "Where you work" (`workingIn`): a worktree is a
- *   new checkout, without the files the project ignores. Setsuna's own is "The project", a
+ *   new checkout, without the files the project ignores. Yuki's own is "The project", a
  *   section of the first brief alone (`aboutProject`): what the user wrote about the project, for
  *   the agents that take its tasks. And what wakes a task's maker
  *   (`#wakeMaker`) says nothing of drafting tasks, which no tool here does.
@@ -67,7 +67,7 @@ import {
 import { explain } from "../sessions/failure";
 import { messageOf } from "../store";
 import { Refusal } from "../wire";
-import { depsRoot, prepareDeps } from "@setsuna/reposcan";
+import { depsRoot, prepareDeps } from "@yuki/reposcan";
 import { workable } from "./status";
 import { executorOf, type TaskRecord, type TaskStore } from "./store";
 import type { TaskBoard, TaskRuns } from "./board";
@@ -675,7 +675,7 @@ export class TaskRunner implements TaskRuns {
 
   /**
    * The worktree was made from the project's checkout though the task named a base: the base was
-   * a task's branch that is gone (`@setsuna/reposcan`, `Worktree.baseGone`), whose work is where
+   * a task's branch that is gone (`@yuki/reposcan`, `Worktree.baseGone`), whose work is where
    * the checkout is if it landed. Said on the task's timeline, as a line of the host's own that
    * no run reads and no run is woken by: the task was to start from something else, and a run
    * that quietly starts elsewhere is a thing a person should be told.
@@ -1643,7 +1643,7 @@ export class TaskRunner implements TaskRuns {
         );
         // The base is worked out now: one the task depends on may be done, and its branch gone.
         // The one the task named is the first project's alone. A base that names a task's branch
-        // that is gone is no base, by the rule of the machine's own git (`@setsuna/reposcan`,
+        // that is gone is no base, by the rule of the machine's own git (`@yuki/reposcan`,
         // `prepareWorktree`), the same here and over ssh; the worktree says when it was so.
         const asked = board.baseFor(task, one.projectId);
         const why = asked.why;

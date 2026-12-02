@@ -1,9 +1,9 @@
 {
-  "name": "@setsuna/host",
+  "name": "@yuki/host",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "The Setsuna host: one process, one data directory; agents run through oar.",
+  "description": "The Yuki host: one process, one data directory; agents run through oar.",
   "license": "Apache-2.0",
   "scripts": {
     "dev": "tsx watch src/main.ts",
@@ -16,9 +16,9 @@
     "@eta/client-contracts": "*",
     "@eta/client-wire-proto": "*",
     "@eta/places": "*",
-    "@setsuna/remote": "*",
-    "@setsuna/runtimes": "*",
-    "@setsuna/reposcan": "*",
+    "@yuki/remote": "*",
+    "@yuki/runtimes": "*",
+    "@yuki/reposcan": "*",
     "tsx": "^4.20.0",
     "ws": "^8.18.0"
   },

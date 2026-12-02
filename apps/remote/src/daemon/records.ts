@@ -45,7 +45,7 @@ export function leftOut(record: RawEvent, bytes: number): RawEvent {
     receivedAt: record.receivedAt,
     kind: "frame",
     body: {
-      type: "setsuna/record-left-out",
+      type: "yuki/record-left-out",
       native,
       events: [],
       elided: true,

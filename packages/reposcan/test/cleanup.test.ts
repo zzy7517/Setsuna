@@ -70,7 +70,7 @@ function projectWithWorktree(dir: string): { project: string; work: string } {
   git(project, "add", ".");
   git(project, "commit", "--quiet", "-m", "First");
   const work = join(dir, "worktrees", "p1", "task-1");
-  git(project, "worktree", "add", "--quiet", "-b", "setsuna/task-1", work);
+  git(project, "worktree", "add", "--quiet", "-b", "yuki/task-1", work);
   return { project, work };
 }
 
@@ -101,7 +101,7 @@ function runnerOf(build: Build, program = "git"): GitRunner {
 }
 
 const branchesOf = (project: string): string[] =>
-  git(project, "branch", "--list", "setsuna/*")
+  git(project, "branch", "--list", "yuki/*")
     .split("\n")
     .map((line) => line.replace(/^[*+]?\s*/, "").trim())
     .filter((line) => line !== "");
@@ -124,7 +124,7 @@ describe("what a worktree holds", () => {
       await inspectWorktree(runner, { path: work, projectPath: project }),
     ).toMatchObject({
       state: "present",
-      branch: "setsuna/task-1",
+      branch: "yuki/task-1",
       changed: { staged: 0, unstaged: 0, untracked: 0 },
       ahead: 0,
       atRisk: { count: 0, complete: true },
@@ -139,7 +139,7 @@ describe("what a worktree holds", () => {
     });
     // A git that is not there is too.
     expect(
-      await inspectWorktree(runnerOf("remote", "no-such-git-setsuna"), {
+      await inspectWorktree(runnerOf("remote", "no-such-git-yuki"), {
         path: work,
       }),
     ).toMatchObject({ state: "unreadable", said: "git could not be run" });
@@ -187,7 +187,7 @@ describe("what a worktree holds", () => {
       ahead: 1,
     });
     // Measured against a base the task named, which has that commit.
-    git(project, "branch", "landing", "setsuna/task-1");
+    git(project, "branch", "landing", "yuki/task-1");
     expect(
       await inspectWorktree(runner, {
         path: work,
@@ -196,7 +196,7 @@ describe("what a worktree holds", () => {
       }),
     ).toMatchObject({ ahead: 0 });
     // The checkout takes the work in: nothing left that it has not.
-    git(project, "merge", "--quiet", "--no-edit", "setsuna/task-1");
+    git(project, "merge", "--quiet", "--no-edit", "yuki/task-1");
     expect(
       await inspectWorktree(runner, { path: work, projectPath: project }),
     ).toMatchObject({
@@ -223,7 +223,7 @@ describe("what a worktree holds", () => {
       await inspectWorktree(runner, {
         path: work,
         projectPath: project,
-        base: "setsuna/task-2",
+        base: "yuki/task-2",
       }),
     ).toMatchObject({ ahead: 0 });
     writeFileSync(join(work, "more.txt"), "more\n");
@@ -233,7 +233,7 @@ describe("what a worktree holds", () => {
       await inspectWorktree(runner, {
         path: work,
         projectPath: project,
-        base: "setsuna/task-2",
+        base: "yuki/task-2",
       }),
     ).toMatchObject({ ahead: 1 });
     // No checkout to measure against: none, where every ignored file is at risk.
@@ -384,7 +384,7 @@ describe("taking a worktree away", () => {
         projectId: "p1",
         number: 1,
         root: join(dir, "worktrees"),
-        known: "setsuna/task-1",
+        known: "yuki/task-1",
       }),
     ).toMatchObject({ path: work, created: true });
     expect(await removeWorktree(runner, input)).toBe("removed");
@@ -398,7 +398,7 @@ describe("taking a worktree away", () => {
     const input = {
       projectPath: project,
       path: work,
-      branch: "setsuna/task-1",
+      branch: "yuki/task-1",
     };
     writeFileSync(join(work, "work.txt"), "work\n");
     git(work, "add", ".");
@@ -410,10 +410,10 @@ describe("taking a worktree away", () => {
       result: "removed",
       branch: "kept",
     });
-    expect(branchesOf(project)).toEqual(["setsuna/task-1"]);
+    expect(branchesOf(project)).toEqual(["yuki/task-1"]);
     // Landed in the checkout: asked for, the branch goes with it.
-    git(project, "merge", "--quiet", "--no-edit", "setsuna/task-1");
-    git(project, "worktree", "add", "--quiet", work, "setsuna/task-1");
+    git(project, "merge", "--quiet", "--no-edit", "yuki/task-1");
+    git(project, "worktree", "add", "--quiet", work, "yuki/task-1");
     expect(
       await takeAwayWorktree(runner, { ...input, deleteBranch: true }),
     ).toEqual({
@@ -422,22 +422,22 @@ describe("taking a worktree away", () => {
     });
     expect(branchesOf(project)).toEqual([]);
     // Not asked for: a landed branch stays.
-    git(project, "branch", "setsuna/task-1", "main");
-    git(project, "worktree", "add", "--quiet", work, "setsuna/task-1");
+    git(project, "branch", "yuki/task-1", "main");
+    git(project, "worktree", "add", "--quiet", work, "yuki/task-1");
     expect(await takeAwayWorktree(runner, input)).toEqual({
       result: "removed",
       branch: "none",
     });
-    expect(branchesOf(project)).toEqual(["setsuna/task-1"]);
+    expect(branchesOf(project)).toEqual(["yuki/task-1"]);
     // A base that names a task's branch which is gone, the work being in the checkout: read
     // against the checkout, and the branch goes — asked of after the worktree is gone, so a name
     // that cannot be found is not a failure of a removal that already happened.
-    git(project, "worktree", "add", "--quiet", work, "setsuna/task-1");
+    git(project, "worktree", "add", "--quiet", work, "yuki/task-1");
     expect(
       await takeAwayWorktree(runner, {
         ...input,
         deleteBranch: true,
-        base: "setsuna/task-2",
+        base: "yuki/task-2",
       }),
     ).toEqual({ result: "removed", branch: "deleted" });
     expect(branchesOf(project)).toEqual([]);
@@ -496,7 +496,7 @@ describe("the worktrees no task claims", () => {
     const runner = runnerOf("host");
     expect(await inspectWorktree(runner, { path: work })).toMatchObject({
       state: "present",
-      branch: "setsuna/task-1",
+      branch: "yuki/task-1",
       changed: { staged: 0, unstaged: 0, untracked: 1 },
     });
     expect(await takeAwayWorktree(runner, { path: work })).toEqual({
@@ -511,7 +511,7 @@ describe("the worktrees no task claims", () => {
     });
     expect(existsSync(work)).toBe(false);
     // The branch stays: a leftover's is nobody's to delete here.
-    expect(branchesOf(project)).toEqual(["setsuna/task-1"]);
+    expect(branchesOf(project)).toEqual(["yuki/task-1"]);
   });
 
   it("are not read once their repository is gone, and go as plain files only under the root", async () => {

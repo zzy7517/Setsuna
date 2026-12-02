@@ -2,13 +2,13 @@
  * What the daemon does on its machine besides owning sessions: the places of a machine as
  * `@eta/places` answers them (list, resolve, make a directory, clone, search), by the same rules
  * as on the host's own machine since it is the same code; the repositories of a folder and of a
- * directory by the markers (`@setsuna/reposcan`, as the host reads them); git for whatever the
+ * directory by the markers (`@yuki/reposcan`, as the host reads them); git for whatever the
  * host's own rules ask of it (a clone's target, a new repository's first commit); a task's
- * worktree, by the rules of `@setsuna/reposcan` (`worktree.ts` and `cleanup.ts` there), the same
+ * worktree, by the rules of `@yuki/reposcan` (`worktree.ts` and `cleanup.ts` there), the same
  * the host applies on its own machine — made, read (what it holds, and what its removal would
  * lose), taken away as the host's cleanup asks, and the ones under the root that no task claims;
  * and what oar finds installed, for a page to pick a runtime from. Git is asked here in a child
- * process — for a worktree too, as for the host's rules — in `@setsuna/reposcan`'s `gitEnv`: no
+ * process — for a worktree too, as for the host's rules — in `@yuki/reposcan`'s `gitEnv`: no
  * variable of the machine's environment that names another repository (the login shell's may, a
  * wrapper of the user's exporting `GIT_DIR`), and nothing that could prompt.
  *
@@ -48,7 +48,7 @@ import {
   scanNested,
   takeAwayWorktree,
   WorktreeFailure,
-} from "@setsuna/reposcan";
+} from "@yuki/reposcan";
 import type { LoginShellCapture } from "../login-env";
 import {
   nodeProjectFilesFs,
@@ -56,7 +56,7 @@ import {
   walkProjectFiles,
 } from "../project-files";
 import { runProgram } from "../run";
-import { offered, type Registry } from "@setsuna/runtimes";
+import { offered, type Registry } from "@yuki/runtimes";
 import type { Paths } from "../self";
 import { badRequest, Refused } from "./errors";
 import { ErrorCode } from "../protocol";
@@ -103,7 +103,7 @@ export interface Services {
   ): Promise<{ root: string | null; repository: boolean }>;
   git(git: GitRun): Promise<GitAnswer>;
   /**
-   * A task's worktree on this machine, by the rules of `@setsuna/reposcan` as the host applies
+   * A task's worktree on this machine, by the rules of `@yuki/reposcan` as the host applies
    * them on its own: `worktree.create`, `worktree.remove`, `worktree.list`, and what the cleanup
    * asks — `worktree.inspect` (what one holds), `worktree.leftovers` (those under the root that
    * no task claims) and `worktree.removeDead` (one of those whose repository is gone).
@@ -172,9 +172,9 @@ export async function makeServices(options: ServiceOptions): Promise<Services> {
   const machine = new Places({ home: homedir(), os: process.platform });
   const running = new Map<string, AbortController>();
 
-  /** Git's environment: `@setsuna/reposcan`'s `gitEnv` of the daemon's, as the host's git is given of its own. */
+  /** Git's environment: `@yuki/reposcan`'s `gitEnv` of the daemon's, as the host's git is given of its own. */
   const gitEnvironment = (): NodeJS.ProcessEnv => gitEnv(process.env);
-  /** Git asked for a task's worktree, the rules of `@setsuna/reposcan` reading its answers (`worktree.ts` there). */
+  /** Git asked for a task's worktree, the rules of `@yuki/reposcan` reading its answers (`worktree.ts` there). */
   const worktrees: GitRunner = {
     build: "remote",
     async ask(args, cwd) {
@@ -328,7 +328,7 @@ export async function makeServices(options: ServiceOptions): Promise<Services> {
           return made;
         }
         if (method === "worktree.inspect")
-          // What the worktree holds, by the rules of `@setsuna/reposcan`'s `cleanup.ts`: the
+          // What the worktree holds, by the rules of `@yuki/reposcan`'s `cleanup.ts`: the
           // same read as on the host's own machine, of the files that are on this one.
           return await inspectWorktree(worktrees, {
             path: directory(params.path, "path"),

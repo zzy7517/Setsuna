@@ -1,6 +1,6 @@
 # Vendored and ported code
 
-Setsuna stands on three open-source projects, takes the design of a page from a fourth, and ships
+Yuki stands on three open-source projects, takes the design of a page from a fourth, and ships
 the font of a fifth. This file says what came from where, under which licence, and what was
 changed. It is the record the MIT and OFL licences ask for: keep it with the code.
 
@@ -8,17 +8,17 @@ changed. It is the record the MIT and OFL licences ask for: keep it with the cod
 
 Not vendored: a dependency (`@botiverse/oar`, pinned to `0.136.0`, the version eta pins). Every
 agent runs through it — it starts the coding CLI (Claude Code, Codex, Pi, …), feeds it the
-conversation and reports what it did as events. Setsuna's host has no agent loop of its own.
+conversation and reports what it did as events. Yuki's host has no agent loop of its own.
 
 **Bundled into the remote program** (`apps/remote`, built by `scripts/remote.mjs`): the daemon
 and its dependencies, oar among them, are built into one minified CommonJS file by esbuild, and
-so are `@eta/places`, `@setsuna/reposcan` (the repositories by their markers, a task's worktree
-and git's environment), `@setsuna/runtimes` (the
+so are `@eta/places`, `@yuki/reposcan` (the repositories by their markers, a task's worktree
+and git's environment), `@yuki/runtimes` (the
 Cursor CLI adapter and the runtimes the program offers) and the parts of
 `@eta/client-contracts` it reads.
 The file carries, in itself, the licence text of every package in it — oar's and
 `@agentclientprotocol/sdk`'s whole (both Apache-2.0), and the rest MIT, ISC, BSD-2-Clause and
-BlueOak-1.0 — and `node setsuna-remote.cjs licenses` prints them. Pi's SDK is left out of the build: its `pi` runtime is
+BlueOak-1.0 — and `node yuki-remote.cjs licenses` prints them. Pi's SDK is left out of the build: its `pi` runtime is
 reported as not available rather than failing a session later.
 
 ## nsh — longbridge/nsh, Apache-2.0
@@ -52,7 +52,7 @@ At commit `08321658484692973656d3d18500a3b4f0497a10`. Its licence text is kept w
 > DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-What Setsuna took from eta is its **protocol and its client**: the wire a page speaks with a host,
+What Yuki took from eta is its **protocol and its client**: the wire a page speaks with a host,
 the shapes they exchange, and the nsh application that draws them. eta's server (its kernel, its
 agent loop, its storage, Captain, plugins and providers) was not taken; the host here is written on
 Node and runs agents through oar. Its **task board** is the one part of the server that was ported:
@@ -62,11 +62,11 @@ project, in a session of its own on a runtime oar starts.
 ### Copied without a change
 
 - `packages/client-contracts` ← eta's `packages/client-contracts`: byte for byte, tests included,
-  but for three files: two with fields of Setsuna's own (`src/product.ts`, `src/tasks.ts`) and
+  but for three files: two with fields of Yuki's own (`src/product.ts`, `src/tasks.ts`) and
   `src/places/github.ts`, which takes no remote helper (see “The projects” under the host below).
 - `packages/client-wire-proto` ← `packages/client-wire-proto`: byte for byte.
 - `packages/places` ← `packages/eta-places`: byte for byte, the directory renamed, but for
-  `Places.list`, which takes a flag of Setsuna's own (`files`, after orca's host browser) and then
+  `Places.list`, which takes a flag of Yuki's own (`files`, after orca's host browser) and then
   names the files beside the directories too: the directories first, both under the one cap, a file
   as `kind: "file"` and never a repository.
 - `dprint.json` ← `dprint.json`: so the client keeps eta's formatting.
@@ -80,27 +80,27 @@ eta's nsh client in its entirety (source, tests, assets), changed as follows. Ev
 named here is as it is in eta at the commit above.
 
 **A fork, not a copy that follows.** The client was taken from eta at the commit above and has been
-Setsuna's since: what eta's upstream does next is not pulled in, and what this client becomes is
+Yuki's since: what eta's upstream does next is not pulled in, and what this client becomes is
 decided here, in [docs/DESIGN.md](docs/DESIGN.md). The commit above says where the code came from,
 which is what the licence asks to be kept; it is not a version to move to. A fix or a design worth
 taking from eta later is taken as a change of this repository, named here like the rest, under
 eta's MIT licence.
 
-**Made Setsuna's**
+**Made Yuki's**
 
-- `nsh.json`: the app's name (`Setsuna`), its id (`dev.setsuna.client`), its icons, and the three
+- `nsh.json`: the app's name (`Yuki`), its id (`dev.yuki.client`), its icons, and the three
   camera and local-network strings that name the app. The `eta` URL scheme, the capability lists and the names of the
   process variables are eta's still (see "Not changed" below).
-- `package.json`: `@setsuna/client`; the scripts call `scripts/nsh.mjs` instead of eta's
+- `package.json`: `@yuki/client`; the scripts call `scripts/nsh.mjs` instead of eta's
   `scripts/nsh-client.ts` (which needs bun); the template and publish scripts were dropped. The
   lint stayed (`client:lint`): `scripts/check-design-values.ts` now runs under Node, over eta's
-  rules and cases in `lint/ast-grep/` and two rules of Setsuna's own (`copy-em-dash`,
+  rules and cases in `lint/ast-grep/` and two rules of Yuki's own (`copy-em-dash`,
   `copy-hint-length`), and `pnpm check` runs it.
 - `src/product.ts` (new): the product's name, where the interface says it.
 - `App.tsx` and `src/services/random-uuid.ts` (new): as the app starts, `crypto.randomUUID` is
   made where the page has none. A page opened over plain http at an address that is not loopback
   (a host on the LAN) is not a secure context, and there a message could not be sent at all.
-- `assets/Setsuna-Logo.svg` (new) and the icon `scripts/client-assets.mjs` writes from it; eta's
+- `assets/Yuki-Logo.svg` (new) and the icon `scripts/client-assets.mjs` writes from it; eta's
   `assets/Eta-Logo.{ico,png,svg}` were removed.
 - The word "Eta" as the name of the app in the user's hand, in the message catalogs:
   `src/i18n/index.ts`, `src/i18n/messages/{artifacts,chat,connection,onboarding,machines,updates}.ts`,
@@ -138,7 +138,7 @@ after them for what those faces have not.
   is that face's name.
 
 **Shown only what the host serves.** A client that talks to an eta host still draws everything an
-eta host offers; against Setsuna's host, what the host does not have leaves no empty place.
+eta host offers; against Yuki's host, what the host does not have leaves no empty place.
 
 - `src/services/features.ts` (new): what the host serves, read from its `hello`. The inbox
   ("Pending") and the artifacts follow their own calls (`inbox.*`, `artifacts.*`), not `tasks.*`:
@@ -153,9 +153,9 @@ eta host offers; against Setsuna's host, what the host does not have leaves no e
 - `src/services/host.ts`, `src/pages/chat/artifacts/preview.tsx`,
   `src/pages/connection/{index.tsx,connection-errors.tsx,phone-form.tsx}` and
   `src/i18n/messages/connection.ts`: the host is called a host ("Connect to a host first."), and
-  the first page's words are Setsuna's.
+  the first page's words are Yuki's.
 
-**What this host does not serve.** Setsuna's host registers `places`, `projects`, `sshHosts`,
+**What this host does not serve.** Yuki's host registers `places`, `projects`, `sshHosts`,
 `tasks`, `workspaces`, `inbox`, `agents`, `conversations` and `sessions`, so of the keys in
 `src/services/features.ts` only `projects`, `sshHosts`, `tasks`, `workspaces` and `pending` are
 on. The others stay false against it, and what they leave out is unreachable. It is still in the
@@ -186,7 +186,7 @@ one with “New task” and pick who does it, that a task needs somewhere to wor
 parent task), and that every change to it is kept in its timeline.
 
 **The projects page.** eta's client has no page for projects: to it a project is the directory a
-conversation is started in, chosen in the New conversation picker. Setsuna adds a page of its own,
+conversation is started in, chosen in the New conversation picker. Yuki adds a page of its own,
 with the ways of adding one that orca's Add project menu has, and the look of multica's Projects
 page; the design is borrowed, and none of multica's code is (its licence does not allow it — see
 below). New: `src/pages/projects/{projects,project-detail,add-project}.tsx`,
@@ -231,7 +231,7 @@ file's header says what it took.
 - `src/sessions/fold.ts` ← the translator, `packages/eta-runtime-oar/src/translate.ts`.
 - `src/sessions/index.ts` ← in its decisions, the oar delegate
   `packages/eta-runtime-oar/src/delegate.ts`; and, for a task's session (`forTask`), the decisions
-  of `apps/eta/src/session-owner.ts` on what a session belongs to. Of Setsuna's own, where eta
+  of `apps/eta/src/session-owner.ts` on what a session belongs to. Of Yuki's own, where eta
   keeps a busy session to its next wake (`saveAgent`, `applySettings`): a task's session that a run
   is working in is left to the run when its agent's model or runtime changes, and takes the change
   when the run is over (`remodel`, `retireAgent`, `runOver`); and a task's sessions are let go and
@@ -248,7 +248,7 @@ file's header says what it took.
   that is not one folder's own (a slash or `..` in it), as orca's does; eta took any.
 - `src/machines.ts`, `src/product.ts` ← eta's views (`MachineView`, the product's op names), so a
   client lifted from eta needs no change to call them.
-- `src/http.ts` (a built web client on the port) was written for Setsuna.
+- `src/http.ts` (a built web client on the port) was written for Yuki.
 
 **The task board, and the running of its tasks.** eta's board and its runner; each file's header
 says what it took and what it changed. Left out of all of it: the conversation's task cards and
@@ -267,17 +267,17 @@ such questions too: the questions an executor asks the user, which are this host
 - `src/migrations/0003-task-runs.sql` ← the table `task_run` as eta's migrations left it
   (`apps/eta/src/migrations/0034`, `0036`, `0038`, `0048`, `0051`), without two columns:
   `session_key` (a session is a row of this host's, not a file kept under a key) and
-  `usage_counted` (no usage is counted by run). One column is Setsuna's own: `session.task_id`,
+  `usage_counted` (no usage is counted by run). One column is Yuki's own: `session.task_id`,
   which says a session is a task's. eta files those under a key of their own
   (`apps/eta/src/session-owner.ts`); here the row says it, so nothing that looks a conversation's
   session up by its conversation finds a task's. Three indexes of it that no query reads are
   dropped again by `0005-unused-indexes.sql`; `0003` itself is left as applied.
 - `src/tasks/status.ts` ← `apps/eta/src/tasks/status.ts`, as it is.
 - `src/tasks/graph.ts` ← `apps/eta/src/tasks/graph.ts`; a task's branch is
-  `setsuna/task-<number>`, where eta's is `eta/task-<number>`, or, when another task of the
-  repository has that name, `setsuna/task-<number>-<the project's mark>` (a
+  `yuki/task-<number>`, where eta's is `eta/task-<number>`, or, when another task of the
+  repository has that name, `yuki/task-<number>-<the project's mark>` (a
   repository is shared by every host and project that lists it, and numbers are a host's own),
-  the names read of `@setsuna/reposcan` (`branches.ts`), which the remote program makes the
+  the names read of `@yuki/reposcan` (`branches.ts`), which the remote program makes the
   worktree's branch by too;
   a task that builds on another starts at the branch that one's worktree is on, whichever it is.
 - `src/tasks/store.ts` ← `apps/eta/src/tasks/store.ts`: the rows go through this host's `Store`
@@ -296,7 +296,7 @@ such questions too: the questions an executor asks the user, which are this host
   agent's tool calls it), the refreshing of cards in the same write as a change; the attachments'
   hooks
   (`imagesUnseen`, `artifactPublished`, `artifactsChanged`); and what belongs to Captain and to
-  several machines. Three of Setsuna's own: a comment's files are kept by this host's own module
+  several machines. Three of Yuki's own: a comment's files are kept by this host's own module
   (`attachments.ts`), claimed in the write that records the comment, rather than by eta's; the news
   of a change waits until
   the outermost write is in, so nobody is told of a change that was rolled back (eta tells from
@@ -309,9 +309,9 @@ such questions too: the questions an executor asks the user, which are this host
 - `src/tasks/workspace.ts` ← `apps/eta/src/tasks/workspace.ts` (`prepareWorktree`,
   `removeWorktree`): not one shell script over a machine's transport but git run in a child
   process here (`execFile`, with the git the host was given), since this host has the one machine
-  the project is on. The rules are `@setsuna/reposcan`'s (`worktree.ts`, `branches.ts` there),
+  the project is on. The rules are `@yuki/reposcan`'s (`worktree.ts`, `branches.ts` there),
   the same the remote program applies on an SSH machine, where each had a copy: the branch is
-  `setsuna/task-<number>`, or the next of the task's names when
+  `yuki/task-<number>`, or the next of the task's names when
   another task of the repository has that one; a worktree found
   again is reported on whatever branch it is on, and one whose task had a branch is made again on
   it; and a failure is a sentence for a task's timeline (`WorktreeFailure`), saying which way it
@@ -337,7 +337,7 @@ such questions too: the questions an executor asks the user, which are this host
   checkout, without the files the project ignores); and what is left out is what its header
   lists — the hooks around a run, usage by run, files with a comment, the failures of several
   machines, and the watch on a session's activity, which eta's Captain reads and nothing here
-  does. Five more of Setsuna's own, each in the header too: every sentence a run ends with is one
+  does. Five more of Yuki's own, each in the header too: every sentence a run ends with is one
   a page shows (the client's rule), with git's and the runtime's words in the host's log, and on
   an SSH machine in that host's Details too; a run
   that is going when its task is made done, cancelled or archived ends with that on the timeline
@@ -360,7 +360,7 @@ such questions too: the questions an executor asks the user, which are this host
   agent's `mentionedTools`, and the reading they share) and `packages/eta-runtime-kit/src/
   host-tools.ts`. The words a model reads are eta's, but for `ask_user`, a tool of this host's
   own, and for what `finish_task` and `comment_task` say of it. Changed: a tool is an oar host tool, served
-  with oar's `serveMcpTools`, under the name `mcp__setsuna__<tool>`; a server of its own for each
+  with oar's `serveMcpTools`, under the name `mcp__yuki__<tool>`; a server of its own for each
   task session; the tools that write do so only for a run that is going of its own will, since
   one that was stopped is in its last turn for a moment yet; and nothing of `create_subtask`,
   `list_tasks`, `conversationTools`, the tools that answer a question, or artifacts.
@@ -378,7 +378,7 @@ such questions too: the questions an executor asks the user, which are this host
   of a worktree where there is no repository meets only an agent's proposal, and comes back with
   the agents' tools in a conversation, when those are.
 
-**The projects.** Written for Setsuna, on rules taken from orca (see orca below); each file's
+**The projects.** Written for Yuki, on rules taken from orca (see orca below); each file's
 header says which.
 
 - `src/git.ts` (new): what a directory is, asked of git in a child process — orca's probing of a
@@ -405,7 +405,7 @@ header says which.
 - `src/tasks/{board.ts,index.ts}`: a task's `projectId` when it is made from a project's page, and
   the field on every task the board lists, so a client can filter a project's tasks without opening
   them.
-- `src/tasks/runner.ts`: one section of Setsuna's own in the first prompt, “The project”, with what
+- `src/tasks/runner.ts`: one section of Yuki's own in the first prompt, “The project”, with what
   the user wrote about the project; the continuation and the mentioned prompts are eta's word for
   word still.
 - `packages/client-contracts/src/{product,tasks}.ts`: the fields above on `ProjectView`
@@ -421,11 +421,11 @@ eta's scripts need bun; these do the same work in Node, for a checkout with pnpm
 
 - `scripts/nsh.mjs` ← `scripts/nsh-client.ts`: the pinned nsh CLI (`0.7.1`), run natively where it
   runs and in a container where the system's C library is older than nsh's Linux binary needs,
-  fetched from nsh's release where its checksum is pinned here. The web target is what Setsuna
+  fetched from nsh's release where its checksum is pinned here. The web target is what Yuki
   uses; the staging eta's script does for native packages (icons by platform, signing,
   publishing) is not ported.
 - `scripts/client-assets.mjs` ← `scripts/client-icons.ts` and the asset copies of
-  `scripts/nsh-client.ts`: the icons `nsh.json` names, written from Setsuna's own logo.
+  `scripts/nsh-client.ts`: the icons `nsh.json` names, written from Yuki's own logo.
 
 ## Geist — vercel/geist-font, SIL OFL 1.1
 
@@ -556,7 +556,7 @@ The regular expressions and the list of git's false values are the same. Left ou
   answer when the pair is clean, anything else is not sure and the filesystem's own markers are
   read instead; the root of the work tree is git's `--show-toplevel`; a linked worktree is told by
   its git directory lying apart from the common one, and its main checkout is found. What is done
-  with that is Setsuna's (`projects.add`'s fourth pass): the worktree is merged into a project
+  with that is Yuki's (`projects.add`'s fourth pass): the worktree is merged into a project
   only when its main checkout is one already; a main checkout that is not a project leaves the
   worktree a project of its own, as orca's `addLocalRepoFromPath` leaves it.
 - `normalizeRuntimePathForComparison` (`shared/file-access/cross-platform-path.ts`) → `compareKey`:
@@ -609,17 +609,17 @@ one of a fixed menu (1, 3, 7, 14; 7, 14, 30, 60, 90) rather than any number up t
 branch goes only when the user says so (`deleteMergedBranch`, off by default) — orca deletes a
 merged branch as it takes the worktree. Left out: orca's per-project policy (`global` /
 `project-off` / `project-custom`), the `archive` action (`WORKSPACE_ARCHIVE_SUPPORTED` is false
-there, and Setsuna archives tasks, not directories), its rules for automation runs and orchestration
-workers (Setsuna has neither), the facets, filters and sort of its cleanup table, and its `cli`
+there, and Yuki archives tasks, not directories), its rules for automation runs and orchestration
+workers (Yuki has neither), the facets, filters and sort of its cleanup table, and its `cli`
 trigger.
 
 Changed: git runs in a child process here (`runGit`, with a time limit on each question), not
 over orca's transport; what orca has for WSL paths and for a Windows host routing to another git
 is left out; and a machine whose git cannot be asked at all says so (`asked`), so “not a
-repository” is told from “nobody knows yet”. Setsuna's own, beyond orca's: a project added again is
+repository” is told from “nobody knows yet”. Yuki's own, beyond orca's: a project added again is
 brought back from the put away rather than refused; the user's description of a project, which
 orca does not have; git's environment has nothing that would point it at another repository
-(`GIT_DIR`, `GIT_WORK_TREE`, …), which orca's does not strip — `@setsuna/reposcan`'s `gitEnv`,
+(`GIT_DIR`, `GIT_WORK_TREE`, …), which orca's does not strip — `@yuki/reposcan`'s `gitEnv`,
 which every other git of the host's is given too (the one asked whether a project is a repository,
 the one of a task's worktree), and the git of a worktree on an SSH machine; a name that is `.git` or has a
 control character in it is refused; and `places.clone` (eta's op) refuses a `name` that is not one
@@ -638,7 +638,7 @@ and the form's one file under `src/renderer/`:
 | `hosts.ts`: the directory the control sockets go in (`#socketDirectory`)                                                                                                        | `ensurePrivateDirectory` of `system-transport/ssh-control-socket.ts`                                                                                                                                                                            |
 | `run.ts`: the arguments, written out                                                                                                                                            | `system-transport/system-ssh-args.ts` and `system-transport/ssh-control-socket.ts`; nothing copied, and eta's `packages/eta-ssh/src/transport.ts` (the key left to OpenSSH, a control socket) as the design                                     |
 | `connection.ts`: the ladder of tries, what is stable, what is tried again and what is not, and the time a connection has                                                        | `connection/reconnect/ssh-reconnect-ladder.ts` (`RECONNECT_BACKOFF_MS`), `ssh-reconnect-error-classification.ts`, `connection/ssh-connection-timing.ts` (`STABLE_CONNECTION_MS`)                                                                |
-| `askpass.ts`: a word of the user asked while the connection is being made, one at a time, declined when nobody answers                                                          | `connection/ssh-connection-timing.ts` (`SSH_CREDENTIAL_TIMEOUT_MS`); the way of asking is OpenSSH's (`SSH_ASKPASS`), and Setsuna's own: orca asks in its own handshake (ssh2)                                                                   |
+| `askpass.ts`: a word of the user asked while the connection is being made, one at a time, declined when nobody answers                                                          | `connection/ssh-connection-timing.ts` (`SSH_CREDENTIAL_TIMEOUT_MS`); the way of asking is OpenSSH's (`SSH_ASKPASS`), and Yuki's own: orca asks in its own handshake (ssh2)                                                                      |
 | `knownhosts.ts`: a key known is taken, one changed is refused with the remedy, one not known is taken and remembered                                                            | `host-keys/ssh-host-key-decision.ts`                                                                                                                                                                                                            |
 
 **Ported, function for function:** the parsing of what a person types for a host; the reading of
@@ -686,7 +686,7 @@ the rest are. The statuses are the model's, put into words for a page (`disconne
 word of the user is asked one at a time, and is declined when nobody answers in
 `SSH_CREDENTIAL_TIMEOUT_MS` (two minutes): a declined word is a refused sign-in, told apart in
 the sentence, and is not tried again either. Changed, since the connection here is the system
-`ssh`'s and not a handshake of Setsuna's: it is a master process the host holds (`ssh -N`,
+`ssh`'s and not a handshake of Yuki's: it is a master process the host holds (`ssh -N`,
 `ControlMaster=yes`, on a socket of its own), asked whether it is up by `ssh -O check` (which
 says so only once signed in) and lost when that process ends, where orca's ends are events of
 its own connection; the master is bounded in the time it has to come up (a word waited for is
@@ -695,13 +695,13 @@ apart from one that never was (`failureOfDrop`). How the last asking ended is ke
 opened since the host's start again (`auth-failed`, `reconnection-failed`, `error`); the
 connection itself is not brought back on its own (the fourth step's).
 
-**Different on purpose:** a connection here only reads a directory and runs what Setsuna's own
+**Different on purpose:** a connection here only reads a directory and runs what Yuki's own
 asks of it, so `-o ClearAllForwardings=yes`, `-o ForwardAgent=no`, `-o ForwardX11=no` and
 `-o PermitLocalCommand=no` go with every call, and the forwardings, the agent and the
 `LocalCommand` of the user's config do not apply to it. orca's connection is the user's way of
 working on the host, and leaves them to the config.
 
-**Setsuna's own, beyond orca's:** a host is a machine too (`machine`, kind `ssh`), so a project on
+**Yuki's own, beyond orca's:** a host is a machine too (`machine`, kind `ssh`), so a project on
 it is a machine and a path and the places flow walks it; a word of the user is asked through
 OpenSSH's askpass (`askpass.ts`: `SSH_ASKPASS` forced with `SSH_ASKPASS_REQUIRE=force`, the helper
 a small program of the host's own in the data directory, which brings each question to a Unix
@@ -713,7 +713,7 @@ under the data directory first and the user's after it, `StrictHostKeyChecking=a
 that a key seen the first time is written to the host's file and never to the user's, a key the
 user's file has is honoured, a key that changed is refused whichever file has the old one, and
 the user's own `StrictHostKeyChecking yes` or `no` is kept). What orca puts on the computer it
-connects to, a server of its own, is Setsuna's own here (`apps/remote`, below); a machine that
+connects to, a server of its own, is Yuki's own here (`apps/remote`, below); a machine that
 cannot run it is still reached with `ssh` alone. And these rules, each with a test:
 
 - an identity file that a change sends as the record has it is not looked for again (a form sends
@@ -762,7 +762,7 @@ cannot run it is still reached with `ssh` alone. And these rules, each with a te
 
 **Agents, conversations and tasks on an SSH machine** (the third phase's fourth step, no line
 of orca's or eta's: their machines are daemons of theirs that dial home, where here the machine is
-reached over `ssh` and Setsuna's program answers there):
+reached over `ssh` and Yuki's program answers there):
 
 - a connection the user asked for (`connect`) and did not take down is kept up across the host's
   own stops (`ssh_connection.kept`): the names are read before the rows go, and a host that
@@ -771,7 +771,7 @@ reached over `ssh` and Setsuna's program answers there):
 - an agent can be made on an SSH machine (`agents.ts`): the machine has to be linked, the
   runtime one it has (what the machine's program says it has, by whatever name), and the built-in
   one is never on one (`runtime_not_on_machine`); its directory is made there by the program
-  (`~/.setsuna-remote/agents/<id>`), and its machine does not change afterwards
+  (`~/.yuki-remote/agents/<id>`), and its machine does not change afterwards
   (`machine_fixed`);
 - a runtime of an SSH machine is a thin client on the host (`ssh/runtimes.ts`): what it declares
   and has installed is asked of the machine (`runtime.inventory` there: each CLI's own
@@ -819,7 +819,7 @@ kept here: a coding CLI is signed in, and pointed at its model, by what the user
 **Rules, rewritten:**
 
 - one daemon for one Unix user and one major version of the protocol, everything under the
-  user's own home (`~/.setsuna-remote`: the builds by content hash, the Node brought, the socket
+  user's own home (`~/.yuki-remote`: the builds by content hash, the Node brought, the socket
   and pid file, the worktrees, the logs), as orca keeps its own — nothing is installed for the
   machine as a whole; the socket is `0600`, its directory `0700`;
 - a daemon already listening is left to it; a pid file naming a living process is refused; on the
@@ -838,8 +838,8 @@ kept here: a coding CLI is signed in, and pointed at its model, by what the user
 - the daemon sends a host no more records than it has acknowledged, and reads every frame's
   `ack` before it acts on the frame; the reply to a control is written after the records the
   control produced; a control asked twice under one operation id is answered once;
-- a task's worktree is made by `@setsuna/reposcan`'s rules (`worktree.ts` there), the same
-  code the host applies at home (`tasks/workspace.ts`, after orca): branch `setsuna/task-<N>`,
+- a task's worktree is made by `@yuki/reposcan`'s rules (`worktree.ts` there), the same
+  code the host applies at home (`tasks/workspace.ts`, after orca): branch `yuki/task-<N>`,
   or the next of the task's names
   with the project's mark when another task of the repository has that one (`known` is the task's
   own branch, made again on), under the program's root, found again by its path on a rerun, removed
@@ -848,7 +848,7 @@ kept here: a coding CLI is signed in, and pointed at its model, by what the user
   there (`daemon/services.ts`: `runProgram`, a process group); `worktree.remove` answers
   `unclean` on the wire for a worktree the rule keeps;
 - the places of the machine are answered by `@eta/places` and the repositories by
-  `@setsuna/reposcan`, the same code the host answers with here; git runs in a child process
+  `@yuki/reposcan`, the same code the host answers with here; git runs in a child process
   there — the worktree's too — with no variable of the machine's environment that names another
   repository and nothing
   that could prompt; a project's files are one walk for both ends (`src/project-files.ts`): the
@@ -883,11 +883,11 @@ Projects page takes from it is the look of a projects page:
   `packages/ui/styles/tokens.css`, taken as design values and drawn again in this repository's
   own tokens.
 
-Where the page differs from multica is Setsuna's own choice, not its design: multica searches
+Where the page differs from multica is Yuki's own choice, not its design: multica searches
 titles only, here names and paths too; multica's scopes are four (all, active, closed, archived),
 here three (all, active, archived — a project here is only put away or not); multica has a status,
 a priority and a lead to sort and column by, a project here has none (it is a directory on a
 machine), so the board's columns are the machine, how far its tasks are, or its kind, and a list's
 bands the same three; multica draws progress as a ring, here a thin bar; multica sets a due date
-and a start date, here a project has neither. The page is Setsuna's own code, over eta's
+and a start date, here a project has neither. The page is Yuki's own code, over eta's
 components and the host's own ops.

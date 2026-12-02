@@ -35,7 +35,7 @@ export interface TaskWorkspaceRecord {
   projectId: string;
   /** The worktree's directory, once a run has made it; cleared when it is taken away. */
   path: string | null;
-  /** `setsuna/task-<number>`, or a name of its own; null until made, and in `local`. */
+  /** `yuki/task-<number>`, or a name of its own; null until made, and in `local`. */
   branch: string | null;
 }
 

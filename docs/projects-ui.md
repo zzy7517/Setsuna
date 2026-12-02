@@ -2,7 +2,7 @@
 
 取材自 multica（`packages/views/projects/*`、`packages/views/layout/collection-*`、
 `packages/core/projects/config.ts`、`packages/ui/styles/tokens.css` 与 `docs/theming.md`）的
-**设计**，不是代码：它是 Multica License，一行都没取。这里记的是 Setsuna 自己的实现落在哪里，
+**设计**，不是代码：它是 Multica License，一行都没取。这里记的是 Yuki 自己的实现落在哪里，
 以及哪些地方故意和它不一样。许可与「借了什么」的正式记录在 [VENDORED.md](../VENDORED.md)。
 
 ## 视觉层（`components/tokens.ts`、`components/theme.ts`）
@@ -44,7 +44,7 @@
 
 ## 故意不一样的地方
 
-- multica 的项目有 status / priority / lead，用来分列、筛选、出徽章；Setsuna 的项目是**机器上的
+- multica 的项目有 status / priority / lead，用来分列、筛选、出徽章；Yuki 的项目是**机器上的
   一个目录**，没有这些字段，而后端这一轮不动。所以看板的三组是 机器 / 任务进度 / 类型，
   筛选是 类型 + 机器，行里没有状态胶囊（只有「已归档」）。
 - 没有 pin、订阅、访问权限、开始/截止日期、行内改标题、拖拽改分组、五视图（表/泳道/甘特）、

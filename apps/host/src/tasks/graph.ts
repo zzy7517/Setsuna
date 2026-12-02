@@ -1,9 +1,9 @@
 /*
  * Ported from eta (`apps/eta/src/tasks/graph.ts`), 0xfe-project/eta at the commit in VENDORED.md,
- * under the MIT license. Changed: a task's branch is `setsuna/task-<number>` here, where eta's is
+ * under the MIT license. Changed: a task's branch is `yuki/task-<number>` here, where eta's is
  * `eta/task-<number>`, with a name of its own when another task of the repository has that one,
  * since a repository is shared by every host that lists it and numbers are a host's own — the
- * names are `@setsuna/reposcan`'s (`branches.ts`), read here, by the board and the tools, and
+ * names are `@yuki/reposcan`'s (`branches.ts`), read here, by the board and the tools, and
  * made by git on this machine and on an SSH host's; and a task that builds on another starts at
  * the branch that one's worktree is on, which may be either name; nothing else.
  */
@@ -12,7 +12,7 @@ import type {
   TaskDependencyState,
   TaskWorkspaceMode,
 } from "@eta/client-contracts";
-import { branchOf } from "@setsuna/reposcan";
+import { branchOf } from "@yuki/reposcan";
 import { reviewedOrDone } from "./status";
 /**
  * The task graph: which task waits for which, which task is part of which, and what follows.

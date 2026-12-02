@@ -1,6 +1,6 @@
 /*
  * What the remote program is and where it keeps its things. Everything is under the Unix user's
- * own home (`~/.setsuna-remote`), so two users of one machine never share a socket, a version
+ * own home (`~/.yuki-remote`), so two users of one machine never share a socket, a version
  * or a worktree, and nothing is installed for the machine as a whole (orca's rule too).
  *
  * One daemon serves one user for one major version of the protocol: its socket and its pid file
@@ -19,7 +19,7 @@ import { PROTOCOL } from "./protocol";
 declare const __OAR_VERSION__: string | undefined;
 declare const __REMOTE_VERSION__: string | undefined;
 
-export const NAME = "setsuna-remote";
+export const NAME = "yuki-remote";
 
 export interface Paths {
   readonly root: string;
@@ -36,7 +36,7 @@ export interface Paths {
 }
 
 export function paths(overrideRoot?: string): Paths {
-  const root = overrideRoot ?? join(homedir(), ".setsuna-remote");
+  const root = overrideRoot ?? join(homedir(), ".yuki-remote");
   return {
     root,
     versions: join(root, "versions"),

@@ -42,7 +42,7 @@ async function entry(): Promise<{
   port: number;
   ended: Promise<End>;
 }> {
-  dir = mkdtempSync(join(tmpdir(), "setsuna-entry-"));
+  dir = mkdtempSync(join(tmpdir(), "yuki-entry-"));
   child = tsxChild(
     join(import.meta.dirname, "..", "src", "main.ts"),
     ["--port", "0", "--data-dir", dir!],

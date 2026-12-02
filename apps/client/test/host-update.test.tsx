@@ -72,7 +72,7 @@ test("before the first answer both rows are there, the Host's without a version 
     ready: "text:Desktop app · this computer",
   });
   expect(app.texts()).toContain("—");
-  expect(app.texts()).toContain("Setsuna host · this server");
+  expect(app.texts()).toContain("Yuki host · this server");
   expect(app.texts()).toContain("1.2.0");
   expect(app.texts()).toContain("Checking…");
 
@@ -265,7 +265,7 @@ test("the download says how far it is", async () => {
   await app.press("label:Downloading");
   expect(app.texts()).toContain("Downloading 62%");
   expect(app.texts()).toContain(
-    "243.5 MB of 391.6 MB. Setsuna keeps working until the restart.",
+    "243.5 MB of 391.6 MB. Yuki keeps working until the restart.",
   );
 });
 
@@ -329,11 +329,11 @@ test("rolling back is shown, then told once, then kept in Settings", async () =>
   expect(app.texts()).toContain("Restoring 0.9.0 and its data");
   await app.clock!.runFor(1_000);
   expect(app.texts()).toContain("The update to 0.9.3 didn't hold");
-  await app.press("label:Back to Setsuna");
+  await app.press("label:Back to Yuki");
   expect(app.shows("label:Host update in progress")).toBe(false);
   expect(app.texts()).toContain("Went back to 0.9.0");
   expect(app.texts()).toContain(
-    "0.9.3 didn't hold, so Setsuna went back to 0.9.0",
+    "0.9.3 didn't hold, so Yuki went back to 0.9.0",
   );
   expect(app.texts()).toContain(
     "0.9.3 did not hold (it exited after coming up)",

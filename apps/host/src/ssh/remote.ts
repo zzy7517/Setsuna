@@ -2,7 +2,7 @@
  * The host's end of the remote program (`apps/remote`): a client of its daemon over the kept
  * connection (`ssh/connection.ts`). One `ssh` over the master runs the relay (`node <relay>
  * connect`); its stdio is the daemon's socket. The relay prints the sentinel line first
- * (`@setsuna/remote/protocol`), then frames both ways; this reads them as they come, answers the
+ * (`@yuki/remote/protocol`), then frames both ways; this reads them as they come, answers the
  * daemon's keepalives and sends its own, and ends when nothing has come for `TIMEOUT_MS`.
  *
  * A request is a JSON-RPC message with the next id; its answer is the message of that id. The
@@ -32,7 +32,7 @@ import {
   TIMEOUT_MS,
   type JsonRpcMessage,
   type JsonRpcResponse,
-} from "@setsuna/remote/protocol";
+} from "@yuki/remote/protocol";
 import { Refusal } from "../wire";
 import type { SshStream } from "./run";
 
@@ -357,7 +357,7 @@ export class RemoteProgram {
       client.close();
       throw new RemoteRefusal(
         -1,
-        "something answered on the host that is not Setsuna's remote program",
+        "something answered on the host that is not Yuki's remote program",
         { hello },
       );
     }

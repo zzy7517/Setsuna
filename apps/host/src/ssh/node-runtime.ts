@@ -144,8 +144,8 @@ export async function obtainNode(
     mkdirSync(options.dir, { recursive: true, mode: 0o700 });
   } catch (error) {
     throw new NodeFailure(
-      "Node.js could not be kept under Setsuna's data directory on this computer, so it was not fetched to be brought to the host.",
-      "Check that Setsuna's data directory can be written to, then connect again.",
+      "Node.js could not be kept under Yuki's data directory on this computer, so it was not fetched to be brought to the host.",
+      "Check that Yuki's data directory can be written to, then connect again.",
       error instanceof Error ? error.message : String(error),
     );
   }

@@ -24,7 +24,7 @@ const clean: WorkspaceChanges = { staged: 0, unstaged: 0, untracked: 0 };
 function facts(over: Partial<WorkspaceFactsView> = {}): WorkspaceFactsView {
   return {
     state: "present",
-    branch: "setsuna/task-1",
+    branch: "yuki/task-1",
     changes: clean,
     ahead: 0,
     atRisk: { count: 0, samplePaths: [], complete: true },

@@ -641,7 +641,7 @@ describe("a task's run", () => {
         workspace: {
           mode: "worktree",
           base: null,
-          branch: "setsuna/task-1",
+          branch: "yuki/task-1",
           path,
         },
       });
@@ -662,7 +662,7 @@ describe("a task's run", () => {
       // The worktree is git's, on the task's branch, where the project is.
       expect(worktrees(repo)).toContainEqual({
         path,
-        branch: "setsuna/task-1",
+        branch: "yuki/task-1",
       });
       expect(git(path, "rev-parse", "HEAD")).toBe(
         git(repo, "rev-parse", "HEAD"),
@@ -673,7 +673,7 @@ describe("a task's run", () => {
       expect(ada.told).toHaveLength(1);
       expect(ada.told[0]).toMatchObject({ cwd: path, served: true });
       expect(ada.told[0]!.input).toBe(
-        brief(made, conversation, path, "setsuna/task-1"),
+        brief(made, conversation, path, "yuki/task-1"),
       );
       const sessionId = run.sessionId!;
       expect(
@@ -823,7 +823,7 @@ describe("a task's run", () => {
       });
       expect(ada.told).toHaveLength(2);
       expect(ada.told[1]!.input).toBe(
-        `${carryOn(made, first.workspace!, "setsuna/task-1", "in_review", true)}\n\n${commentFrom("the user", 1, "Please add a goodbye too.")}`,
+        `${carryOn(made, first.workspace!, "yuki/task-1", "in_review", true)}\n\n${commentFrom("the user", 1, "Please add a goodbye too.")}`,
       );
       expect(await taskIs(world, made.id, "in_progress")).toMatchObject({
         runStatus: "running",
@@ -881,7 +881,7 @@ describe("a task's run", () => {
       // The brief: the task, the project as the user described it, where it works, how to report.
       expect(ada.told).toHaveLength(1);
       expect(ada.told[0]!.input).toBe(
-        brief(made, undefined, first.workspace!, "setsuna/task-1", DESCRIPTION),
+        brief(made, undefined, first.workspace!, "yuki/task-1", DESCRIPTION),
       );
 
       // A run that carries the task on is told where the task stands: the project is above it
@@ -894,7 +894,7 @@ describe("a task's run", () => {
       expect(second).toMatchObject({ continuesRunId: first.id });
       expect(ada.told).toHaveLength(2);
       expect(ada.told[1]!.input).toBe(
-        `${carryOn(made, first.workspace!, "setsuna/task-1", "in_review", true)}\n\n${commentFrom("the user", 1, "Add a goodbye too.")}`,
+        `${carryOn(made, first.workspace!, "yuki/task-1", "in_review", true)}\n\n${commentFrom("the user", 1, "Add a goodbye too.")}`,
       );
       expect(ada.told[1]!.input).not.toContain("## The project");
     } finally {
@@ -1009,7 +1009,7 @@ describe("a task's run", () => {
       );
       const path = join(world.dataDir, "worktrees", project.id, "task-3");
       expect(ada.told[2]!.input).toBe(
-        `${brief(made[2]!, conversation, path, "setsuna/task-3")}\n\n${commentFrom("the user", 3, "Also say goodbye.")}`,
+        `${brief(made[2]!, conversation, path, "yuki/task-3")}\n\n${commentFrom("the user", 3, "Also say goodbye.")}`,
       );
       gates[1]!.open();
       await runIs(world, made[1]!.id, "completed");
@@ -1036,7 +1036,7 @@ describe("a task's run", () => {
         error: "The run ended without calling finish_task.",
       });
       expect(ada.told.map((told) => told.input)).toEqual([
-        brief(made, conversation, failed.workspace!, "setsuna/task-1"),
+        brief(made, conversation, failed.workspace!, "yuki/task-1"),
         NUDGE,
       ]);
       expect(kindsOf(world, made.id)).toContain("run_nudged");
@@ -1256,7 +1256,7 @@ describe("runs by hand", () => {
       // The worktree is the first run's: git knows one for the task, not two.
       expect(worktrees(repo)).toEqual([
         { path: repo, branch: "main" },
-        { path, branch: "setsuna/task-1" },
+        { path, branch: "yuki/task-1" },
       ]);
     } finally {
       looked.open();
@@ -1624,7 +1624,7 @@ describe("the worktree", () => {
         "the clean worktree to be taken away",
       );
       expect(existsSync(cleanAt)).toBe(false);
-      expect(git(repo, "log", "--oneline", "-1", "setsuna/task-1")).toMatch(
+      expect(git(repo, "log", "--oneline", "-1", "yuki/task-1")).toMatch(
         /Clean$/,
       );
 
@@ -1642,12 +1642,12 @@ describe("the worktree", () => {
       ).toEqual([repo, dirtyAt].sort());
       expect(git(dirtyAt, "status", "--porcelain")).toBe("?? dirty.txt");
       expect(
-        git(repo, "branch", "--list", "setsuna/task-*")
+        git(repo, "branch", "--list", "yuki/task-*")
           .split("\n")
           // `*` is the checkout's own; `+` is one a worktree is on.
           .map((line) => line.replace(/^[*+]?\s*/, "").trim())
           .sort(),
-      ).toEqual(["setsuna/task-1", "setsuna/task-2"]);
+      ).toEqual(["yuki/task-1", "yuki/task-2"]);
     } finally {
       await world.stop();
     }
@@ -1679,7 +1679,7 @@ describe("the worktree", () => {
         "another-project",
       );
       mkdirSync(other, { recursive: true });
-      git(repo, "worktree", "add", "-b", "setsuna/task-1", other);
+      git(repo, "worktree", "add", "-b", "yuki/task-1", other);
       const first = await task({ title: "First" });
       // The second builds on the first, named before the first ran: by its number.
       const second = await task({
@@ -1688,9 +1688,9 @@ describe("the worktree", () => {
       });
       await page(world, first.id);
       await page(world, second.id);
-      expect(heldTask(world, second.id)!.workspace.base).toBe("setsuna/task-1");
+      expect(heldTask(world, second.id)!.workspace.base).toBe("yuki/task-1");
       // The name with the project's mark in it; the worktree where it always is.
-      const marked = `setsuna/task-1-${project.id.replaceAll("-", "").slice(0, 8)}`;
+      const marked = `yuki/task-1-${project.id.replaceAll("-", "").slice(0, 8)}`;
       const path = join(world.dataDir, "worktrees", project.id, "task-1");
       await runIs(world, first.id, "completed");
       expect(heldTask(world, first.id)!.workspace).toEqual({
@@ -1705,9 +1705,7 @@ describe("the worktree", () => {
       // The second began where the first worked, under the name the first took; its own is the
       // name nobody has.
       await runIs(world, second.id, "completed");
-      expect(heldTask(world, second.id)!.workspace.branch).toBe(
-        "setsuna/task-2",
-      );
+      expect(heldTask(world, second.id)!.workspace.branch).toBe("yuki/task-2");
       expect(
         git(runOf(world, second.id)!.workspace!, "rev-parse", "HEAD"),
       ).toBe(git(repo, "rev-parse", marked));
@@ -1715,7 +1713,7 @@ describe("the worktree", () => {
         worktrees(repo)
           .map((one) => one.branch)
           .sort(),
-      ).toEqual(["main", "setsuna/task-1", marked, "setsuna/task-2"]);
+      ).toEqual(["main", "yuki/task-1", marked, "yuki/task-2"]);
       // Asked again, it is the same worktree on the same branch.
       await world.call<TaskResults["rerun"]>("tasks", "rerun", {
         taskId: first.id,
@@ -1741,7 +1739,7 @@ describe("the worktree", () => {
       expect(git(path, "log", "--oneline", "-1")).toMatch(/On task$/);
       // (`+` is a branch a worktree is on.)
       expect(
-        git(repo, "branch", "--list", "setsuna/task-1-*").replace(
+        git(repo, "branch", "--list", "yuki/task-1-*").replace(
           /^[*+]?\s*/gm,
           "",
         ),
@@ -1785,7 +1783,7 @@ describe("the worktree", () => {
         base: "feature",
       });
       expect(heldTask(world, waiting.id)!.workspace).toMatchObject({
-        base: "setsuna/task-1",
+        base: "yuki/task-1",
       });
       expect(heldTask(world, plain.id)!.workspace).toMatchObject({
         base: null,
@@ -1799,7 +1797,7 @@ describe("the worktree", () => {
       ).toEqual(["First", "Feature", "On task"]);
       // The second began where the first was working, with what it had committed.
       expect(git(at(waiting), "rev-parse", "HEAD")).toBe(
-        git(repo, "rev-parse", "setsuna/task-1"),
+        git(repo, "rev-parse", "yuki/task-1"),
       );
       expect(git(at(plain), "rev-parse", "HEAD")).toBe(
         git(repo, "rev-parse", "main"),
@@ -1813,7 +1811,7 @@ describe("the worktree", () => {
     const real = execFileSync("sh", ["-c", "command -v git"], {
       encoding: "utf8",
     }).trim();
-    const dir = mkdtempSync(join(tmpdir(), "setsuna-git-"));
+    const dir = mkdtempSync(join(tmpdir(), "yuki-git-"));
     try {
       // A git that writes down what it is asked, then is the machine's.
       const calls = join(dir, "calls");
@@ -1836,7 +1834,7 @@ describe("the worktree", () => {
         );
         const asked = readFileSync(calls, "utf8").trim().split("\n");
         expect(asked.at(-1)).toBe(
-          `-C ${notedWorld.repo} worktree add -b setsuna/task-1 ${path}`,
+          `-C ${notedWorld.repo} worktree add -b yuki/task-1 ${path}`,
         );
         // Asked before the worktree is, as the board chose where the task works. (The project
         // itself is asked of git first, when it is made.)
@@ -2117,7 +2115,7 @@ describe("the host's tools", () => {
       ).toBe(
         [
           "#1 [in_progress] Greet — run running, created by the user, assigned to Ada",
-          `Works in a git worktree at ${path} on branch setsuna/task-1.`,
+          `Works in a git worktree at ${path} on branch yuki/task-1.`,
           "",
           "Say hello in hello.txt.",
           "",
@@ -2520,7 +2518,7 @@ describe("the host's tools", () => {
       expect(grace.told).toHaveLength(1);
       expect(grace.told[0]).toMatchObject({ cwd: run.workspace, served: true });
       expect(grace.told[0]!.input).toBe(
-        `${mentioned(made, "Grace", "Ada", run.workspace!, "setsuna/task-1", "Say hello.")}\n\n${commentFrom("the user", 1, "Grace, anything to add?")}`,
+        `${mentioned(made, "Grace", "Ada", run.workspace!, "yuki/task-1", "Say hello.")}\n\n${commentFrom("the user", 1, "Grace, anything to add?")}`,
       );
       expect(logOf(world, made.id)).toContainEqual(
         expect.objectContaining({
@@ -2586,7 +2584,7 @@ describe("the host's tools", () => {
       expect(review.sessionId).not.toBe(run.sessionId);
       expect(grace.told).toHaveLength(1);
       expect(grace.told[0]!.input).toBe(
-        `${mentioned(again, "Grace", "Ada", run.workspace!, "setsuna/task-2", "Wave goodbye.")}\n\nThis is not a comment from the user. Ada finished its work on task #2, "Wave", and you made the task, so the result comes to you first. The user is often away: follow it up yourself.\n\n## Result (status: in review)\n\nAll said.\n\n## What to do\n\n- Read the work (get_task shows the task and its timeline) and check it against what the task asked.\n- If it is good, say so in the thread; mark the task done if you may.\n- If it is not, comment on the task what is missing: that carries the executor on.\n- Tell the user only what needs their decision.`,
+        `${mentioned(again, "Grace", "Ada", run.workspace!, "yuki/task-2", "Wave goodbye.")}\n\nThis is not a comment from the user. Ada finished its work on task #2, "Wave", and you made the task, so the result comes to you first. The user is often away: follow it up yourself.\n\n## Result (status: in review)\n\nAll said.\n\n## What to do\n\n- Read the work (get_task shows the task and its timeline) and check it against what the task asked.\n- If it is good, say so in the thread; mark the task done if you may.\n- If it is not, comment on the task what is missing: that carries the executor on.\n- Tell the user only what needs their decision.`,
       );
       expect(logOf(world, again.id)).toContainEqual(
         expect.objectContaining({
@@ -2769,7 +2767,7 @@ describe("the agent at work", () => {
         { model: undefined, resume: undefined },
       ]);
       expect(ada.told[3]!.input).toBe(
-        `${brief(wave, world.conversations()[0]!, again.workspace!, "setsuna/task-2")}\n\n${commentFrom("the user", 2, "Wave in Spanish too.")}`,
+        `${brief(wave, world.conversations()[0]!, again.workspace!, "yuki/task-2")}\n\n${commentFrom("the user", 2, "Wave in Spanish too.")}`,
       );
     } finally {
       for (const gate of gates) gate.open();
@@ -2956,7 +2954,7 @@ describe("a run that was stopped", () => {
 
 describe("a run that is still starting", () => {
   it("is stopped before its worktree is made, and before its session is open, and is told nothing", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "setsuna-starting-"));
+    const dir = mkdtempSync(join(tmpdir(), "yuki-starting-"));
     try {
       const real = execFileSync("sh", ["-c", "command -v git"], {
         encoding: "utf8",
@@ -3191,7 +3189,7 @@ describe("a task carried on", () => {
       expect(before.world.logs.join("\n")).toMatch(/no longer has session/);
       // Told the whole brief again, then what was said on the task: it remembers nothing.
       expect(ada.told[1]!.input).toBe(
-        `${brief(made, before.conversation, second.workspace!, "setsuna/task-1")}\n\n${commentFrom("the user", 1, "Greet in Spanish too.")}`,
+        `${brief(made, before.conversation, second.workspace!, "yuki/task-1")}\n\n${commentFrom("the user", 1, "Greet in Spanish too.")}`,
       );
       // The old session is not followed any more; the new one holds this run alone.
       await expect(
@@ -3228,7 +3226,7 @@ describe("a task carried on", () => {
           sessionId: second.sessionId,
         });
         expect(ada.told[2]!.input).toBe(
-          `${carryOn(made, second.workspace!, "setsuna/task-1", "in_review", true)}\n\n${commentFrom("the user", 1, "And in French.")}`,
+          `${carryOn(made, second.workspace!, "yuki/task-1", "in_review", true)}\n\n${commentFrom("the user", 1, "And in French.")}`,
         );
       } finally {
         await after.world.halt();
@@ -3375,7 +3373,7 @@ describe("a worktree that could not be made", () => {
       // is gone (merged, and taken away with its worktree): that work is in the project's
       // checkout, so the run starts there rather than failing on a name that is gone.
       git(repo, "worktree", "remove", done.workspace!);
-      git(repo, "branch", "-D", "setsuna/task-1");
+      git(repo, "branch", "-D", "yuki/task-1");
       const waiting = await task({
         title: "Waiting",
         dependsOn: [{ task: "#1" }],
@@ -3402,7 +3400,7 @@ describe("a worktree that could not be made", () => {
             )
             .map((entry) => entry.body),
         ).toEqual([
-          "This run starts from the project's checkout: the base it was to start from, setsuna/task-1, is no longer in the repository.",
+          "This run starts from the project's checkout: the base it was to start from, yuki/task-1, is no longer in the repository.",
         ]);
       expect(tasksTold(ada)).toEqual([1, 3, 4]);
     } finally {
@@ -3467,8 +3465,8 @@ describe("a parent's worktree", () => {
         () => !worktrees(repo).some((one) => one.path === worktree),
         "the parent's worktree to be taken away",
       );
-      expect(git(repo, "branch", "--list", "setsuna/task-*")).toMatch(
-        /setsuna\/task-1/,
+      expect(git(repo, "branch", "--list", "yuki/task-*")).toMatch(
+        /yuki\/task-1/,
       );
     } finally {
       await world.stop();
@@ -3636,7 +3634,7 @@ describe("where a worktree starts", () => {
       await page(world, empty.id);
       await runIs(world, first.id, "completed");
       await runIs(world, empty.id, "completed");
-      expect(heldTask(world, empty.id)!.workspace.base).toBe("setsuna/task-1");
+      expect(heldTask(world, empty.id)!.workspace.base).toBe("yuki/task-1");
       expect(
         world.host.store.value<string | null>(
           "SELECT base_branch FROM task WHERE id = ?",
@@ -3668,7 +3666,7 @@ describe("how a run says it ended", () => {
       GIT_REFUSED,
       GIT_TIMED_OUT,
       "The project's directory is not there, so the task's worktree could not be made.",
-      "The worktree could not be made: it starts at setsuna/task-12, the branch of #12 \"A title with, a comma\", the one task it depends on, which is not done. Git's own words are in the host's log.",
+      "The worktree could not be made: it starts at yuki/task-12, the branch of #12 \"A title with, a comma\", the one task it depends on, which is not done. Git's own words are in the host's log.",
       NOT_INSTALLED,
       NOT_OPENED,
       "The run could not be carried out. Its own words are in the host's log.",
@@ -3690,7 +3688,7 @@ describe("how a run says it ended", () => {
     // What the page would not show, and so is not written any more: a path first, a runtime's
     // own words, an agent's name as its user wrote it.
     for (const sentence of [
-      "/home/someone/projects/setsuna is not a git repository, so its tasks can only run in local mode",
+      "/home/someone/projects/yuki is not a git repository, so its tasks can only run in local mode",
       "claude could not open the session: spawn claude ENOENT",
       "Agent Bob [reviewer] was deleted.",
       "The worktree could not be made: /data/worktrees/p/task-400 is not a git repository",
@@ -3801,19 +3799,19 @@ describe("a task in several projects", { timeout: 30_000 }, () => {
       // One worktree in each repository, on the same branch name, each in its own directory.
       expect(worktrees(web.path)).toEqual([
         { path: web.path, branch: "main" },
-        { path: webAt, branch: "setsuna/task-1" },
+        { path: webAt, branch: "yuki/task-1" },
       ]);
       expect(worktrees(api.path)).toEqual([
         { path: api.path, branch: "main" },
-        { path: apiAt, branch: "setsuna/task-1" },
+        { path: apiAt, branch: "yuki/task-1" },
       ]);
       // The session is the first project's, and the run says nothing else of the others.
       expect(run.workspace).toBe(webAt);
       expect(ada.told[0]!.cwd).toBe(webAt);
       expect(ada.told[0]!.input).toContain(
         several([
-          { name: web.name, cwd: webAt, branch: "setsuna/task-1" },
-          { name: api.name, cwd: apiAt, branch: "setsuna/task-1" },
+          { name: web.name, cwd: webAt, branch: "yuki/task-1" },
+          { name: api.name, cwd: apiAt, branch: "yuki/task-1" },
         ]),
       );
       // Each project's worktree is on the task, in the group's order.
@@ -3825,14 +3823,14 @@ describe("a task in several projects", { timeout: 30_000 }, () => {
           mode: "worktree",
           base: null,
           path: webAt,
-          branch: "setsuna/task-1",
+          branch: "yuki/task-1",
         },
         {
           projectId: api.id,
           mode: "worktree",
           base: null,
           path: apiAt,
-          branch: "setsuna/task-1",
+          branch: "yuki/task-1",
         },
       ]);
       // The task's own columns are the first project's, kept equal.
@@ -3840,7 +3838,7 @@ describe("a task in several projects", { timeout: 30_000 }, () => {
         mode: "worktree",
         base: null,
         path: webAt,
-        branch: "setsuna/task-1",
+        branch: "yuki/task-1",
       });
 
       // Done and clean: both worktrees go, and both paths with them.
@@ -3865,7 +3863,7 @@ describe("a task in several projects", { timeout: 30_000 }, () => {
       expect(existsSync(apiAt)).toBe(false);
       expect(
         heldTask(world, made.id)!.workspaces!.map((one) => one.branch),
-      ).toEqual(["setsuna/task-1", "setsuna/task-1"]);
+      ).toEqual(["yuki/task-1", "yuki/task-1"]);
     } finally {
       await world.stop();
     }
@@ -3988,7 +3986,7 @@ describe("a task in several projects", { timeout: 30_000 }, () => {
     try {
       // A branch of the api already has the task's first name: its worktree there takes the name
       // with the project's mark, and its web worktree keeps the plain one.
-      git(api.path, "branch", "setsuna/task-1");
+      git(api.path, "branch", "yuki/task-1");
       const made = async (args: Record<string, unknown>) =>
         (
           await world.call<TaskResults["create"]>("tasks", "create", {
@@ -3999,10 +3997,10 @@ describe("a task in several projects", { timeout: 30_000 }, () => {
       const first = await made({ conversationId: conversation.id });
       await page(world, first.id);
       await runIs(world, first.id, "completed");
-      const marked = `setsuna/task-1-${api.id.replaceAll("-", "").slice(0, 8)}`;
+      const marked = `yuki/task-1-${api.id.replaceAll("-", "").slice(0, 8)}`;
       const branches = (id: string) =>
         heldTask(world, id)!.workspaces!.map((one) => one.branch);
-      expect(branches(first.id)).toEqual(["setsuna/task-1", marked]);
+      expect(branches(first.id)).toEqual(["yuki/task-1", marked]);
 
       // One waiting for it starts at its branch in each of the two: the name each worktree is on.
       const second = await made({
@@ -4019,7 +4017,7 @@ describe("a task in several projects", { timeout: 30_000 }, () => {
       await runIs(world, second.id, "completed");
       expect(
         heldTask(world, second.id)!.workspaces!.map((one) => one.base),
-      ).toEqual(["setsuna/task-1", marked]);
+      ).toEqual(["yuki/task-1", marked]);
 
       // One whose dependency works in the first project alone starts there from its branch, and
       // in the other project from that project's own HEAD.
@@ -4050,7 +4048,7 @@ describe("a task in several projects", { timeout: 30_000 }, () => {
       await runIs(world, fourth.id, "completed");
       expect(
         heldTask(world, fourth.id)!.workspaces!.map((one) => one.base),
-      ).toEqual([expect.stringMatching(/^setsuna\/task-3/), null]);
+      ).toEqual([expect.stringMatching(/^yuki\/task-3/), null]);
     } finally {
       await world.stop();
     }
@@ -4083,7 +4081,7 @@ describe("a task in several projects", { timeout: 30_000 }, () => {
       expect(existsSync(webAt)).toBe(true);
       expect(worktrees(web.path)).toEqual([
         { path: web.path, branch: "main" },
-        { path: webAt, branch: "setsuna/task-1" },
+        { path: webAt, branch: "yuki/task-1" },
       ]);
     } finally {
       await world.stop();
@@ -4121,10 +4119,10 @@ describe("a task in several projects", { timeout: 30_000 }, () => {
       await page(world, made.id);
       const run = await runIs(world, made.id, "completed");
       expect(run.error).toBeNull();
-      const marked = `setsuna/task-1-${api.id.replaceAll("-", "").slice(0, 8)}`;
+      const marked = `yuki/task-1-${api.id.replaceAll("-", "").slice(0, 8)}`;
       expect(
         heldTask(world, made.id)!.workspaces!.map((one) => one.branch),
-      ).toEqual(["setsuna/task-1", marked]);
+      ).toEqual(["yuki/task-1", marked]);
       expect(
         worktrees(webDir)
           .map((one) => one.path)
@@ -4371,7 +4369,7 @@ describe("a task's question to the user", () => {
       const path = heldTask(world, made.id)!.workspace.path!;
       expect(ada.told).toHaveLength(2);
       expect(ada.told[1]!.input).toBe(
-        `${carryOn({ ...made, status: "in_progress" }, path, "setsuna/task-1", "other", true)}\n\n${commentFrom("the user", 1, "greeting.txt")}`,
+        `${carryOn({ ...made, status: "in_progress" }, path, "yuki/task-1", "other", true)}\n\n${commentFrom("the user", 1, "greeting.txt")}`,
       );
     } finally {
       await world.stop();
@@ -4449,7 +4447,7 @@ describe("a task's question to the user", () => {
       ).toEqual([]);
       const path = heldTask(world, made.id)!.workspace.path!;
       expect(ada.told[1]!.input).toBe(
-        `${carryOn(made, path, "setsuna/task-1", "blocked", true)}\n\nThe user did not answer your question: "Which name should the file have?". Go on as you think best. If you cannot, call finish_task with status blocked.`,
+        `${carryOn(made, path, "yuki/task-1", "blocked", true)}\n\nThe user did not answer your question: "Which name should the file have?". Go on as you think best. If you cannot, call finish_task with status blocked.`,
       );
       expect(await taskIs(world, made.id, "in_review")).toMatchObject({
         runStatus: "completed",
@@ -4684,7 +4682,7 @@ describe("a task's question to the user", () => {
         sessionId: first.sessionId,
       });
       expect(ada.told[1]!.input).toBe(
-        `${carryOn({ ...made, status: "blocked" }, heldTask(world, made.id)!.workspace.path!, "setsuna/task-1", "blocked", true)}\n\n${commentFrom("the user", 1, "Use greeting.txt.")}`,
+        `${carryOn({ ...made, status: "blocked" }, heldTask(world, made.id)!.workspace.path!, "yuki/task-1", "blocked", true)}\n\n${commentFrom("the user", 1, "Use greeting.txt.")}`,
       );
       expect(await taskIs(world, made.id, "in_review")).toMatchObject({
         runStatus: "completed",

@@ -135,7 +135,7 @@ describe("what is said of a failure", () => {
     ].join("\n");
 
   it("names a changed key, whose file has the old one, and the remedy, in sentences a page shows", () => {
-    const ours = "/home/lab/.setsuna/ssh/known_hosts";
+    const ours = "/home/lab/.yuki/ssh/known_hosts";
     expect(classify(changed([ours]), ours)).toEqual(
       changedKeyFailure([ours], true),
     );
@@ -152,7 +152,7 @@ describe("what is said of a failure", () => {
       expect(reads(failure.text)).toBe(true);
       expect(reads(failure.next)).toBe(true);
     }
-    // What is said of each: only Setsuna's file, only the user's, or both.
+    // What is said of each: only Yuki's file, only the user's, or both.
     expect(classify(changed([ours]), ours).next).toBe(
       "If the host was rebuilt, forget its old key with ssh-keygen -R as the Details of the host say, then connect again.",
     );
@@ -162,7 +162,7 @@ describe("what is said of a failure", () => {
     expect(
       classify(changed([ours, "/home/lab/.ssh/known_hosts"]), ours).next,
     ).toBe(
-      "If the host was rebuilt, run ssh-keygen -R on the host and forget the key Setsuna kept as its Details say, then connect again.",
+      "If the host was rebuilt, run ssh-keygen -R on the host and forget the key Yuki kept as its Details say, then connect again.",
     );
     // The same file said twice is one.
     expect(classify(changed([ours, ours]), ours)).toEqual(
@@ -254,7 +254,7 @@ describe("keeping the connection", () => {
       });
       expect(asking.host.connection!.at).toBeGreaterThanOrEqual(host.createdAt);
       const up = await standing(host.id, "connected");
-      // Connected, with Setsuna's remote program joined there: said of by its build and its Node.
+      // Connected, with Yuki's remote program joined there: said of by its build and its Node.
       expect(up).toMatchObject({
         stage: null,
         failure: null,
@@ -626,7 +626,7 @@ describe("keeping the connection", () => {
     );
     try {
       const ours = join(world.dataDir, "ssh", "known_hosts");
-      // The host's key changed: in Setsuna's own file and in the user's.
+      // The host's key changed: in Yuki's own file and in the user's.
       ssh.plan({
         fail: {
           stderr: [
@@ -650,7 +650,7 @@ describe("keeping the connection", () => {
         failure: { kind: "host-key" },
       });
       expect(failed.failure!.next).toBe(
-        "If the host was rebuilt, run ssh-keygen -R on the host and forget the key Setsuna kept as its Details say, then connect again.",
+        "If the host was rebuilt, run ssh-keygen -R on the host and forget the key Yuki kept as its Details say, then connect again.",
       );
       expect(ssh.masters()).toHaveLength(1);
       // The Details say the commands, one for each file, the host as OpenSSH writes it.

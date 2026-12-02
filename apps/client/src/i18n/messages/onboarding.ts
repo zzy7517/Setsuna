@@ -50,13 +50,13 @@ export const onboardingMessages = {
     "已安装 {{length}} / {{total}} 个",
   ],
   oneStepLeftOpenEtaOn: [
-    "One step left. Open Setsuna on your computer to finish it.",
-    "还有一步。请在电脑上打开 Setsuna 完成设置。",
+    "One step left. Open Yuki on your computer to finish it.",
+    "还有一步。请在电脑上打开 Yuki 完成设置。",
   ],
   pickAFewToStart: ["Pick a few to start", "先选择几个智能体"],
   previousStep: ["Previous", "上一步"],
   retryInstall: ["Retry install", "重试安装"],
-  setUpEta: ["Set up Setsuna", "设置 Setsuna"],
+  setUpEta: ["Set up Yuki", "设置 Yuki"],
   theHostDidntAnswerCheckYour: [
     "The host didn't answer. Check your connection to the host.",
     "主机没有响应，请检查与主机的连接。",
@@ -78,11 +78,11 @@ export const onboardingMessages = {
     "只需两步，即可让智能体开始工作",
   ],
   twoStepsLeftOpenEtaOn: [
-    "Two steps left. Open Setsuna on your computer to finish them.",
-    "还有两步。请在电脑上打开 Setsuna 完成设置。",
+    "Two steps left. Open Yuki on your computer to finish them.",
+    "还有两步。请在电脑上打开 Yuki 完成设置。",
   ],
   unableToLoadAgents: ["Agents didn't load", "智能体没加载出来"],
-  welcomeToEta: ["Welcome to Setsuna", "欢迎使用 Setsuna"],
+  welcomeToEta: ["Welcome to Yuki", "欢迎使用 Yuki"],
   whichModelShouldYourAgentsUse: [
     "Which model should your agents use?",
     "智能体应该使用哪个模型？",

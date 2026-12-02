@@ -81,7 +81,7 @@ export interface WorkspaceChanges {
   untracked: number;
 }
 
-/** Ignored files a removal would lose, as `@setsuna/reposcan`'s `cleanup.ts` counts them. */
+/** Ignored files a removal would lose, as `@yuki/reposcan`'s `cleanup.ts` counts them. */
 export interface WorkspaceAtRisk {
   count: number;
   samplePaths: string[];

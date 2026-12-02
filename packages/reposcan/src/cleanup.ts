@@ -35,7 +35,7 @@
  * A worktree no task claims any more (its task was deleted while its machine was away, say) is a
  * leftover: found under the worktrees' root by name (`leftoverWorktrees`), read and taken away
  * from within itself (`inspectWorktree` and `takeAwayWorktree` with no `projectPath`). One whose
- * repository is gone git cannot speak of at all: it is plain files under Setsuna's own root, and
+ * repository is gone git cannot speak of at all: it is plain files under Yuki's own root, and
  * goes as those when the user insists (`removeDeadWorktree`), by the name of its directory alone.
  */
 import {
@@ -719,7 +719,7 @@ export async function leftoverWorktrees(
 /**
  * A leftover whose repository is gone, taken away as plain files: git has nothing to say of it,
  * so nothing is checked and everything in it is lost. Only a directory directly under a project's
- * directory of `root`, named as a worktree is, goes this way: it is Setsuna's own, made by a run.
+ * directory of `root`, named as a worktree is, goes this way: it is Yuki's own, made by a run.
  */
 export async function removeDeadWorktree(
   root: string,

@@ -34,8 +34,8 @@ export const artifactsMessages = {
   exportPdf: ["Export PDF", "导出 PDF"],
   artifactPdfPreparing: ["Preparing the PDF…", "正在准备 PDF…"],
   artifactPdfRenderError: [
-    "Setsuna couldn't create a PDF for this version.",
-    "Setsuna 无法为此版本生成 PDF。",
+    "Yuki couldn't create a PDF for this version.",
+    "Yuki 无法为此版本生成 PDF。",
   ],
   artifactPdfTooLarge: [
     "This PDF is too large to export.",

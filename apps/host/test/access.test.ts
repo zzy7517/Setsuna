@@ -12,7 +12,7 @@ import { startHost } from "../src/host";
 
 /** A directory that exists only for the test that made it. */
 function scratch<T>(run: (dataDir: string) => T): T {
-  const dataDir = mkdtempSync(join(tmpdir(), "setsuna-access-"));
+  const dataDir = mkdtempSync(join(tmpdir(), "yuki-access-"));
   try {
     return run(dataDir);
   } finally {
@@ -160,7 +160,7 @@ describe("the token gate", () => {
       expect(page.headers.get("location")).toBe("/some/path?x=1");
       const set = page.headers.get("set-cookie") ?? "";
       const cookie = cookieOf(page);
-      expect(cookie).toMatch(/^setsuna_session=/);
+      expect(cookie).toMatch(/^yuki_session=/);
       expect(cookie).not.toContain(token);
       expect(set).toContain("HttpOnly");
       expect(set).toContain("SameSite=Strict");
@@ -214,7 +214,7 @@ const noRuntimes = { get: () => undefined, list: () => [] };
 
 describe("the host's port, as a stranger and as someone let in", () => {
   it("is open only with the token, and tells a process manager it is up", async () => {
-    const dataDir = mkdtempSync(join(tmpdir(), "setsuna-port-"));
+    const dataDir = mkdtempSync(join(tmpdir(), "yuki-port-"));
     const host = await startHost({
       dataDir,
       port: 0,
@@ -248,7 +248,7 @@ describe("the host's port, as a stranger and as someone let in", () => {
         headers: { authorization: `Bearer ${token}` },
       });
       expect(await version.json()).toEqual({
-        name: "setsuna",
+        name: "yuki",
         version: expect.any(String),
       });
 

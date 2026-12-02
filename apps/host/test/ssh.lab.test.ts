@@ -1,6 +1,6 @@
 /*
  * The kept connection against the real OpenSSH client and a real sshd: the lab, as
- * `SETSUNA_SSH_LAB` names it. Everything the fake `ssh` of `sshyard.ts` stands for is checked
+ * `YUKI_SSH_LAB` names it. Everything the fake `ssh` of `sshyard.ts` stands for is checked
  * here as the real programs make of it: that the master comes up with the arguments the host
  * gives, and answers `-O check`; that ssh asks the host's helper for a password and for a key's
  * passphrase, and goes on with the word; that a word declined stops ssh; that a host's key seen
@@ -8,7 +8,7 @@
  * changed is refused, naming the file, and that `ssh-keygen -R` as the Details say mends it;
  * and that a connection the server ends is made again.
  *
- * Skipped unless `SETSUNA_SSH_LAB` names the lab's directory, which holds `ssh/config` (hosts
+ * Skipped unless `YUKI_SSH_LAB` names the lab's directory, which holds `ssh/config` (hosts
  * reached as the lab's sshd allows each: by a key, by a password, by an encrypted key, and by a
  * key it does not take) and `lab.json`:
  *
@@ -22,7 +22,7 @@
  * Nothing of the user's own is read: the lab's
  * config is copied into a scratch directory with its `UserKnownHostsFile` turned to a file of
  * the test's own, and every ssh is given that copy (`-F`). Run it with no agent of the user's
- * in reach: `env -u SSH_AUTH_SOCK SETSUNA_SSH_LAB=<dir> pnpm exec vitest run apps/host/test/ssh.lab.test.ts`.
+ * in reach: `env -u SSH_AUTH_SOCK YUKI_SSH_LAB=<dir> pnpm exec vitest run apps/host/test/ssh.lab.test.ts`.
  */
 import type {
   PlaceListing,
@@ -62,7 +62,7 @@ interface Lab {
   container?: string | undefined;
 }
 
-const LAB = process.env.SETSUNA_SSH_LAB;
+const LAB = process.env.YUKI_SSH_LAB;
 const lab: Lab | undefined =
   LAB === undefined
     ? undefined
@@ -100,7 +100,7 @@ function targetOf(config: string, alias: string): string {
 
 /** A public key of a host that is not the lab's, for a file that holds "the old key". */
 function otherKey(): string {
-  const dir = mkdtempSync(join(tmpdir(), "setsuna-lab-key-"));
+  const dir = mkdtempSync(join(tmpdir(), "yuki-lab-key-"));
   try {
     const file = join(dir, "a-key-that-is-not-the-hosts");
     execFileSync("ssh-keygen", [
@@ -110,7 +110,7 @@ function otherKey(): string {
       "-N",
       "",
       "-C",
-      "setsuna-lab",
+      "yuki-lab",
       "-f",
       file,
     ]);
@@ -181,7 +181,7 @@ async function station(kept: { ours?: string; theirs?: string } = {}): Promise<{
   /** The host stopped, and the directory gone; once. */
   halt(): Promise<void>;
 }> {
-  const dir = mkdtempSync(join(tmpdir(), "setsuna-lab-"));
+  const dir = mkdtempSync(join(tmpdir(), "yuki-lab-"));
   const theirs = join(dir, "known_hosts-of-the-user");
   const config = join(dir, "config");
   writeFileSync(config, configLookingAt(theirs));
@@ -281,7 +281,7 @@ describe.skipIf(lab === undefined)(
     let target: string;
     let bogus: string;
     beforeAll(() => {
-      const dir = mkdtempSync(join(tmpdir(), "setsuna-lab-ask-"));
+      const dir = mkdtempSync(join(tmpdir(), "yuki-lab-ask-"));
       try {
         const config = join(dir, "config");
         writeFileSync(config, configLookingAt(join(dir, "none")));

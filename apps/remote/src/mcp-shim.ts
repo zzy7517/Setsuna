@@ -1,6 +1,6 @@
 /*
  * `mcp --bridge <id>`: the stdio MCP server a coding CLI starts on the remote machine, for the
- * tools the Setsuna host has (the task board, asking the user, ...). The CLI speaks MCP's stdio
+ * tools the Yuki host has (the task board, asking the user, ...). The CLI speaks MCP's stdio
  * transport to it, a JSON-RPC 2.0 message to a line; each line is carried to the daemon as a
  * frame and by the daemon over the SSH connection to the host, which turns it into a request to
  * its own `serveMcpTools` (the host's `ssh/remote.ts`; the bearer token stays on the host).
@@ -40,7 +40,7 @@ export async function runMcpShim(options: ShimOptions): Promise<void> {
     });
   } catch (error) {
     stderr.write(
-      `setsuna-remote mcp: cannot reach the daemon on ${socketPath}: ${errorMessage(error)}\n`,
+      `yuki-remote mcp: cannot reach the daemon on ${socketPath}: ${errorMessage(error)}\n`,
     );
     process.exit(1);
   }
@@ -76,7 +76,7 @@ export async function runMcpShim(options: ShimOptions): Promise<void> {
         stdout.write(data.endsWith("\n") ? data : `${data}\n`);
       } else if (message.method === "mcp.close") {
         stderr.write(
-          `setsuna-remote mcp: ${String(params.reason ?? "closed by the host")}\n`,
+          `yuki-remote mcp: ${String(params.reason ?? "closed by the host")}\n`,
         );
         socket.end();
         finish(1);
@@ -86,11 +86,11 @@ export async function runMcpShim(options: ShimOptions): Promise<void> {
   });
   socket.on("end", () => {
     // The daemon is gone: the CLI's MCP client sees its server go.
-    stderr.write("setsuna-remote mcp: the daemon closed the connection\n");
+    stderr.write("yuki-remote mcp: the daemon closed the connection\n");
     finish(1);
   });
   socket.on("error", (error) => {
-    stderr.write(`setsuna-remote mcp: daemon socket error: ${error.message}\n`);
+    stderr.write(`yuki-remote mcp: daemon socket error: ${error.message}\n`);
     finish(1);
   });
 

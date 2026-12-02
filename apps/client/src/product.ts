@@ -4,7 +4,7 @@
  * by itself. (The catalogue's own sentences say it in their own words.)
  *
  * This client is eta's (`0xfe-project/eta`, MIT; see VENDORED.md), kept as it is wherever a host
- * has what it draws. What Setsuna changes is listed in VENDORED.md; the most of it is
+ * has what it draws. What Yuki changes is listed in VENDORED.md; the most of it is
  * `services/features.ts`, which leaves out what a host does not have.
  */
-export const PRODUCT = "Setsuna";
+export const PRODUCT = "Yuki";

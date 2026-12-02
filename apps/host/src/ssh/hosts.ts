@@ -7,7 +7,7 @@
  * browsed with one `sh -c` over the directory (`ssh-remote-directory-browse.ts`), and forgotten
  * without a file being touched, its projects remembered and claimed back when the same host is
  * added again (`ssh-target-readoption.ts`). What orca puts on the computer it connects to, a
- * server of its own, is here as Setsuna's own (`apps/remote`): once the connection is kept, the
+ * server of its own, is here as Yuki's own (`apps/remote`): once the connection is kept, the
  * program is put on the machine and joined (`ssh/deploy.ts`), and what a machine does with its
  * places and its repositories is asked of it there (`ssh/remote.ts`), by the same code as this
  * machine answers with. A machine that cannot run it is still walked with `sh -c` alone, as before.
@@ -44,8 +44,8 @@ import type {
   SshRemoteSession,
 } from "@eta/client-contracts";
 import { PathRules } from "@eta/places";
-import type { ProjectFilesOp } from "@setsuna/remote/project-files";
-import { DEPS_INSTALL_TIMEOUT_MS } from "@setsuna/reposcan";
+import type { ProjectFilesOp } from "@yuki/remote/project-files";
+import { DEPS_INSTALL_TIMEOUT_MS } from "@yuki/reposcan";
 import {
   closeSync,
   existsSync,
@@ -194,7 +194,7 @@ const RESOLVE_CONCURRENCY = 4;
 /** What a name of the user's may not hold: not a space, and not a control character either (each goes to ssh as one argument). */
 const CONTROL = /[\s\u0000-\u001f\u007f]/;
 /** What the script prints first: an answer comes after it, a banner before it. */
-const FENCE = "@@setsuna@@";
+const FENCE = "@@yuki@@";
 /** The most a host's Details keep, in lines and in characters, the oldest line going first. */
 const MAX_KEPT = 300;
 const MAX_KEPT_CHARS = 64 * 1024;
@@ -600,13 +600,13 @@ export class SshHosts {
 
   /**
    * Make an agent's own directory on its machine, under the program's root there
-   * (`~/.setsuna-remote/agents/<agent>`): where a chat with it alone works. Refused as a place on
+   * (`~/.yuki-remote/agents/<agent>`): where a chat with it alone works. Refused as a place on
    * the machine is when it is not linked.
    */
   async agentHome(machineId: string, agentId: string): Promise<PlaceRef> {
     this.requireRuntimes(machineId);
     const home = this.requireProgram(machineId).hello.home;
-    const root = posix.join(home, ".setsuna-remote");
+    const root = posix.join(home, ".yuki-remote");
     const make = async (parent: string, name: string): Promise<PlaceRef> => {
       const made = await this.serve(machineId, { op: "mkdir", parent, name });
       if (made.ok) return made.value as PlaceRef;
@@ -672,7 +672,7 @@ export class SshHosts {
     return new Refusal(
       "unsupported",
       failure === null
-        ? "Setsuna's remote program is not running on that SSH host"
+        ? "Yuki's remote program is not running on that SSH host"
         : failure.text,
       {
         machineId: record.machineId,
@@ -802,7 +802,7 @@ export class SshHosts {
 
   /**
    * The files of a directory of the machine, walked there as this machine walks a project's
-   * (`@setsuna/remote/project-files`): the one op of `places.serve` that is this host's own and
+   * (`@yuki/remote/project-files`): the one op of `places.serve` that is this host's own and
    * not `@eta/places`'s, answered by the remote program (`daemon/services.ts`).
    */
   async files(
@@ -818,7 +818,7 @@ export class SshHosts {
     })) as { files: string[]; truncated: boolean };
   }
 
-  /** The repositories inside a folder of the machine, found there by the same scan as here (`@setsuna/reposcan`). */
+  /** The repositories inside a folder of the machine, found there by the same scan as here (`@yuki/reposcan`). */
   async scanNested(machineId: string, path: string): Promise<NestedScan> {
     const program = this.requireProgram(machineId);
     try {
@@ -835,7 +835,7 @@ export class SshHosts {
   }
 
   /**
-   * A task's worktree on the machine, by the rules the host applies here (`@setsuna/reposcan`'s
+   * A task's worktree on the machine, by the rules the host applies here (`@yuki/reposcan`'s
    * `worktree.ts` and `cleanup.ts`): `worktree.create`, `worktree.remove` or `worktree.list`, and
    * what the cleanup asks of it — `worktree.inspect` (what one holds), `worktree.leftovers` (those
    * under the root that no task claims) and `worktree.removeDead` (one of those whose repository is
@@ -902,7 +902,7 @@ export class SshHosts {
 
   /**
    * Before the connection is taken down on purpose: the remote program is stopped when no
-   * session is alive in it, so that nothing of Setsuna's is left running on the machine; one
+   * session is alive in it, so that nothing of Yuki's is left running on the machine; one
    * with a session alive keeps running, and ends by itself when that is over (the fourth step
    * tells the sessions to stop).
    */
@@ -1929,7 +1929,7 @@ export class SshHosts {
     const record = this.requireMachine(machineId);
     const program = this.#joined(record);
     if (program !== null) {
-      // The machine reads its own markers and its own git (`repos.root`, `@setsuna/reposcan` there).
+      // The machine reads its own markers and its own git (`repos.root`, `@yuki/reposcan` there).
       const rules = await this.rules(record);
       const resolved = rules.resolve(raw);
       if (!resolved.ok)

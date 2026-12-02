@@ -1259,7 +1259,7 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
                 client,
                 bridgeId,
                 parsed.id,
-                "the Setsuna host is not connected to this machine right now; its tools cannot be reached until it reconnects",
+                "the Yuki host is not connected to this machine right now; its tools cannot be reached until it reconnects",
               );
             return;
           }
@@ -1628,7 +1628,7 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
               bridge.shim,
               bridgeId,
               pending,
-              "the Setsuna host disconnected before answering; its tools cannot be reached",
+              "the Yuki host disconnected before answering; its tools cannot be reached",
             );
           // The shim stays: it is the CLI's MCP server, and the CLI's turn may outlive this connection.
           notify(bridge.shim, "mcp.hostLost", { bridgeId });

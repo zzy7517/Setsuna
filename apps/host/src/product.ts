@@ -35,7 +35,7 @@ import { RESTART_TEXT } from "./conversations/store";
 import { Views } from "./conversations/views";
 import { createRepository } from "./git";
 import type { MachineRecord } from "./machines";
-import { scanNested } from "@setsuna/reposcan";
+import { scanNested } from "@yuki/reposcan";
 import { Places, folderNameOk } from "./places";
 import {
   agentOtherMachine,
@@ -44,7 +44,7 @@ import {
   type Projects,
   projectOtherMachine,
 } from "./projects";
-import { RUNTIME_UNNAMED, type Offering } from "@setsuna/runtimes";
+import { RUNTIME_UNNAMED, type Offering } from "@yuki/runtimes";
 import { type SessionRecord, Sessions, type TaskToolServer } from "./sessions";
 import { machineInSentence } from "./sessions/failure";
 import { Settings } from "./settings";
@@ -756,7 +756,7 @@ export function registerProduct(deps: ProductDeps): Product {
       { unordered: true },
     ),
     // The repositories inside a directory, for adding several projects at once
-    // (`@setsuna/reposcan`, after orca's scan before an import). On this machine, read of its own
+    // (`@yuki/reposcan`, after orca's scan before an import). On this machine, read of its own
     // filesystem. On an SSH host, found there by the same scan over the kept connection
     // (`ssh/hosts.ts`): the host has to be connected, as the contracts say.
     op(

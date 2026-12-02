@@ -50,12 +50,12 @@ export const sshMessages = {
     "正在看 {{name}} 上有什么…",
   ],
   sshStageUploading: [
-    "Putting Setsuna's program on {{name}}…",
-    "正在把 Setsuna 的程序放到 {{name}} 上…",
+    "Putting Yuki's program on {{name}}…",
+    "正在把 Yuki 的程序放到 {{name}} 上…",
   ],
   sshStageUpdating: [
-    "Updating Setsuna's program on {{name}}…",
-    "正在更新 {{name}} 上的 Setsuna 程序…",
+    "Updating Yuki's program on {{name}}…",
+    "正在更新 {{name}} 上的 Yuki 程序…",
   ],
   sshStageStarting: [
     "Starting the program on {{name}}…",
@@ -73,7 +73,7 @@ export const sshMessages = {
   sshTestAgain: ["Test again", "再测一次"],
   sshEditDots: ["Edit…", "编辑…"],
   sshDetails: ["Details…", "详情…"],
-  /** How the remote program stands on a connected host, as its row says it (Setsuna's own: orca puts no program anywhere). */
+  /** How the remote program stands on a connected host, as its row says it (Yuki's own: orca puts no program anywhere). */
   sshProgramFailed: ["The remote program is not running", "远端程序没有启动"],
   sshProgramUpdate: [
     "The remote program has an update; it is put on at the next connection, once what runs there has finished and been read",

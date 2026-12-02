@@ -25,7 +25,7 @@ import type {
 /**
  * A machine as the flow needs it.
  *
- * `browse` is Setsuna's own: whether the host can walk this machine's folders itself. An SSH
+ * `browse` is Yuki's own: whether the host can walk this machine's folders itself. An SSH
  * host the host reaches (`sshHosts`) has it; left out, an SSH machine cannot be, as in eta,
  * where only a daemon's folders are reached (`machineClosed`).
  */
@@ -405,7 +405,7 @@ export function machineOptions(
  * - `paste_only`: `gh` is not signed in (or not there), so repositories are typed, not searched;
  * - `update`: the machine's daemon is too old for it;
  * - `native`: browsing opens the system's folder dialog;
- * - `local_only` (Setsuna's): the machine's folders can be walked and no more; searching,
+ * - `local_only` (Yuki's): the machine's folders can be walked and no more; searching,
  *   cloning and making a directory are for this machine alone.
  */
 export type MethodNote =

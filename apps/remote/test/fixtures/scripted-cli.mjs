@@ -17,15 +17,15 @@
  *   prompt|steer {text, inputId}   abort {}   dispose {}
  *
  * Knobs (environment, as a session's `options.env` gives them; or a file in the directory it
- * works in, `.setsuna-script-cli.json`, with the same names after the prefix: TICK_MS, COUNT,
+ * works in, `.yuki-script-cli.json`, with the same names after the prefix: TICK_MS, COUNT,
  * TOOL, MODEL. A session a host opens gives no environment, and its directory is the test's):
- *   SETSUNA_SCRIPT_TICK_MS   ms between pieces in a turn (default 300)
- *   SETSUNA_SCRIPT_COUNT     pieces a turn (default 8)
- *   SETSUNA_SCRIPT_TOOL      "call": every turn calls the first MCP server's first tool
- *   SETSUNA_SCRIPT_BIG_BYTES with it, the second piece of a turn is a piece of text of so many
+ *   YUKI_SCRIPT_TICK_MS   ms between pieces in a turn (default 300)
+ *   YUKI_SCRIPT_COUNT     pieces a turn (default 8)
+ *   YUKI_SCRIPT_TOOL      "call": every turn calls the first MCP server's first tool
+ *   YUKI_SCRIPT_BIG_BYTES with it, the second piece of a turn is a piece of text of so many
  *                            bytes: a record as large as a picture read or a tool's whole output
- *   SETSUNA_SCRIPT_SIGNAL_LOG  a file: the signals it receives are written there
- *   SETSUNA_SCRIPT_LOG       a file: its own trace of what it heard
+ *   YUKI_SCRIPT_SIGNAL_LOG  a file: the signals it receives are written there
+ *   YUKI_SCRIPT_LOG       a file: its own trace of what it heard
  *
  * A brief that tells of `finish_task` (a task's) is answered as an executor would: the tool is
  * called by name with a summary, whatever the knobs say.
@@ -38,20 +38,20 @@ const env = process.env;
 const file = (() => {
   try {
     return JSON.parse(
-      readFileSync(join(process.cwd(), ".setsuna-script-cli.json"), "utf8"),
+      readFileSync(join(process.cwd(), ".yuki-script-cli.json"), "utf8"),
     );
   } catch {
     return {};
   }
 })();
 const knob = (name, fallback) =>
-  env[`SETSUNA_SCRIPT_${name}`] ?? file[name] ?? fallback;
+  env[`YUKI_SCRIPT_${name}`] ?? file[name] ?? fallback;
 const tick = Number(knob("TICK_MS", 300));
 const count = Number(knob("COUNT", 8));
 const toolMode = knob("TOOL", "none");
 const bigBytes = Number(knob("BIG_BYTES", 0));
-const signalLog = env.SETSUNA_SCRIPT_SIGNAL_LOG;
-const traceFile = env.SETSUNA_SCRIPT_LOG;
+const signalLog = env.YUKI_SCRIPT_SIGNAL_LOG;
+const traceFile = env.YUKI_SCRIPT_LOG;
 const log = (line) => {
   if (traceFile)
     appendFileSync(
@@ -113,10 +113,10 @@ say({
   // What it was started with, for the tests: the PATH's first entry; the probe's own markers, by
   // name; and what a login shell keeps a coding CLI signed in and pointed at its model by.
   path0: (env.PATH ?? "").split(":")[0],
-  probe: ["SETSUNA_SHELL_PROBE", "ORCA_SHELL_PATH_PROBE"].filter(
+  probe: ["YUKI_SHELL_PROBE", "ORCA_SHELL_PATH_PROBE"].filter(
     (name) => env[name] !== undefined,
   ),
-  marker: env.SETSUNA_DAEMON_MARKER ?? null,
+  marker: env.YUKI_DAEMON_MARKER ?? null,
   sshClient: env.SSH_CLIENT ?? null,
   login: {
     ANTHROPIC_AUTH_TOKEN: env.ANTHROPIC_AUTH_TOKEN ?? null,
@@ -340,7 +340,7 @@ async function connectMcp(server, log = () => undefined) {
   const init = await request("initialize", {
     protocolVersion: "2025-06-18",
     capabilities: {},
-    clientInfo: { name: "setsuna-scripted-cli", version: "0.0.0" },
+    clientInfo: { name: "yuki-scripted-cli", version: "0.0.0" },
   });
   notify("notifications/initialized", {});
   return {

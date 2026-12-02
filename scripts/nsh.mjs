@@ -49,7 +49,7 @@ const RELEASES = {
   },
 };
 /** A base image whose glibc loads that binary; nothing else of it is used. */
-const IMAGE = process.env.SETSUNA_NSH_IMAGE ?? "debian:trixie-slim";
+const IMAGE = process.env.YUKI_NSH_IMAGE ?? "debian:trixie-slim";
 /** The commands that open the app; the rest (`--help`, `keygen`, `update`) need nothing written. */
 const APP_COMMANDS = new Set([
   "run",

@@ -28,11 +28,11 @@ interface Flags {
  */
 const FORCE_MS = 30_000;
 
-const HELP = `Setsuna host ${VERSION}: agents on runtimes (Claude Code, Codex, ...), in conversations.
+const HELP = `Yuki host ${VERSION}: agents on runtimes (Claude Code, Codex, ...), in conversations.
 
   --port <n>            the port to listen on (default ${DEFAULT_PORT}; 0 takes any free one)
   --host <addr>         the interface to listen on (default 127.0.0.1; beyond loopback the token gate is on)
-  --data-dir <dir>      where everything is kept (default ~/.setsuna)
+  --data-dir <dir>      where everything is kept (default ~/.yuki)
   --worktrees-dir <dir> where the task worktrees and their dependency clones go (default <data-dir>/worktrees)
   --web-dir <dir>       a built web client to serve at / (default: apps/client/dist/<name> in this checkout)
   --allow-origin <url>  another origin that may open the socket (repeatable; the dev page's)

@@ -32,12 +32,12 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 
-export const START = "__SETSUNA_LOGIN_SHELL_ENV_START__";
-export const END = "__SETSUNA_LOGIN_SHELL_ENV_END__";
-export const PATH_DELIMITER = "__SETSUNA_SHELL_PATH__";
+export const START = "__YUKI_LOGIN_SHELL_ENV_START__";
+export const END = "__YUKI_LOGIN_SHELL_ENV_END__";
+export const PATH_DELIMITER = "__YUKI_SHELL_PATH__";
 /** orca's name for the same marker: an rc file written for it skips its slow parts for us too. */
 export const PROBE_MARKER_ENV = [
-  "SETSUNA_SHELL_PROBE",
+  "YUKI_SHELL_PROBE",
   "ORCA_SHELL_PATH_PROBE",
 ] as const;
 

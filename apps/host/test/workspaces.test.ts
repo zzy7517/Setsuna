@@ -1,5 +1,5 @@
 /*
- * The worktrees' cleanup as the host runs it (`tasks/cleanup.ts` with `@setsuna/reposcan`'s
+ * The worktrees' cleanup as the host runs it (`tasks/cleanup.ts` with `@yuki/reposcan`'s
  * `cleanup.ts`): what a scan reads, what the rules make of each worktree, and what a run and a
  * user's press do with them. The repository, its worktrees and its branches are real git in a
  * temporary directory; the host is a whole host (its wire, its store, its git), with the runs of
@@ -94,7 +94,7 @@ async function yard(): Promise<Yard> {
   const place: Yard["place"] = (one, options = {}) => {
     const path = join(root, `task-${one.number}`);
     mkdirSync(dirname(path), { recursive: true });
-    const branch = options.branch ?? `setsuna/task-${one.number}`;
+    const branch = options.branch ?? `yuki/task-${one.number}`;
     git(repo, "worktree", "add", "--quiet", path, "-b", branch);
     if (options.dirty === true) writeFileSync(join(path, "work.txt"), "work\n");
     const { changes } = world.host.store.run(
@@ -110,15 +110,7 @@ async function yard(): Promise<Yard> {
   const leftover = (number: number) => {
     const path = join(root, `task-${number}`);
     mkdirSync(dirname(path), { recursive: true });
-    git(
-      repo,
-      "worktree",
-      "add",
-      "--quiet",
-      path,
-      "-b",
-      `setsuna/task-${number}`,
-    );
+    git(repo, "worktree", "add", "--quiet", path, "-b", `yuki/task-${number}`);
     return path;
   };
   return {
@@ -172,7 +164,7 @@ describe("the worktrees' cleanup", () => {
         number: one.number,
         title: "First",
         path,
-        branch: "setsuna/task-1",
+        branch: "yuki/task-1",
         facts: {
           state: "present",
           changes: { staged: 0, unstaged: 0, untracked: 0 },
@@ -189,8 +181,8 @@ describe("the worktrees' cleanup", () => {
       // What the list says is what the sections say: one shape, read whole.
       expect(sections()?.list).toHaveLength(1);
       expect(existsSync(path)).toBe(true);
-      expect(git(repo, "branch", "--list", "setsuna/task-1")).toMatch(
-        /setsuna\/task-1/,
+      expect(git(repo, "branch", "--list", "yuki/task-1")).toMatch(
+        /yuki\/task-1/,
       );
     } finally {
       await world.stop();
@@ -215,8 +207,8 @@ describe("the worktrees' cleanup", () => {
       );
       expect(existsSync(dirtyPath)).toBe(true);
       // The branch stayed with the worktree it was on: it holds the commits.
-      expect(git(repo, "branch", "--list", "setsuna/task-1")).toMatch(
-        /setsuna\/task-1/,
+      expect(git(repo, "branch", "--list", "yuki/task-1")).toMatch(
+        /yuki\/task-1/,
       );
       // The task that kept its worktree says why, and its path is still with it.
       const kept = await rowOf(
@@ -326,11 +318,11 @@ describe("the worktrees' cleanup", () => {
         "both worktrees to be taken away",
         20_000,
       );
-      expect(git(repo, "branch", "--list", "setsuna/task-1")).toMatch(
-        /setsuna\/task-1/,
+      expect(git(repo, "branch", "--list", "yuki/task-1")).toMatch(
+        /yuki\/task-1/,
       );
-      expect(git(repo, "branch", "--list", "setsuna/task-2")).toMatch(
-        /setsuna\/task-2/,
+      expect(git(repo, "branch", "--list", "yuki/task-2")).toMatch(
+        /yuki\/task-2/,
       );
 
       // On, the landed one's branch goes with its worktree; the one that has not landed keeps
@@ -343,7 +335,7 @@ describe("the worktrees' cleanup", () => {
       expect(againPath).toContain("task-3");
       await world.call("tasks", "update", { taskId: again.id, status: "done" });
       await until(
-        () => git(repo, "branch", "--list", "setsuna/task-3") === "",
+        () => git(repo, "branch", "--list", "yuki/task-3") === "",
         "the landed branch to go with its worktree",
         20_000,
       );
@@ -527,7 +519,7 @@ describe("the worktrees' cleanup", () => {
   it("starts no run in a worktree while it is being taken away, and starts it once that is done", async () => {
     // A git that holds `worktree remove` until the case says go, and is git for everything else:
     // the removal is caught in the act, and a run is wanted of the task meanwhile.
-    const dir = mkdtempSync(join(tmpdir(), "setsuna-slow-git-"));
+    const dir = mkdtempSync(join(tmpdir(), "yuki-slow-git-"));
     const held = join(dir, "held");
     const go = join(dir, "go");
     const slowGit = join(dir, "git");
@@ -621,7 +613,7 @@ exec git "$@"
           "SELECT branch FROM task_workspace WHERE task_id = ?",
           one.id,
         ),
-      ).toBe("setsuna/task-1");
+      ).toBe("yuki/task-1");
     } finally {
       await world.stop();
       rmSync(dir, { recursive: true, force: true });

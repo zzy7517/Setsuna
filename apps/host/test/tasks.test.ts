@@ -1850,7 +1850,7 @@ describe("the task board", () => {
       ).tasks;
       expect(builds!.workspace).toEqual({
         ...worktree,
-        base: `setsuna/task-${inRepo!.number}`,
+        base: `yuki/task-${inRepo!.number}`,
       });
       const [onMain] = (
         await make(world, {

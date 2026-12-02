@@ -22,7 +22,7 @@ function githubShorthand(value: string) {
 /**
  * The ways git reaches a repository itself. A remote helper (`ext::…`, `fd::…`) is not one: git
  * runs what it is told to there, and refuses it unless the user configured it; so is this.
- * (Setsuna's change to eta's file: eta took any protocol git-url-parse read.)
+ * (Yuki's change to eta's file: eta took any protocol git-url-parse read.)
  */
 const PROTOCOLS = new Set(["https", "http", "ssh", "git", "file"]);
 

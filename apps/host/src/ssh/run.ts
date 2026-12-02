@@ -5,7 +5,7 @@
  * `src/main/ssh/system-transport/system-ssh-args.ts` (MIT; see VENDORED.md): the system's `ssh`
  * as a child process, the host's key left to OpenSSH, a connection shared over a control socket.
  * Nothing of either is copied: the arguments are few and written out here, and what ssh is asked
- * is Setsuna's (`ssh/hosts.ts`).
+ * is Yuki's (`ssh/hosts.ts`).
  *
  * Three kinds of call:
  *
@@ -98,7 +98,7 @@ const SOCKET_PATH_MAX = (process.platform === "darwin" ? 104 : 108) - 18;
  * refusal, not a question again. The host's key is as `keys` says, and ssh is told to learn none
  * of the host's other keys (`UpdateHostKeys=no`).
  *
- * A connection here only reads a directory and runs what Setsuna's own asks of it, so what the
+ * A connection here only reads a directory and runs what Yuki's own asks of it, so what the
  * user's config would add to a connection is off: no port forwardings, no agent or X11 to carry
  * over (`ClearAllForwardings`, `ForwardAgent`, `ForwardX11`), and no `LocalCommand` to run on this
  * computer. (orca leaves these to the config: its connection is the user's way of working on the
@@ -589,7 +589,7 @@ export function sshEnvironment(
     env.SSH_ASKPASS = asking.helper;
     env.SSH_ASKPASS_REQUIRE = "force";
     if (env.DISPLAY === undefined || env.DISPLAY === "") env.DISPLAY = ":0";
-    env.SETSUNA_SSH_ASKPASS = asking.socket;
+    env.YUKI_SSH_ASKPASS = asking.socket;
   }
   return env;
 }

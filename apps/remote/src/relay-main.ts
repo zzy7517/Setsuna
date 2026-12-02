@@ -1,5 +1,5 @@
 /*
- * The relay's own entry, built apart (`scripts/remote.mjs`): `node setsuna-remote-relay.cjs
+ * The relay's own entry, built apart (`scripts/remote.mjs`): `node yuki-remote-relay.cjs
  * connect [--root <dir>]`. It is the one command run for every connection of the host, and it
  * is to start in a few milliseconds and take little room, so it has none of the daemon in its
  * file: the framing, the paths, and the copying (`relay.ts`).
@@ -31,7 +31,7 @@ async function main(): Promise<void> {
           }),
   });
   if (end.code !== 0 && !end.why.startsWith("refused"))
-    process.stderr.write(`setsuna-remote connect: ${end.why}\n`);
+    process.stderr.write(`yuki-remote connect: ${end.why}\n`);
   process.exit(end.code);
 }
 

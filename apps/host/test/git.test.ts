@@ -61,7 +61,7 @@ afterEach(() => {
 
 describe("what a directory is to git", () => {
   it("a directory in no work tree is no repository, and a missing one is none either", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "setsuna-git-"));
+    const dir = mkdtempSync(join(tmpdir(), "yuki-git-"));
     try {
       const plain = join(dir, "plain");
       mkdirSync(plain);
@@ -81,7 +81,7 @@ describe("what a directory is to git", () => {
   });
 
   it("a directory inside a work tree is its root's, as git names the root", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "setsuna-git-"));
+    const dir = mkdtempSync(join(tmpdir(), "yuki-git-"));
     try {
       const code = join(dir, "code");
       repository(code);
@@ -105,7 +105,7 @@ describe("what a directory is to git", () => {
   });
 
   it("a bare repository is its own root, with no work tree above it", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "setsuna-git-"));
+    const dir = mkdtempSync(join(tmpdir(), "yuki-git-"));
     try {
       const bare = join(dir, "toolkit.git");
       mkdirSync(bare);
@@ -122,7 +122,7 @@ describe("what a directory is to git", () => {
   });
 
   it("a linked worktree is its own root, and names the checkout it is of", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "setsuna-git-"));
+    const dir = mkdtempSync(join(tmpdir(), "yuki-git-"));
     try {
       const code = join(dir, "code");
       repository(code);
@@ -142,7 +142,7 @@ describe("what a directory is to git", () => {
   });
 
   it("a path with spaces and other alphabets in it is answered exactly", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "setsuna-git-"));
+    const dir = mkdtempSync(join(tmpdir(), "yuki-git-"));
     try {
       const notes = join(dir, "my notes 笔记 📗");
       repository(notes);
@@ -162,7 +162,7 @@ describe("what a directory is to git", () => {
 
 describe("what the markers say when git cannot be asked", () => {
   it("a repository is known by its markers, a worktree by its `.git` file, and that nobody answered", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "setsuna-git-"));
+    const dir = mkdtempSync(join(tmpdir(), "yuki-git-"));
     try {
       const code = join(dir, "code");
       repository(code);
@@ -208,7 +208,7 @@ describe("what the markers say when git cannot be asked", () => {
   });
 
   it("a repository's config is read as git reads it, quotes and comments included", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "setsuna-git-"));
+    const dir = mkdtempSync(join(tmpdir(), "yuki-git-"));
     try {
       const bare = join(dir, "toolkit.git");
       mkdirSync(bare);
@@ -251,7 +251,7 @@ describe("what the markers say when git cannot be asked", () => {
 
 describe("how a path is spelled for a comparison", () => {
   it("as given, and as its links resolve; for one not there yet, by its parent's links", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "setsuna-git-"));
+    const dir = mkdtempSync(join(tmpdir(), "yuki-git-"));
     try {
       const real = join(dir, "real projects");
       mkdirSync(real);
@@ -277,7 +277,7 @@ describe("how a path is spelled for a comparison", () => {
 
 describe("how git is run", () => {
   it("with an environment of its own: nothing of another repository, its words in English", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "setsuna-git-"));
+    const dir = mkdtempSync(join(tmpdir(), "yuki-git-"));
     try {
       const log = join(dir, "env");
       const noted = standingGit(
@@ -312,7 +312,7 @@ describe("how git is run", () => {
   });
 
   it("a git that does not answer is stopped with what it started", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "setsuna-git-"));
+    const dir = mkdtempSync(join(tmpdir(), "yuki-git-"));
     try {
       const pidFile = join(dir, "sleep.pid");
       const hanging = standingGit(
@@ -334,7 +334,7 @@ describe("how git is run", () => {
   }, 15_000);
 
   it("git's own refusal keeps its exit code and what it said, and no git says so", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "setsuna-git-"));
+    const dir = mkdtempSync(join(tmpdir(), "yuki-git-"));
     try {
       const code = join(dir, "code");
       repository(code);

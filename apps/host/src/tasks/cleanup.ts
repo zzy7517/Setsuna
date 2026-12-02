@@ -5,7 +5,7 @@
  * The model is orca's workspace cleanup (`stablyai/orca`, MIT, at the commit in `VENDORED.md`, and
  * `src/shared/workspace-cleanup/` there): a list that says why each worktree is kept, rules that
  * are off until asked for, a report of every run, and manual removal that reads each one again
- * before it goes. What is read and taken of a worktree is `@setsuna/reposcan`'s (`cleanup.ts`
+ * before it goes. What is read and taken of a worktree is `@yuki/reposcan`'s (`cleanup.ts`
  * there), the same on a machine reached over ssh.
  *
  * The one thing worth being careful about: **the verdict is decided in exactly one place**
@@ -44,7 +44,7 @@ import {
   type Leftover,
   type WorktreeFacts,
   type WorktreeTaking,
-} from "@setsuna/reposcan";
+} from "@yuki/reposcan";
 import { newId, type Row, type Store } from "../store";
 import type { ProjectRecord } from "../projects";
 import type { Settings } from "../settings";
@@ -183,7 +183,7 @@ export function verdictOf(
   if (!nothingUncommitted(input.facts.changes))
     return { action: "keep", cause: "uncommitted", rule };
 
-  // The rule of the ignored files is `@setsuna/reposcan`'s (`keptForIgnoredFiles`), read here
+  // The rule of the ignored files is `@yuki/reposcan`'s (`keptForIgnoredFiles`), read here
   // rather than again: doubt keeps the worktree in one place.
   if (
     input.settings.keepIgnoredFiles &&
@@ -202,7 +202,7 @@ export interface WorkspaceMachine {
   readonly name: string;
   /** Linked, and answering: nothing is asked of one that is not. */
   readonly online: boolean;
-  /** What one worktree holds, by `@setsuna/reposcan`'s rules on that machine. */
+  /** What one worktree holds, by `@yuki/reposcan`'s rules on that machine. */
   inspect(input: {
     path: string;
     projectPath?: string | undefined;

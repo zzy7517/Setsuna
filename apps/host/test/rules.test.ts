@@ -25,7 +25,7 @@ import { Conversations, Timeline } from "../src/conversations/store";
 import { applyMigrations, loadMigrations } from "../src/db";
 import { Machines } from "../src/machines";
 import { Projects } from "../src/projects";
-import { effortFor } from "@setsuna/runtimes";
+import { effortFor } from "@yuki/runtimes";
 import {
   argumentsOf,
   emptyUsage,
@@ -821,7 +821,7 @@ describe("the rules of making a conversation", () => {
     );
     const machines = new Machines(store);
     const primary = machines.seed();
-    const home = mkdtempSync(join(tmpdir(), "setsuna-rules-"));
+    const home = mkdtempSync(join(tmpdir(), "yuki-rules-"));
     const projects = new Projects(store);
     const agents = new Agents(store, projects, {
       primary,

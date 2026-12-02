@@ -25,8 +25,8 @@
  * the runtime's own, and refuses the next prompt as busy: a stand-in that said `system/init` at
  * once, before answering, could be resumed under oar, but never prompted after the resume.
  *
- * Knobs, as `scripted-cli.mjs` reads them: the environment (`SETSUNA_SCRIPT_<name>`), or a file
- * in the directory it works in, `.setsuna-script-cli.json`:
+ * Knobs, as `scripted-cli.mjs` reads them: the environment (`YUKI_SCRIPT_<name>`), or a file
+ * in the directory it works in, `.yuki-script-cli.json`:
  *   TICK_MS     ms between the pieces of a turn (default 300)
  *   COUNT       pieces a turn (default 8)
  *   INIT_MS     ms after its start that it says it is initialized (default 300)
@@ -49,14 +49,14 @@ const env = process.env;
 const file = (() => {
   try {
     return JSON.parse(
-      readFileSync(join(process.cwd(), ".setsuna-script-cli.json"), "utf8"),
+      readFileSync(join(process.cwd(), ".yuki-script-cli.json"), "utf8"),
     );
   } catch {
     return {};
   }
 })();
 const knob = (name, fallback) =>
-  env[`SETSUNA_SCRIPT_${name}`] ?? file[name] ?? fallback;
+  env[`YUKI_SCRIPT_${name}`] ?? file[name] ?? fallback;
 const tick = Number(knob("TICK_MS", 300));
 const count = Number(knob("COUNT", 8));
 const initMs = Number(knob("INIT_MS", 300));
@@ -66,7 +66,7 @@ const models = String(knob("MODELS", "fake-sonnet,fake-opus"))
   .split(",")
   .map((one) => one.trim())
   .filter((one) => one !== "");
-const signalLog = env.SETSUNA_SCRIPT_SIGNAL_LOG;
+const signalLog = env.YUKI_SCRIPT_SIGNAL_LOG;
 const traceFile = knob("LOG", undefined);
 const at = () => new Date().toISOString();
 const log = (line) => {
@@ -569,7 +569,7 @@ async function connectMcp(server, log = () => undefined) {
     request("initialize", {
       protocolVersion: "2025-06-18",
       capabilities: {},
-      clientInfo: { name: "setsuna-fake-claude", version: "0.0.0" },
+      clientInfo: { name: "yuki-fake-claude", version: "0.0.0" },
     }),
     sleep(15_000).then(() => {
       throw new Error("the server did not answer initialize in 15 s");

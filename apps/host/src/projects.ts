@@ -24,7 +24,7 @@ import { basename, isAbsolute, join, relative, sep } from "node:path";
 import {
   nodeProjectFilesFs,
   walkProjectFiles,
-} from "@setsuna/remote/project-files";
+} from "@yuki/remote/project-files";
 import {
   compareKey,
   inspect,
@@ -646,13 +646,13 @@ export class Projects {
 
   /**
    * The project's files, relative to its directory, shallow ones first (`project-files.ts`,
-   * `@setsuna/remote`): the walk a machine's project gets from the remote program.
+   * `@yuki/remote`): the walk a machine's project gets from the remote program.
    */
   async files(
     record: ProjectRecord,
     limit?: number,
   ): Promise<{ files: string[]; truncated: boolean }> {
-    // The same walk the remote program makes of a machine's project (`@setsuna/remote`).
+    // The same walk the remote program makes of a machine's project (`@yuki/remote`).
     return await walkProjectFiles(nodeProjectFilesFs, record.path, limit);
   }
 }

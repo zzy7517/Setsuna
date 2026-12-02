@@ -1,15 +1,15 @@
 {
-  "name": "Setsuna",
-  "id": "dev.setsuna.client",
+  "name": "Yuki",
+  "id": "dev.yuki.client",
   "version": "0.1.0",
   "build": 1,
   "icon": {
     "macos": ".nsh/icons/macos.png",
     "ios": ".nsh/icons/ios.png",
-    "windows": "assets/Setsuna-Logo.png",
-    "linux": "assets/Setsuna-Logo.png",
-    "android": "assets/Setsuna-Logo.png",
-    "web": "assets/Setsuna-Logo.png"
+    "windows": "assets/Yuki-Logo.png",
+    "linux": "assets/Yuki-Logo.png",
+    "android": "assets/Yuki-Logo.png",
+    "web": "assets/Yuki-Logo.png"
   },
   "schemes": ["eta"],
   "web": {
@@ -57,8 +57,8 @@
   },
   "ios": {
     "infoPlist": {
-      "NSCameraUsageDescription": "Scan a Setsuna pairing code to connect to your host.",
-      "NSLocalNetworkUsageDescription": "Connect to the Setsuna host you choose on your local network.",
+      "NSCameraUsageDescription": "Scan a Yuki pairing code to connect to your host.",
+      "NSLocalNetworkUsageDescription": "Connect to the Yuki host you choose on your local network.",
       "NSAppTransportSecurity": {
         "NSAllowsLocalNetworking": true,
         "NSAllowsArbitraryLoads": true
@@ -70,7 +70,7 @@
   },
   "macos": {
     "infoPlist": {
-      "NSCameraUsageDescription": "Scan a Setsuna pairing code to connect to your host.",
+      "NSCameraUsageDescription": "Scan a Yuki pairing code to connect to your host.",
       "NSAppTransportSecurity": {
         "NSAllowsArbitraryLoads": true
       }

@@ -194,7 +194,7 @@ export class World {
 
   static async start(options: WorldOptions): Promise<World> {
     const dataDir =
-      options.dataDir ?? mkdtempSync(join(tmpdir(), "setsuna-test-"));
+      options.dataDir ?? mkdtempSync(join(tmpdir(), "yuki-test-"));
     const logs: string[] = [];
     const host = await startHost({
       dataDir,

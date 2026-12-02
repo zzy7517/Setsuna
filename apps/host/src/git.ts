@@ -21,21 +21,21 @@
  * - `compareKey` is its `normalizeRuntimePathForComparison`: a key to compare paths by, never a
  *   path to open. NFC, one kind of separator, no trailing slash; a Windows drive or UNC root
  *   folds case, a POSIX root stays as it is. It and the reading of the markers are in
- *   `@setsuna/reposcan` (`packages/reposcan`), which the remote program reads them by too
+ *   `@yuki/reposcan` (`packages/reposcan`), which the remote program reads them by too
  *   (`apps/remote`); they are exported from here as they were.
  * - `createRepository` is the git half of its `repos:create` (`repo-creation-handlers.ts`): `git
  *   init`, then an empty first commit, because a worktree needs a HEAD.
  *
  * Changed: git runs in a child process here, with a time limit on each question (the whole
  * process group is stopped when it runs out, as orca's `ownedPosixGroup` does), in an environment
- * of its own (orca's `nonInteractiveGitEnv`: `@setsuna/reposcan`'s `gitEnv`, the one every git is
+ * of its own (orca's `nonInteractiveGitEnv`: `@yuki/reposcan`'s `gitEnv`, the one every git is
  * given here and by the remote program): nothing that would point it at another repository
  * (`GIT_DIR`, `GIT_WORK_TREE`, ...), and its words in English whatever the machine's language, so
  * what it says can be read. What orca has for WSL paths and for a Windows host routing to another
  * git is left out; and a machine whose git cannot be asked at all says so (`asked`), so a caller
  * can tell "not a repository" from "nobody knows yet". The markers are shown on their own too
  * (`markerRoot`, `markedRepository`), for a walk that asks of many directories whether each is a
- * repository and would have a git process for each (`@setsuna/reposcan`'s `scanNested`).
+ * repository and would have a git process for each (`@yuki/reposcan`'s `scanNested`).
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { stat } from "node:fs/promises";
@@ -45,18 +45,18 @@ import {
   markerRoot,
   markedRepository,
   realPath,
-} from "@setsuna/reposcan";
+} from "@yuki/reposcan";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { Refusal } from "./wire";
 
-export { compareKey, markerRoot, markedRepository } from "@setsuna/reposcan";
+export { compareKey, markerRoot, markedRepository } from "@yuki/reposcan";
 
 /** How long git has to answer a question about a directory. */
 const ASK_MS = 15_000;
 
 /* ---------------------------------------------------------------- running git */
 
-/** Git's environment: `@setsuna/reposcan`'s `gitEnv` of the host's own, so every git here is given the same. */
+/** Git's environment: `@yuki/reposcan`'s `gitEnv` of the host's own, so every git here is given the same. */
 const gitEnvironment = (): NodeJS.ProcessEnv => gitEnv(process.env);
 
 /** Git failed: by its own exit code (a number), or before it could answer (`ENOENT`, `ETIMEDOUT`). */

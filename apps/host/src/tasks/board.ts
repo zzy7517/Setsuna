@@ -39,7 +39,7 @@ import type { Attachments } from "../attachments";
 import type { Conversations } from "../conversations/store";
 import type { Store } from "../store";
 import { TASK_STATUSES } from "@eta/client-contracts";
-import { branchOf, taskNumberIn } from "@setsuna/reposcan";
+import { branchOf, taskNumberIn } from "@yuki/reposcan";
 import { assigneeScopeFor, resolveAssignee } from "./assignee";
 import { branchKnown, nameOf, TaskGraph } from "./graph";
 import type { GraphEdge, GraphTask } from "./graph";
@@ -244,7 +244,7 @@ const viewOf = (task: TaskRecord, graph: TaskGraph): BoardTaskView => ({
   createdBy: task.createdBy,
   assigneeAgentId: task.assigneeAgentId,
   conversationId: task.conversationId,
-  // Said here too (Setsuna's own), so a page can pick a project's tasks out of the list without
+  // Said here too (Yuki's own), so a page can pick a project's tasks out of the list without
   // opening each one.
   projectId: task.projectId,
   ...(task.workspaces.length === 0
@@ -1149,7 +1149,7 @@ export class TaskBoard {
   }
 
   /**
-   * A base a task names, resolved: `#N` is that task's branch (`setsuna/task-<N>`, or the name
+   * A base a task names, resolved: `#N` is that task's branch (`yuki/task-<N>`, or the name
    * its worktree took when that one was another task's), so one task can build on another. A
    * branch or commit is kept as written. An empty base is none at all (null), so where the
    * worktree starts is derived, as for a task that names none (eta keeps the empty string, which

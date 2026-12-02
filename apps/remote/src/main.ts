@@ -1,5 +1,5 @@
 /*
- * The remote program's entry: what `node setsuna-remote.cjs <command>` does.
+ * The remote program's entry: what `node yuki-remote.cjs <command>` does.
  *
  *   --version                     what this is and what it runs on (JSON; `sha256` is this file's own)
  *   connect                       the relay: stdio and the daemon's socket, copied both ways
@@ -47,12 +47,12 @@ async function selftest(): Promise<void> {
     });
     child.on("close", () => resolve(out));
   });
-  child.stdin.end("setsuna-remote selftest\n");
+  child.stdin.end("yuki-remote selftest\n");
   const answer = await echoed;
   process.stdout.write(
     `${JSON.stringify({
       ...identity(),
-      selftest: answer.trim() === "setsuna-remote selftest" ? "ok" : answer,
+      selftest: answer.trim() === "yuki-remote selftest" ? "ok" : answer,
     })}\n`,
   );
 }
@@ -60,7 +60,7 @@ async function selftest(): Promise<void> {
 async function inventory(): Promise<void> {
   // Everything this build could run, and the ones oar lists but it cannot (the offer withholds
   // them): a report of what a machine has should not hide pi from whoever reads it.
-  const { offered } = await import("@setsuna/runtimes");
+  const { offered } = await import("@yuki/runtimes");
   const offer = offered({ build: "remote" });
   const lines: Record<string, unknown>[] = [];
   for (const runtime of offer.registry.list()) {
@@ -102,7 +102,7 @@ async function environment(): Promise<void> {
   process.stdout.write(
     `${JSON.stringify(
       {
-        by: "setsuna-remote",
+        by: "yuki-remote",
         ...rest,
         ...(has("--values")
           ? { env, overlay }
@@ -178,7 +178,7 @@ async function main(): Promise<void> {
           : { timeoutMs: Number(option("--timeout-ms")) }),
       });
       if (end.code !== 0 && !end.why.startsWith("refused"))
-        process.stderr.write(`setsuna-remote connect: ${end.why}\n`);
+        process.stderr.write(`yuki-remote connect: ${end.why}\n`);
       process.exit(end.code);
       return;
     }
@@ -194,22 +194,22 @@ async function main(): Promise<void> {
     }
     case undefined:
       process.stderr.write(
-        `usage: setsuna-remote <connect|daemon|mcp --bridge <id>|inventory|env|selftest|licenses|--version> [...]\n${NAME_LINE}\n`,
+        `usage: yuki-remote <connect|daemon|mcp --bridge <id>|inventory|env|selftest|licenses|--version> [...]\n${NAME_LINE}\n`,
       );
       process.exit(2);
       return;
     default:
-      process.stderr.write(`setsuna-remote: no command ${command}\n`);
+      process.stderr.write(`yuki-remote: no command ${command}\n`);
       process.exit(2);
   }
 }
 
 /** One line of what this is, for the places a person looks first. */
-const NAME_LINE = `setsuna-remote ${version()} (protocol ${identity().protocol}); bundles @botiverse/oar ${oarVersion()}; their notices: licenses`;
+const NAME_LINE = `yuki-remote ${version()} (protocol ${identity().protocol}); bundles @botiverse/oar ${oarVersion()}; their notices: licenses`;
 
 main().catch((error: unknown) => {
   process.stderr.write(
-    `setsuna-remote: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`,
+    `yuki-remote: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`,
   );
   process.exit(1);
 });

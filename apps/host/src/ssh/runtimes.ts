@@ -76,8 +76,8 @@ import {
   type SessionResources,
 } from "@botiverse/oar";
 import type { AgentRuntimeInfo } from "@eta/client-contracts";
-import { ErrorCode } from "@setsuna/remote/protocol";
-import { rowOf, RUNTIME_UNNAMED } from "@setsuna/runtimes";
+import { ErrorCode } from "@yuki/remote/protocol";
+import { rowOf, RUNTIME_UNNAMED } from "@yuki/runtimes";
 import { Refusal } from "../wire";
 import { RemoteProgram, RemoteRefusal } from "./remote";
 

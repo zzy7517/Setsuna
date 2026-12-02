@@ -44,7 +44,7 @@ export interface AgentView {
   thinkingLevel: ThinkingLevel | null;
   /**
    * The machine it runs on, when it is pinned to one: this computer (the primary), or an SSH
-   * host Setsuna keeps a connection to, where the runtime's CLI is installed (the third phase).
+   * host Yuki keeps a connection to, where the runtime's CLI is installed (the third phase).
    * Built-in `"eta"` agents may use `null` to follow the project or run across machines when
    * pinned; external runtimes (`runtime !== "eta"`) are always pinned to one machine and cannot
    * be used across machines.
@@ -742,7 +742,7 @@ export type MachineCall = {
 /* ---------------------------------------------------------------- sshHosts */
 
 /**
- * The SSH hosts of Setsuna's own (after orca's): a computer reached with `ssh`, whose folders can
+ * The SSH hosts of Yuki's own (after orca's): a computer reached with `ssh`, whose folders can
  * be walked and added as projects and, once connected, where agents run (the third phase's; a host
  * of the second connects for a command at a time and has no `connection` to show).
  */
@@ -791,7 +791,7 @@ export interface SshHostTest {
 
 /**
  * How the host's standing connection to an SSH host is (after orca's `SshConnectionStatus`).
- * `connecting` is signing in and bringing it up, `deploying` is putting Setsuna's remote program
+ * `connecting` is signing in and bringing it up, `deploying` is putting Yuki's remote program
  * on the computer first; `connected` is up and kept up. `reconnecting` is trying again after it
  * dropped, `reconnection-failed` is having given up trying, and the user's `connect` starts
  * again. `auth-failed` is a sign-in that was refused: nothing is retried until the user asks.
@@ -810,7 +810,7 @@ export type SshConnectionStatus =
 export type SshConnectionStage =
   /** Asking the computer what it has: its system, a Node to run the program, room for it. */
   | "probing"
-  /** Putting Setsuna's remote program there. */
+  /** Putting Yuki's remote program there. */
   | "uploading"
   /** Putting this host's version there in place of another. */
   | "updating"
@@ -831,7 +831,7 @@ export interface SshRemoteInfo {
 }
 
 /**
- * How Setsuna's remote program stands on an SSH host, once the connection is up (the third
+ * How Yuki's remote program stands on an SSH host, once the connection is up (the third
  * phase; a host that puts a program there sends it, and a host that does not sends nothing).
  */
 export interface SshProgram {
@@ -1004,7 +1004,7 @@ export interface SshHostArgs {
   remove: { hostId: string };
   /**
    * Bring the connection up and keep it up: sign in, asking the user for what is not to be had
-   * without a word of theirs (`SshCredentialPrompt`); put Setsuna's remote program on the computer
+   * without a word of theirs (`SshCredentialPrompt`); put Yuki's remote program on the computer
    * when it is not there or is another version; start it. The call returns at once, the host
    * `connecting`, and how it goes is read off the host's `connection` in `sshHosts.list`: a
    * failure is shown there, not thrown. A host that is up already, or being brought up, is left
@@ -1280,7 +1280,7 @@ export interface ProjectArgs {
     name?: string;
   };
   /**
-   * A directory that is there, as "Add project" gives one (Setsuna's own, after orca's
+   * A directory that is there, as "Add project" gives one (Yuki's own, after orca's
    * `repos:add`). Read by the machine's rules as `create` reads it, and it must be a directory
    * there; a directory in no git work tree is a project too. In a work tree, the work tree's root
    * is the project: a subdirectory and its root are one project, and so are the same directory
@@ -1290,7 +1290,7 @@ export interface ProjectArgs {
    */
   add: { path: string; machineId?: string; name?: string };
   /**
-   * A new project (Setsuna's own, after orca's `repos:create`): a directory `name` under
+   * A new project (Yuki's own, after orca's `repos:create`): a directory `name` under
    * `parent` (read by the machine's rules, and it must be a directory there), made a git
    * repository with one empty commit on it, since a worktree needs a HEAD, and then added as
    * `add` adds one. The name is one path segment: not empty, no slash, not `.` or `..`
@@ -1318,7 +1318,7 @@ export interface ProjectArgs {
    */
   files: { projectId: string; limit?: number };
   /**
-   * The git repositories inside a directory (Setsuna's own, after orca's scan before an import):
+   * The git repositories inside a directory (Yuki's own, after orca's scan before an import):
    * looked for breadth-first, links not followed, and not inside a repository once one is found;
    * down to the third directory and up to the hundredth repository, `truncated` saying when it
    * stopped at either. `itself` says the directory is a repository: then it is the project, and

@@ -36,7 +36,7 @@ interface Opened {
 const opened: Opened[] = [];
 
 function open(now: () => number = () => NOW): Opened {
-  const root = mkdtempSync(join(tmpdir(), "setsuna-attachments-"));
+  const root = mkdtempSync(join(tmpdir(), "yuki-attachments-"));
   const db = openDatabase(join(root, "host.db"));
   applyMigrations(
     db,

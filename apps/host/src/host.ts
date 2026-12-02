@@ -28,7 +28,7 @@ import { Machines } from "./machines";
 import { createWire } from "./pipe/wire-service";
 import { type PipeServer, servePipe } from "./pipe/serve";
 import { Projects } from "./projects";
-import { offered } from "@setsuna/runtimes";
+import { offered } from "@yuki/runtimes";
 import { type Product, type TaskToolsHook, registerProduct } from "./product";
 import { Sessions } from "./sessions";
 import type { Timings } from "./ssh/connection";
@@ -116,7 +116,7 @@ export interface Host {
 }
 
 /** Where a host that was not told otherwise keeps everything. */
-export const defaultDataDir = (): string => join(homedir(), ".setsuna");
+export const defaultDataDir = (): string => join(homedir(), ".yuki");
 
 export async function startHost(options: HostOptions): Promise<Host> {
   const warn =
@@ -157,10 +157,10 @@ export async function startHost(options: HostOptions): Promise<Host> {
 
   let db: DB;
   try {
-    db = openDatabase(join(dataDir, "setsuna.sqlite"));
+    db = openDatabase(join(dataDir, "yuki.sqlite"));
   } catch (error) {
     throw new Error(
-      `${join(dataDir, "setsuna.sqlite")} cannot be opened: is another Setsuna host using it? (${error instanceof Error ? error.message : String(error)})`,
+      `${join(dataDir, "yuki.sqlite")} cannot be opened: is another Yuki host using it? (${error instanceof Error ? error.message : String(error)})`,
       { cause: error },
     );
   }

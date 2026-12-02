@@ -16,7 +16,7 @@
  * its own.
  *
  * How it stands (`SshConnectionStatus`): `disconnected`, nothing kept; `connecting`, the first
- * try under way; `deploying`, the master is up and Setsuna's remote program is being put on the
+ * try under way; `deploying`, the master is up and Yuki's remote program is being put on the
  * machine and joined (`ssh/deploy.ts`, stage by stage); `connected`, up (the master is up, the
  * host answered of itself over it, and the program is joined when the machine can run one);
  * `reconnecting`, it went and a try is under way or waiting; `reconnection-failed`, nine tries
@@ -146,7 +146,7 @@ export interface LinkDeps {
     run: (script: string) => Promise<SshRun>,
   ): Promise<Machine>;
   /**
-   * Put Setsuna's remote program on the machine and join it, stage by stage over this connection
+   * Put Yuki's remote program on the machine and join it, stage by stage over this connection
    * (`ssh/deploy.ts`); what the machine lacks is said, never thrown, and the connection stands
    * without a program then.
    */
@@ -377,7 +377,7 @@ export class Link {
     // No program runs: said why, in a sentence of the host's own when none was kept.
     const failure = deployed.failure ?? {
       kind: "other" as const,
-      text: "Setsuna's remote program could not be put on that SSH host.",
+      text: "Yuki's remote program could not be put on that SSH host.",
       next: "Connect again; the Details of the host say what went wrong.",
     };
     return { program: { status: "failed", failure: { ...failure } } };

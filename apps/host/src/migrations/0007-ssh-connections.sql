@@ -29,7 +29,7 @@ CREATE TABLE ssh_connection (
   attempts INTEGER NOT NULL DEFAULT 0,
   -- When the status last changed.
   at INTEGER NOT NULL,
-  -- What Setsuna's remote program on the computer said of itself and of the computer (the third
+  -- What Yuki's remote program on the computer said of itself and of the computer (the third
   -- step's deploying): null until a program was put there and answered.
   remote_version TEXT,
   remote_node_version TEXT,

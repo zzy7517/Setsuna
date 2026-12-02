@@ -264,13 +264,13 @@ importers:
       "@eta/places":
         specifier: "*"
         version: link:../../packages/places
-      "@setsuna/remote":
+      "@yuki/remote":
         specifier: "*"
         version: link:../remote
-      "@setsuna/reposcan":
+      "@yuki/reposcan":
         specifier: "*"
         version: link:../../packages/reposcan
-      "@setsuna/runtimes":
+      "@yuki/runtimes":
         specifier: "*"
         version: link:../../packages/runtimes
       tsx:
@@ -295,10 +295,10 @@ importers:
       "@eta/places":
         specifier: "*"
         version: link:../../packages/places
-      "@setsuna/reposcan":
+      "@yuki/reposcan":
         specifier: "*"
         version: link:../../packages/reposcan
-      "@setsuna/runtimes":
+      "@yuki/runtimes":
         specifier: "*"
         version: link:../../packages/runtimes
     devDependencies:

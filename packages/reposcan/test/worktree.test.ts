@@ -123,22 +123,22 @@ const worktreesOf = (project: string): string[] =>
 
 describe("a task's branch", () => {
   it("is named by its number, then with the project's mark, then with a count", () => {
-    expect(branchOf(12)).toBe("setsuna/task-12");
+    expect(branchOf(12)).toBe("yuki/task-12");
     expect(projectMark("0a1b2c3d-4e5f-6789-0000-000000000000")).toBe(
       "0a1b2c3d",
     );
     const names = branchNames(12, "0a1b2c3d-4e5f-6789-0000-000000000000");
     expect(names).toHaveLength(10);
     expect(names.slice(0, 3)).toEqual([
-      "setsuna/task-12",
-      "setsuna/task-12-0a1b2c3d",
-      "setsuna/task-12-0a1b2c3d-2",
+      "yuki/task-12",
+      "yuki/task-12-0a1b2c3d",
+      "yuki/task-12-0a1b2c3d-2",
     ]);
-    expect(names.at(-1)).toBe("setsuna/task-12-0a1b2c3d-9");
+    expect(names.at(-1)).toBe("yuki/task-12-0a1b2c3d-9");
     // The reading of that name, as the board reads a base that is a task's number.
-    expect(taskNumberIn("setsuna/task-12")).toBe(12);
-    expect(taskNumberIn(" setsuna/task-12 ")).toBe(12);
-    for (const other of ["setsuna/task-12-x", "main", "#12", "setsuna/task-"])
+    expect(taskNumberIn("yuki/task-12")).toBe(12);
+    expect(taskNumberIn(" yuki/task-12 ")).toBe(12);
+    for (const other of ["yuki/task-12-x", "main", "#12", "yuki/task-"])
       expect(taskNumberIn(other)).toBeUndefined();
   });
 });
@@ -157,7 +157,7 @@ describe("a task's worktree", () => {
     expect(made).toEqual({
       path: join(dir, "worktrees", "p1", "task-7"),
       cwd: join(dir, "worktrees", "p1", "task-7"),
-      branch: "setsuna/task-7",
+      branch: "yuki/task-7",
       created: true,
     });
     expect(readFileSync(join(made.path, "README.md"), "utf8")).toBe("Repo\n");
@@ -172,7 +172,7 @@ describe("a task's worktree", () => {
     ).toEqual({
       path: join(dir, "worktrees", "p2", "task-7"),
       cwd: join(dir, "worktrees", "p2", "task-7"),
-      branch: `setsuna/task-7-${projectMark("p2")}`,
+      branch: `yuki/task-7-${projectMark("p2")}`,
       created: true,
     });
     // A project that is a directory of the repository: the worktree has the same one.
@@ -225,11 +225,11 @@ describe("a task's worktree", () => {
         projectId: "p1",
         number: 7,
         root: join(dir, "worktrees"),
-        known: "setsuna/task-7",
+        known: "yuki/task-7",
       }),
     ).toMatchObject({
       path: made.path,
-      branch: "setsuna/task-7",
+      branch: "yuki/task-7",
       created: true,
     });
     expect(await listWorktrees(runner, project)).toEqual([project, made.path]);
@@ -253,11 +253,11 @@ describe("a task's worktree", () => {
         ...input,
         projectId: "p1",
         number: 8,
-        known: "setsuna/task-7",
+        known: "yuki/task-7",
       }),
     );
     expect(taken.message).toBe(
-      "The branch setsuna/task-7 is checked out in another worktree of the repository, so this task's could not be made on it. Git's own words are in the SSH host's Details.",
+      "The branch yuki/task-7 is checked out in another worktree of the repository, so this task's could not be made on it. Git's own words are in the SSH host's Details.",
     );
     expect(taken.said).toMatch(/is already used by worktree at/);
     // A base the repository has not: said so, naming it.
@@ -281,7 +281,7 @@ describe("a task's worktree", () => {
         prepareWorktree(runner, { ...input, projectId: "p1", number: 9 }),
       ),
     ).toBe(
-      "Every name this task's branch could take is taken by other worktrees of the repository, setsuna/task-9 with them. Git's own words are in the SSH host's Details.",
+      "Every name this task's branch could take is taken by other worktrees of the repository, yuki/task-9 with them. Git's own words are in the SSH host's Details.",
     );
     // The project's directory is not there, and the project is no repository: said as the host
     // says them, for what they mean for the task; only where git's own words are read is of the
@@ -315,14 +315,11 @@ describe("a task's worktree", () => {
     // refusal, for the repository is not what did not answer.
     expect(
       await sentenceOf(
-        prepareWorktree(
-          runnerOf("remote", { program: "no-such-git-setsuna" }),
-          {
-            ...input,
-            projectId: "p1",
-            number: 1,
-          },
-        ),
+        prepareWorktree(runnerOf("remote", { program: "no-such-git-yuki" }), {
+          ...input,
+          projectId: "p1",
+          number: 1,
+        }),
       ),
     ).toBe(
       "Git is not installed on this machine, so the worktree could not be made: install git, or let the task work in the project's directory.",
@@ -370,12 +367,12 @@ describe("a task's worktree", () => {
     const made = await prepareWorktree(runner, {
       ...input,
       number: 3,
-      base: "setsuna/task-2",
+      base: "yuki/task-2",
     });
     expect(made).toEqual({
       path: join(dir, "worktrees", "p1", "task-3"),
       cwd: join(dir, "worktrees", "p1", "task-3"),
-      branch: "setsuna/task-3",
+      branch: "yuki/task-3",
       created: true,
       baseGone: true,
     });
@@ -409,8 +406,8 @@ describe("a task's worktree", () => {
       await prepareWorktree(runner, {
         ...input,
         number: 3,
-        base: "setsuna/task-2",
-        known: "setsuna/task-3",
+        base: "yuki/task-2",
+        known: "yuki/task-3",
       }),
     ).toEqual({ ...made, baseGone: undefined });
   });
@@ -460,7 +457,7 @@ describe("a task's worktree", () => {
     );
     expect(
       await sentenceOf(
-        prepareWorktree(runnerOf("host", { program: "no-such-git-setsuna" }), {
+        prepareWorktree(runnerOf("host", { program: "no-such-git-yuki" }), {
           ...input,
           projectId: "p1",
           number: 1,
@@ -491,7 +488,7 @@ describe("a task's worktree", () => {
         prepareWorktree(host, { ...input, projectId: "p1", number: 9 }),
       ),
     ).toBe(
-      "Every name this task's branch could take is taken by other worktrees of the repository, setsuna/task-9 with them. Git's own words are in the host's log.",
+      "Every name this task's branch could take is taken by other worktrees of the repository, yuki/task-9 with them. Git's own words are in the host's log.",
     );
     // A directory inside the `.git` of a repository: git answers 0 and says `false`. Both take
     // git's word: no repository, and nothing is made there. (The host once took the exit code

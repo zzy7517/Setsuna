@@ -18,7 +18,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { MAX_REPOSITORIES, scanNested } from "@setsuna/reposcan";
+import { MAX_REPOSITORIES, scanNested } from "@yuki/reposcan";
 import { CLAUDE, refused, registryOf, World } from "./world";
 
 const WHO = ["-c", "user.name=Tests", "-c", "user.email=tests@example.invalid"];
@@ -54,7 +54,7 @@ afterEach(() => {
 
 /** A directory of the test's own, as the machine spells it (a temporary directory may be reached through a link). */
 function yard(): string {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "setsuna-nested-")));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "yuki-nested-")));
   made.push(dir);
   return dir;
 }

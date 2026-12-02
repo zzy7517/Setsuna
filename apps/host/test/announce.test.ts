@@ -10,7 +10,7 @@ const started = {
   version: "0.1.0",
   url: "http://127.0.0.1:8788",
   port: 8788,
-  dataDir: "/home/me/.setsuna",
+  dataDir: "/home/me/.yuki",
   everywhere: false,
   webClient: true,
 };
@@ -71,13 +71,13 @@ describe("what the host says of itself", () => {
 
   it("says where it is, and nothing of a token when a browser needs none", () => {
     expect(startupLines(started)).toEqual([
-      "Setsuna 0.1.0 is on http://127.0.0.1:8788   (data: /home/me/.setsuna)",
+      "Yuki 0.1.0 is on http://127.0.0.1:8788   (data: /home/me/.yuki)",
     ]);
   });
 
   it("says when there is no web client to open", () => {
     expect(startupLines({ ...started, webClient: false })).toEqual([
-      "Setsuna 0.1.0 is on http://127.0.0.1:8788   (data: /home/me/.setsuna)",
+      "Yuki 0.1.0 is on http://127.0.0.1:8788   (data: /home/me/.yuki)",
       "No web client is built here: open the dev client (`pnpm dev:client`), or build one (`pnpm build:web`).",
     ]);
   });
@@ -88,15 +88,15 @@ describe("what the host says of itself", () => {
         {
           ...started,
           token: "t0ken",
-          tokenFile: "/home/me/.setsuna/access-token",
+          tokenFile: "/home/me/.yuki/access-token",
         },
         [{ name: "eth0", address: "192.168.1.20" }],
       ),
     ).toEqual([
-      "Setsuna 0.1.0 is on http://127.0.0.1:8788   (data: /home/me/.setsuna)",
+      "Yuki 0.1.0 is on http://127.0.0.1:8788   (data: /home/me/.yuki)",
       "This address needs a token. Open it once in the browser to be let in:",
       "  http://127.0.0.1:8788/?token=t0ken",
-      "(it is kept in /home/me/.setsuna/access-token)",
+      "(it is kept in /home/me/.yuki/access-token)",
     ]);
   });
 
@@ -106,17 +106,17 @@ describe("what the host says of itself", () => {
         ...started,
         everywhere: true,
         token: "t0ken",
-        tokenFile: "/home/me/.setsuna/access-token",
+        tokenFile: "/home/me/.yuki/access-token",
       },
       lanAddresses(found),
     );
     expect(lines).toEqual([
-      "Setsuna 0.1.0 is on http://127.0.0.1:8788 and on every interface   (data: /home/me/.setsuna)",
+      "Yuki 0.1.0 is on http://127.0.0.1:8788 and on every interface   (data: /home/me/.yuki)",
       "This address needs a token. Open it once in the browser to be let in:",
       "  http://127.0.0.1:8788/?token=t0ken",
       "  http://192.168.1.20:8788/?token=t0ken   (eth0)",
       "  http://172.17.0.1:8788/?token=t0ken   (docker0)",
-      "(the first is for this machine, the others for the networks it is on; the token is kept in /home/me/.setsuna/access-token)",
+      "(the first is for this machine, the others for the networks it is on; the token is kept in /home/me/.yuki/access-token)",
     ]);
     // On a machine with no other network, the one link is still given.
     expect(

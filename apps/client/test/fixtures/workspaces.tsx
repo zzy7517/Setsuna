@@ -19,7 +19,7 @@ const nothing = { count: 0, samplePaths: [] as string[], complete: true };
 /** A task's worktree, by the task's number unless the case says the path or the branch. */
 const task = (over: Partial<WorkspaceView>): WorkspaceView => {
   const number = over.number ?? 1;
-  const branch = `setsuna/task-${number}`;
+  const branch = `yuki/task-${number}`;
   return {
     key: `task:${over.taskId}:${over.projectId ?? "p1"}`,
     kind: "task",
@@ -55,7 +55,7 @@ const dirtyRow = task({
   title: "Rough edges",
   facts: {
     state: "present",
-    branch: "setsuna/task-13",
+    branch: "yuki/task-13",
     changes: { staged: 1, unstaged: 0, untracked: 2 },
     ahead: 3,
     atRisk: nothing,
@@ -69,7 +69,7 @@ const secretRow = task({
   title: "Local config",
   facts: {
     state: "present",
-    branch: "setsuna/task-14",
+    branch: "yuki/task-14",
     changes: clean,
     ahead: 0,
     atRisk: { count: 1, samplePaths: [".env"], complete: true },

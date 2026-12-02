@@ -26,7 +26,7 @@ const owner = { kind: "conversation" as const, id: "c-1" };
 const opened: { close(): void; attachments: Attachments; root: string }[] = [];
 
 function open(): { attachments: Attachments; root: string; store: Store } {
-  const root = mkdtempSync(join(tmpdir(), "setsuna-attack-"));
+  const root = mkdtempSync(join(tmpdir(), "yuki-attack-"));
   const db = openDatabase(join(root, "host.db"));
   applyMigrations(
     db,

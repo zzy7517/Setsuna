@@ -1,5 +1,5 @@
 /*
- * Setsuna's remote program against real sshd, on the lab's three throwaway machines: one with a
+ * Yuki's remote program against real sshd, on the lab's three throwaway machines: one with a
  * system Node (`lab`), one whose Node is where a version manager puts it (`labnvm`), and one with
  * no Node at all (`labnonode`), to which the host brings nodejs.org's build. From "connect" to a
  * command run on the machine through the daemon, the SSH connection killed, the connection made
@@ -9,7 +9,7 @@
  *
  * The lab's coding CLIs are scripted ones (`apps/remote/test/fixtures/`), put on each machine by
  * the test beside the program, and on the first machine's PATH as a fake `claude` where the real
- * installer puts it: no real one is ever run. Skipped unless `SETSUNA_REMOTE_LAB` names
+ * installer puts it: no real one is ever run. Skipped unless `YUKI_REMOTE_LAB` names
  * the lab's directory, which holds `ssh/remote-lab` (the three aliases, reached by the lab's key)
  * and `node/` (the official Node archive: served to the host from a listener of the test's own, so
  * that its curl is asked as it is of nodejs.org without the network; without it, the host fetches
@@ -18,7 +18,7 @@
  * Nothing of the user's own is read: the config is copied into a scratch directory with its
  * `UserKnownHostsFile` turned to a file of the test's own, and every ssh is given that copy.
  * Run it with no agent of the user's in reach:
- *   env -u SSH_AUTH_SOCK SETSUNA_REMOTE_LAB=<dir> pnpm exec vitest run apps/host/test/ssh.remote.lab.test.ts
+ *   env -u SSH_AUTH_SOCK YUKI_REMOTE_LAB=<dir> pnpm exec vitest run apps/host/test/ssh.remote.lab.test.ts
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -55,7 +55,7 @@ import type { RemoteHello } from "../src/ssh/remote";
 import { controlSocket } from "../src/ssh/run";
 import { CLAUDE, registryOf, section, until, World } from "./world";
 
-const LAB = process.env.SETSUNA_REMOTE_LAB;
+const LAB = process.env.YUKI_REMOTE_LAB;
 
 /** How long the connections wait: the real ladder is minutes, and this needs to see the first rungs. */
 const TIMINGS = {
@@ -68,7 +68,7 @@ const TIMINGS = {
 /** How long a connection has to come up: the first time, the program and maybe Node are put on the machine. */
 const UP_MS = 180_000;
 /** Where the scripted runtime is put on each machine, beside the program. */
-const FIXTURES = ".setsuna-remote/test";
+const FIXTURES = ".yuki-remote/test";
 
 /** A file of this computer's served over HTTP to this computer alone: what a listener of the test's own gives the host's curl, in nodejs.org's place. */
 async function servedHere(
@@ -102,7 +102,7 @@ function built(): { sha256: string } {
         "..",
         "remote",
         "dist",
-        "setsuna-remote.meta.json",
+        "yuki-remote.meta.json",
       ),
       "utf8",
     ),
@@ -127,8 +127,8 @@ const eventsOf = (records: Seen[], sessionId: string): { kind: string }[] =>
 async function anotherBuild() {
   // Three up from this file's directory: the checkout's root.
   const first = await bundleOf(join(import.meta.dirname, "..", "..", ".."))();
-  const dir = mkdtempSync(join(tmpdir(), "setsuna-build-"));
-  const program = join(dir, "setsuna-remote.cjs");
+  const dir = mkdtempSync(join(tmpdir(), "yuki-build-"));
+  const program = join(dir, "yuki-remote.cjs");
   writeFileSync(
     program,
     `${readFileSync(first.program, "utf8")}\n// another build of the same program\n`,
@@ -163,7 +163,7 @@ async function station(
     bundle?: () => Promise<RemoteBundle>;
   } = {},
 ) {
-  const dir = mkdtempSync(join(tmpdir(), "setsuna-remote-lab-"));
+  const dir = mkdtempSync(join(tmpdir(), "yuki-remote-lab-"));
   const theirs = join(dir, "known_hosts-of-the-user");
   const config = join(dir, "config");
   writeFileSync(
@@ -291,7 +291,7 @@ async function station(
   /** The daemon's pid file on the machine: there while the daemon runs. */
   const daemonThere = (): boolean =>
     direct(
-      "test -e ~/.setsuna-remote/run/agent-1.pid && printf yes || true",
+      "test -e ~/.yuki-remote/run/agent-1.pid && printf yes || true",
     ).includes("yes");
   const halt = async (): Promise<void> => {
     await world.stop();
@@ -335,7 +335,7 @@ function prepare(direct: (script: string, input?: Buffer) => string): void {
     "fixtures",
   );
   direct(
-    "git config --global user.name Lab; git config --global user.email lab@example.invalid; git config --global init.defaultBranch main; mkdir -p ~/.setsuna-remote/test",
+    "git config --global user.name Lab; git config --global user.email lab@example.invalid; git config --global init.defaultBranch main; mkdir -p ~/.yuki-remote/test",
   );
   for (const file of ["scripted-runtime.cjs", "scripted-cli.mjs"])
     direct(`cat > ${FIXTURES}/${file}`, readFileSync(join(here, file)));
@@ -360,7 +360,7 @@ function fakeClaude(direct: (script: string, input?: Buffer) => string): void {
     ),
   );
   direct(
-    "mkdir -p ~/.local/bin ~/.local/share/setsuna-lab && cat > ~/.local/share/setsuna-lab/fake-claude.mjs",
+    "mkdir -p ~/.local/bin ~/.local/share/yuki-lab && cat > ~/.local/share/yuki-lab/fake-claude.mjs",
     Buffer.from(fixture),
   );
   // The launcher names the machine's Node where it is, so that it runs whatever PATH it is given.
@@ -368,7 +368,7 @@ function fakeClaude(direct: (script: string, input?: Buffer) => string): void {
   direct(
     "cat > ~/.local/bin/claude && chmod +x ~/.local/bin/claude",
     Buffer.from(
-      `#!/bin/sh\nexec "${node}" "$HOME/.local/share/setsuna-lab/fake-claude.mjs" "$@"\n`,
+      `#!/bin/sh\nexec "${node}" "$HOME/.local/share/yuki-lab/fake-claude.mjs" "$@"\n`,
     ),
   );
 }
@@ -387,7 +387,7 @@ describe.skipIf(LAB === undefined)(
       try {
         // A clean machine: a daemon of an earlier run ended by its pid file, and the program's root gone.
         s.direct(
-          `p=$(cut -d" " -f1 ~/.setsuna-remote/run/agent-1.pid 2>/dev/null); if [ -n "$p" ]; then kill "$p" 2>/dev/null; sleep 1; fi; rm -rf ~/.setsuna-remote`,
+          `p=$(cut -d" " -f1 ~/.yuki-remote/run/agent-1.pid 2>/dev/null); if [ -n "$p" ]; then kill "$p" 2>/dev/null; sleep 1; fi; rm -rf ~/.yuki-remote`,
         );
         prepare(s.direct);
         // A repository on the machine, to find and to add as a project.
@@ -451,7 +451,7 @@ describe.skipIf(LAB === undefined)(
           path: "~",
         });
         expect(listed.entries.map((one) => one.name)).toEqual(
-          expect.arrayContaining(["repo", ".setsuna-remote"]),
+          expect.arrayContaining(["repo", ".yuki-remote"]),
         );
         const scan = await s.world.call<NestedScan>("projects", "scanNested", {
           machineId: host.machineId,
@@ -488,7 +488,7 @@ describe.skipIf(LAB === undefined)(
             },
             options: {
               cwd: "/home/lab",
-              env: { SETSUNA_SCRIPT_TICK_MS: "40", SETSUNA_SCRIPT_COUNT: "80" },
+              env: { YUKI_SCRIPT_TICK_MS: "40", YUKI_SCRIPT_COUNT: "80" },
             },
           },
           60_000,
@@ -540,7 +540,7 @@ describe.skipIf(LAB === undefined)(
         ]);
         expect(status.clients.map((one) => one.kind)).toEqual(["host"]);
         // The session ends by the host's word; the disconnect stops the daemon, and nothing of
-        // Setsuna's is left running on the machine.
+        // Yuki's is left running on the machine.
         await again.request("session.control", { sessionId, op: "dispose" });
         await s.call("disconnect", { hostId: host.id });
         await until(
@@ -605,7 +605,7 @@ describe.skipIf(LAB === undefined)(
     it("brings nodejs.org's Node to a machine that has none, and runs the program on it", async () => {
       const s = await station("labnonode");
       try {
-        s.direct("rm -rf ~/.setsuna-remote");
+        s.direct("rm -rf ~/.yuki-remote");
         const { hosts } = await s.call<SshHostResults["importConfig"]>(
           "importConfig",
           { aliases: ["labnonode"] },
@@ -638,7 +638,7 @@ describe.skipIf(LAB === undefined)(
           .requireProgram(host.machineId)
           .request<RemoteHello>("hello");
         expect(hello.execPath).toMatch(
-          /^\/home\/lab\/\.setsuna-remote\/runtimes\/node-[0-9a-f]{64}\/bin\/node$/,
+          /^\/home\/lab\/\.yuki-remote\/runtimes\/node-[0-9a-f]{64}\/bin\/node$/,
         );
         expect(hello.node).toBe(`v${NODE_VERSION}`);
         expect(
@@ -653,11 +653,11 @@ describe.skipIf(LAB === undefined)(
         });
         // The archive and what it unpacked to, and nothing else.
         expect(
-          s.direct("ls ~/.setsuna-remote/runtimes").trim().split("\n"),
+          s.direct("ls ~/.yuki-remote/runtimes").trim().split("\n"),
         ).toHaveLength(2);
         await s.call("disconnect", { hostId: host.id });
         await until(() => !s.daemonThere(), "the daemon to stop", 30_000);
-        s.direct("rm -rf ~/.setsuna-remote");
+        s.direct("rm -rf ~/.yuki-remote");
       } finally {
         await s.halt();
       }
@@ -717,13 +717,13 @@ describe.skipIf(LAB === undefined)(
       try {
         // A clean machine: a daemon of an earlier run ended by its pid file, and the program's root gone.
         s.direct(
-          `p=$(cut -d" " -f1 ~/.setsuna-remote/run/agent-1.pid 2>/dev/null); if [ -n "$p" ]; then kill "$p" 2>/dev/null; sleep 1; fi; rm -rf ~/.setsuna-remote ~/repo`,
+          `p=$(cut -d" " -f1 ~/.yuki-remote/run/agent-1.pid 2>/dev/null); if [ -n "$p" ]; then kill "$p" 2>/dev/null; sleep 1; fi; rm -rf ~/.yuki-remote ~/repo`,
         );
         prepare(s.direct);
         // A repository on the machine whose scripted CLI takes its time: a turn of 100 pieces,
         // 150 ms apart, which outlasts a reconnection and the host's restart.
         s.direct(
-          `mkdir -p ~/repo && cd ~/repo && printf '%s' '{"TICK_MS":150,"COUNT":100}' > .setsuna-script-cli.json && git init --quiet && git add . && git commit --quiet -m First`,
+          `mkdir -p ~/repo && cd ~/repo && printf '%s' '{"TICK_MS":150,"COUNT":100}' > .yuki-script-cli.json && git init --quiet && git add . && git commit --quiet -m First`,
         );
         const { hosts } = await s.call<SshHostResults["importConfig"]>(
           "importConfig",
@@ -753,7 +753,7 @@ describe.skipIf(LAB === undefined)(
             machineId: host.machineId,
           })
         ).agent;
-        expect(far.home).toBe(`/home/lab/.setsuna-remote/agents/${far.id}`);
+        expect(far.home).toBe(`/home/lab/.yuki-remote/agents/${far.id}`);
         expect(
           s.direct(`test -d ${far.home} && printf yes || true`).trim(),
         ).toBe("yes");
@@ -815,7 +815,7 @@ describe.skipIf(LAB === undefined)(
         expect(
           s
             .direct(
-              `test -d /home/lab/.setsuna-remote/worktrees/${project.id}/task-1 && printf yes || true`,
+              `test -d /home/lab/.yuki-remote/worktrees/${project.id}/task-1 && printf yes || true`,
             )
             .trim(),
         ).toBe("yes");
@@ -950,11 +950,11 @@ describe.skipIf(LAB === undefined)(
       try {
         // A clean machine, and a repository whose scripted CLI takes its time.
         s.direct(
-          `p=$(cut -d" " -f1 ~/.setsuna-remote/run/agent-1.pid 2>/dev/null); if [ -n "$p" ]; then kill "$p" 2>/dev/null; sleep 1; fi; rm -rf ~/.setsuna-remote ~/repo`,
+          `p=$(cut -d" " -f1 ~/.yuki-remote/run/agent-1.pid 2>/dev/null); if [ -n "$p" ]; then kill "$p" 2>/dev/null; sleep 1; fi; rm -rf ~/.yuki-remote ~/repo`,
         );
         prepare(s.direct);
         s.direct(
-          `mkdir -p ~/repo && cd ~/repo && printf '%s' '{"TICK_MS":150,"COUNT":100}' > .setsuna-script-cli.json && git init --quiet && git add . && git commit --quiet -m First`,
+          `mkdir -p ~/repo && cd ~/repo && printf '%s' '{"TICK_MS":150,"COUNT":100}' > .yuki-script-cli.json && git init --quiet && git add . && git commit --quiet -m First`,
         );
         const { hosts } = await s.call<SshHostResults["importConfig"]>(
           "importConfig",
@@ -1144,11 +1144,11 @@ describe.skipIf(LAB === undefined)(
       let firstWorktree = "";
       try {
         first.direct(
-          `p=$(cut -d" " -f1 ~/.setsuna-remote/run/agent-1.pid 2>/dev/null); if [ -n "$p" ]; then kill "$p" 2>/dev/null; sleep 1; fi; rm -rf ~/.setsuna-remote ~/repo`,
+          `p=$(cut -d" " -f1 ~/.yuki-remote/run/agent-1.pid 2>/dev/null); if [ -n "$p" ]; then kill "$p" 2>/dev/null; sleep 1; fi; rm -rf ~/.yuki-remote ~/repo`,
         );
         prepare(first.direct);
         first.direct(
-          `mkdir -p ~/repo && cd ~/repo && printf '%s' '{"TICK_MS":150,"COUNT":20}' > .setsuna-script-cli.json && git init --quiet && git add . && git commit --quiet -m First`,
+          `mkdir -p ~/repo && cd ~/repo && printf '%s' '{"TICK_MS":150,"COUNT":20}' > .yuki-script-cli.json && git init --quiet && git add . && git commit --quiet -m First`,
         );
         const { task } = await runTask(first);
         await until(
@@ -1161,7 +1161,7 @@ describe.skipIf(LAB === undefined)(
           120_000,
         );
         expect(madeOf(first, task.id)).toMatchObject({
-          worktree_branch: "setsuna/task-1",
+          worktree_branch: "yuki/task-1",
         });
         firstWorktree = madeOf(first, task.id)!.worktree_path;
       } finally {
@@ -1184,8 +1184,8 @@ describe.skipIf(LAB === undefined)(
           120_000,
         );
         expect(madeOf(second, task.id)).toEqual({
-          worktree_path: `/home/labnvm/.setsuna-remote/worktrees/${project.id}/task-1`,
-          worktree_branch: `setsuna/task-1-${project.id.replaceAll("-", "").slice(0, 8)}`,
+          worktree_path: `/home/labnvm/.yuki-remote/worktrees/${project.id}/task-1`,
+          worktree_branch: `yuki/task-1-${project.id.replaceAll("-", "").slice(0, 8)}`,
         });
         // The first's is in the repository as it was.
         expect(
@@ -1218,7 +1218,7 @@ describe.skipIf(LAB === undefined)(
           "invalid reference: no-such-branch",
         );
         second.direct(
-          `p=$(cut -d" " -f1 ~/.setsuna-remote/run/agent-1.pid 2>/dev/null); if [ -n "$p" ]; then kill "$p" 2>/dev/null; sleep 1; fi; rm -rf ~/.setsuna-remote ~/repo`,
+          `p=$(cut -d" " -f1 ~/.yuki-remote/run/agent-1.pid 2>/dev/null); if [ -n "$p" ]; then kill "$p" 2>/dev/null; sleep 1; fi; rm -rf ~/.yuki-remote ~/repo`,
         );
       } finally {
         await second.halt();
@@ -1244,7 +1244,7 @@ describe.skipIf(LAB === undefined)(
       try {
         // A clean machine: a daemon of an earlier run ended by its pid file, and the program's root gone.
         s.direct(
-          `p=$(cut -d" " -f1 ~/.setsuna-remote/run/agent-1.pid 2>/dev/null); if [ -n "$p" ]; then kill "$p" 2>/dev/null; sleep 1; fi; rm -rf ~/.setsuna-remote ~/repo`,
+          `p=$(cut -d" " -f1 ~/.yuki-remote/run/agent-1.pid 2>/dev/null); if [ -n "$p" ]; then kill "$p" 2>/dev/null; sleep 1; fi; rm -rf ~/.yuki-remote ~/repo`,
         );
         prepare(s.direct);
         // The lab's fake claude, on the machine as the real one is put there; and what it says of itself.
@@ -1254,7 +1254,7 @@ describe.skipIf(LAB === undefined)(
         );
         // A repository whose knobs make the fake's turns short.
         s.direct(
-          `mkdir -p ~/repo && cd ~/repo && printf '%s' '{"TICK_MS":100,"COUNT":4}' > .setsuna-script-cli.json && git init --quiet && git add . && git commit --quiet -m First`,
+          `mkdir -p ~/repo && cd ~/repo && printf '%s' '{"TICK_MS":100,"COUNT":4}' > .yuki-script-cli.json && git init --quiet && git add . && git commit --quiet -m First`,
         );
         const { hosts } = await s.call<SshHostResults["importConfig"]>(
           "importConfig",
@@ -1323,7 +1323,7 @@ describe.skipIf(LAB === undefined)(
           await s.world.call<ProjectResults["files"]>("projects", "files", {
             projectId: project.id,
           }),
-        ).toEqual({ files: [".setsuna-script-cli.json"], truncated: false });
+        ).toEqual({ files: [".yuki-script-cli.json"], truncated: false });
         // A conversation in the project: the reply is the fake's, read from the machine's session.
         const conversation = await s.world.conversation(project.id, [far.id]);
         const { replies } = await s.world.send({
@@ -1384,7 +1384,7 @@ describe.skipIf(LAB === undefined)(
           expect.objectContaining({
             kind: "tool_call_started",
             callId: "toolu_1",
-            tool: "mcp__setsuna__finish_task",
+            tool: "mcp__yuki__finish_task",
           }),
           {
             kind: "tool_call_ended",
@@ -1442,10 +1442,10 @@ describe.skipIf(LAB === undefined)(
       });
       /** The builds on the machine, by file name. */
       const versions = (): string[] =>
-        s.direct("ls ~/.setsuna-remote/versions").trim().split("\n").sort();
+        s.direct("ls ~/.yuki-remote/versions").trim().split("\n").sort();
       try {
         s.direct(
-          `p=$(cut -d" " -f1 ~/.setsuna-remote/run/agent-1.pid 2>/dev/null); if [ -n "$p" ]; then kill "$p" 2>/dev/null; sleep 1; fi; rm -rf ~/.setsuna-remote`,
+          `p=$(cut -d" " -f1 ~/.yuki-remote/run/agent-1.pid 2>/dev/null); if [ -n "$p" ]; then kill "$p" 2>/dev/null; sleep 1; fi; rm -rf ~/.yuki-remote`,
         );
         prepare(s.direct);
         const { hosts } = await s.call<SshHostResults["importConfig"]>(
@@ -1481,8 +1481,8 @@ describe.skipIf(LAB === undefined)(
             options: {
               cwd: "/home/lab",
               env: {
-                SETSUNA_SCRIPT_TICK_MS: "40",
-                SETSUNA_SCRIPT_COUNT: "3000",
+                YUKI_SCRIPT_TICK_MS: "40",
+                YUKI_SCRIPT_COUNT: "3000",
               },
             },
           },

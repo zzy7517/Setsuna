@@ -22,7 +22,7 @@
  * Changed: everything `ssh -G` resolves for a connection is still ssh's (only what a page
  * shows before a host is added is read here); the home directory, the user and the host name
  * the tokens expand to are the caller's to give (a test gives its own); and what orca has for
- * Windows' `%ProgramData%` and for a `-F` of a divergent home is left out. Of Setsuna's own: a
+ * Windows' `%ProgramData%` and for a `-F` of a divergent home is left out. Of Yuki's own: a
  * line of `ssh -G`'s output with a NUL in it is not read.
  */
 import {

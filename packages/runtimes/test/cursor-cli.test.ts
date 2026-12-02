@@ -184,7 +184,7 @@ describe("cursorRuntime", () => {
       const session = await cursorRuntime.session(found, {
         cwd,
         model: "composer-2.5",
-        mcpServers: [{ name: "setsuna", command: "node", args: ["mcp"] }],
+        mcpServers: [{ name: "yuki", command: "node", args: ["mcp"] }],
       });
       expect(session.id).toBe("chat-123");
       const seen: string[] = [];
@@ -214,7 +214,7 @@ describe("cursorRuntime", () => {
       expect(prompts[0]?.xdg).toBe(
         process.env.XDG_CONFIG_HOME ?? join(process.env.HOME ?? "", ".config"),
       );
-      expect(prompts[0]?.mcp).toContain("setsuna");
+      expect(prompts[0]?.mcp).toContain("yuki");
       expect(exists(join(cwd, ".cursor", "mcp.json"))).toBe(false);
       const home = prompts[0]?.home;
       if (home !== undefined) homes.push(home);

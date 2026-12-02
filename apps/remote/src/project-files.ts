@@ -34,7 +34,7 @@ export const SKIPPED: ReadonlySet<string> = new Set([
   ".turbo",
   ".nsh",
   ".eta",
-  ".setsuna",
+  ".yuki",
   "__pycache__",
   ".venv",
   "venv",

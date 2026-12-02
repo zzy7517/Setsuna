@@ -188,7 +188,7 @@ export function createSite(options: {
       });
     if (url.pathname === "/version")
       return Response.json(
-        { name: "setsuna", version: options.version },
+        { name: "yuki", version: options.version },
         { headers: { "cache-control": "no-store" } },
       );
     // A client lifted from eta asks this as it connects (is a host upgrade under way?). This host

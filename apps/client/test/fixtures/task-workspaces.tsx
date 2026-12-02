@@ -50,7 +50,7 @@ const local = {
 };
 
 const task = (variant: string) => {
-  const one = worktree("/home/dev/worktrees/notes-4", "setsuna/task-4");
+  const one = worktree("/home/dev/worktrees/notes-4", "yuki/task-4");
   const shared = {
     id: "t4",
     number: 4,
@@ -93,7 +93,7 @@ const task = (variant: string) => {
       { projectId: "p-notes", ...one },
       {
         projectId: "p-site",
-        ...worktree("/home/dev/worktrees/site-4", "setsuna/task-4-site"),
+        ...worktree("/home/dev/worktrees/site-4", "yuki/task-4-site"),
       },
     ],
   } as unknown as BoardTaskDetail;

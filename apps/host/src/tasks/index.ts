@@ -18,7 +18,7 @@
  * proposal in eta, and comes back with the agents' tools: a user's task is never refused its
  * workspace, here as in eta. The executor's tools are not given to a runtime session as eta's
  * harness gives its own: they are served over MCP (`tools.ts`) when a task's session is opened.
- * And a host may keep runs off (`runs: false`), for a test of the board alone. Setsuna's own is
+ * And a host may keep runs off (`runs: false`), for a test of the board alone. Yuki's own is
  * `projectId` on `create`: a task made from a project's page works in that project with no
  * conversation above it, and `create` says where it works as it does for a conversation's.
  */
@@ -50,7 +50,7 @@ import {
   type Leftover,
   type WorktreeFacts,
   type WorktreeTaking,
-} from "@setsuna/reposcan";
+} from "@yuki/reposcan";
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { constants } from "node:fs";
@@ -131,7 +131,7 @@ const GIT = "git";
  * Whether a directory is inside a git work tree. A directory that is not there, or cannot be
  * entered, is not in one (eta's shell says the same when its `cd` fails). A machine that cannot
  * be asked (no git, no answer in time) says so; a git that says no is a directory that is not in
- * one. Git is asked in the environment every git here is given (`@setsuna/reposcan`'s `gitEnv`),
+ * one. Git is asked in the environment every git here is given (`@yuki/reposcan`'s `gitEnv`),
  * for the host's own may name another repository (`GIT_DIR`), which every directory would then
  * seem to be in.
  */

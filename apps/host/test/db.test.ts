@@ -13,7 +13,7 @@ import { Store } from "../src/store";
 
 /** A directory of migrations, written as files the way they are kept. */
 function migrations(files: Record<string, string>): string {
-  const dir = mkdtempSync(join(tmpdir(), "setsuna-migrations-"));
+  const dir = mkdtempSync(join(tmpdir(), "yuki-migrations-"));
   for (const [name, sql] of Object.entries(files))
     writeFileSync(join(dir, name), sql);
   return dir;
@@ -152,7 +152,7 @@ describe("migrations", () => {
       "INSERT INTO conversation (id, project_id, kind, name, created_at, updated_at) VALUES ('c1', 'p1', 'group', 'A group', 0, 0)",
     ).run();
     db.prepare(
-      "INSERT INTO task (id, title, status, project_id, workspace_mode, worktree_path, worktree_branch, created_at, updated_at) VALUES ('t1', 'A task', 'todo', 'p1', 'worktree', '/data/worktrees/p1/task-1', 'setsuna/task-1', 0, 0)",
+      "INSERT INTO task (id, title, status, project_id, workspace_mode, worktree_path, worktree_branch, created_at, updated_at) VALUES ('t1', 'A task', 'todo', 'p1', 'worktree', '/data/worktrees/p1/task-1', 'yuki/task-1', 0, 0)",
     ).run();
     // A note: a task with no project has nothing to work in, then as now.
     db.prepare(
@@ -186,7 +186,7 @@ describe("migrations", () => {
         project_id: "p1",
         position: 0,
         path: "/data/worktrees/p1/task-1",
-        branch: "setsuna/task-1",
+        branch: "yuki/task-1",
       },
     ]);
     // A conversation's links go with it, and a project's too.

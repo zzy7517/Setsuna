@@ -265,7 +265,7 @@ export class Places {
 
   /**
    * One level of `path`, its home when none is named: the directories, each said to hold a `.git`
-   * or not. With `files`, the files beside them too, after them (Setsuna's own, after orca's host
+   * or not. With `files`, the files beside them too, after them (Yuki's own, after orca's host
    * browser): everything that is not a directory, a link to a file with it. The listing's cap is
    * one for both, so a directory is never left out for a file; within each kind the ones not
    * hidden are kept first, so the cap cuts what the list does not show by default.

@@ -16,13 +16,13 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { DepsTidy } from "@setsuna/reposcan";
+import { DepsTidy } from "@yuki/reposcan";
 import { TaskArchiver } from "../src/tasks/archiver";
 
 const dirs: string[] = [];
 
 function somewhere(name: string): string {
-  const base = mkdtempSync(join(tmpdir(), `setsuna-deps-tidy-${name}-`));
+  const base = mkdtempSync(join(tmpdir(), `yuki-deps-tidy-${name}-`));
   dirs.push(base);
   return base;
 }
@@ -39,10 +39,10 @@ describe("the board's tidy", () => {
     const root = somewhere("cache");
     const old = join(root, "project", "old");
     mkdirSync(old, { recursive: true });
-    writeFileSync(join(old, ".setsuna-deps.json"), "{}\n");
+    writeFileSync(join(old, ".yuki-deps.json"), "{}\n");
     // Past the month a kept tree waits for.
     const then = new Date(Date.now() - 80 * 24 * 60 * 60 * 1000);
-    utimesSync(join(old, ".setsuna-deps.json"), then, then);
+    utimesSync(join(old, ".yuki-deps.json"), then, then);
 
     const archiver = new TaskArchiver({
       board: { archiveStale: () => [] },

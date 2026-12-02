@@ -1,5 +1,5 @@
 {
-  "name": "@setsuna/client",
+  "name": "@yuki/client",
   "type": "module",
   "private": true,
   "scripts": {
@@ -23,7 +23,7 @@
     "jsqr": "^1.4.0",
     "qrcode-generator": "^2.0.4"
   },
-  "description": "The Setsuna client: one nsh (TSX) app for web, desktop and phone.",
+  "description": "The Yuki client: one nsh (TSX) app for web, desktop and phone.",
   "devDependencies": {
     "@ast-grep/cli": "0.51.3"
   }

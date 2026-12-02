@@ -40,7 +40,7 @@ test("lists each worktree with what it holds and what the rules make of it", asy
     "#12",
     "Fix the leak",
     "This computer",
-    "setsuna/task-12",
+    "yuki/task-12",
     path,
     "Nothing uncommitted",
     "every commit landed",

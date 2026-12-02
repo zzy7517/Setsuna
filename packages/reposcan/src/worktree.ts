@@ -20,7 +20,7 @@
  *
  * Ported from eta (`apps/eta/src/tasks/workspace.ts`, 0xfe-project/eta at the commit in
  * VENDORED.md, MIT; see VENDORED.md). Changed: not one shell script over a machine's transport
- * but git in a child process; the branch is `setsuna/task-<number>`, where eta's is
+ * but git in a child process; the branch is `yuki/task-<number>`, where eta's is
  * `eta/task-<number>`, or the next of the task's names; and what a failure says is a sentence for
  * a task's timeline, where eta's is a line for its shell: the project's path and git's own words
  * are for the log, since a page shows a failure only when it is a sentence (the client's
@@ -196,7 +196,7 @@ export const isDirectory = async (path: string): Promise<boolean> =>
 
 /**
  * Make the worktree of a task, or find the one an earlier run made (`WorktreeInput`). The
- * worktree is on the branch `setsuna/task-<N>`, or the next of the task's names when another task
+ * worktree is on the branch `yuki/task-<N>`, or the next of the task's names when another task
  * of the repository has that one, and starts at the commit the project's checkout is on unless
  * the task names another. A worktree still there from an earlier run is used as it is, on
  * whatever branch it was made on. A project that is no repository is said to be that, as a task

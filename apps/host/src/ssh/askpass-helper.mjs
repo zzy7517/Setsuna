@@ -5,7 +5,7 @@
  * The host copies this file beside a two-line wrapper into its data directory, and tells ssh the
  * wrapper as `SSH_ASKPASS` (`ssh/run.ts`). ssh runs it with its question as the one argument, and
  * in the environment ssh was given, where the host left the path of a Unix socket that is this
- * one ssh's alone (`SETSUNA_SSH_ASKPASS`, `ssh/askpass.ts`). The question is brought there, as
+ * one ssh's alone (`YUKI_SSH_ASKPASS`, `ssh/askpass.ts`). The question is brought there, as
  * one line of JSON; the host asks the user of it through the page (`sshHosts`'s `prompt`), and
  * the word comes back as one line of JSON. It is printed for ssh, and written nowhere else: not
  * to a log, not to a file, and it is in no argument.
@@ -16,7 +16,7 @@
 import { createConnection } from "node:net";
 
 /** The socket the host listens on for this ssh's questions. */
-const socket = process.env.SETSUNA_SSH_ASKPASS;
+const socket = process.env.YUKI_SSH_ASKPASS;
 /** What ssh asked, as it put it. */
 const question = process.argv[2];
 

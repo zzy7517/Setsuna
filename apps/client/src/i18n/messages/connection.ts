@@ -4,12 +4,9 @@ export const connectionMessages = {
     "Check the address, that the host is running, and that this computer can reach it.",
     "请检查地址是否正确、主机是否在运行，以及本机能否连接到主机。",
   ],
-  connectWrongHost: ["That isn't a Setsuna host", "这不是 Setsuna 主机"],
+  connectWrongHost: ["That isn't a Yuki host", "这不是 Yuki 主机"],
   connectCheckPort: ["Check the address and the port.", "请检查地址和端口。"],
-  connectStartFailed: [
-    "Setsuna couldn't start the host",
-    "Setsuna 无法启动主机",
-  ],
+  connectStartFailed: ["Yuki couldn't start the host", "Yuki 无法启动主机"],
   connectFixOrSwitch: [
     "Fix it and retry, or connect to an existing host.",
     "修复后重试，或连接已有主机。",
@@ -58,17 +55,14 @@ export const connectionMessages = {
     "Get a new link from the host: Settings → Machines → Connect a phone",
     "从主机获取新链接：设置 → 机器 → 连接手机",
   ],
-  hostAddressOrEtaLink: [
-    "Host address or Setsuna link",
-    "主机地址或 Setsuna 链接",
-  ],
+  hostAddressOrEtaLink: ["Host address or Yuki link", "主机地址或 Yuki 链接"],
   hostToken: ["Host token", "主机令牌"],
   hostUpdateInProgress: ["Host update in progress", "主机正在更新"],
   lastOnline: [
     " · Last online {{toLocaleTimeString}}",
     " · 上次在线 {{toLocaleTimeString}}",
   ],
-  loadingEta: ["Loading Setsuna", "正在加载 Setsuna"],
+  loadingEta: ["Loading Yuki", "正在加载 Yuki"],
   onlyTheFirstTimeAfterThis: [
     "Only the first time. After this the host updates on its own from Settings",
     "仅首次需要下载。之后可在设置中更新主机",

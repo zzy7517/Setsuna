@@ -95,7 +95,7 @@ export interface PlaceCrumb {
 
 /**
  * A directory inside one being listed; a file too, where a listing was asked for with `files`
- * (Setsuna's own, after orca's host browser). Names only: no file is read here.
+ * (Yuki's own, after orca's host browser). Names only: no file is read here.
  */
 export interface PlaceEntry extends PlaceRef {
   name: string;
@@ -217,7 +217,7 @@ export interface PlacesArgs {
   resolve: { machineId?: string; path: string };
   /**
    * One level; the machine's home when `path` is absent. Directories only, unless `files` asks
-   * for the files beside them too (Setsuna's own): directories first, then the files.
+   * for the files beside them too (Yuki's own): directories first, then the files.
    */
   list: { machineId?: string; path?: string; files?: boolean };
   search: { machineId?: string; query: string; limit?: number };

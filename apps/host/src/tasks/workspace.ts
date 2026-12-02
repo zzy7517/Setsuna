@@ -2,14 +2,14 @@
  * Ported from eta (`apps/eta/src/tasks/workspace.ts`), 0xfe-project/eta at the commit in
  * VENDORED.md, under the MIT license. Changed: not one shell script over a machine's transport but
  * git run in a child process here (`execFile`), since this host has the one machine the task's
- * project is on; the branch is `setsuna/task-<number>`, where eta's is `eta/task-<number>`, or
+ * project is on; the branch is `yuki/task-<number>`, where eta's is `eta/task-<number>`, or
  * the next of the task's names when another task of the repository has that one; and what a
  * failure says is a sentence for a task's timeline (`WorktreeFailure`), where eta's is a line for
  * its shell: the project's path and git's own words are for the host's log, since a page shows a
  * failure only when it is a sentence (the client's `services/problem-text.ts`). A git that is not
  * there is said to be that; eta's one sentence takes it for a project that is no repository.
  *
- * Those rules are `@setsuna/reposcan`'s now (`worktree.ts`, `branches.ts` there): the remote
+ * Those rules are `@yuki/reposcan`'s now (`worktree.ts`, `branches.ts` there): the remote
  * program applies the same on a machine reached over ssh, where it had a copy of its own. What is
  * left here is how git is asked on this machine — `execFile`, with the git the host was given, a
  * time for each question, and the environment every git is given (`gitEnv`: nothing that names
@@ -30,9 +30,9 @@ import {
   type WorktreeInput,
   type WorktreeRemoval,
   WorktreeFailure,
-} from "@setsuna/reposcan";
+} from "@yuki/reposcan";
 
-export { type Worktree, WorktreeFailure } from "@setsuna/reposcan";
+export { type Worktree, WorktreeFailure } from "@yuki/reposcan";
 
 const run = promisify(execFile);
 

@@ -5,13 +5,13 @@
  * MCP session of its own, since the one its predecessor opened went with it.
  */
 import type { McpServer } from "@botiverse/oar";
-import { ErrorCode } from "@setsuna/remote/protocol";
+import { ErrorCode } from "@yuki/remote/protocol";
 import { describe, expect, it } from "vitest";
 import { McpBridge } from "../src/ssh/runtimes";
 
 const SERVER = {
   type: "http",
-  name: "setsuna",
+  name: "yuki",
   url: "http://127.0.0.1:1/mcp",
   headers: { authorization: "Bearer token" },
 } as unknown as McpServer;

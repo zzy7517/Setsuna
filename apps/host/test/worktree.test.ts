@@ -1,5 +1,5 @@
 /*
- * A task's worktree on this machine, made by `@setsuna/reposcan`'s rules with git run from here
+ * A task's worktree on this machine, made by `@yuki/reposcan`'s rules with git run from here
  * (`tasks/workspace.ts`): what is this file's own is how git is asked, and the one rule of it
  * that a page never sees until it is broken — the git of a worktree is given an environment that
  * names no other repository, whatever the host's own says. The host is a coding tool's process:
@@ -62,7 +62,7 @@ const gitSays = (dir: string, ...args: string[]): string =>
 
 describe("a task's worktree on this machine", () => {
   it("is made of the project's own repository, whatever repository the host's environment names", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "setsuna-worktree-"));
+    const dir = mkdtempSync(join(tmpdir(), "yuki-worktree-"));
     dirs.push(dir);
     const project = join(dir, "project");
     const other = join(dir, "other");
@@ -93,7 +93,7 @@ describe("a task's worktree on this machine", () => {
     expect(made).toMatchObject({
       path: join(dir, "data", "worktrees", "p1", "task-1"),
       cwd: join(dir, "data", "worktrees", "p1", "task-1"),
-      branch: "setsuna/task-1",
+      branch: "yuki/task-1",
       created: true,
     });
     expect(readFileSync(join(made.path, "README.md"), "utf8")).toBe(
@@ -103,7 +103,7 @@ describe("a task's worktree on this machine", () => {
     expect(gitSays(other, "worktree", "list", "--porcelain")).not.toContain(
       made.path,
     );
-    expect(gitSays(other, "branch", "--list", "setsuna/task-1")).toBe("");
+    expect(gitSays(other, "branch", "--list", "yuki/task-1")).toBe("");
     // And it is taken away by the same git, of the same repository.
     expect(
       await removeWorktree("git", { projectPath: project, path: made.path }),
@@ -111,12 +111,12 @@ describe("a task's worktree on this machine", () => {
   });
 
   it("says a git that is not there, and a question it did not answer, with git's words for the log", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "setsuna-worktree-"));
+    const dir = mkdtempSync(join(tmpdir(), "yuki-worktree-"));
     dirs.push(dir);
     const project = join(dir, "project");
     repository(project, "Project\n");
     // No git: the process could not be started, said as that.
-    const none = await prepareWorktree("no-such-git-setsuna", {
+    const none = await prepareWorktree("no-such-git-yuki", {
       projectPath: project,
       projectId: "p1",
       number: 1,
@@ -131,7 +131,7 @@ describe("a task's worktree on this machine", () => {
       "Git is not installed on this machine, so the worktree could not be made: install git, or let the task work in the project's directory.",
     );
     expect(none.said).toMatch(
-      /^git could not be run: spawn no-such-git-setsuna ENOENT/,
+      /^git could not be run: spawn no-such-git-yuki ENOENT/,
     );
     // A git that answers and not as asked: its own words are for the log, apart from the sentence.
     mkdirSync(join(dir, "plain"));
@@ -153,7 +153,7 @@ describe("a task's worktree on this machine", () => {
   });
 
   it("tells a git that did not answer in time apart from one that refused, with nothing of git's for the time", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "setsuna-worktree-"));
+    const dir = mkdtempSync(join(tmpdir(), "yuki-worktree-"));
     dirs.push(dir);
     // A git that says nothing for longer than it has: stopped, and the time is what is said, for
     // git said nothing. (The time is the test's, far shorter than a question's.)
@@ -179,7 +179,7 @@ describe("a task's worktree on this machine", () => {
     ).toMatchObject({ ok: false, why: "refused" });
     // One that is not there is said to be that.
     expect(
-      await gitHere("no-such-git-setsuna").ask([], dir, "nothing"),
+      await gitHere("no-such-git-yuki").ask([], dir, "nothing"),
     ).toMatchObject({ ok: false, why: "missing" });
   });
 });
