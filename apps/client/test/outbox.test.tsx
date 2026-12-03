@@ -1,8 +1,9 @@
 import { expect, open, test } from "nsh/test";
 
-// What the reader sees of a message on its way: at the end of the transcript while it goes (or in
-// the queue above the box when every agent it goes to is answering), the host's own row in its
-// place once taken, and a failed one where it was with Retry, Edit and Discard.
+// What the reader sees of a message on its way: at the end of the transcript while it goes
+// (ADR-0001: a send joins a turn in flight by default, so busy recipients do not park it in the
+// queue), the host's own row in its place once taken, and a failed one where it was with Retry,
+// Edit and Discard.
 
 const input = "id:eta-editor";
 const fixture = (width = 1280) =>
@@ -53,49 +54,30 @@ test("someone else's message that lands first keeps the host's order", async () 
   expect(texts.indexOf("Bo was first")).toBeLessThan(texts.indexOf("mine"));
 });
 
-test("with every recipient answering it goes straight to the queue, never the transcript", async () => {
+test("with every recipient answering it still goes in the transcript (steer)", async () => {
   const app = await fixture();
   await app.press("label:Ada starts");
   await app.press("label:Hold sends");
   await send(app, "after you");
-  await app.waitFor("label:Sending, to wait in the queue: after you");
-  expect(app.shows("text:Sending · will queue, waits for Ada to finish")).toBe(
-    true,
-  );
-  expect(inTranscript(app, "after you")).toBe(false);
-  await app.press("label:Answer");
-  await app.waitFor("text:Queued · waits for Ada to finish");
+  await app.waitFor("label:Sending: after you");
+  expect(app.shows("label:Queued messages")).toBe(false);
   expect(queuedOnTheWay(app, "after you")).toBe(false);
-  expect(app.shows("label:Queued message: after you")).toBe(true);
+  await app.press("label:Answer");
+  await app.waitUntil(() => !inTranscript(app, "after you"));
+  expect(app.shows("label:Queued messages")).toBe(false);
   expect(copies(app, "after you")).toBe(1);
 });
 
-test("guessed queued, but the host sent it: it moves into the transcript", async () => {
+test("while Ada answers unseen, a steer still lands in the transcript", async () => {
   const app = await fixture();
-  await app.press("label:Ada starts");
-  // Ada finished on the host before the client heard.
-  await app.press("label:Ada ends unseen");
-  await app.press("label:Hold sends");
-  await send(app, "just in time");
-  await app.waitFor("label:Sending, to wait in the queue: just in time");
-  await app.press("label:Answer");
-  await app.waitUntil(() => !queuedOnTheWay(app, "just in time"));
-  expect(app.shows("label:Queued message: just in time")).toBe(false);
-  expect(app.shows("label:Queued messages")).toBe(false);
-  expect(copies(app, "just in time")).toBe(1);
-});
-
-test("guessed sent, but the host held it: it moves into the queue", async () => {
-  const app = await fixture();
-  // Ada started on the host before the client heard.
   await app.press("label:Ada starts unseen");
   await app.press("label:Hold sends");
-  await send(app, "too late");
-  await app.waitFor("label:Sending: too late");
+  await send(app, "join in");
+  await app.waitFor("label:Sending: join in");
   await app.press("label:Answer");
-  await app.waitFor("label:Queued message: too late");
-  expect(inTranscript(app, "too late")).toBe(false);
-  expect(copies(app, "too late")).toBe(1);
+  await app.waitUntil(() => !inTranscript(app, "join in"));
+  expect(app.shows("label:Queued messages")).toBe(false);
+  expect(copies(app, "join in")).toBe(1);
 });
 
 test("a failed send stays in the transcript and can be retried", async () => {

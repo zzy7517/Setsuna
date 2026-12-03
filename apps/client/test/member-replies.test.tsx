@@ -6,10 +6,10 @@ for (const width of [1440, 390]) {
     const stop = "Stop Ada";
     expect(app.enabled("Stop Lin")).toBe(true);
     await app.press("Lin");
-    expect(app.texts()).toContain("Waits until Lin finishes this turn");
+    expect(app.texts()).toContain("Joins Lin's current turn");
     await app.press(stop);
     expect(app.enabled(stop)).toBe(false);
-    expect(app.texts()).toContain("Waits until Lin finishes this turn");
+    expect(app.texts()).toContain("Joins Lin's current turn");
     expect(app.enabled("Stop Lin")).toBe(true);
     const first =
       'conversations.stop {"conversationId":"group","messageId":"ada-1"}';

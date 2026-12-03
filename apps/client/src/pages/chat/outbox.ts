@@ -4,17 +4,20 @@ import { heldFor, routeMessage } from "@eta/client-contracts/routing";
 import { activeReply } from "./member-status";
 
 /**
- * The agents a message will wait for as it goes, by the host's own routing: none when one of the
- * agents it goes to is free (it goes into the conversation), else all of them (it is held, in the
- * queue above the composer). A guess: the host's answer moves it when a reply ended or started as
- * it went.
+ * The agents a message will wait for as it goes. `steer` (the default, ADR-0001) joins a turn in
+ * flight, so the row goes in the transcript at once. `queue` still guesses the held lane: none
+ * when one of the agents it goes to is free, else all of them (queue above the composer). A guess:
+ * the host's answer moves it when a reply ended or started as it went.
  */
 export function waitsForOf(input: {
   kind: string;
   members: readonly MemberView[];
   steward: string | null | undefined;
   mentions: readonly string[] | undefined;
+  /** How the send meets a turn in flight; omitted means steer. */
+  mode?: "queue" | "steer";
 }): string[] {
+  if (input.mode !== "queue") return [];
   const routing = routeMessage(input.kind, {
     members: input.members.map((member) => member.agentId),
     mentions: input.mentions ?? [],

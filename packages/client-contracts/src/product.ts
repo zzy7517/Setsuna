@@ -1412,9 +1412,9 @@ export interface ConversationArgs {
   /**
    * Say something. `mentions` are agent ids; a message that names nobody goes to the steward, or
    * to the only member of a group without one (`nobody` in the result when it woke nobody).
-   * `mode` is how it joins an agent that is already answering: `queue` (the default) waits for
-   * that reply to end and gets one of its own, `steer` changes the turn in flight. `clientId`
-   * makes a retry the same message.
+   * `mode` is how it joins an agent that is already answering: `steer` (the default, ADR-0001)
+   * changes the turn in flight; `queue` waits for that reply to end and gets one of its own.
+   * `clientId` makes a retry the same message.
    */
   send: {
     conversationId: string;

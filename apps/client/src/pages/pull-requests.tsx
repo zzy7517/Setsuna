@@ -1,5 +1,5 @@
 /*
- * Settings' Open PRs section: every open pull request the host has collected from task
+ * Open PRs as a main-nav page: every open pull request the host has collected from task
  * worktrees, with a link out to GitHub. Nothing here discovers or judges: the host's
  * `pullRequests.scan` does that, and the page only draws what it pushes.
  */
@@ -7,22 +7,24 @@ import type {
   OpenPullRequestView,
   PullRequestSections,
 } from "@eta/client-contracts";
+import type { Layout } from "../components";
 import { openUrl, signal, View } from "nsh";
 import {
   Button,
   colors,
   grow,
+  Header,
   Label,
   row,
   SmoothScroll,
-} from "../../components";
-import { EmptyState } from "../../components/empty-state";
-import { space } from "../../components/tokens";
-import { formatLocale, uiText } from "../../i18n";
-import { useFeatures } from "../../services/features";
-import { follow, useHost } from "../../services/host";
-import { ListRow } from "../../ui";
-import { emptyStyle } from "./section";
+} from "../components";
+import { EmptyState } from "../components/empty-state";
+import { space } from "../components/tokens";
+import { formatLocale, uiText, useText } from "../i18n";
+import { useFeatures } from "../services/features";
+import { follow, useHost } from "../services/host";
+import { ListRow } from "../ui";
+import { emptyStyle } from "./settings/section";
 
 /** First non-empty line of a PR body, for the list's detail. */
 function bodyPreview(body: string | null): string | undefined {
@@ -31,8 +33,9 @@ function bodyPreview(body: string | null): string | undefined {
   return line?.trim() || undefined;
 }
 
-export function PullRequestSettings(props: { phone?: boolean }) {
+export function PullRequests(props: { layout: Layout; phone?: boolean }) {
   const host = useHost();
+  const text = useText();
   const features = useFeatures();
   const c = colors();
   const working = signal(false);
@@ -60,6 +63,7 @@ export function PullRequestSettings(props: { phone?: boolean }) {
 
   return (
     <View style={grow}>
+      <Header title={text("pr")} layout={props.layout} />
       <If when={!host.can("pullRequests.scan")}>
         <EmptyState
           size="page"

@@ -371,6 +371,8 @@ function ComposerBody(
             members: props.members,
             steward: props.steward,
             mentions,
+            // Keep in lockstep with composer-draft's send mode (ADR-0001).
+            mode: "steer",
           }),
         }),
       ],

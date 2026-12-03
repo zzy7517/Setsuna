@@ -4,6 +4,7 @@ const pages: Page[] = [
   "chat",
   "projects",
   "tasks",
+  "pr",
   "routines",
   "plugins",
   "settings",

@@ -337,8 +337,8 @@ export const chatMessages = {
   queueDropFailed: ["Could not delete it: {{reason}}", "没能删除：{{reason}}"],
   stopMember: ["Stop {{name}}", "停止 {{name}}"],
   waitsUntilFinishes: [
-    "Waits until {{names}} finishes this turn",
-    "等 {{names}} 完成这一轮后发送",
+    "Joins {{names}}'s current turn",
+    "插话到 {{names}} 当前这一轮",
   ],
   mentions: ["Mentions", "提及"],
   askForAReply: ["Ask for a reply", "请其回复"],

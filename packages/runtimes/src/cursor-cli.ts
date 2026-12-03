@@ -29,6 +29,15 @@ import {
   type CursorListedModel,
 } from "./cursor-models";
 import {
+  cursorHooksInstallable,
+  cursorVersionSupportsSteer,
+  hookContextsOf,
+  cursorCallId,
+  startCursorHookSession,
+  SteerIdleError,
+  type CursorHookSession,
+} from "./cursor-hooks";
+import {
   createSessionKernel,
   sealSession,
   withdrawHeld,
@@ -90,10 +99,15 @@ export const cursorRuntime = defineRuntime(
     id: "cursor",
     brand: { name: "Cursor CLI", icon: null },
     refusedSessionOptions: REFUSED,
-    sessionCapabilities: () => ({
+    sessionCapabilities: (found) => ({
       images: false,
       mcpTransports: ["stdio", "http"],
       compactionEvents: { started: true, ended: true },
+      // Optimistic: cwd hooks are only known at open. The session omits `steer`
+      // when managed hooks could not be installed.
+      ...("version" in found && cursorVersionSupportsSteer(found.version)
+        ? { steer: true }
+        : {}),
     }),
     installation,
     listModels,
@@ -193,10 +207,24 @@ async function openSession(
   const model = await modelForSession(found, options.model, options.effort);
   const command = executable(found);
   const home = newHome();
+  let hooks: CursorHookSession | undefined;
   try {
     const xdg = process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config");
     writeMcp(home, options.mcpServers ?? []);
     const env = childEnv(process.env, options.env, home, xdg);
+    if (
+      "version" in found &&
+      cursorVersionSupportsSteer(found.version) &&
+      cursorHooksInstallable(cwd)
+    ) {
+      try {
+        hooks = await startCursorHookSession(cwd);
+        Object.assign(env, hooks.env);
+      } catch {
+        // Unmanaged or unwritable hooks: session stays queue-only.
+        hooks = undefined;
+      }
+    }
     const resume = options.resume;
     const id =
       resume === undefined
@@ -210,9 +238,11 @@ async function openSession(
       home,
       model,
       inherit: options.nativePermissions === "inherit",
+      hooks,
       context,
     });
   } catch (error) {
+    hooks?.close();
     rmSync(home, { recursive: true, force: true });
     throw error;
   }
@@ -226,6 +256,7 @@ function startSession(ready: {
   home: string;
   model: string | undefined;
   inherit: boolean;
+  hooks: CursorHookSession | undefined;
   context: SessionOpenContext | undefined;
 }): Session {
   const kernel = createSessionKernel(ready.id);
@@ -257,10 +288,12 @@ class Live {
       home: string;
       model: string | undefined;
       inherit: boolean;
+      hooks: CursorHookSession | undefined;
     },
   ) {}
 
   adapter(): AdapterSession {
+    const hooks = this.ready.hooks;
     return {
       id: this.ready.id,
       capabilities: {
@@ -285,6 +318,21 @@ class Live {
           },
           () => this.#begin(input, options?.images),
         ),
+      ...(hooks === undefined
+        ? {}
+        : {
+            steer: (input: string, options?: { images?: readonly { path: string }[] }) =>
+              this.kernel.control(
+                {
+                  kind: "steer",
+                  input,
+                  ...(options?.images === undefined
+                    ? {}
+                    : { images: options.images }),
+                },
+                () => this.#steer(input, options?.images),
+              ),
+          }),
       queue: (input, options) =>
         this.kernel.control(
           {
@@ -339,6 +387,7 @@ class Live {
           this.#disposed = true;
           this.#clearLinger();
           kill(this.#child);
+          this.ready.hooks?.close();
           rmSync(this.ready.home, { recursive: true, force: true });
         }),
     };
@@ -364,6 +413,11 @@ class Live {
     this.#aborted = false;
     this.#pending = undefined;
     this.#said = false;
+    this.ready.hooks?.beginTurn(this.ready.id);
+    const prompt =
+      this.ready.hooks === undefined
+        ? input
+        : `${input}${this.ready.hooks.promptNote}`;
     let child: ChildProcess;
     try {
       child = spawn(this.ready.command, this.#args(), {
@@ -374,6 +428,7 @@ class Live {
       });
     } catch (error) {
       this.#turn = false;
+      this.ready.hooks?.endTurn();
       return {
         kind: "rejected",
         code: "error",
@@ -382,9 +437,47 @@ class Live {
     }
     this.#child = child;
     child.stdin?.on("error", () => undefined);
-    child.stdin?.end(input);
+    child.stdin?.end(prompt);
     void this.#pump(child);
     return { kind: "accepted" };
+  }
+
+  async #steer(
+    input: string,
+    images?: readonly { path: string }[],
+  ): Promise<ResponseBody> {
+    if ((images?.length ?? 0) > 0) {
+      return {
+        kind: "rejected",
+        code: "unsupported",
+        reason: "Cursor CLI steers with text only",
+      };
+    }
+    const hooks = this.ready.hooks;
+    if (hooks === undefined || !this.#turn) {
+      return {
+        kind: "rejected",
+        code: "no_active_turn",
+        reason: "nothing is running",
+      };
+    }
+    try {
+      await hooks.steer(input);
+      return { kind: "accepted" };
+    } catch (error) {
+      if (error instanceof SteerIdleError) {
+        return {
+          kind: "rejected",
+          code: "no_active_turn",
+          reason: "the turn ended before Cursor took the guidance",
+        };
+      }
+      return {
+        kind: "rejected",
+        code: "error",
+        reason: error instanceof Error ? error.message : String(error),
+      };
+    }
   }
 
   #args(): string[] {
@@ -452,6 +545,7 @@ class Live {
     this.#pending = undefined;
     this.#child = undefined;
     this.#turn = false;
+    this.ready.hooks?.endTurn();
     if (!this.#disposed) this.#drain();
   }
 
@@ -493,6 +587,13 @@ class Live {
     }
     if (event === null || typeof event !== "object") return;
     const record = event as Record<string, unknown>;
+    const sessionId =
+      typeof record.session_id === "string"
+        ? record.session_id
+        : typeof record.conversation_id === "string"
+          ? record.conversation_id
+          : undefined;
+    if (sessionId !== undefined) this.ready.hooks?.activate(sessionId);
     if (record.type === "system") this.#system(record);
     else if (record.type === "thinking") this.#thinking(record);
     else if (record.type === "assistant") this.#assistant(record);
@@ -567,6 +668,10 @@ class Live {
         },
       ]);
     } else if (record.subtype === "completed") {
+      this.ready.hooks?.receipt(
+        cursorCallId(callId),
+        hookContextsOf(record.tool_call),
+      );
       const text = toolText(record.tool_call);
       this.#emit(record, [
         {
@@ -583,6 +688,7 @@ class Live {
   }
 
   #result(record: Record<string, unknown>): void {
+    this.ready.hooks?.endTurn();
     this.#noteUsage(record);
     const failed = record.is_error === true || record.subtype !== "success";
     const reason =

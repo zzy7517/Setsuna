@@ -15,12 +15,19 @@ export function More(props: {
   onSettings: () => void;
 }) {
   const text = useText();
-  // Plugins are listed where the host has them.
-  const plugins = useFeatures().plugins;
+  const features = useFeatures();
+  // Plugins and open PRs are listed where the host has them.
   return (
     <View style={grow}>
       <Header title={text("more")} layout={props.layout} />
-      <If when={plugins()}>
+      <If when={features.pullRequests()}>
+        <MoreRow
+          title={text("pr")}
+          icon="gitBranch"
+          onPress={() => props.onNavigate("pr")}
+        />
+      </If>
+      <If when={features.plugins()}>
         <MoreRow
           title={text("plugins")}
           icon="plugins"

@@ -6,8 +6,8 @@ import { useHost } from "./host";
  * A host names what can be asked of it (`hello.ops`) and what can be watched (its targets). What
  * it names nothing of, it does not have: a host without Captain, a task board, routines or plugins
  * leaves the places these fill out of the app (the sidebar's rows, a panel's tabs, Settings'
- * sections), as it already leaves out what has no call. Until a host has said hello nothing is
- * known, so nothing is left out: the workspace is drawn once it has.
+ * sections, and the open-PR page), as it already leaves out what has no call. Until a host has said
+ * hello nothing is known, so nothing is left out: the workspace is drawn once it has.
  */
 export interface Features {
   captain: () => boolean;
