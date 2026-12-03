@@ -4,6 +4,7 @@ import type {
   WorkspacesRemoveInput,
   WorkspacesRemoveResult,
 } from "@eta/client-contracts";
+import type { Wire } from "@eta/client-contracts/wire";
 import { mount, signal, Text, View } from "nsh";
 import { WorkspaceSettings } from "../../src/pages/settings/workspaces";
 import { createHost, Host } from "../../src/services/host";
@@ -115,6 +116,7 @@ const defaults: WorkspaceCleanupSettings = {
 function Fixture() {
   const host = createHost();
   const sent = signal<string[]>([]);
+  const watching = signal<string[]>([]);
   const settings = signal<WorkspaceCleanupSettings>({ ...defaults });
   const list = signal<WorkspaceView[]>([
     cleanRow,
@@ -122,6 +124,14 @@ function Fixture() {
     secretRow,
     deadRow,
   ]);
+  // A stand-in for the live wire: follow() asks it to watch `workspaces`, or the page keeps the
+  // hello snapshot and never sees a scan or a new worktree.
+  host.subscriptionWire.set({
+    subscribe: (target: string) => {
+      watching.set([...watching(), target]);
+      return () => watching.set(watching().filter((one) => one !== target));
+    },
+  } as Wire);
   const publish = () =>
     host.state.update((state) => ({
       ...state,
@@ -187,6 +197,7 @@ function Fixture() {
       <View style={{ flex: 1 }}>
         <Text>{`Calls: ${sent().length}`}</Text>
         <Text>{`Sent: ${sent().at(-1) ?? "none"}`}</Text>
+        <Text>{`Watching: ${watching().join(",") || "none"}`}</Text>
         <WorkspaceSettings />
       </View>
     </Host.Provider>
