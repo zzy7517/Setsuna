@@ -312,6 +312,71 @@ describe("giving a worktree its dependencies", () => {
     writeFileSync(join(first, "node_modules", "by-the-manager.txt"), "changed");
     expect(readFileSync(keptFile, "utf8")).toBe("installed");
   });
+
+  it("installs once for two tasks of one project that start together", async () => {
+    // Slow enough that the second task finds the lock taken rather than the tree kept.
+    scriptPnpm(
+      `mkdir -p node_modules\nsleep 0.5\nprintf installed > node_modules/by-the-manager.txt`,
+    );
+    const first = project("racing-first");
+    const second = project("racing-second");
+    const cache = somewhere("cache");
+
+    const outcomes = await Promise.all([
+      prepareDeps({
+        projectPath: first,
+        worktreePath: first,
+        cacheRoot: cache,
+        projectId: "project",
+        warn,
+      }),
+      prepareDeps({
+        projectPath: second,
+        worktreePath: second,
+        cacheRoot: cache,
+        projectId: "project",
+        warn,
+      }),
+    ]);
+
+    // One install, one clone: the task that came second waited for the first's install instead of
+    // making the same tree beside it.
+    expect(outcomes.map((one) => one.kind).sort()).toEqual([
+      "cloned",
+      "installed",
+    ]);
+    for (const at of [first, second]) {
+      expect(
+        readFileSync(join(at, "node_modules", "by-the-manager.txt"), "utf8"),
+      ).toBe("installed");
+    }
+    // And the lock is given up, not left for the task after them.
+    const lock = join(cache, "project", `${await lockfileKey(first)}.lock`);
+    expect(existsSync(lock)).toBe(false);
+  });
+
+  it("takes the lock a task that died left behind", async () => {
+    scriptPnpm(
+      `mkdir -p node_modules\nprintf installed > node_modules/by-the-manager.txt`,
+    );
+    const at = project("died");
+    const cache = somewhere("cache");
+    mkdirSync(join(cache, "project"), { recursive: true });
+    const lock = join(cache, "project", `${await lockfileKey(at)}.lock`);
+    writeFileSync(lock, "the task that held this never finished\n");
+    const hours = new Date(Date.now() - 60 * 60 * 1000);
+    utimesSync(lock, hours, hours);
+
+    const outcome = await prepareDeps({
+      projectPath: at,
+      worktreePath: at,
+      cacheRoot: cache,
+      projectId: "project",
+      warn,
+    });
+    expect(outcome).toEqual({ kind: "installed", directories: 1 });
+    expect(existsSync(lock)).toBe(false);
+  });
 });
 
 describe("taking away what nothing asks for", () => {

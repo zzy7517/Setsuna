@@ -30,6 +30,14 @@
  * all, an install that never completed — and cloning that into the next task would spread the
  * damage rather than save anything.
  *
+ * One installer per lockfile, the rest waiting on it. Two tasks of one project can start at the same
+ * moment, and both would find nothing kept: two installs of one tree, side by side, and whichever
+ * `keep` finished last taking the entry from the other. So an install is done under a lock made
+ * beside the entry (`<entry>.lock`), and the task that finds it taken waits for the marker and
+ * clones what it names; a lock whose holder died is taken once it is older than any install may be.
+ * A task that waits past its patience installs its own, as it did before, and keeps nothing — the
+ * entry belongs to the task that held the lock.
+ *
  * None of it fails a run. A project whose install needs a network it does not have, a package
  * manager that is not on the PATH, a filesystem that cannot clone: each is a line in the host's log
  * and the executor installs as it did before.
@@ -37,9 +45,10 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, statSync } from "node:fs";
-import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import process from "node:process";
+import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
@@ -54,6 +63,18 @@ export const DEPS_INSTALL_TIMEOUT_MS = 15 * 60 * 1000;
 
 /** How much of an install's own noise is kept, in bytes. */
 const INSTALL_MAX_BUFFER = 8 * 1024 * 1024;
+
+/**
+ * How long a task waits for another task's install of the same lockfile before installing its own.
+ * An install may take this long, so a lock held for longer than it is a task that died.
+ */
+const HOLD_WAIT_MS = DEPS_INSTALL_TIMEOUT_MS;
+
+/** How often a waiting task looks again for the marker, or for the lock to be given up. */
+const HOLD_POLL_MS = 500;
+
+/** After this long, a lock left by a task that died is taken rather than waited on. */
+const HOLD_STALE_MS = DEPS_INSTALL_TIMEOUT_MS + 5 * 60 * 1000;
 
 /**
  * How deep a lockfile is looked for. A package manager's own tree is never entered
@@ -93,6 +114,12 @@ const BUILT_FROM = [
 
 /** Written last, so an entry without it is an install that did not finish. */
 const MARKER = ".yuki-deps.json";
+
+/**
+ * The name an install's lock takes beside the entry it guards. A file, made exclusively: it is not
+ * one of the entries a sweep meets, so nothing but its holder and the tasks waiting on it take it.
+ */
+const LOCKING = ".lock";
 
 /** Where a directory's dependencies go: every package manager this host reads agrees on this. */
 const DEPENDENCIES = "node_modules";
@@ -169,7 +196,10 @@ export async function prepareDeps(input: DepsInput): Promise<DepsOutcome> {
     // Something is already there: the executor made it, or an earlier run of this task did. Left
     // alone, and kept if it is not kept yet — it cost what it cost, and the next task can have it.
     if (existsSync(target)) {
-      if (!existsSync(join(entry, MARKER)) && (await keep(input, point, entry)))
+      if (
+        !existsSync(join(entry, MARKER)) &&
+        (await keepIfNoOneElseIs(input, point, entry))
+      )
         kept += 1;
       continue;
     }
@@ -187,9 +217,27 @@ export async function prepareDeps(input: DepsInput): Promise<DepsOutcome> {
     }
 
     // Nothing kept and nothing installed: the host installs, once, and keeps what came out. One
-    // directory at a time, since a monorepo's `apps/a` and `apps/b` install apart.
-    if (!(await install(input, point))) continue;
-    if (await keep(input, point, entry)) kept += 1;
+    // directory at a time, since a monorepo's `apps/a` and `apps/b` install apart. A task that
+    // arrives while another is installing this lockfile waits for it and clones what it kept.
+    const held = await hold(entry, input.warn);
+    try {
+      if (existsSync(join(entry, MARKER))) {
+        try {
+          await cloneTree(join(entry, DEPENDENCIES), target);
+          cloned += 1;
+        } catch (error) {
+          input.warn(
+            `[deps] could not clone the kept dependencies of ${point.directory}: ${said(error)}`,
+          );
+        }
+        continue;
+      }
+      if (!(await install(input, point))) continue;
+      // Kept only by the task that held the lock: another task's entry is not this one's to take.
+      if (held && (await keep(input, point, entry))) kept += 1;
+    } finally {
+      if (held) await release(entry);
+    }
   }
 
   if (kept === 0 && cloned === 0) return { kind: "none" };
@@ -334,6 +382,78 @@ async function keep(
     await rm(entry, { recursive: true, force: true }).catch(() => {});
     return false;
   }
+}
+
+/**
+ * Keep what an install left, when no one else is keeping it: the entry belongs to the task that
+ * holds the lock, so a task that finds it taken leaves the entry where it is.
+ */
+async function keepIfNoOneElseIs(
+  input: DepsInput,
+  point: InstallPoint,
+  entry: string,
+): Promise<boolean> {
+  if (!(await hold(entry, input.warn))) return false;
+  try {
+    // Another task may have kept this lockfile while this one waited for the lock.
+    if (existsSync(join(entry, MARKER))) return false;
+    return await keep(input, point, entry);
+  } finally {
+    await release(entry);
+  }
+}
+
+/**
+ * Take the lock an install of this entry is done under, waiting while another task holds it. What
+ * is waited for is the marker: the task that holds the lock writes it last, so finding it means
+ * there is a tree to clone. Says `false` when the wait was past what an install may take, or when
+ * the lock could not be made at all — the task installs its own either way.
+ */
+async function hold(
+  entry: string,
+  warn: (message: string) => void,
+): Promise<boolean> {
+  const lock = `${entry}${LOCKING}`;
+  const giveUpAt = Date.now() + HOLD_WAIT_MS;
+  let spoke = false;
+  for (;;) {
+    try {
+      await mkdir(dirname(entry), { recursive: true });
+      const made = await open(lock, "wx");
+      await made.close();
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+        warn(`[deps] could not lock ${entry}: ${said(error)}`);
+        return false;
+      }
+    }
+    try {
+      if (Date.now() - (await stat(lock)).mtimeMs > HOLD_STALE_MS) {
+        // A task that held this and died: taken, and tried again.
+        await rm(lock, { force: true });
+        continue;
+      }
+    } catch {
+      // Taken away while it was looked at: the next turn makes it anew.
+      continue;
+    }
+    if (Date.now() >= giveUpAt) {
+      if (!spoke) {
+        spoke = true;
+        warn(
+          `[deps] another task is still installing what ${entry} keeps, ${HOLD_WAIT_MS / 60000} minutes on; installing here too`,
+        );
+      }
+      return false;
+    }
+    await sleep(HOLD_POLL_MS);
+  }
+}
+
+/** Give up the lock an install was done under, for the task that comes next. */
+async function release(entry: string): Promise<void> {
+  await rm(`${entry}${LOCKING}`, { force: true }).catch(() => {});
 }
 
 /**
