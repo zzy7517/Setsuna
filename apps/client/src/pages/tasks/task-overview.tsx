@@ -731,12 +731,25 @@ export function TaskOverview(props: {
                     status={item().status}
                     size={phone() ? icon.lg : icon.md}
                   />
-                  <TitleInPlace
-                    title={item().title}
-                    state={props.state}
-                    variant="title"
-                    weight={weight.strong}
-                  />
+                  <If
+                    when={phone()}
+                    else={
+                      <Label
+                        variant="title"
+                        weight={weight.strong}
+                        style={{ flex: 1 }}
+                      >
+                        {item().title}
+                      </Label>
+                    }
+                  >
+                    <TitleInPlace
+                      title={item().title}
+                      state={props.state}
+                      variant="title"
+                      weight={weight.strong}
+                    />
+                  </If>
                 </View>
                 <If when={phone()}>
                   {/* The status is changed from the line that says it: a press opens the sheet. */}

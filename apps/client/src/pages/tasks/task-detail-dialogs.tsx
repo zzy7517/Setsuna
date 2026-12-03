@@ -551,42 +551,22 @@ function EditTask(props: {
   onClose: () => void;
 }) {
   const host = useHost();
-  const { editDescription, editTitle, submitting } = props.state;
+  const { editDescription, editTitle, mutate, submitting } = props.state;
   const description = createDescription({
     text: untracked(() => editDescription()),
     onSubmit: () => save(),
   });
   const canSave = () => !!editTitle().trim() && !description.tooLong();
-  /** Same ahead-of-host path as the page's own title and description edits. */
-  function apply(title: string, text: string) {
-    void host
-      .optimistic(props.id, { title, description: text }, () =>
-        host.call("tasks", "update", {
-          taskId: props.id,
-          title,
-          description: text,
-        }),
-      )
-      .catch((problem: unknown) => {
-        editTitle.set(title);
-        editDescription.set(text);
-        showToast({
-          title: uiText("saveFailed"),
-          body: problem instanceof Error ? problem.message : String(problem),
-          tone: "red",
-          action: {
-            label: uiText("retry"),
-            onPress: () => apply(title, text),
-          },
-        });
-      });
-  }
   function save() {
     if (!canSave() || submitting()) return;
-    const title = editTitle().trim();
-    const text = description.read();
-    props.onClose();
-    apply(title, text);
+    void mutate(async () => {
+      await host.call("tasks", "update", {
+        taskId: props.id,
+        title: editTitle().trim(),
+        description: description.read(),
+      });
+      props.onClose();
+    });
   }
   return (
     <View style={{ padding: space[16], gap: space[8] }}>
