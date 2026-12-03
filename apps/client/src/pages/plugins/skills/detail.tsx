@@ -343,7 +343,6 @@ export function SkillDetail(props: {
           else={
             <EmptyState
               size="page"
-              quiet
               status={
                 failure() !== undefined
                   ? "error"

@@ -65,12 +65,7 @@ function App() {
         <If when={panelShown()}>
           <Area id="panel" here={here} setHere={setHere} />
         </If>
-        <View
-          testID="stray"
-          role="region"
-          focusable
-          accessibilityLabel="Stray"
-        >
+        <View testID="stray" role="region" focusable accessibilityLabel="Stray">
           <Text>Stray</Text>
         </View>
         <CommandPalette
@@ -80,10 +75,10 @@ function App() {
           groups={() => groups}
           tasks={() => tasks}
           commands={commands}
-          onGroup={(id) => ran.set('ran group ' + id)}
-          onTask={(id) => ran.set('ran task ' + id)}
+          onGroup={(id) => ran.set("ran group " + id)}
+          onTask={(id) => ran.set("ran task " + id)}
         />
-        <Text>{'focus:' + here()}</Text>
+        <Text>{"focus:" + here()}</Text>
         <Text>{ran()}</Text>
       </View>
     </FocusAreas.Provider>
@@ -107,14 +102,14 @@ function Area(props: {
   return (
     <View
       ref={(ref) => node.set(ref)}
-      testID={'area:' + props.id}
+      testID={"area:" + props.id}
       role="region"
       focusable
       accessibilityLabel={props.id}
       onFocusIn={() => props.setHere(props.id)}
       style={{ padding: 4 }}
     >
-      <Text>{'area ' + props.id}</Text>
+      <Text>{"area " + props.id}</Text>
     </View>
   );
 }

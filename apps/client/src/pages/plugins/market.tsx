@@ -743,7 +743,6 @@ export function Market(props: {
           >
             <EmptyState
               size="page"
-              quiet
               status={catalog() ? "empty" : loading() ? "loading" : "error"}
               loading={<ListSkeleton label={uiText("marketLoading")} />}
               error={{
@@ -769,7 +768,6 @@ export function Market(props: {
             {(item) => (
               <EmptyState
                 size="card"
-                quiet
                 status="error"
                 loading={null}
                 error={{
@@ -842,7 +840,6 @@ export function Market(props: {
             <If when={!entries().length && !toolkits().length}>
               <EmptyState
                 size="page"
-                quiet
                 status="empty"
                 loading={null}
                 error={null}

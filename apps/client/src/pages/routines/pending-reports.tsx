@@ -46,7 +46,6 @@ export function PendingReports(props: {
           <If when={!reports().length}>
             <EmptyState
               size="page"
-              quiet
               status="empty"
               loading={null}
               error={null}

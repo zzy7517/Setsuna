@@ -420,7 +420,6 @@ export function Routines(props: {
               else={
                 <EmptyState
                   size="page"
-                  quiet
                   status={listLoad.shown()}
                   loading={<ListSkeleton label={uiText("loadingRoutines")} />}
                   error={{
@@ -499,7 +498,6 @@ export function Routines(props: {
                 else={
                   <EmptyState
                     size="page"
-                    quiet
                     status={
                       gone()
                         ? "error"
@@ -515,7 +513,6 @@ export function Routines(props: {
                     error={
                       gone() || detailLoad.failure() === "missing"
                         ? {
-                            tone: "quiet",
                             title: uiText("routineGoneTitle"),
                             description: uiText("routineGoneBody"),
                             actions: [

@@ -162,7 +162,6 @@ export function ArchiveSettings(props: { phone?: boolean }) {
           else={
             <EmptyState
               size="row"
-              quiet
               status={conversationsLoad.shown()}
               loading={uiText("loadingConversations")}
               error={{
@@ -232,7 +231,6 @@ export function ArchiveSettings(props: { phone?: boolean }) {
           else={
             <EmptyState
               size="card"
-              quiet
               status={tasksLoad.shown()}
               loading={uiText("loadingTasks")}
               error={{

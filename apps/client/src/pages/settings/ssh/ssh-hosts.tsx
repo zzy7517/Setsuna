@@ -677,7 +677,6 @@ export function SshHostsPane(props: { phone: boolean; onBack: () => void }) {
           else={
             <EmptyState
               size="row"
-              quiet
               status="empty"
               loading={null}
               error={null}
@@ -701,7 +700,6 @@ export function SshHostsPane(props: { phone: boolean; onBack: () => void }) {
           <If when={shown().length === 0}>
             <EmptyState
               size="row"
-              quiet
               status="empty"
               loading={null}
               error={null}

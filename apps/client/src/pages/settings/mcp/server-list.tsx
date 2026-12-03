@@ -77,7 +77,6 @@ export function McpSettings(props: { layout: Layout; onBack: () => void }) {
             else={
               <EmptyState
                 size="page"
-                quiet
                 width="narrow"
                 style={emptyStyle}
                 status={load.shown()}
