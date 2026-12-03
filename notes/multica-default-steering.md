@@ -1,6 +1,6 @@
 # Multica：群聊 / 任务聊天是否默认 steering
 
-对照仓库：`multica-ai/multica`（本次在 `/tmp/multica-inspect/multica` 检出的 main）。
+Multica **不在**本 Yuki worktree（许可证也不允许 vendor 其代码）。结论对照本机检出：`/data/test/multica`（`multica-ai/multica`，remote `origin`）。
 
 结论：**产品内 Chat 与任务评论，在智能体正在跑且运行时支持插话时，默认都是 steering（插话到当前运行）**；设置可改。**外部渠道群聊（Slack / Lark 等）不是**，仍走排队。
 
