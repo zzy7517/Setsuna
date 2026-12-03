@@ -1425,7 +1425,7 @@ function BoardCard(props: {
         borderColor: props.selected ? c().ink : c().border,
         borderRadius: radius.lg,
         backgroundColor: c().canvas,
-        boxShadow: [shadow.card],
+        boxShadow: shadow.card,
         opacity: props.project.archived ? opacity.muted : 1,
         overflow: "hidden",
       }}
@@ -1644,7 +1644,7 @@ function BatchBar(props: {
           borderWidth: 1,
           borderColor: c().border,
           backgroundColor: c().canvas,
-          boxShadow: [shadow.popover],
+          boxShadow: shadow.popover,
           pointerEvents: "auto",
         }}
       >

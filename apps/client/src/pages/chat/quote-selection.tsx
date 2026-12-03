@@ -151,7 +151,7 @@ export function QuoteSelectionOverlay(props: {
               backgroundColor: c().canvas,
               borderWidth: 1,
               borderColor: c().border,
-              boxShadow: [shadow.float],
+              boxShadow: shadow.float,
             }}
             onPressDown={props.controller.pressStart}
             onPressUp={props.controller.pressEnd}

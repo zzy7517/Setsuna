@@ -441,7 +441,7 @@ export function InviteAgents(props: {
             borderWidth: 1,
             borderColor: c().strong,
             backgroundColor: c().canvas,
-            boxShadow: [shadow.popover],
+            boxShadow: shadow.popover,
           }}
         >
           {content()}

@@ -42,7 +42,15 @@ import {
   serialize,
   submitKeys,
 } from "../../components/eta-editor";
-import { control, icon, opacity, space, weight } from "../../components/tokens";
+import {
+  control,
+  icon,
+  opacity,
+  radius,
+  shadow,
+  space,
+  weight,
+} from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useFeatures } from "../../services/features";
 import { useHost } from "../../services/host";
@@ -530,6 +538,9 @@ function ComposerBody(
           position: "relative",
           borderWidth: 1,
           borderColor: editor.focused() ? c().ink : c().border,
+          borderRadius: radius.lg,
+          backgroundColor: c().canvas,
+          boxShadow: shadow.card,
           opacity: offline() ? opacity.disabled : 1,
           pointerEvents: offline() ? "none" : undefined,
         }}

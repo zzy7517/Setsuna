@@ -171,7 +171,7 @@ export function Modal(props: {
     borderColor: color().strong,
     borderRadius: centred() ? radius.xl : undefined,
     overflow: "hidden",
-    boxShadow: centred() ? [shadow.popover] : undefined,
+    boxShadow: centred() ? shadow.popover : undefined,
     ...(props.compact ? { padding: space[16] } : {}),
     ...props.panelStyle,
     ...lift.style(),
