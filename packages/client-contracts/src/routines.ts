@@ -12,8 +12,6 @@
  * Times are epoch milliseconds. A schedule is one of the four shapes the page offers, read in the
  * routine's own time zone; the next run is computed from it, never stored.
  */
-import type { CallFrame } from "@eta/client-wire-proto";
-
 /* ------------------------------------------------------------------ views */
 
 /** Every day at `time` (`HH:MM`, 24 hours) in the routine's zone. */
@@ -141,19 +139,6 @@ export interface RoutinesStatus {
   reason: RoutinesPausedReason | null;
 }
 
-export interface RoutinesSections {
-  list: RoutineSummary[];
-  status: RoutinesStatus;
-}
-/** `routines.<id>`: registered for every routine, from startup or from its creation. */
-export interface RoutineSections {
-  info: RoutineInfo;
-  /** Newest version first. */
-  briefs: BriefView[];
-  /** Newest first, with their reports and feedback. */
-  runs: RunView[];
-}
-
 /* ------------------------------------------------------------------ actions */
 
 export const ROUTINE_ACTIONS = [
@@ -205,10 +190,3 @@ export interface RoutineResults {
   feedback: { feedback: FeedbackView };
   restoreBrief: { brief: BriefView };
 }
-export type RoutineCall = {
-  [A in RoutineAction]: Omit<CallFrame, "target" | "action" | "args"> & {
-    target: "routines";
-    action: A;
-    args: RoutineArgs[A];
-  };
-}[RoutineAction];

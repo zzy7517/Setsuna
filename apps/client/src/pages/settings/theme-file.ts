@@ -1,13 +1,11 @@
 import type { LocalTheme } from "../../components/local-themes";
 import type { ThemeColors } from "@eta/client-contracts/themes";
-import { Picker, Share } from "nsh";
-import { parseThemeFile, themeFile } from "../../components/local-themes";
+import { Picker } from "nsh";
+import { parseThemeFile } from "../../components/local-themes";
 
 /**
- * A theme file in and out of Appearance: read with the system's picker (every platform has one
- * for files), given out as the text of the file for the share sheet or the clipboard. What the
- * file holds is `components/local-themes`'s `parseThemeFile` and `themeFile`; this is only the
- * way to and from the device.
+ * A theme file into Appearance: read with the system's picker (every platform has one for
+ * files). What the file holds is `components/local-themes`'s `parseThemeFile` and `themeFile`.
  */
 
 /** Reads a theme file the user picks: what it holds, or why it is not a theme; undefined when
@@ -26,21 +24,6 @@ export async function pickThemeFile(): Promise<
   const file = picked[0]?.file;
   if (!file) return undefined;
   return parseThemeFile(await file.text());
-}
-
-/**
- * Hands the theme's file to the share sheet where there is one (`text`, for a message, a note,
- * a file another device opens), and says whether it did: elsewhere the caller offers the text
- * itself.
- */
-export async function shareThemeFile(theme: LocalTheme): Promise<boolean> {
-  try {
-    if (!(await Share.available())) return false;
-    await Share.show({ text: themeFile(theme) });
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /** A built-in palette as a file carries a theme, read back from what the app draws for each

@@ -14,18 +14,6 @@ import type { ModelCapabilities } from "./types";
 /** The provider id the gateway's models go under: `llm:gpt-5`. */
 export const LLM_PROVIDER_ID = "llm";
 
-/** The actions this target has. One list, so the wire and the plugin cannot disagree. */
-export const LLM_ACTIONS = [
-  "refresh",
-  "loginStart",
-  "loginPoll",
-  "loginSubmit",
-  "loginCancel",
-  "setEnabled",
-  "remove",
-] as const;
-export type LlmAction = (typeof LLM_ACTIONS)[number];
-
 /** How the gateway treats an account right now. */
 export type LlmConnectionState =
   | "active"
@@ -196,15 +184,4 @@ export interface LlmLogin {
   expiresAt: string;
   /** Why the login ended without succeeding. */
   error?: LlmProblem | undefined;
-}
-
-export interface LlmArgs {
-  refresh: Record<string, never>;
-  loginStart: { connector: string };
-  loginPoll: { id: string };
-  /** An API key, for the connectors whose flow is `api_key`. */
-  loginSubmit: { id: string; apiKey: string };
-  loginCancel: { id: string };
-  setEnabled: { id: string; enabled: boolean };
-  remove: { id: string };
 }

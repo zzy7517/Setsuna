@@ -240,8 +240,6 @@ export interface WorkspacesRemoveResult {
   rows: WorkspaceCleanupRunRow[];
 }
 
-/** `workspaces.setSettings`: what to change, and what the settings are now. */
-export type WorkspacesSetSettingsInput = Partial<WorkspaceCleanupSettings>;
 export interface WorkspacesSetSettingsResult {
   settings: WorkspaceCleanupSettings;
 }

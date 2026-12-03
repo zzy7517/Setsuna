@@ -1,6 +1,6 @@
 /*
  * Ported from eta (`apps/eta/src/tasks/status.ts`), 0xfe-project/eta at the commit in VENDORED.md,
- * under the MIT license. Changed: nothing but this notice.
+ * under the MIT license. Changed: dropped `isActive` and the `active` column; nothing read them.
  */
 import type { BoardTaskStatus } from "@eta/client-contracts";
 
@@ -10,8 +10,6 @@ import type { BoardTaskStatus } from "@eta/client-contracts";
  * status a compile error until it is given a row.
  */
 interface Meaning {
-  /** In flight: someone is meant to be working it. */
-  active: boolean;
   /** Satisfies a dependency that only needs a review. */
   reviewed: boolean;
   /** An executor may work a task in this status. */
@@ -19,17 +17,14 @@ interface Meaning {
 }
 
 const MEANING: Record<BoardTaskStatus, Meaning> = {
-  backlog: { active: false, reviewed: false, workable: false },
-  todo: { active: true, reviewed: false, workable: true },
-  in_progress: { active: true, reviewed: false, workable: true },
-  in_review: { active: false, reviewed: true, workable: true },
-  done: { active: false, reviewed: true, workable: false },
-  blocked: { active: false, reviewed: false, workable: true },
-  cancelled: { active: false, reviewed: false, workable: false },
+  backlog: { reviewed: false, workable: false },
+  todo: { reviewed: false, workable: true },
+  in_progress: { reviewed: false, workable: true },
+  in_review: { reviewed: true, workable: true },
+  done: { reviewed: true, workable: false },
+  blocked: { reviewed: false, workable: true },
+  cancelled: { reviewed: false, workable: false },
 };
-
-export const isActive = (status: BoardTaskStatus): boolean =>
-  MEANING[status].active;
 
 export const reviewedOrDone = (status: BoardTaskStatus): boolean =>
   MEANING[status].reviewed;

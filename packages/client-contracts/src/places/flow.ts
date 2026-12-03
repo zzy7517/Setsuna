@@ -15,7 +15,6 @@
  * and the reasons a way is closed are codes for each client to word.
  */
 import type {
-  PathFlavor,
   PlaceCapabilities,
   PlaceFailure,
   PlaceRef,
@@ -73,8 +72,6 @@ export type FlowPage =
       parent: PlaceRef;
       query: string;
     } & Base);
-
-export type FlowPageKind = FlowPage["kind"];
 
 interface Draft {
   query: string;
@@ -264,16 +261,6 @@ export function moveSelection(
   return activeIndex;
 }
 
-/** The first row that can be taken, from `activeIndex` on; for Enter on a stale index. */
-export function clampActive(
-  activeIndex: number,
-  selectable: readonly boolean[],
-): number {
-  if (selectable[activeIndex] === true) return activeIndex;
-  const found = selectable.findIndex(Boolean);
-  return found === -1 ? 0 : found;
-}
-
 export function setBusy(state: FlowState, busy: boolean): FlowState {
   return {
     ...state,
@@ -460,31 +447,4 @@ export function methodOptions(
     github,
     made,
   ];
-}
-
-/** The repositories a GitHub page offers: what was typed as a URL or `owner/repo`, then `gh`'s. */
-export function repoOptions(
-  typed: readonly RepoChoice[],
-  found: readonly RepoChoice[],
-): RepoChoice[] {
-  const seen = new Set<string>();
-  const out: RepoChoice[] = [];
-  for (const repo of [...typed, ...found]) {
-    const key = `${repo.nameWithOwner.toLowerCase()}\0${repo.protocol ?? repo.cloneUrl}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(repo);
-  }
-  return out;
-}
-
-/** Where a new directory or a clone goes, written the machine's way: `parent` + `/` or `\`. */
-export function childDisplay(
-  parent: PlaceRef,
-  name: string,
-  flavor: PathFlavor,
-): string {
-  const separator = flavor === "win32" ? "\\" : "/";
-  const display = parent.display.replace(/[\\/]+$/, "");
-  return `${display}${separator}${name}`;
 }

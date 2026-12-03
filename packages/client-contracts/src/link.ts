@@ -1,12 +1,6 @@
-import type { AcpAgentView, AcpTestResult } from "./acp";
 import type { PromptImage } from "./operations";
-import type { MachinePlaceOp, MachinePlaceReply } from "./places/types";
-import type {
-  AgentRuntimeAccount,
-  AgentRuntimeInfo,
-  ProcessStep,
-  ToolActivity,
-} from "./product";
+import type { MachinePlaceOp } from "./places/types";
+import type { ProcessStep, ToolActivity } from "./product";
 
 /**
  * The link between the primary and a machine that runs the daemon.
@@ -29,28 +23,6 @@ import type {
  * other side may be silent.
  */
 
-/** Where a daemon dials, and where it trades an install code for a credential. */
-export const LINK_PATH = "/machines/connect";
-export const ENROLL_PATH = "/machines/enroll";
-/**
- * Where a daemon fetches the build the primary carries for it: `<path>/<platform>`, with its
- * device credential, as on the link.
- */
-export const DAEMON_DOWNLOAD_PATH = "/machines/daemon";
-/**
- * What a new machine runs to install itself: `curl -fsSL <primary>/machines/install.sh?code=<code> | sh`.
- * The script fetches the build from `INSTALL_DOWNLOAD_PATH/<platform>?code=<code>`; both answer only
- * while the install code is good, and neither uses it up (registering does).
- */
-export const INSTALL_SCRIPT_PATH = "/machines/install.sh";
-export const INSTALL_DOWNLOAD_PATH = "/machines/install";
-
-/**
- * The link's own version: what both sides must agree on to talk at all. It moves only when a
- * change would break an older peer; a daemon that reports none speaks version 1.
- */
-export const LINK_PROTOCOL = 1;
-
 /** A daemon's platform, as `<os>-<arch>` in Node's spelling: `linux-x64`, `darwin-arm64`. */
 export type DaemonPlatform = `${string}-${string}`;
 
@@ -59,46 +31,6 @@ export type DaemonPlatform = `${string}-${string}`;
  * that a service manager brings back up after it exits can.
  */
 export type DaemonInstall = "service" | "binary" | "source";
-
-export const LINK_LIMITS = {
-  /** The largest text frame either side accepts, in bytes. */
-  maxFrameBytes: 8 * 1024 * 1024,
-  /** Target payload size of each chunk envelope (`data` bytes) when splitting oversized envelopes. */
-  chunkBytes: 4 * 1024 * 1024,
-  /** The largest logical envelope either side will send or reassemble across chunks, in bytes. */
-  maxMessageBytes: 64 * 1024 * 1024,
-  /** Maximum number of concurrent inbound chunked envelopes being reassembled. */
-  maxInFlightChunks: 8,
-  /** Calls one side will have running for the other at once. */
-  maxInFlight: 64,
-  /** How long an ordinary call may take. */
-  callTimeoutMs: 30_000,
-  /** How long a run (a whole turn on the daemon) may take. */
-  runTimeoutMs: 2 * 60 * 60 * 1000,
-  /** How often the daemon speaks when nothing else does. */
-  heartbeatMs: 15_000,
-  /** How long either side waits in silence before it calls the link dead. */
-  silenceMs: 45_000,
-} as const;
-
-/** WebSocket close codes this link uses (4000 to 4999 are free for applications). */
-export const LINK_CLOSE = {
-  tooBig: 1009,
-  /** A newer connection from the same device took this one's place. */
-  superseded: 4001,
-  /** The device was revoked. */
-  revoked: 4003,
-  /** The other side went silent. */
-  silent: 4004,
-  /** The protocol was broken. */
-  protocol: 4005,
-} as const;
-
-export type LinkEnvelope =
-  | { ch: "pipe"; frame: unknown }
-  | { ch: "svc"; msg: SvcMessage }
-  | { ch: "ctl"; msg: CtlMessage }
-  | { ch: "chunk"; id: string; index: number; total: number; data: string };
 
 export type SvcMessage =
   | { op: "call"; id: string; method: string; params?: unknown }
@@ -123,19 +55,6 @@ export type CtlMessage =
   | { op: "ping" }
   | { op: "pong" };
 
-/** What a daemon says about itself when it enrols. */
-export interface EnrollRequest {
-  code: string;
-  /** SHA-256 of the device secret, lowercase hex: the fingerprint both sides show. */
-  fingerprint: string;
-  hostname: string;
-  home: string;
-  os: string;
-}
-export interface EnrollResponse {
-  machineId: string;
-}
-
 /** The facts a machine reports about itself. */
 export interface MachineFacts {
   hostname: string;
@@ -143,50 +62,12 @@ export interface MachineFacts {
   os: string;
   /** The daemon's build: equal to the primary's daemon build when it is current. */
   version: string;
-  /** `LINK_PROTOCOL` as the daemon knows it; absent on daemons older than the field (1). */
+  /** The link protocol as the daemon knows it; absent on daemons older than the field (1). */
   protocol?: number;
   platform?: DaemonPlatform;
   install?: DaemonInstall;
   chunked?: boolean;
   maxMessageBytes?: number;
-}
-
-/**
- * What the daemon can be asked over the pipe, beyond the `sessions.*` actions every eta server
- * has: `machine.<action>` calls. They are quick ones. The pipe applies a connection's frames in
- * order, so anything that can take long (a run, a script) is a `svc` call instead
- * (`DaemonServiceParams`), which runs alongside.
- */
-export interface MachineActionArgs {
-  info: Record<string, never>;
-  /**
-   * Bring the session of one agent in a conversation in line with the agent, creating it when
-   * `session` is not given. The agent's words, the tools it has and the model it uses are the
-   * primary's, so they come with the call.
-   */
-  open: OpenSessionArgs;
-  /** Tell the daemon about models it may be asked to switch to (definitions, no credentials). */
-  catalog: { models: ModelSpec[] };
-  /** What the session is configured with now. */
-  config: { session: string };
-  /** How far the session's journal has got: what its next run writes comes after this. */
-  lastSeq: { session: string };
-  /** Which of these commands are on the machine's PATH (what plugins say they need). */
-  which: { commands: string[] };
-  /** Which plugin contents the machine does not keep yet. */
-  pluginHave: { hashes: string[] };
-  /** Some of a plugin's files; `done` says that was the last of them. */
-  pluginPut: { hash: string; files: PluginFileChunk[]; done: boolean };
-}
-export interface MachineActionResults {
-  info: MachineFacts;
-  open: { session: string };
-  catalog: Record<string, never>;
-  config: { model: string | undefined; thinkingLevel: string };
-  lastSeq: { seq: number };
-  which: { found: string[] };
-  pluginHave: { missing: string[] };
-  pluginPut: Record<string, never>;
 }
 
 /** What the primary asks of the daemon that may take a while (`svc` calls). */
@@ -203,7 +84,7 @@ export interface DaemonServiceParams {
   /** Run a script on the machine, the way the SSH transport does. */
   exec: { script: string; inputBase64?: string; timeoutMs?: number };
   /**
-   * Replace yourself with this build: fetch it from `DAEMON_DOWNLOAD_PATH/<platform>`, check it is
+   * Replace yourself with this build: fetch it, check it is
    * these bytes and that it runs and says this version, swap it in keeping the old one, and exit
    * for the service manager to start the new one. A daemon that cannot (not a service, not a
    * compiled binary) refuses.
@@ -232,31 +113,6 @@ export interface DaemonServiceParams {
    * runs for its own. A clone streams its progress as events and stops when the call is cancelled.
    */
   places: MachinePlaceOp;
-}
-
-/** Evidence that a remote run is alive, streamed while it is in flight. */
-export interface DaemonRunEvent {
-  kind: "tool-start" | "tool-update" | "tool-end" | "message";
-}
-
-export interface DaemonServiceResults {
-  skillFiles: import("./skill-files").SkillFileResult;
-  run: RunOutcome;
-  upgrade: { ok: true } | { ok: false; reason: string };
-  runtimes: { runtimes: AgentRuntimeInfo[] };
-  runtimeAccount: AgentRuntimeAccount;
-  acpList: { agents: AcpAgentView[] };
-  acpSave: AcpAgentView;
-  acpDelete: Record<string, never>;
-  acpTest: AcpTestResult;
-  places: MachinePlaceReply;
-  exec: {
-    code: number;
-    stdout: string;
-    stderr: string;
-    timedOut?: boolean;
-    aborted?: boolean;
-  };
 }
 
 /** A tool the primary offers a remote session; the daemon registers one that calls back. */
@@ -415,32 +271,6 @@ export interface RunFailureView {
   remedy?: string | undefined;
 }
 
-/** What the daemon asks of the primary (`svc` calls). */
-export interface ServiceMethodParams {
-  /** Generate. Streams the provider's events back; the reply is the final message. */
-  "model.stream": {
-    session: string;
-    model: { provider: string; id: string };
-    context: unknown;
-    options?: Record<string, unknown>;
-  };
-  /** Run one of the primary's tools for a session. */
-  "tool.call": {
-    session: string;
-    name: string;
-    toolCallId: string;
-    args: unknown;
-  };
-  /** Does the user want to be asked before this tool runs? */
-  "tool.gate": { session: string; name: string };
-  /**
-   * Read, write or forget a piece of an MCP server's OAuth state. The credentials are the
-   * primary's, one set per server URL (`serverKey` is a hash of it); a daemon refreshing a token
-   * saves it here. A login's PKCE verifier is not relayed: signing in is the primary's.
-   */
-  "mcp.credential": McpCredentialCall;
-}
-
 /** The pieces of OAuth state a daemon may ask for. */
 export type McpRelayedKind = "tokens" | "clientInformation" | "discoveryState";
 
@@ -448,12 +278,3 @@ export type McpCredentialCall =
   | { op: "get"; serverKey: string; kind: McpRelayedKind }
   | { op: "set"; serverKey: string; kind: McpRelayedKind; value: unknown }
   | { op: "delete"; serverKey: string; kind: McpRelayedKind };
-
-/** What the daemon tells the primary without waiting (`svc` notifications). */
-export interface ServiceNotifyParams {
-  "ask.observe": {
-    session: string;
-    action: "asked" | "answered" | "canceled" | "expired";
-    payload: unknown;
-  };
-}

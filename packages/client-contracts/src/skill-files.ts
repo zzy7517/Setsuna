@@ -1,13 +1,4 @@
 /** File management only; these views do not describe session skill discovery. */
-export const SKILL_FILE_LIMITS = {
-  textBytes: 1_048_576,
-  imageBytes: 3_145_728,
-  imagePixels: 20_000_000,
-  batch: 200,
-  entries: 2_000,
-  depth: 8,
-} as const;
-
 export interface SkillTarget {
   machineId: string;
   home: string;

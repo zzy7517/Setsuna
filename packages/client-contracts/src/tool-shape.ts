@@ -227,14 +227,6 @@ export function childrenOf(block: ToolBlock): ChildStep[] {
   );
 }
 
-export function runtimeTaskOf(block: ToolBlock): RuntimeTask | undefined {
-  if (!isRecord(block.details)) return undefined;
-  const task = block.details.runtimeTask;
-  return isRecord(task) && typeof task.type === "string"
-    ? (task as unknown as RuntimeTask)
-    : undefined;
-}
-
 /** A terminal's colour and cursor codes, which read as noise outside one. */
 const ANSI =
   // eslint-disable-next-line no-control-regex

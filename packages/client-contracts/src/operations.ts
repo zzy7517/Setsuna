@@ -100,13 +100,6 @@ export interface RuntimeCompaction {
   reason?: string;
 }
 
-/** The answer to `sessions.compact`; `runtime` is there on a session an external runtime answers in. */
-export interface CompactResult {
-  session: string;
-  compacted: boolean;
-  runtime?: RuntimeCompaction;
-}
-
 /** Valid requests from a client. The server still validates untrusted JSON at runtime. */
 export interface SessionArgs {
   create: CreateSessionInput;
@@ -202,10 +195,6 @@ export type SourceSummary =
       value: { monthly: MonthlyUsage } | null;
     };
 
-export interface SourceSummaries {
-  items: SourceSummary[];
-}
-
 export interface SourceQuota extends MonthlyUsage {
   period: "weekly" | "monthly";
 }
@@ -221,25 +210,6 @@ export interface SourceSummariesVisit {
 }
 
 export type SourceSummaryEvent = SourceSummariesVisit & SourceSummaryUpdate;
-
-export interface ProviderBalance {
-  state:
-    | "available"
-    | "query"
-    | "missing_key"
-    | "invalid_key"
-    | "forbidden"
-    | "timeout"
-    | "rate_limited"
-    | "unavailable"
-    | "unsupported"
-    | "spend_only";
-  lines?: BalanceLine[];
-  observedAt?: string;
-  partial?: boolean;
-  failedCurrencies?: BalanceLine["currency"][];
-  retryAt?: string;
-}
 
 export interface ProviderArgs {
   readBalance: { id: string; refresh?: boolean };

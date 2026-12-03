@@ -68,8 +68,6 @@ export interface ViewMessageRow {
   message: AgentMessage;
 }
 
-export interface SessionViewMessageRow extends ViewMessageRow {}
-
 /**
  * A system row: something the session did that is not a message (goal, ask, btw, a failed
  * run…). A `run_failed` row carries `args.runId` and `args.error`; it is a record for the
@@ -173,31 +171,6 @@ export interface SessionViewSections {
   state: { keys: string[] };
   ask: { pending?: AskPayload | undefined; deadline?: number | undefined };
   [name: string]: unknown;
-}
-
-export type SectionName = keyof SessionViewSections & string;
-
-/** One session's state, as the client keeps it: sections plus their revisions. */
-export interface SessionState {
-  sections: Record<string, unknown>;
-  revisions: Record<string, string>;
-}
-
-/** A row of the session list (the `sessions` target's state). */
-export interface SidebarSession {
-  id: string;
-  title?: string | undefined;
-  pinned?: boolean | undefined;
-  archived?: boolean | undefined;
-  cwd?: string | undefined;
-  createdAt?: number | undefined;
-  updated?: number | undefined;
-  badges: string[];
-  personas: string[];
-  /** Why this session cannot be read, when it cannot (the store keeps the row). */
-  broken?: string | undefined;
-  /** The machine it runs on, when that is not the one serving the list. */
-  machine?: string | undefined;
 }
 
 /* ------------------------------------------------------------------ providers */
@@ -338,24 +311,3 @@ export interface ProvidersView {
 
 /** Bumped when a client and a running backend can no longer understand each other. */
 export const SERVICE_PROTOCOL = 1;
-
-/**
- * What a running backend says about itself in its run file (`eta-server --run-file <path>`), so a
- * shell can find it instead of starting a second one. Public facts only: no credential is in here,
- * and the file is 0600 in the user's own directory.
- *
- * `state: "starting"` is the claim a server writes before it listens — it says "this pid is
- * becoming the backend, wait for it" — and `"ready"` replaces it once the port is open.
- */
-export type ServiceDescriptor =
-  | { state: "starting"; pid: number; startedAt: number }
-  | {
-      state: "ready";
-      protocol: number;
-      pid: number;
-      host: string;
-      port: number;
-      dataDir: string;
-      version: string;
-      startedAt: number;
-    };

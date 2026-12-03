@@ -435,44 +435,6 @@ export function commandOf(input: unknown): string | undefined {
   return undefined;
 }
 
-/**
- * The host tools a script called through `eta.platform`, as the blocks a direct call would have
- * left: an artifact published from code is still an artifact.
- */
-export function withRealmCalls(blocks: readonly RunBlock[]): RunBlock[] {
-  return blocks.flatMap((block): RunBlock[] => {
-    if (
-      block.type !== "tool" ||
-      (block.name !== "esmrun" && block.name !== "esmrunandkeep")
-    )
-      return [block];
-    const calls = (block.details as { calls?: unknown } | undefined)?.calls;
-    if (!Array.isArray(calls)) return [block];
-    return [
-      block,
-      ...calls.flatMap((call, at): RunBlock[] => {
-        const { tool, details, isError } = (call ?? {}) as {
-          tool?: unknown;
-          details?: unknown;
-          isError?: unknown;
-        };
-        return typeof tool === "string"
-          ? [
-              {
-                type: "tool",
-                id: `${block.id}.${at}`,
-                name: tool,
-                input: undefined,
-                details,
-                status: isError === true ? "failed" : "completed",
-              },
-            ]
-          : [];
-      }),
-    ];
-  });
-}
-
 /** An artifact a reply published: the call that did, and the version it made. */
 export interface ArtifactRef {
   id: string;
@@ -483,8 +445,7 @@ export interface ArtifactRef {
 
 /**
  * What a reply's tool calls published, one per publish, in the order it published them. A call that
- * has not finished publishing (or failed) has no artifact to point at. A script's calls count only
- * once `withRealmCalls` has spelled them out.
+ * has not finished publishing (or failed) has no artifact to point at.
  */
 export function publishedRefs(blocks: readonly RunBlock[]): ArtifactRef[] {
   return blocks.flatMap((block) => {

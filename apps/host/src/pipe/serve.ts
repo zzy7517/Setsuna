@@ -85,11 +85,6 @@ export async function respond(
   out.end(Buffer.from(await response.arrayBuffer()));
 }
 
-/** `true` when this is a WebSocket upgrade request. */
-export function wantsUpgrade(incoming: IncomingMessage): boolean {
-  return (incoming.headers.upgrade ?? "").toLowerCase() === "websocket";
-}
-
 /** One WebSocket on `/ws`. */
 export function servePipe(
   deps: TransportDeps,

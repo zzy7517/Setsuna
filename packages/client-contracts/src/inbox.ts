@@ -9,7 +9,6 @@
  * Tools the user marked as needing approval ask through the same channel (`approvals`): to the
  * inbox an approval is a question with two options, `allow` and `deny`.
  */
-import type { CallFrame } from "@eta/client-wire-proto";
 
 /**
  * Where a question is in its life. `pending` is the only state that wants an answer. `answered` is
@@ -82,10 +81,3 @@ export interface InboxResults {
   answer: { interaction: InteractionView; answered: boolean };
   setApprovals: { approvals: ApprovalList };
 }
-export type InboxCall = {
-  [A in InboxAction]: Omit<CallFrame, "target" | "action" | "args"> & {
-    target: "inbox";
-    action: A;
-    args: InboxArgs[A];
-  };
-}[InboxAction];

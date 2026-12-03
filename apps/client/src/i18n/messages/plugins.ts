@@ -195,12 +195,6 @@ export const pluginsMessages = {
   showFewerItems: ["Show fewer", "收起"],
   toolExpand: ["Show more", "展开"],
   toolCollapse: ["Show less", "收起"],
-  countTools: ["{{n}} tools", "{{n}} 个工具"],
-  countTool1: ["{{n}} tool", "{{n}} 个工具"],
-  countResources: ["{{n}} resources", "{{n}} 个资源"],
-  countResource1: ["{{n}} resource", "{{n}} 个资源"],
-  countPrompts: ["{{n}} prompts", "{{n}} 个提示"],
-  countPrompt1: ["{{n}} prompt", "{{n}} 个提示"],
   hostNeedsUpdate: [
     "This host is too old for request headers. Update the host to set them.",
     "这台主机的版本过旧，不支持请求头。请先更新主机。",
@@ -211,7 +205,6 @@ export const pluginsMessages = {
   browseMarket: ["Browse the market", "浏览市场"],
   loadingPlugins: ["Loading plugins…", "正在读取插件…"],
   pluginsDidNotLoad: ["Plugins didn't load", "插件没加载出来"],
-  adding: ["Adding…", "正在添加…"],
   addPluginTitle: ["Add a plugin from git", "从 git 添加插件"],
   addPluginDescription: [
     "It is resolved to one commit and stays there until you update it.",
@@ -251,7 +244,6 @@ export const pluginsMessages = {
     "{{machine}} is missing {{commands}}",
     "{{machine}} 上缺少 {{commands}}",
   ],
-  pluginPath: ["Plugin path", "插件路径"],
   pluginReadAgo: ["{{time}} ago", "{{time}}前"],
   pluginRequiredMissing: [
     'Required field "{{title}}" is missing.',
@@ -372,7 +364,6 @@ export const pluginsMessages = {
   ],
   composioToolkit: ["Composio toolkit", "Composio toolkit"],
   composioConnect: ["Connect", "连接"],
-  composioConnecting: ["Opening…", "正在打开…"],
   composioAuth: ["Sign-in", "登录方式"],
   composioAuthApiKey: ["API key", "API 密钥"],
   composioAuthOauth: ["OAuth", "OAuth"],

@@ -6,7 +6,6 @@
  * the same memories through its `remember`, `recall` and `forget` tools; this is the user's view
  * of them.
  */
-import type { CallFrame } from "@eta/client-wire-proto";
 
 /** How a memory came to be: extracted from a finished turn, or written by the agent or the user. */
 export type MemorySource = "conversation" | "agent" | "user";
@@ -50,16 +49,3 @@ export interface MemoryArgs {
   forget: { agentId: string; id: string };
   restore: { agentId: string; id: string };
 }
-export interface MemoryResults {
-  list: { memories: MemoryView[] };
-  remember: { memory: MemoryView };
-  forget: { id: string };
-  restore: { id: string };
-}
-export type MemoryCall = {
-  [A in MemoryAction]: Omit<CallFrame, "target" | "action" | "args"> & {
-    target: "memory";
-    action: A;
-    args: MemoryArgs[A];
-  };
-}[MemoryAction];

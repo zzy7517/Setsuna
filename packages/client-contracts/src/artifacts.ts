@@ -22,7 +22,6 @@
  * Every page is served in a sandbox without `allow-same-origin`: it runs, but it cannot reach the
  * host's API, its cookies or anything else of the user's.
  */
-import type { CallFrame } from "@eta/client-wire-proto";
 
 /** How the app opens a version: in the sandboxed frame, or only as its ZIP. */
 export type ArtifactViewer = "iframe" | "download";
@@ -63,10 +62,6 @@ export interface ArtifactView {
   updatedAt: number;
 }
 
-export interface ArtifactListSections {
-  list: ArtifactView[];
-}
-
 export const ARTIFACT_ACTIONS = [
   "share",
   "unshare",
@@ -92,10 +87,3 @@ export interface ArtifactResults {
   /** `url` opens `index.html`; every relative address of the page resolves under the same capability. */
   preview: { url: string; expiresAt: number };
 }
-export type ArtifactCall = {
-  [A in ArtifactAction]: Omit<CallFrame, "target" | "action" | "args"> & {
-    target: "artifacts";
-    action: A;
-    args: ArtifactArgs[A];
-  };
-}[ArtifactAction];
