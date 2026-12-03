@@ -25,9 +25,24 @@ async function artifactsTab(width = 1440, height = 900) {
   return app;
 }
 
-/** Opens the Filter menu and picks `item` in it. */
+/** The page of the Filter menu each item is on (DESIGN §11: one row per decision at the root,
+ * its options a page in place). */
+const pageOf: Record<string, string> = {
+  "Title A→Z": "Sort",
+  "Recently created": "Sort",
+  "Recently updated": "Sort",
+  "Linked to a task": "Only",
+  "More than one version": "Only",
+  All: "Publishers",
+  Bo: "Publishers",
+  Cyrus: "Publishers",
+  Ada: "Publishers",
+};
+
+/** Opens the Filter menu, its page for `item`, and picks it there. */
 async function pick(app: App, item: string) {
   await app.press("label:Filter");
+  await pressInMenu(app, pageOf[item]!);
   await pressInMenu(app, item);
 }
 
@@ -81,6 +96,7 @@ test("a search goes back to the first page", async () => {
 test("keeps one publisher's, with each publisher's count in the menu", async () => {
   const app = await artifactsTab();
   await app.press("label:Filter");
+  await pressInMenu(app, "Publishers");
   for (const count of ["23", "20", "2", "1"])
     expect(app.texts()).toContain(count);
   await pressInMenu(app, "Bo");

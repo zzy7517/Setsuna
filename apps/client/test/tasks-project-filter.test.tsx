@@ -23,17 +23,21 @@ test("the Project filter keeps one project's tasks; the search and the archive's
   expect(app.shows("text:Ship the site")).toBe(false);
   expect(app.shows("text:Orphan")).toBe(false);
 
-  // The search is within the project; together they can hide every task, and both clear at once.
+  // The search is within the project; together they can hide every task. The empty state has one
+  // button (DESIGN §13): the search clears first, and the project's own tasks are back; the
+  // filter stays where the toolbar set it.
   await app.type("label:Search tasks", "ship");
   await app.waitFor("text:No tasks match “ship”");
-  await app.press("label:Clear filters");
-  await app.waitFor("text:Ship the site");
-  expect(app.shows("label:Project: All projects")).toBe(true);
+  expect(app.shows("label:Clear filters")).toBe(false);
+  await app.press("text:Clear search");
+  await app.waitFor("text:Write the notes");
+  expect(app.shows("label:Project: Notes")).toBe(true);
+  expect(app.value("label:Search tasks")).toBe("");
 
   // Another project: its tasks alone. The archive is not the board's: it counts and lists every
   // project's, as it does with the executor's and the part-of's filters, whose triggers it does
   // not draw either.
-  await app.press("label:Project: All projects");
+  await app.press("label:Project: Notes");
   await app.press("label:Site");
   await app.waitFor("label:Project: Site");
   expect(app.shows("text:Ship the site")).toBe(true);

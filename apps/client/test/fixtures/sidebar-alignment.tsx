@@ -195,6 +195,7 @@ function Fixture() {
           onConversation={selected.set}
           onCreate={() => {}}
           onArchived={() => {}}
+          onPalette={() => {}}
           collapsed={collapsed()}
           onToggle={() => collapsed.set(!collapsed())}
         />

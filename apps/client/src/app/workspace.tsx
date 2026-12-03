@@ -4,6 +4,7 @@ import type {
   ProvidersView,
 } from "@eta/client-contracts";
 import type { ViewRef } from "nsh";
+import type { PaletteCommand } from "../components/command-palette";
 import type { Layout } from "../components";
 import type { MotionFrom } from "../components/motion";
 import type { Flavor, PaletteId } from "../components/palettes";
@@ -13,6 +14,7 @@ import type { SettingsSection } from "../pages/settings/overview";
 import {
   cleanup,
   effect,
+  keymap,
   platform,
   signal,
   untracked,
@@ -22,10 +24,13 @@ import {
 } from "nsh";
 import { BackHandler } from "nsh/mobile";
 import { colors, fill, grow, keyboardShown, row, sizes } from "../components";
+import { CommandPalette } from "../components/command-palette";
 import { useModels } from "../components/model-select";
 import { fadeIn, motion, passing, pushed } from "../components/motion";
 import { ChatList } from "../navigation/chat-list";
+import { createFocusAreas, FocusAreas } from "./focus-areas";
 import { link, workspaceLocation } from "../navigation/location";
+import { sectionsOf } from "../navigation/routes";
 import { PhoneNavigation } from "../navigation/phone-tabs";
 import { DesktopSidebar } from "../navigation/sidebar";
 import { TabletRail } from "../navigation/tablet-rail";
@@ -47,6 +52,7 @@ import { TaskWorkspace } from "../pages/tasks/task-workspace";
 import { openAgentChat } from "../pages/templates/agent-chat";
 import { TemplateGallery } from "../pages/templates/gallery";
 import { requestedTemplate } from "../pages/templates/link";
+import { uiText, useText } from "../i18n";
 import { useFeatures } from "../services/features";
 import { follow, useHost } from "../services/host";
 import { dismissTop, topDismissable } from "../ui/behaviors";
@@ -196,6 +202,50 @@ export function Workspace(props: {
   const newTask = signal(false);
   /** The project a task being made belongs to: set when it is made from that project's page. */
   const newTaskProject = signal("");
+  /** The command palette, opened by `mod+k` or the sidebar's search (DESIGN §12). */
+  const palette = signal(false);
+  /** The areas F6 moves between (DESIGN §12): registered by the sidebar, timeline, composer and panel. */
+  const areas = createFocusAreas();
+  keymap.bind("mod+k", () => palette.set(true), { when: "always" });
+  // Plain F6 for the app, with `mod` for a browser whose toolbar takes the plain one.
+  keymap.bind({
+    f6: () => areas.next(),
+    "shift+f6": () => areas.next(true),
+    "mod+f6": () => areas.next(),
+    "mod+shift+f6": () => areas.next(true),
+  });
+  /** What the palette runs: the pages, the pending list, the settings, and a new group. */
+  const paletteCommands = (): PaletteCommand[] => {
+    const out: PaletteCommand[] = [];
+    // A phone has the pending list on its own tab, and the page is already showing there.
+    if (!phone() && page() !== "pending")
+      out.push({
+        id: "page:pending",
+        label: uiText("pending"),
+        icon: "bell",
+        run: () => navigate("pending"),
+      });
+    for (const [target, name, icon] of sectionsOf(features))
+      out.push({
+        id: `page:${target}`,
+        label: text(name),
+        icon,
+        run: () => navigate(target),
+      });
+    out.push({
+      id: "settings",
+      label: text("settings"),
+      icon: "settings",
+      run: () => showSettings(),
+    });
+    out.push({
+      id: "new-group",
+      label: text("newGroup"),
+      icon: "plus",
+      run: () => newGroup.set(true),
+    });
+    return out;
+  };
   const setup = signal(start.page === "onboard");
   let checkedSetup = false;
   const models = useModels();
@@ -210,6 +260,7 @@ export function Workspace(props: {
     !host.conversations().some((item) => item.kind === "group");
   // Only what the host has is followed (`services/features`): a target it lacks is not asked for.
   const features = useFeatures();
+  const text = useText();
   follow(() => "agents");
   follow(() => "conversations");
   follow(() => "projects");
@@ -517,314 +568,331 @@ export function Workspace(props: {
     </If>
   );
   const workspace = () => (
-    <View style={grow}>
-      <If
-        when={
-          host.disconnected() &&
-          (!phone() ||
-            (!(page() === "captain" && captain()) &&
-              !(page() === "chat" && mobileOpen() && conversation())))
-        }
-      >
-        <ReconnectingBanner phone={phone()} onConnect={props.onConnect} />
-      </If>
-      <View style={{ ...row, ...grow, alignItems: "stretch" }}>
-        <If when={props.layout === "desktop"}>
-          <DesktopSidebar
-            page={desktopRail() && settings() ? "settings" : page()}
-            onNavigate={navigate}
-            // A group reads as current only while its conversation is open.
-            selected={page() === "chat" && !settings() ? conversation() : ""}
-            onConversation={open}
-            onCreate={() => newGroup.set(true)}
-            onArchived={leaveArchived}
-            collapsed={collapsed()}
-            onToggle={() => collapsed.set(!collapsed())}
-          />
+    <FocusAreas.Provider value={areas}>
+      <View style={grow}>
+        <If
+          when={
+            host.disconnected() &&
+            (!phone() ||
+              (!(page() === "captain" && captain()) &&
+                !(page() === "chat" && mobileOpen() && conversation())))
+          }
+        >
+          <ReconnectingBanner phone={phone()} onConnect={props.onConnect} />
         </If>
-        <If when={props.layout === "tablet"}>
-          <TabletRail
+        <View style={{ ...row, ...grow, alignItems: "stretch" }}>
+          <If when={props.layout === "desktop"}>
+            <DesktopSidebar
+              page={desktopRail() && settings() ? "settings" : page()}
+              onNavigate={navigate}
+              // A group reads as current only while its conversation is open.
+              selected={page() === "chat" && !settings() ? conversation() : ""}
+              onConversation={open}
+              onCreate={() => newGroup.set(true)}
+              onArchived={leaveArchived}
+              onPalette={() => palette.set(true)}
+              collapsed={collapsed()}
+              onToggle={() => collapsed.set(!collapsed())}
+            />
+          </If>
+          <If when={props.layout === "tablet"}>
+            <TabletRail
+              page={settings() ? "settings" : page()}
+              onNavigate={navigate}
+            />
+          </If>
+          <View
+            accessibilityElementsHidden={
+              props.layout === "tablet" && !!settings()
+            }
+            importantForAccessibility={
+              props.layout === "tablet" && settings()
+                ? "no-hide-descendants"
+                : "auto"
+            }
+            style={{
+              ...row,
+              ...grow,
+              alignItems: "stretch",
+              ...pane.style(),
+              display:
+                props.layout === "tablet" && settings() ? "none" : "flex",
+              visibility:
+                props.layout === "tablet" && settings() ? "hidden" : "visible",
+            }}
+          >
+            <If
+              when={
+                ((page() === "chat" &&
+                  (props.layout === "tablet" ||
+                    (phone() && (!mobileOpen() || chatPush.under())))) ||
+                  (page() === "captain" && props.layout === "tablet")) &&
+                !listHidden()
+              }
+            >
+              <ChatList
+                width={
+                  windowSize().width < 960 ? narrowListWidth : sizes.tabletList
+                }
+                layout={props.layout}
+                selected={conversation()}
+                onConversation={open}
+                onCreate={() => newGroup.set(true)}
+                onArchived={leaveArchived}
+                onPalette={() => palette.set(true)}
+                onFold={props.layout === "tablet" ? toggleList : undefined}
+                attachFold={attachListToggle}
+              />
+            </If>
+            <If
+              when={
+                (page() === "chat" &&
+                  (!phone() || mobileOpen() || chatPush.leaving())) ||
+                page() === "captain"
+              }
+            >
+              <If when={phone() && page() === "chat"} else={chat()}>
+                <View
+                  style={{
+                    ...fill,
+                    backgroundColor: c().canvas,
+                    ...chatPush.style(),
+                    pointerEvents: chatPush.leaving() ? "none" : "auto",
+                  }}
+                >
+                  {chat()}
+                </View>
+              </If>
+            </If>
+            <If when={page() === "tasks"}>
+              <TaskWorkspace
+                layout={props.layout}
+                taskId={task()}
+                onOpen={openTask}
+                onRelatedTask={openRelatedTask}
+                onClose={closeTask}
+                onCreate={() => newTask.set(true)}
+              />
+            </If>
+            <If when={page() === "projects"}>
+              <Projects
+                layout={props.layout}
+                taskId={task()}
+                onOpenConversation={open}
+                onNewGroup={(projectId) => {
+                  newGroupProject.set(projectId);
+                  newGroup.set(true);
+                }}
+                onOpenTask={openTask}
+                onRelatedTask={openRelatedTask}
+                onCloseTask={closeTask}
+                onLeaveTasks={leaveTasks}
+                onCreateTask={(projectId) => {
+                  newTaskProject.set(projectId);
+                  newTask.set(true);
+                }}
+              />
+            </If>
+            <If when={page() === "routines"}>
+              <Routines
+                onCaptain={() => navigate("captain")}
+                initialId={routineId()}
+                layout={props.layout}
+                onBack={
+                  phone()
+                    ? () => {
+                        navigate("pending");
+                        step("start");
+                      }
+                    : undefined
+                }
+              />
+            </If>
+            <If when={page() === "plugins"}>
+              <Plugins
+                layout={props.layout}
+                onSettings={() => showSettings("Plugins")}
+                onBack={
+                  phone()
+                    ? () => {
+                        navigate("more");
+                        step("start");
+                      }
+                    : undefined
+                }
+              />
+            </If>
+            <If when={page() === "pending"}>
+              <Pending
+                layout={props.layout}
+                onTask={openTask}
+                onRoutines={showRoutine}
+                onConversation={open}
+              />
+            </If>
+            <If when={page() === "more"}>
+              <More
+                layout={props.layout}
+                onNavigate={(next) => {
+                  navigate(next);
+                  step("end");
+                }}
+                onSettings={() => showSettings()}
+              />
+            </If>
+          </View>
+        </View>
+        {/* The keyboard covers the tab bar, as a native tab bar is: the space
+          above it goes to the page and its input. */}
+        <If when={phoneTabs()}>
+          <PhoneNavigation
             page={settings() ? "settings" : page()}
             onNavigate={navigate}
           />
         </If>
-        <View
-          accessibilityElementsHidden={
-            props.layout === "tablet" && !!settings()
+        <If when={setup()}>
+          <Onboard
+            phone={phone()}
+            onClose={() => {
+              setup.set(false);
+              link("chat");
+            }}
+          />
+        </If>
+        <If
+          when={
+            settings() ?? (settingsPush.leaving() ? leavingSettings : undefined)
           }
-          importantForAccessibility={
-            props.layout === "tablet" && settings()
-              ? "no-hide-descendants"
-              : "auto"
-          }
-          style={{
-            ...row,
-            ...grow,
-            alignItems: "stretch",
-            ...pane.style(),
-            display: props.layout === "tablet" && settings() ? "none" : "flex",
-            visibility:
-              props.layout === "tablet" && settings() ? "hidden" : "visible",
-          }}
         >
-          <If
-            when={
-              ((page() === "chat" &&
-                (props.layout === "tablet" ||
-                  (phone() && (!mobileOpen() || chatPush.under())))) ||
-                (page() === "captain" && props.layout === "tablet")) &&
-              !listHidden()
-            }
-          >
-            <ChatList
-              width={
-                windowSize().width < 960 ? narrowListWidth : sizes.tabletList
-              }
-              layout={props.layout}
-              selected={conversation()}
-              onConversation={open}
-              onCreate={() => newGroup.set(true)}
-              onArchived={leaveArchived}
-              onFold={props.layout === "tablet" ? toggleList : undefined}
-              attachFold={attachListToggle}
-            />
-          </If>
-          <If
-            when={
-              (page() === "chat" &&
-                (!phone() || mobileOpen() || chatPush.leaving())) ||
-              page() === "captain"
-            }
-          >
-            <If when={phone() && page() === "chat"} else={chat()}>
+          {(section) => {
+            return (
               <View
                 style={{
                   ...fill,
-                  backgroundColor: c().canvas,
-                  ...chatPush.style(),
-                  pointerEvents: chatPush.leaving() ? "none" : "auto",
+                  ...settingsPush.style(),
+                  pointerEvents: settingsPush.leaving() ? "none" : "auto",
+                  zIndex: paneOrder.settings,
+                  left: props.layout === "tablet" ? sizes.rail : 0,
+                  bottom: phoneTabs() ? sizes.phoneNav : 0,
                 }}
               >
-                {chat()}
+                <Settings
+                  initial={section()}
+                  layout={props.layout}
+                  theme={props.theme}
+                  onTheme={props.onTheme}
+                  paletteId={props.paletteId}
+                  onPalette={props.onPalette}
+                  flavor={props.flavor}
+                  onFlavor={props.onFlavor}
+                  chatWidth={props.chatWidth}
+                  onChatWidth={props.onChatWidth}
+                  chatRail={props.chatRail}
+                  onChatRail={props.onChatRail}
+                  onFonts={props.onFonts}
+                  onTask={(id) => {
+                    navigate("tasks");
+                    openTask(id);
+                  }}
+                  onConnect={props.onConnect}
+                  onClose={() => closeSettings(section())}
+                  onTemplates={() => {
+                    closeSettings(section());
+                    templateGallery.set("");
+                  }}
+                />
               </View>
-            </If>
-          </If>
-          <If when={page() === "tasks"}>
-            <TaskWorkspace
-              layout={props.layout}
-              taskId={task()}
-              onOpen={openTask}
-              onRelatedTask={openRelatedTask}
-              onClose={closeTask}
-              onCreate={() => newTask.set(true)}
-            />
-          </If>
-          <If when={page() === "projects"}>
-            <Projects
-              layout={props.layout}
-              taskId={task()}
-              onOpenConversation={open}
-              onNewGroup={(projectId) => {
-                newGroupProject.set(projectId);
-                newGroup.set(true);
-              }}
-              onOpenTask={openTask}
-              onRelatedTask={openRelatedTask}
-              onCloseTask={closeTask}
-              onLeaveTasks={leaveTasks}
-              onCreateTask={(projectId) => {
-                newTaskProject.set(projectId);
-                newTask.set(true);
-              }}
-            />
-          </If>
-          <If when={page() === "routines"}>
-            <Routines
-              onCaptain={() => navigate("captain")}
-              initialId={routineId()}
-              layout={props.layout}
-              onBack={
-                phone()
-                  ? () => {
-                      navigate("pending");
-                      step("start");
-                    }
-                  : undefined
-              }
-            />
-          </If>
-          <If when={page() === "plugins"}>
-            <Plugins
-              layout={props.layout}
-              onSettings={() => showSettings("Plugins")}
-              onBack={
-                phone()
-                  ? () => {
-                      navigate("more");
-                      step("start");
-                    }
-                  : undefined
-              }
-            />
-          </If>
-          <If when={page() === "pending"}>
-            <Pending
-              layout={props.layout}
-              onTask={openTask}
-              onRoutines={showRoutine}
-              onConversation={open}
-            />
-          </If>
-          <If when={page() === "more"}>
-            <More
-              layout={props.layout}
-              onNavigate={(next) => {
-                navigate(next);
-                step("end");
-              }}
-              onSettings={() => showSettings()}
-            />
-          </If>
-        </View>
+            );
+          }}
+        </If>
+        <If when={newGroup()}>
+          <NewGroup
+            layout={props.layout}
+            projectId={newGroupProject()}
+            onOpen={open}
+            onClose={() => {
+              newGroup.set(false);
+              newGroupProject.set(undefined);
+            }}
+            onModelServices={() => {
+              newGroup.set(false);
+              newGroupProject.set(undefined);
+              showSettings("Model services");
+            }}
+          />
+        </If>
+        <If when={templateGallery() !== undefined}>
+          <TemplateGallery
+            phone={phone()}
+            initialId={templateGallery() || undefined}
+            onClose={() => templateGallery.set(undefined)}
+            onCreated={(agent) => {
+              templateGallery.set(undefined);
+              void chatWith(agent);
+            }}
+            onModelServices={() => {
+              templateGallery.set(undefined);
+              showSettings("Model services");
+            }}
+          />
+        </If>
+        <If when={newTask()}>
+          <NewTask
+            phone={phone()}
+            conversation={conversation() || undefined}
+            projectId={newTaskProject() || undefined}
+            onOpen={openTask}
+            onClose={() => {
+              newTask.set(false);
+              newTaskProject.set("");
+            }}
+          />
+        </If>
+        <If
+          when={
+            (task() || taskPush.leaving()) &&
+            !ownTasks() &&
+            (phone() || page() === "pending")
+          }
+        >
+          {() => {
+            return (
+              <View
+                style={{
+                  ...fill,
+                  zIndex: paneOrder.task,
+                  ...taskPush.style(),
+                  pointerEvents: taskPush.leaving() ? "none" : "auto",
+                }}
+              >
+                <Each of={[task() || leavingTask]}>
+                  {(id) => (
+                    <TaskDetail
+                      id={id()}
+                      layout={props.layout}
+                      onClose={closeTask}
+                      onTask={openRelatedTask}
+                    />
+                  )}
+                </Each>
+              </View>
+            );
+          }}
+        </If>
+        <CommandPalette
+          open={palette()}
+          phone={phone()}
+          onClose={() => palette.set(false)}
+          groups={() =>
+            host.conversations().map((one) => ({ id: one.id, name: one.name }))
+          }
+          tasks={() => host.tasks()}
+          commands={paletteCommands}
+          onGroup={open}
+          onTask={openTask}
+        />
       </View>
-      {/* The keyboard covers the tab bar, as a native tab bar is: the space
-          above it goes to the page and its input. */}
-      <If when={phoneTabs()}>
-        <PhoneNavigation
-          page={settings() ? "settings" : page()}
-          onNavigate={navigate}
-        />
-      </If>
-      <If when={setup()}>
-        <Onboard
-          phone={phone()}
-          onClose={() => {
-            setup.set(false);
-            link("chat");
-          }}
-        />
-      </If>
-      <If
-        when={
-          settings() ?? (settingsPush.leaving() ? leavingSettings : undefined)
-        }
-      >
-        {(section) => {
-          return (
-            <View
-              style={{
-                ...fill,
-                ...settingsPush.style(),
-                pointerEvents: settingsPush.leaving() ? "none" : "auto",
-                zIndex: paneOrder.settings,
-                left: props.layout === "tablet" ? sizes.rail : 0,
-                bottom: phoneTabs() ? sizes.phoneNav : 0,
-              }}
-            >
-              <Settings
-                initial={section()}
-                layout={props.layout}
-                theme={props.theme}
-                onTheme={props.onTheme}
-                paletteId={props.paletteId}
-                onPalette={props.onPalette}
-                flavor={props.flavor}
-                onFlavor={props.onFlavor}
-                chatWidth={props.chatWidth}
-                onChatWidth={props.onChatWidth}
-                chatRail={props.chatRail}
-                onChatRail={props.onChatRail}
-                onFonts={props.onFonts}
-                onTask={(id) => {
-                  navigate("tasks");
-                  openTask(id);
-                }}
-                onConnect={props.onConnect}
-                onClose={() => closeSettings(section())}
-                onTemplates={() => {
-                  closeSettings(section());
-                  templateGallery.set("");
-                }}
-              />
-            </View>
-          );
-        }}
-      </If>
-      <If when={newGroup()}>
-        <NewGroup
-          layout={props.layout}
-          projectId={newGroupProject()}
-          onOpen={open}
-          onClose={() => {
-            newGroup.set(false);
-            newGroupProject.set(undefined);
-          }}
-          onModelServices={() => {
-            newGroup.set(false);
-            newGroupProject.set(undefined);
-            showSettings("Model services");
-          }}
-        />
-      </If>
-      <If when={templateGallery() !== undefined}>
-        <TemplateGallery
-          phone={phone()}
-          initialId={templateGallery() || undefined}
-          onClose={() => templateGallery.set(undefined)}
-          onCreated={(agent) => {
-            templateGallery.set(undefined);
-            void chatWith(agent);
-          }}
-          onModelServices={() => {
-            templateGallery.set(undefined);
-            showSettings("Model services");
-          }}
-        />
-      </If>
-      <If when={newTask()}>
-        <NewTask
-          phone={phone()}
-          conversation={conversation() || undefined}
-          projectId={newTaskProject() || undefined}
-          onOpen={openTask}
-          onClose={() => {
-            newTask.set(false);
-            newTaskProject.set("");
-          }}
-        />
-      </If>
-      <If
-        when={
-          (task() || taskPush.leaving()) &&
-          !ownTasks() &&
-          (phone() || page() === "pending")
-        }
-      >
-        {() => {
-          return (
-            <View
-              style={{
-                ...fill,
-                zIndex: paneOrder.task,
-                ...taskPush.style(),
-                pointerEvents: taskPush.leaving() ? "none" : "auto",
-              }}
-            >
-              <Each of={[task() || leavingTask]}>
-                {(id) => (
-                  <TaskDetail
-                    id={id()}
-                    layout={props.layout}
-                    onClose={closeTask}
-                    onTask={openRelatedTask}
-                  />
-                )}
-              </Each>
-            </View>
-          );
-        }}
-      </If>
-    </View>
+    </FocusAreas.Provider>
   );
   return (
     <If when={waitingForHost()} else={workspace()}>

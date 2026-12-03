@@ -1,4 +1,4 @@
-export { ActionItem, ActionMenu, Button, Field } from "./controls";
+export { ActionItem, ActionMenu, ActionSub, Button, Field } from "./controls";
 export { Compact } from "./density";
 export { Header } from "./header";
 export {

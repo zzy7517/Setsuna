@@ -203,8 +203,7 @@ export function ContextTasks(props: {
           }}
           style={{
             paddingHorizontal: space[12],
-            borderBottomWidth: 1,
-            borderColor: c().border,
+            paddingVertical: space[12],
           }}
         />
       </If>
@@ -432,7 +431,7 @@ export function TasksTab(props: {
               ? uiText("noTasksYet")
               : uiText("noTasksInThisGroupYet"),
           }}
-          style={{ paddingHorizontal: inset }}
+          style={{ paddingHorizontal: inset, paddingVertical: space[12] }}
         />
       </If>
     </View>

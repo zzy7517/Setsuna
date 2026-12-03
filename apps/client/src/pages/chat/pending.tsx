@@ -110,6 +110,7 @@ export function Pending(props: {
     return (
       <EmptyState
         size="page"
+        width="wide"
         status={load.shown()}
         loading={<ListSkeleton label={uiText("loadingPending")} />}
         error={{
@@ -119,7 +120,6 @@ export function Pending(props: {
           retrying: load.retrying(),
         }}
         empty={{
-          art: "done",
           title: uiText("nothingIsWaitingForYou"),
           description: uiText("nothingIsWaitingForYouDescription"),
         }}

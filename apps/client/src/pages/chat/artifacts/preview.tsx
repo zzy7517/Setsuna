@@ -576,10 +576,7 @@ export function ArtifactPreview(props: {
                   />
                 }
                 error={null}
-                empty={{
-                  art: "artifacts",
-                  title: uiText("availableAsAZipDownload"),
-                }}
+                empty={{ title: uiText("availableAsAZipDownload") }}
               />
             }
           >
@@ -641,13 +638,12 @@ export function ArtifactPreview(props: {
                 ? uiText("previewNoVersion")
                 : `${problemText(problem())} ${uiText("previewSafe")}`,
             problem: problem() === "noVersion" ? undefined : problem(),
+            // One way out is drawn (Retry); "Open in browser" stays on the toolbar, and on the
+            // phone in its menu, wherever the preview has a link.
             retry:
               problem() === "noVersion"
                 ? undefined
                 : () => retry.update((attempt) => attempt + 1),
-            actions: url()
-              ? [{ label: uiText("openInBrowser"), onPress: openPreview }]
-              : undefined,
           }}
           empty={{ title: uiText("previewUnavailable") }}
         />

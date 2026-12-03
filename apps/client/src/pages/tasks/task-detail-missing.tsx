@@ -29,8 +29,6 @@ export function TaskDetailMissing(props: {
       error={
         props.state.gone()
           ? {
-              art: "tasks",
-              tone: "quiet",
               title: uiText("taskGone"),
               description: uiText("taskGoneHint"),
               actions: props.onBack

@@ -3,11 +3,10 @@ import { Button } from "../../src/components";
 import { EmptyState } from "../../src/components/empty-state";
 import { Empty } from "../../src/ui";
 
-// An empty state in the look without art (`quiet`), at each size, and what a failure keeps there.
-// The buttons at the top choose what the regions hold: nothing (two ways out are offered, one is
-// drawn), a failure with its raw problem, or the look with art for comparison.
+// An empty state at each size, and what a failure keeps. The buttons at the top choose what the
+// regions hold: nothing (two ways out are offered, one is drawn) or a failure with its raw problem.
 function Fixture() {
-  const mode = signal<"empty" | "failed" | "art">("empty");
+  const mode = signal<"empty" | "failed">("empty");
   const presses = signal(0);
   const count = () => presses.set(presses() + 1);
   const actions = [
@@ -25,7 +24,6 @@ function Fixture() {
       <View style={{ flexDirection: "row" }}>
         <Button label="Set empty" onPress={() => mode.set("empty")} />
         <Button label="Set failed" onPress={() => mode.set("failed")} />
-        <Button label="Set art" onPress={() => mode.set("art")} />
         <Text>{`presses:${presses()}`}</Text>
       </View>
       <View style={{ flexDirection: "row", flex: 1 }}>
@@ -33,12 +31,10 @@ function Fixture() {
           <EmptyState
             testID="page"
             size="page"
-            quiet={mode() !== "art"}
             status={mode() === "failed" ? "error" : "empty"}
             loading={null}
             error={failure()}
             empty={{
-              art: "book",
               title: "No notes yet",
               description: "Make one; each note keeps its own history.",
               actions,
@@ -49,7 +45,6 @@ function Fixture() {
           <EmptyState
             testID="card"
             size="card"
-            quiet
             status="empty"
             loading={null}
             error={null}
@@ -62,7 +57,6 @@ function Fixture() {
           <EmptyState
             testID="row"
             size="row"
-            quiet
             status={mode() === "failed" ? "error" : "empty"}
             loading={null}
             error={failure()}

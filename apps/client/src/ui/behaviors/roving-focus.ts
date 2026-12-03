@@ -10,6 +10,11 @@ interface RovingFocusOptions<T extends string = string> {
   activeId?: () => T | undefined;
   items: () => readonly { id: T; disabled?: boolean }[];
   onFocusChange?: (id: T) => void;
+  /**
+   * Whether the active item takes the focus itself. False keeps the focus where it is and only
+   * reports the change, for a list driven from a field that must keep the caret (a combobox).
+   */
+  moveFocus?: boolean;
 }
 
 /**
@@ -21,6 +26,7 @@ export function createRovingFocus<T extends string = string>(
 ) {
   const orientation = options.orientation ?? "horizontal";
   const loop = options.loop ?? true;
+  const moveFocus = options.moveFocus ?? true;
   const refs = new Map<T, ViewRef>();
   const internal = signal<T | undefined>(undefined);
 
@@ -39,7 +45,7 @@ export function createRovingFocus<T extends string = string>(
   function focusId(id: T) {
     internal.set(id);
     options.onFocusChange?.(id);
-    refs.get(id)?.focus();
+    if (moveFocus) refs.get(id)?.focus();
   }
 
   function move(delta: 1 | -1) {

@@ -814,11 +814,7 @@ export function Message(props: {
             loading={null}
             error={null}
             empty={{ title: uiText("taskGone") }}
-            style={{
-              paddingHorizontal: space[12],
-              borderWidth: 1,
-              borderColor: c().border,
-            }}
+            style={{ paddingHorizontal: space[12] }}
           />
         </If>
         <If when={cardTask()}>

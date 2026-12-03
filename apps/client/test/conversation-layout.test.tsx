@@ -41,6 +41,13 @@ for (const [name, width, height] of sizes)
       expect(app.shows(`${messages} >> ${skeleton}`)).toBe(
         scenario === "loading",
       );
+      // Nothing here yet is grey text in the regular weight, with no art (DESIGN §13), in every
+      // layout.
+      if (scenario === "empty") {
+        const title = app.spanStyle(`${messages} >> ${content}`);
+        expect(title.fontWeight).toBe(400);
+        expect(title.color).toBe("#66666fff");
+      }
     });
 
 test("the chat rail offers a jump for both the prompt and the agent reply", async () => {

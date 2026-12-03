@@ -3,8 +3,8 @@ export const artifactsMessages = {
   artifactLoadError: ["Artifacts didn't load", "产物没加载出来"],
   artifactsLoading: ["Loading artifacts…", "正在加载产物…"],
   artifactsEmptyHelp: [
-    "Pages published by agents in this group appear here",
-    "群组里的智能体发布的页面会出现在这里",
+    "What agents publish in this group appears here",
+    "群组里智能体发布的产物会出现在这里",
   ],
   artifactVersionOption: [
     "Version {{number}}{{latest}}",
