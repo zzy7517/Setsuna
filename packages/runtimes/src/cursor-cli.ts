@@ -16,7 +16,6 @@ import {
   type InstallationSnapshot,
   type ListModelsResult,
   type McpServer,
-  type ModelEntry,
   type ResponseBody,
   type Session,
   type SessionOpenContext,
@@ -24,6 +23,11 @@ import {
   type SessionOptions,
   type TurnOutcome,
 } from "@botiverse/oar";
+import {
+  projectCursorModels,
+  resolveCursorModelId,
+  type CursorListedModel,
+} from "./cursor-models";
 import {
   createSessionKernel,
   sealSession,
@@ -64,7 +68,8 @@ interface Held extends HeldInput {
 const REFUSED = {
   systemPrompt: "Cursor CLI has no system prompt flag",
   appendSystemPrompt: "Cursor CLI has no system prompt flag",
-  effort: "Cursor CLI takes effort only inside a model id",
+  // Effort is taken: mapped into the concrete model id Cursor's `--model` wants
+  // (`cursor-models.ts`), the way magpie hangs the level on the model family.
   name: "Cursor CLI has no session name flag",
   launchArgs: "Cursor CLI arguments are fixed by this runtime",
   serviceTier: "Cursor CLI has no service tier flag",
@@ -111,6 +116,18 @@ function installation(): Promise<InstallationSnapshot> {
 async function listModels(
   found: AvailableInstallation,
 ): Promise<ListModelsResult> {
+  const listed = await rawModels(found);
+  if (listed.kind !== "ok") return listed;
+  return { kind: "ok", models: projectCursorModels(listed.models) };
+}
+
+/** The CLI's own lines, before families are folded for the picker. */
+async function rawModels(
+  found: AvailableInstallation,
+): Promise<
+  | { kind: "ok"; models: CursorListedModel[] }
+  | { kind: "unauthenticated"; detail?: string }
+> {
   const command = executable(found);
   const result = await capture(command, ["models"], { timeoutMs: MODELS_MS });
   const text = `${result.stdout}\n${result.stderr}`;
@@ -123,6 +140,46 @@ async function listModels(
   return { kind: "ok", models: parseModels(result.stdout) };
 }
 
+/**
+ * The `--model` id Cursor takes: a family plus effort becomes the variant id
+ * (effort hangs on the model in the picker); a lone id is left alone.
+ */
+async function modelForSession(
+  found: AvailableInstallation,
+  model: string | undefined,
+  effort: string | undefined,
+): Promise<string | undefined> {
+  if (model === undefined || model === "") {
+    if (effort !== undefined) {
+      throw new Error(
+        `Cursor CLI needs a model before it can take effort ${effort}`,
+      );
+    }
+    return undefined;
+  }
+  if (effort === undefined) {
+    // Still fold a family onto its default variant: `--model grok-4.7` is not
+    // one of Cursor's ids when the list only has `grok-4.7-medium`, …
+    try {
+      const listed = await rawModels(found);
+      if (listed.kind === "ok") {
+        return resolveCursorModelId(listed.models, model);
+      }
+    } catch {
+      // Listing failed: send the id as asked and let Cursor refuse if it must.
+    }
+    return model;
+  }
+  const listed = await rawModels(found);
+  if (listed.kind !== "ok") {
+    throw new Error(
+      listed.detail?.trim() ||
+        "Cursor CLI could not list models to resolve effort",
+    );
+  }
+  return resolveCursorModelId(listed.models, model, effort);
+}
+
 async function openSession(
   found: AvailableInstallation,
   options: SessionOptions,
@@ -133,6 +190,7 @@ async function openSession(
   if (cwd === undefined || cwd === "") {
     throw new Error("Cursor CLI needs a working directory");
   }
+  const model = await modelForSession(found, options.model, options.effort);
   const command = executable(found);
   const home = newHome();
   try {
@@ -150,7 +208,7 @@ async function openSession(
       cwd,
       env,
       home,
-      model: options.model,
+      model,
       inherit: options.nativePermissions === "inherit",
       context,
     });
@@ -870,8 +928,8 @@ function readMcpServers(realCursor: string): Record<string, unknown> {
   }
 }
 
-function parseModels(output: string): ModelEntry[] {
-  const models: ModelEntry[] = [];
+function parseModels(output: string): CursorListedModel[] {
+  const models: CursorListedModel[] = [];
   for (const raw of output.replace(/\u001b\[[0-9;]*m/g, "").split(/\r?\n/)) {
     const line = raw.trim();
     if (line === "" || /^available models$/i.test(line) || /^tip:/i.test(line))
@@ -894,9 +952,16 @@ function parseModels(output: string): ModelEntry[] {
     const match = text.match(/^(\S+)(?:\s+-\s+(.+))?$/);
     const id = match?.[1]?.trim();
     if (id === undefined || id === "" || id.startsWith("-")) continue;
+    // Cursor sometimes pads Fast names with zero-width spaces; strip them so
+    // effort words still match when folding families (magpie does the same).
+    const name = (match?.[2]?.trim() || id)
+      .replace(/\u200b/g, "")
+      .split(/\s+/)
+      .filter(Boolean)
+      .join(" ");
     models.push({
       id,
-      displayName: match?.[2]?.trim() || id,
+      name,
       ...(marks.includes("default") ? { default: true } : {}),
     });
   }
