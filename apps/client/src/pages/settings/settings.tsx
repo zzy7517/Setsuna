@@ -47,6 +47,7 @@ import { emptyStyle, SectionHeader } from "./section";
 import { AgentSetting } from "./setting-row";
 import { TaskSettings } from "./tasks";
 import { WorkspaceSettings } from "./workspaces";
+import { PullRequestSettings } from "./pull-requests";
 import { UpdateSettings } from "./updates/update";
 
 /** The Settings dialog off phones: its own two-column layout, wider than a form. */
@@ -436,6 +437,9 @@ export function Settings(
               </If>
               <If when={current() === "Workspaces"}>
                 <WorkspaceSettings phone={phone()} />
+              </If>
+              <If when={current() === "Open PRs"}>
+                <PullRequestSettings phone={phone()} />
               </If>
               <If when={current() === "Network"}>
                 <NetworkSettings />

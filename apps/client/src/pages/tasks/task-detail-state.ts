@@ -32,6 +32,18 @@ export function createTaskDetailState(props: {
   });
   const task = () => host.section<BoardTaskDetail>(target(), "task");
   const missing = () => Boolean(host.state().missing[target()]);
+  // Opening a task's page asks the host to look for open PRs in its worktrees once.
+  const scannedPrs = new Set<string>();
+  effect(() => {
+    const id = props.id;
+    if (scannedPrs.has(id)) return;
+    if (!host.can("pullRequests.scanTask")) return;
+    if (task() === undefined) return;
+    scannedPrs.add(id);
+    void host
+      .call("pullRequests", "scanTask", { taskId: id })
+      .catch(() => scannedPrs.delete(id));
+  });
   const retryTask = () => {
     retryTick.update((count) => count + 1);
     host.reconnect();
