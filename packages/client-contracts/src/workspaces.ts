@@ -7,12 +7,12 @@
  * deleted while its machine was away, say. A workspace is on a machine: this host's own, or one
  * reached over ssh.
  *
- * What a machine says of a worktree (`WorkspaceFactsView`) costs seven or eight git questions, and
- * more over ssh, so it is read by a scan rather than pushed: `workspaces.scan` asks every machine
- * that is linked, and `list` is pushed as each answers. What a fact means — whose task it is,
- * whether a run is going in it, which of the user's rules it meets — is the host's to say
- * (`verdict`), by one function that both the page's preview and the run itself go through, so what
- * a page says is about to happen cannot disagree with what happened.
+ * What a machine says of a worktree (`WorkspaceFactsView`) costs seven or eight git questions plus
+ * a `du` for its size, and more over ssh, so it is read by a scan rather than pushed:
+ * `workspaces.scan` asks every machine that is linked, and `list` is pushed as each answers. What a
+ * fact means — whose task it is, whether a run is going in it, which of the user's rules it meets —
+ * is the host's to say (`verdict`), by one function that both the page's preview and the run itself
+ * go through, so what a page says is about to happen cannot disagree with what happened.
  *
  * The model is orca's (`stablyai/orca`, MIT, at the commit in `VENDORED.md`): manual removal from a
  * table that says why each one is kept, automatic rules that are off until asked for, a report per
@@ -97,6 +97,8 @@ export interface WorkspaceFactsView {
   /** Commits its base has not; none is every commit of it landed. Null when there is no base to measure. */
   ahead: number | null;
   atRisk: WorkspaceAtRisk | null;
+  /** Bytes the worktree takes on disk; null until a scan could not say. */
+  sizeBytes: number | null;
 }
 
 /** One worktree, as the page reads it. */

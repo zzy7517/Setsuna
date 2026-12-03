@@ -12,6 +12,7 @@ import type {
   WorkspaceView,
   WorkspaceVerdict,
 } from "@eta/client-contracts";
+import { fileSize } from "@eta/client-contracts/composer-draft";
 import { uiText } from "../i18n";
 
 /** The rule that takes a worktree away, in a sentence. */
@@ -79,11 +80,16 @@ export const atRiskOf = (view: WorkspaceView): boolean => {
   return at !== null && at !== undefined && (at.count > 0 || !at.complete);
 };
 
-/** One line of what a machine last said of a worktree: its changes, the ignored files a removal would lose, and how far ahead it is. Of one that is not there, or that git would not say of, nothing: the verdict's line says that. */
+/** One line of what a machine last said of a worktree: its size, its changes, the ignored files a removal would lose, and how far ahead it is. Of one that is not there, or that git would not say of, nothing: the verdict's line says that. */
 export function factsText(view: WorkspaceView): string {
   const facts = view.facts;
   if (facts === null) return uiText("workspacesNotScanned");
   if (facts.state !== "present") return "";
+  // B / KB / MB / GB are the same in both languages; `fileSize` already speaks them.
+  const size =
+    facts.sizeBytes === null
+      ? ""
+      : uiText("workspacesSize", { size: fileSize(facts.sizeBytes) });
   const changes = facts.changes;
   const work =
     changes === null
@@ -112,5 +118,5 @@ export function factsText(view: WorkspaceView): string {
       : facts.ahead === 0
         ? uiText("workspacesAheadNone")
         : uiText("workspacesAhead", { ahead: facts.ahead });
-  return [work, lost, ahead].filter((part) => part !== "").join(" · ");
+  return [size, work, lost, ahead].filter((part) => part !== "").join(" · ");
 }

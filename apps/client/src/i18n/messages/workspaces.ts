@@ -58,6 +58,7 @@ export const workspacesMessages = {
     "这台主机不提供工作区的情况",
   ],
   workspacesNotScanned: ["Not read yet", "还没读过"],
+  workspacesSize: ["{{size}}", "{{size}}"],
   workspacesChanges: [
     "{{staged}} staged, {{unstaged}} unstaged, {{untracked}} untracked",
     "已暂存 {{staged}}，未暂存 {{unstaged}}，未跟踪 {{untracked}}",

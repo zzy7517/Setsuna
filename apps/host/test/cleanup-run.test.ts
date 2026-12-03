@@ -29,6 +29,7 @@ const clean: WorktreeFacts = {
   changed: { staged: 0, unstaged: 0, untracked: 0 },
   ahead: 0,
   atRisk: { count: 0, samplePaths: [], complete: true },
+  sizeBytes: 1_024,
   said: null,
 };
 
