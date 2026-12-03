@@ -15,6 +15,8 @@
  * bytes are shared while the files are not: taking one task's copy away cannot reach the kept one,
  * and a write into one task's copy allocates its own blocks rather than showing up in another's.
  * A plain copy is what happens where the filesystem cannot do that; only slower to make, not wrong.
+ * Do not move the worktrees directory across filesystems afterwards: a cross-device `mv` materialises
+ * every clone into a full tree and the sharing is gone.
  *
  * Two things are deliberate.
  *
@@ -477,14 +479,19 @@ async function release(entry: string): Promise<void> {
 }
 
 /**
- * Copy a tree, sharing its bytes where the filesystem can. Linux asks `cp` for a reflink and takes
- * a plain copy where the filesystem has none (`--reflink=auto`); macOS asks for a `clonefile`
- * (`-c`). Neither is an error: the copy is only as expensive as it has always been.
+ * Copy a tree, sharing its bytes where the filesystem can. Linux asks `cp` for a reflink first
+ * (`--reflink=always`); where the filesystem has none it falls back to `--reflink=auto` (a plain
+ * copy). macOS asks for a `clonefile` (`-c`). Preferring `always` stops a silent full copy when
+ * the volume supports sharing but `auto` would still succeed as a heavyweight duplicate.
  */
 async function cloneTree(from: string, to: string): Promise<void> {
   await mkdir(dirname(to), { recursive: true });
   if (process.platform === "linux") {
-    await run("cp", ["-a", "--reflink=auto", from, to]);
+    try {
+      await run("cp", ["-a", "--reflink=always", from, to]);
+    } catch {
+      await run("cp", ["-a", "--reflink=auto", from, to]);
+    }
     return;
   }
   await run("cp", ["-a", "-c", from, to]);
