@@ -21,6 +21,7 @@ import {
   View,
   windowSize,
 } from "nsh";
+import { useFocusArea } from "../../app/focus-areas";
 
 import {
   Button,
@@ -222,6 +223,12 @@ function ComposerBody(
       quotes,
       out,
     ],
+  });
+  // F6 goes here to write: the composer is one of the places the keyboard stops.
+  useFocusArea({
+    id: "composer",
+    focus: () => editor.focus(),
+    focused: () => editor.focused(),
   });
   // A chat opened again with a draft in it takes the keyboard, to go on writing.
   const resume = untracked(() => !isBlankDoc(editor.doc())) && !props.blocked;

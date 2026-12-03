@@ -112,6 +112,8 @@ export interface ChatListProps {
   onCreate: () => void;
   /** A group was archived from its menu: it left the list. */
   onArchived: (id: string) => void;
+  /** The search and command palette, opened from the list's header (DESIGN §12). */
+  onPalette: () => void;
 }
 
 export function ChatList(
@@ -423,6 +425,16 @@ export function ChatList(
                   <Caption text={text("groups")} />
                   <View style={{ ...row, gap: space[4] }}>
                     {sortMenu()}
+                    <Button
+                      label={uiText("paletteOpen")}
+                      icon="search"
+                      iconOnly
+                      tone="ghost"
+                      size={control.sm}
+                      iconSize={icon.sm}
+                      iconTestID="sidebar-palette-icon"
+                      onPress={() => props.onPalette()}
+                    />
                     <Button
                       label={text("newGroup")}
                       icon="plus"

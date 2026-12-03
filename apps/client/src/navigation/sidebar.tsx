@@ -3,7 +3,8 @@ import type { Layout } from "../components";
 import type { ChatListProps } from "./chat-list";
 import type { Destination, Navigation } from "./routes";
 import { sectionsOf } from "./routes";
-import { Image, View } from "nsh";
+import { Image, signal, View } from "nsh";
+import { useFocusArea } from "../app/focus-areas";
 import { paneWidth } from "../app/pane-width";
 import {
   colors,
@@ -23,7 +24,7 @@ import {
   space,
   weight,
 } from "../components/tokens";
-import { useText } from "../i18n";
+import { uiText, useText } from "../i18n";
 import { PRODUCT } from "../product";
 import { useFeatures } from "../services/features";
 import { useHost } from "../services/host";
@@ -196,6 +197,15 @@ export function DesktopSidebar(
   const check = () =>
     host.tasks().filter((task) => task.status === "in_review").length;
   let focusToggle = false;
+  let sidebarNode: ViewRef | undefined;
+  const holdsFocus = signal(false);
+  // F6 stops here too (DESIGN §12): the region takes the keys without a tab
+  // stop of its own.
+  useFocusArea({
+    id: "sidebar",
+    focus: () => sidebarNode?.focus(),
+    focused: () => holdsFocus(),
+  });
   function toggleSidebar() {
     focusToggle = true;
     props.onToggle();
@@ -208,6 +218,14 @@ export function DesktopSidebar(
   return (
     <View
       testID="desktop-sidebar"
+      role="region"
+      focusable
+      accessibilityLabel={uiText("sidebarLabel")}
+      ref={(node) => {
+        sidebarNode = node;
+      }}
+      onFocusIn={() => holdsFocus.set(true)}
+      onFocusOut={() => holdsFocus.set(false)}
       style={{
         width: props.collapsed ? sizes.rail : paneWidth("sidebar"),
         height: "100%",
@@ -336,6 +354,7 @@ export function DesktopSidebar(
         onConversation={props.onConversation}
         onCreate={props.onCreate}
         onArchived={props.onArchived}
+        onPalette={props.onPalette}
       />
       <If
         when={props.collapsed}

@@ -5,10 +5,11 @@ import type {
   MemberView,
   MessageView,
 } from "@eta/client-contracts";
-import type { Signal } from "nsh";
+import type { Signal, ViewRef } from "nsh";
 import type { Layout } from "../../components";
 import type { ArtifactFilters } from "./artifacts/filter";
 import { signal, View } from "nsh";
+import { useFocusArea } from "../../app/focus-areas";
 import {
   Button,
   Caption,
@@ -148,9 +149,28 @@ export function ConversationPanel(props: {
   return <PanelTabs />;
 
   function PanelTabs() {
+    let panelNode: ViewRef | undefined;
+    const holdsFocus = signal(false);
+    // F6 stops here too (DESIGN §12): the region takes the keys without a tab
+    // stop of its own.
+    useFocusArea({
+      id: "panel",
+      focus: () => panelNode?.focus(),
+      focused: () => holdsFocus(),
+    });
     return (
       <Compact>
-        <View style={{ ...grow, backgroundColor: c().surface }}>
+        <View
+          role="region"
+          focusable
+          accessibilityLabel={uiText("panel")}
+          ref={(node) => {
+            panelNode = node;
+          }}
+          onFocusIn={() => holdsFocus.set(true)}
+          onFocusOut={() => holdsFocus.set(false)}
+          style={{ ...grow, backgroundColor: c().surface }}
+        >
           <GroupStatus waiting={waiting()} members={props.members} />
           <View
             style={{

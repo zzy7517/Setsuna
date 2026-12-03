@@ -704,7 +704,10 @@ export function TaskActivity(props: {
           status="empty"
           loading={null}
           error={null}
-          empty={{ title: uiText("noActivityYet") }}
+          empty={{
+            title: uiText("noActivityYet"),
+            description: uiText("noActivityYetHint"),
+          }}
           style={{ paddingHorizontal: 0 }}
         />
       </If>

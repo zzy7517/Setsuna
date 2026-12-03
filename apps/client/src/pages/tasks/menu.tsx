@@ -92,8 +92,10 @@ export function TaskMenuRule(props: { space?: number }) {
 
 /**
  * A row of a `TaskMenu`: 12px text after an optional leading mark. A checked
- * row (one choice of a group) is filled muted and ends in a check; the others
- * keep the check's slot so their text lines up.
+ * row (one choice of a group) ends in a check and nothing else: the fill is
+ * the pointer's claim on a row (DESIGN §12), and a chosen row that is filled
+ * too competes with the one under the pointer. The others keep the check's
+ * slot so their text lines up.
  */
 export function TaskMenuItem(props: {
   label: string;
@@ -109,7 +111,6 @@ export function TaskMenuItem(props: {
   style?: ViewStyle;
   onSelect: () => void;
 }) {
-  const c = colors();
   const radio = () => props.checked !== undefined;
   return (
     <MenuRow
@@ -134,7 +135,6 @@ export function TaskMenuItem(props: {
             ? space[8]
             : space[12],
         gap: props.dense ? space[4] : space[8],
-        backgroundColor: props.checked ? c().selected : undefined,
         ...props.style,
       }}
       onSelect={props.onSelect}

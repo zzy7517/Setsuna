@@ -37,6 +37,22 @@ test("an empty list says what comes here, with one way to start", async () => {
   expect(app.shows("label:Retry")).toBe(false);
 });
 
+test("the empty page is grey text in the regular weight, one line under it, one button, no art", async () => {
+  const app = await tasksPage();
+  await app.press("Load none");
+  await app.waitFor("text:No tasks yet");
+  const title = app.spanStyle("text:No tasks yet");
+  expect(title.fontWeight).toBe(400);
+  expect(title.color).toBe("#66666fff");
+  // The one thing the button beside it does not say (DESIGN §13: short, pointing at what to do).
+  expect(
+    app.shows(
+      "text:A task needs somewhere to work: put it in a conversation, or under another task",
+    ),
+  ).toBe(true);
+  expect(app.count("label:New task")).toBe(1);
+});
+
 test("a search that found nothing names it, keeps it, and clearing it brings the list back", async () => {
   const app = await tasksPage();
   await app.press("Load two");

@@ -1,19 +1,39 @@
 import type { JSX, ViewStyle } from "nsh";
 import type { Layout } from "./theme";
-import { context, platform, reduceMotion, safeArea, signal, View } from "nsh";
-import { Menu, MenuItem, MenuSeparator, Popover, Sheet } from "nsh/base";
+import {
+  cleanup,
+  context,
+  effect,
+  platform,
+  reduceMotion,
+  safeArea,
+  signal,
+  View,
+} from "nsh";
+import {
+  Menu,
+  MenuItem,
+  MenuSeparator,
+  Popover,
+  Sheet,
+  Submenu,
+} from "nsh/base";
+import { uiText } from "../i18n";
 import { Compact } from "./density";
 import { EmptyState } from "./empty-state";
 import { menuMotion } from "./motion";
 import { screenInsets } from "./safe-area";
 import { SmoothScroll } from "./smooth-scroll";
 import { colors, focusRing, Screen } from "./theme";
-import { space } from "./tokens";
+import { icon, radius, space, weight } from "./tokens";
+import { Icon, Label } from "./text";
 
 /** The grabber atop a phone sheet. */
 const grabberWidth = 36;
 /** How much of the screen a phone's menu sheet may take. */
 const sheetMaxHeight = "80%";
+/** A popup's hover fill is a chip inside the menu, this far in from its sides. */
+const chipInset = space[4];
 
 /** How a menu shows: a sheet at the bottom of the screen, or a popup at its trigger. */
 export type MenuPresentation = "sheet" | "popup";
@@ -75,16 +95,43 @@ export const canHover = pointerMatches("(hover: hover)", platform.desktop);
 /** The least height of a menu row a finger presses, in a popup. */
 export const touchRow = 44;
 
+/** What a submenu's page holds: its title, and its rows, built on demand. */
+export interface MenuPage {
+  title: string;
+  content: () => JSX.Element | undefined;
+}
+
 /** The menu around a `MenuRow`: whether NSH's `Menu` draws it, how it shows, and how to close it. */
 const MenuHost = context<{
   native: boolean;
   sheet: boolean;
   close: () => void;
-}>({ native: true, sheet: false, close: () => {} });
+  /** The submenu page shown in place of the root's rows, by its id; none at the root. */
+  page: () => string | undefined;
+  /** Shows a submenu's page in place (a sheet and a popover; NSH's `Menu` opens a flyout instead). */
+  push: (id: string) => void;
+  /** Back a page; at the root, closes the menu. */
+  back: () => void;
+  /** Where a `MenuSub` leaves its page, by id, for as long as it is drawn at the root. */
+  pages: Map<string, MenuPage>;
+}>({
+  native: true,
+  sheet: false,
+  close: () => {},
+  page: () => undefined,
+  push: () => {},
+  back: () => {},
+  pages: new Map(),
+});
 
 /** Whether the menu around it is a sheet: rows take the sheet's padding. */
 export function inSheet() {
   return MenuHost().sheet;
+}
+
+/** The menu around a row: to open a submenu's page, go back, or close, as the engine does it. */
+export function useMenu() {
+  return MenuHost();
 }
 
 /** The grabber at the top of a sheet. */
@@ -113,7 +160,8 @@ function Grabber() {
 /**
  * A menu its trigger opens, shown as the layout says (`menuPresentation`): a
  * phone's sheet at the bottom with a grabber, else a popup at the trigger in
- * `popupStyle`. Its rows are `MenuRow`s, its rules `MenuRule`s.
+ * `popupStyle`. Its rows are `MenuRow`s, its rules `MenuRule`s, its submenus
+ * `MenuSub`s.
  */
 export function MenuFrame(props: {
   trigger: JSX.Element;
@@ -147,6 +195,23 @@ export function MenuFrame(props: {
     props.onOpenChange?.(next);
   };
   const close = () => change(false);
+  // The page of a submenu shown in place of the root's rows (DESIGN §11: a submenu in a sheet or
+  // a popover replaces the page and has a back header). At the root, Back closes the menu.
+  const page = signal<string | undefined>(undefined);
+  const pages = new Map<string, MenuPage>();
+  const back = () => (page() ? page.set(undefined) : close());
+  // A menu that closed is at its root next time.
+  effect(() => {
+    if (!opened()) page.set(undefined);
+  });
+  /** A close asked from outside the rows (the backdrop, Escape) leaves a page before the menu. */
+  const asked = (next: boolean) => {
+    if (!next && page()) {
+      page.set(undefined);
+      return;
+    }
+    change(next);
+  };
   const surfaceInsets = screenInsets();
   const bottomInset = () => Math.max(safeArea().bottom, surfaceInsets().bottom);
   // A popup grows out of its trigger's corner and goes back into it.
@@ -167,22 +232,56 @@ export function MenuFrame(props: {
   };
   // The popover's rows scroll within the room on its side, as a menu's do.
   const room = signal<number | undefined>(undefined);
+  const shown = () => {
+    const id = page();
+    return id ? pages.get(id) : undefined;
+  };
   const contentBody = (native: boolean) => (
     <>
       <If when={sheet()}>
         <Grabber />
-        {props.sheetHeader}
+        <If when={shown()} else={props.sheetHeader}>
+          {(shown) => <MenuBack title={shown().title} onBack={back} />}
+        </If>
       </If>
       <Compact>
-        {props.children}
-        <If when={props.empty}>
-          {(text) => <MenuEmpty text={text()} native={native} />}
+        {/* The root stays mounted while a page is shown, so its `MenuSub`s keep their pages
+            here; it is only not drawn. */}
+        <View
+          testID="menu-root"
+          style={{ display: shown() ? "none" : undefined }}
+        >
+          {props.children}
+          <If when={props.empty}>
+            {(text) => <MenuEmpty text={text()} native={native} />}
+          </If>
+        </View>
+        <If when={page()}>
+          {(id) => (
+            <View testID={`menu-page:${id()}`}>
+              <If when={!sheet()}>
+                <MenuBack title={pages.get(id()!)?.title ?? ""} onBack={back} />
+              </If>
+              {pages.get(id()!)?.content()}
+            </View>
+          )}
         </If>
       </Compact>
     </>
   );
+  const host = (native: boolean) => ({
+    native,
+    sheet: sheet(),
+    close,
+    page: () => page(),
+    push: (id: string) => {
+      if (!native) page.set(id);
+    },
+    back,
+    pages,
+  });
   const content = (native: boolean) => (
-    <MenuHost.Provider value={{ native, sheet: sheet(), close }}>
+    <MenuHost.Provider value={host(native)}>
       {contentBody(native)}
     </MenuHost.Provider>
   );
@@ -193,7 +292,7 @@ export function MenuFrame(props: {
       offset={props.offset ?? 3}
       margin={props.margin}
       open={props.disabled ? false : props.open}
-      onOpenChange={(event) => change(event.open)}
+      onOpenChange={(event) => asked(event.open)}
       popupStyle={
         sheet() ? sheetStyle() : { ...props.popupStyle, ...rise().style }
       }
@@ -206,14 +305,14 @@ export function MenuFrame(props: {
     </Menu>
   );
   const viaPopover = () => (
-    <MenuHost.Provider value={{ native: false, sheet: false, close }}>
+    <MenuHost.Provider value={host(false)}>
       <Popover
         placement="bottom"
         align={props.align ?? "start"}
         offset={props.offset ?? 3}
         margin={props.margin ?? 8}
         open={opened()}
-        onOpenChange={(event) => change(event.open)}
+        onOpenChange={(event) => asked(event.open)}
         onPosition={(event) => room.set(event.available.height)}
         popupStyle={{ ...props.popupStyle, ...rise().style }}
         popupStartingStyle={rise().starting}
@@ -242,11 +341,11 @@ export function MenuFrame(props: {
         {props.trigger}
       </View>
       {/* The sheet renders children in a top layer, so provide its menu host around it. */}
-      <MenuHost.Provider value={{ native: false, sheet: true, close }}>
+      <MenuHost.Provider value={host(false)}>
         <Sheet
           side="bottom"
           open={opened()}
-          onOpenChange={(event) => change(event.open)}
+          onOpenChange={(event) => asked(event.open)}
           popupStyle={{ ...sheetStyle(), maxHeight: sheetMaxHeight }}
           backdropStyle={{ backgroundColor: c().sheetScrim }}
         >
@@ -268,6 +367,50 @@ export function MenuFrame(props: {
     >
       {viaMenu()}
     </If>
+  );
+}
+
+/**
+ * The row above a submenu's page: Back, and the page's name. In a sheet it stands where the
+ * menu's own title row does, under the grabber; in a popover it is the first row.
+ */
+function MenuBack(props: { title: string; onBack: () => void }) {
+  const c = colors();
+  return (
+    <View
+      testID="menu-back"
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        height: touchScreen ? touchRow : space[32],
+        paddingLeft: space[8],
+        paddingRight: space[16],
+        gap: space[4],
+      }}
+    >
+      <View
+        role="button"
+        accessibilityLabel={uiText("back")}
+        accessibilityDescription={props.title}
+        onPress={props.onBack}
+        hoverStyle={canHover ? { backgroundColor: c().selected } : undefined}
+        activeStyle={{ backgroundColor: c().selected }}
+        focusVisibleStyle={focusRing(c(), "inset")}
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          height: touchScreen ? touchRow : space[32],
+          paddingHorizontal: space[8],
+          borderRadius: radius.md,
+          cursor: "pointer",
+        }}
+      >
+        <Icon name="arrowLeft" size={icon.md} />
+      </View>
+      <Label weight={weight.medium} lines={1} style={{ flex: 1 }}>
+        {props.title}
+      </Label>
+    </View>
   );
 }
 
@@ -295,7 +438,10 @@ function MenuEmpty(props: { text: string; native: boolean }) {
 
 /**
  * A row of a `MenuFrame`: NSH's `MenuItem` where its `Menu` draws the menu,
- * else a pressable row that chooses and closes the popover or sheet.
+ * else a pressable row that chooses and closes the popover or sheet. Its hover
+ * fill is a chip inside the menu, not a band across it: in a popover the row
+ * sits `chipInset` in from the sides and gives up as much of its own padding,
+ * so its text is where it always was.
  */
 export function MenuRow(props: {
   label: string;
@@ -304,6 +450,8 @@ export function MenuRow(props: {
   role?: "menuitem" | "menuitemradio";
   checked?: boolean;
   disabled?: boolean;
+  /** Choosing it closes the menu (yes, unless it opens something of the menu's own). */
+  closeOnSelect?: boolean;
   style: ViewStyle;
   onSelect: () => void;
   children?: JSX.Element;
@@ -311,6 +459,15 @@ export function MenuRow(props: {
   const c = colors();
   const host = MenuHost();
   const hover = canHover ? { backgroundColor: c().selected } : undefined;
+  const fill = { backgroundColor: c().selected, borderRadius: radius.md };
+  const pad = props.style.paddingHorizontal;
+  const chip =
+    !host.native && !host.sheet && typeof pad === "number"
+      ? {
+          paddingHorizontal: Math.max(pad - chipInset, 0),
+          marginHorizontal: chipInset,
+        }
+      : {};
   return (
     <If
       when={host.native}
@@ -325,13 +482,13 @@ export function MenuRow(props: {
           }}
           disabled={props.disabled}
           onPress={() => {
-            host.close();
+            if (props.closeOnSelect !== false) host.close();
             props.onSelect();
           }}
-          hoverStyle={hover}
-          activeStyle={{ backgroundColor: c().selected }}
+          hoverStyle={host.sheet ? hover : canHover ? fill : undefined}
+          activeStyle={host.sheet ? hover : fill}
           focusVisibleStyle={focusRing(c(), "inset")}
-          style={{ cursor: "pointer", ...props.style }}
+          style={{ cursor: "pointer", ...props.style, ...chip }}
         >
           {props.children}
         </View>
@@ -341,6 +498,7 @@ export function MenuRow(props: {
         disabled={props.disabled}
         role={props.role ?? "menuitem"}
         checked={props.checked}
+        closeOnSelect={props.closeOnSelect}
         accessibilityLabel={props.label}
         accessibilityDescription={props.description}
         style={props.style}
@@ -361,4 +519,31 @@ export function MenuRule(props: { style: ViewStyle }) {
       <MenuSeparator style={props.style} />
     </If>
   );
+}
+
+/**
+ * A submenu of a `MenuFrame`: `trigger` is its row at the root, `children` its rows. Where NSH's
+ * `Menu` draws the menu, NSH's `Submenu` opens them beside the trigger; in a sheet or a popover
+ * the page replaces the root's rows in place, under a back header (DESIGN §11), and Back at the
+ * root closes the menu. `id` names the page; `title` is what the back header says.
+ */
+export function MenuSub(props: {
+  id: string;
+  title: string;
+  /** The row at the root. It opens the page itself where the menu is not NSH's (`useMenu`). */
+  trigger: JSX.Element;
+  children?: JSX.Element;
+}) {
+  const host = MenuHost();
+  // Its page is left with the menu for as long as the row is drawn (the root stays mounted
+  // while a page is shown, so this holds then too).
+  const content = () => props.children;
+  host.pages.set(props.id, { title: props.title, content });
+  cleanup(() => {
+    if (host.pages.get(props.id)?.content === content)
+      host.pages.delete(props.id);
+  });
+  if (host.native)
+    return <Submenu trigger={props.trigger}>{props.children}</Submenu>;
+  return props.trigger;
 }

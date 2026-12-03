@@ -90,6 +90,7 @@ function Fixture() {
           onConversation={selected.set}
           onCreate={noop}
           onArchived={noop}
+          onPalette={noop}
         />
       </View>
     </Host.Provider>

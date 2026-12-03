@@ -64,12 +64,12 @@ export const tasksMessages = {
     "没有符合筛选条件的任务",
   ],
   noTasksYetDescription: [
-    "Make one with “New task”: give it a title and pick who does it. A task needs somewhere to work, so put it in a conversation or under another task. Every change to it is kept in its timeline",
-    "点「新建任务」建一个：写上标题，选好执行者。任务得有个干活的地方，所以要把它放进一个对话，或挂在另一个任务下面。任务的每一次变化都记在它的时间线上",
+    "A task needs somewhere to work: put it in a conversation, or under another task",
+    "任务得有个干活的地方：放进一个对话，或挂在另一个任务下面",
   ],
   noTasksYetInProjectDescription: [
-    "Make one with “New task”: give it a title and pick who does it. It belongs to this project, and works in it. Every change to it is kept in its timeline",
-    "点「新建任务」建一个：写上标题，选好执行者。它属于这个项目，就在这个项目里干活。任务的每一次变化都记在它的时间线上",
+    "A task made here belongs to this project and works in it",
+    "在这里建的任务属于这个项目，就在这个项目里干活",
   ],
   clearSearch: ["Clear search", "清除搜索"],
   noTasksInGroup: ["No tasks in {{group}}", "{{group}}里没有任务"],
@@ -386,9 +386,10 @@ export const tasksMessages = {
   noParentTasksYet: ["No task has subtasks yet", "还没有带子任务的任务"],
   noAgentsToPick: ["No agents yet", "还没有智能体"],
   noTasksToWaitFor: ["No tasks to wait for", "没有可以等待的任务"],
-  noActivityYet: [
-    "No activity yet. Each step appears here once the agent starts",
-    "还没有动态。智能体开始工作后，每一步都会记在这里",
+  noActivityYet: ["No activity yet", "还没有动态"],
+  noActivityYetHint: [
+    "Each step appears here once the agent starts",
+    "智能体开始工作后，每一步都会记在这里",
   ],
   taskGone: ["This task no longer exists", "这个任务已不存在"],
   taskGoneHint: [

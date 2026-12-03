@@ -28,8 +28,8 @@ export const space = {
  * a phone. */
 export const control = { sm: 24, md: 28, lg: 32, touch: 44 } as const;
 
-/** An icon's size; `xl` is an empty state's. */
-export const icon = { sm: 12, md: 16, lg: 20, xl: 32 } as const;
+/** An icon's size. */
+export const icon = { sm: 12, md: 16, lg: 20 } as const;
 
 /** An avatar's size; `xl` is Captain's card and the avatar editor. */
 export const avatar = { sm: 16, md: 24, lg: 32, xl: 40 } as const;
