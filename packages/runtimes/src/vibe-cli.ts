@@ -1635,73 +1635,43 @@ function handshake(): Record<string, unknown> {
 
 const handshakeAcp = handshake;
 
-/** App-server `initialize`: client identity; capabilities stay empty for a headless host. */
+/**
+ * App-server `initialize`: `clientInfo` + `capabilities` (vibe's `InitializeParams`).
+ * Approvals may still arrive even when `autoApprove` is set on the session.
+ */
 function handshakeApp(): Record<string, unknown> {
   return {
     clientInfo: {
       name: "yuki",
-      version: "0",
+      version: "0.1.0",
       title: "Yuki",
-      entrypoint: "unknown",
     },
-    capabilities: {},
+    capabilities: {
+      callbackKinds: ["approval"],
+    },
   };
-}
-
-const mcpEntryOfAcp = mcpEntryOf;
-
-/** App-server MCP entries: stdio keeps command/args/env; HTTP is streamable URL. */
-function mcpEntryOfAppServer(server: McpServer): Record<string, unknown> {
-  if ("command" in server) {
-    return {
-      name: server.name,
-      command: server.command,
-      args: [...(server.args ?? [])],
-      env: { ...(server.env ?? {}) },
-    };
-  }
-  return {
-    name: server.name,
-    url: server.url,
-    headers: { ...(server.headers ?? {}) },
-  };
-}
-
-function readAppServerVersion(command: string): Promise<string | undefined> {
-  return readVersion(command);
-}
-
-const closeAcp = close;
-
-async function closeAppServer(
-  agent: AcpAgent,
-  sessionId: string | undefined,
-): Promise<void> {
-  if (sessionId !== undefined && !agent.exited) {
-    await agent
-      .request("session/stop", { sessionId }, CLOSE_MS)
-      .catch(() => undefined);
-  }
-  await agent.close();
 }
 
 /** Flatten app-server content blocks (or a plain string) into one text string. */
 function contentText(content: unknown): string | undefined {
-  if (typeof content === "string") return content;
-  const blocks = array(content);
-  if (blocks.length === 0) return undefined;
+  if (typeof content === "string") {
+    return content === "" ? undefined : content;
+  }
   const parts: string[] = [];
-  for (const block of blocks) {
-    if (typeof block === "string") {
-      parts.push(block);
+  for (const raw of array(content)) {
+    if (typeof raw === "string") {
+      if (raw !== "") parts.push(raw);
       continue;
     }
-    const row = asObject(block);
-    if (row === undefined) continue;
-    const text = string(row.text);
-    if (text !== undefined) parts.push(text);
+    const block = asObject(raw);
+    if (block === undefined) continue;
+    const kind = string(block.type);
+    if (kind !== undefined && kind !== "text") continue;
+    const text = string(block.text);
+    if (text !== undefined && text !== "") parts.push(text);
   }
-  return parts.length === 0 ? undefined : parts.join("");
+  if (parts.length === 0) return undefined;
+  return parts.join("\n\n");
 }
 
 /** The session's MCP servers in ACP's shape: oar's `http` is ACP's streamable HTTP. */
@@ -1725,6 +1695,28 @@ function mcpEntryOf(server: McpServer): Record<string, unknown> {
       name,
       value,
     })),
+  };
+}
+
+const mcpEntryOfAcp = mcpEntryOf;
+
+/** App-server MCP entries: `transport` discriminator; env/headers as maps. */
+function mcpEntryOfAppServer(server: McpServer): Record<string, unknown> {
+  if ("command" in server) {
+    return {
+      transport: "stdio",
+      name: server.name,
+      command: server.command,
+      args: [...(server.args ?? [])],
+      env: { ...(server.env ?? {}) },
+    };
+  }
+  return {
+    // oar's `http` is streamable HTTP.
+    transport: "streamable-http",
+    name: server.name,
+    url: server.url,
+    headers: { ...(server.headers ?? {}) },
   };
 }
 
@@ -1893,6 +1885,21 @@ async function close(
   await agent.close();
 }
 
+const closeAcp = close;
+
+/** App-server ends a session with `session/stop`, then the process goes. */
+async function closeAppServer(
+  agent: AcpAgent,
+  sessionId: string | undefined,
+): Promise<void> {
+  if (sessionId !== undefined && !agent.exited) {
+    await agent
+      .request("session/stop", { sessionId }, CLOSE_MS)
+      .catch(() => undefined);
+  }
+  await agent.close();
+}
+
 function findCommand(env: NodeJS.ProcessEnv, name: string): string | undefined {
   const path = env.PATH ?? "";
   // A `.cmd` shim would need a shell to run; the ACP entry point ships as an executable.
@@ -1907,7 +1914,33 @@ function findCommand(env: NodeJS.ProcessEnv, name: string): string | undefined {
   return undefined;
 }
 
-function readVersion(command: string): Promise<string | undefined> {
+/**
+ * `vibe-app-server` has no `--version`; ask `initialize` for `serverInfo.version`.
+ */
+async function readAppServerVersion(
+  command: string,
+): Promise<string | undefined> {
+  const agent = AcpAgent.start({
+    command,
+    cwd: tmpdir(),
+    env: process.env,
+  });
+  try {
+    const answer = asObject(
+      await agent.request("initialize", handshakeApp(), INIT_MS),
+    );
+    return string(asObject(answer?.serverInfo)?.version);
+  } catch {
+    return undefined;
+  } finally {
+    await agent.close();
+  }
+}
+
+function readVersion(
+  command: string,
+  label: string = ACP,
+): Promise<string | undefined> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, ["--version"], {
       stdio: ["ignore", "pipe", "pipe"],
@@ -1916,7 +1949,7 @@ function readVersion(command: string): Promise<string | undefined> {
     let err = "";
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
-      reject(new Error(`vibe --version timed out`));
+      reject(new Error(`${label} --version timed out`));
     }, VERSION_MS);
     child.stdout?.on("data", (chunk: Buffer) => {
       if (out.length < 4096) out += chunk.toString("utf8");
@@ -1933,7 +1966,7 @@ function readVersion(command: string): Promise<string | undefined> {
       if (code !== 0) {
         reject(
           new Error(
-            err.trim() || out.trim() || `vibe --version exited ${code}`,
+            err.trim() || out.trim() || `${label} --version exited ${code}`,
           ),
         );
         return;

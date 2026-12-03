@@ -16,7 +16,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   SessionNotFoundError,
@@ -167,6 +167,86 @@ lines.on("line", (line) => {
   if (message.method === "session/cancel") {
     // The real agent registers this as a notification only.
     out({ jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } });
+    return;
+  }
+  out({ jsonrpc: "2.0", id, result: {} });
+});
+`;
+
+/** App-server fake: `turn/start` returns at once; the turn ends on `turn/completed`. */
+const APP_SERVER = `#!/usr/bin/env node
+const fs = require("node:fs");
+const readline = require("node:readline");
+const log = (row) => {
+  if (process.env.VIBE_FAKE_LOG) fs.appendFileSync(process.env.VIBE_FAKE_LOG, JSON.stringify(row) + "\\n");
+};
+const out = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
+const SESSION = "sess-app-1";
+const TURN = "turn-1";
+const lines = readline.createInterface({ input: process.stdin });
+let held;
+let turnLive = false;
+
+const stopHold = () => {
+  if (held !== undefined) {
+    clearInterval(held);
+    held = undefined;
+  }
+};
+
+const complete = () => {
+  if (!turnLive) return;
+  stopHold();
+  turnLive = false;
+  out({ jsonrpc: "2.0", method: "turn/completed", params: { turn: { id: TURN, status: "completed" } } });
+};
+
+lines.on("line", (line) => {
+  if (!line.trim()) return;
+  let message;
+  try { message = JSON.parse(line); } catch { return; }
+  if (message.id !== undefined && message.method === undefined) return;
+  if (message.id === undefined) {
+    log({ notification: message.method, params: message.params });
+    return;
+  }
+  log({ method: message.method, params: message.params });
+  const id = message.id;
+  if (message.method === "initialize") {
+    out({ jsonrpc: "2.0", id, result: { serverInfo: { name: "vibe-app-server", version: "3.2.0" }, processId: process.pid } });
+    return;
+  }
+  if (message.method === "session/start") {
+    out({ jsonrpc: "2.0", id, result: { state: { session: { id: SESSION } } } });
+    return;
+  }
+  if (message.method === "turn/start") {
+    turnLive = true;
+    out({ jsonrpc: "2.0", id, result: { turn: { id: TURN, status: "in_progress" } } });
+    out({ jsonrpc: "2.0", method: "turn/started", params: { turn: { id: TURN, status: "in_progress" } } });
+    const release = process.env.VIBE_FAKE_HOLD;
+    if (release !== undefined) {
+      held = setInterval(() => {
+        if (!fs.existsSync(release)) return;
+        complete();
+      }, 10);
+      return;
+    }
+    complete();
+    return;
+  }
+  if (message.method === "turn/steer") {
+    out({ jsonrpc: "2.0", id, result: { accepted: true } });
+    return;
+  }
+  if (message.method === "turn/interrupt") {
+    out({ jsonrpc: "2.0", id, result: {} });
+    complete();
+    return;
+  }
+  if (message.method === "session/stop") {
+    stopHold();
+    out({ jsonrpc: "2.0", id, result: { closed: true } });
     return;
   }
   out({ jsonrpc: "2.0", id, result: {} });
@@ -793,4 +873,43 @@ describe("vibeRuntime", () => {
       { VIBE_FAKE_CRASH: "1" },
     );
   });
+
+  it("prefers vibe-app-server and steers a running turn with turn/steer", async () => {
+    const { bin, log } = fake(APP_SERVER, "vibe-app-server");
+    const install = await found(bin);
+    expect(install).toMatchObject({
+      kind: "available",
+      via: "executable",
+      version: "3.2.0",
+    });
+    expect(basename(install.via === "executable" ? install.command : "")).toBe(
+      "vibe-app-server",
+    );
+    const release = join(workdir(), "release");
+    await withPath(
+      bin,
+      async () => {
+        const session = await vibeRuntime.session(install, { cwd: workdir() });
+        expect(session.steer).toBeTypeOf("function");
+        const seen = watcher(session);
+        expect((await session.prompt("hold this")).kind).toBe("accepted");
+        await until(() => asked(log, "turn/start").length === 1);
+        expect((await session.steer!("mid-turn")).kind).toBe("accepted");
+        expect(asked(log, "turn/steer")[0]?.params).toMatchObject({
+          sessionId: "sess-app-1",
+          expectedTurnId: "turn-1",
+          message: [{ type: "text", text: "mid-turn" }],
+        });
+        writeFileSync(release, "go");
+        const ended = (await seen.wait("turn_ended", 5_000)) as {
+          outcome: { kind: string };
+        };
+        expect(ended.outcome.kind).toBe("completed");
+        await session.dispose();
+        expect(asked(log, "session/stop")).toHaveLength(1);
+        expect(asked(log, "session/close")).toHaveLength(0);
+      },
+      { VIBE_FAKE_HOLD: release },
+    );
+  }, 30_000);
 });
