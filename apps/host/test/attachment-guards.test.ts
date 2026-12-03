@@ -10,9 +10,16 @@ import {
   ATTACH_CHUNK_BYTES,
   MAX_ATTACHMENT_BYTES,
 } from "@eta/client-contracts";
-import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { Attachments, storedName } from "../src/attachments";
@@ -287,12 +294,17 @@ const file: AttachmentView = {
 };
 
 describe("what the agent is told", () => {
-  it("never calls a file openable on a machine that cannot open it", () => {
+  it("never calls a file openable on a machine that cannot open it", async () => {
     const { attachments } = open();
-    const here = attachments.tell(owner, [file], true).join("\n");
-    const there = attachments.tell(owner, [file], false).join("\n");
+    const path = attachments.pathOf(owner, file.id, file.name);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, Buffer.from("png!"));
+    const here = (await attachments.tell(owner, [file], true)).lines.join("\n");
+    const there = (await attachments.tell(owner, [file], false)).lines.join(
+      "\n",
+    );
     expect(here).toContain("open it at ");
     expect(there).not.toContain("open it at");
-    expect(there).toContain("stays on this host");
+    expect(there).toContain("not available in this session");
   });
 });

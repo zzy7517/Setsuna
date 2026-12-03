@@ -55,7 +55,7 @@ import {
   SshRefused,
   TOO_SLOW,
 } from "./failure";
-import type { Deployed, Machine } from "./deploy";
+import { type Deployed, type Machine, putBytes } from "./deploy";
 import type { SshHostRecord } from "./hosts";
 import { KnownHosts } from "./knownhosts";
 import type { RemoteProgram } from "./remote";
@@ -478,6 +478,20 @@ export class Link {
       throw error;
     } finally {
       if (child !== undefined) this.#slaves.delete(child);
+    }
+  }
+
+  /**
+   * Put `bytes` at `remote` (a shell word on the machine) through this connection. A file of the
+   * same size already there is left as it is: the path is still returned, and nothing is written
+   * again. Never throws — a connection that will not take the bytes is a file that could not be
+   * handed over, which the caller names, and not a turn that fails.
+   */
+  async putFile(remote: string, bytes: Buffer): Promise<string | undefined> {
+    try {
+      return await putBytes(this, remote, bytes);
+    } catch {
+      return undefined;
     }
   }
 

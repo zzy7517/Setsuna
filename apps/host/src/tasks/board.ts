@@ -119,7 +119,7 @@ export interface TaskRuns {
     taskId: string,
     activity: TaskActivityView,
     options?: { wake?: boolean },
-  ) => void;
+  ) => Promise<void>;
 }
 
 /** Something a viewer of the board may want to read again. */
@@ -749,7 +749,7 @@ export class TaskBoard {
    * is also handed to the run that is going, which carries on with it, and to the agents it
    * `mentions`. `wake: false` hands it only to a run that is going.
    */
-  comment(
+  async comment(
     id: string,
     body: string,
     actor: TaskActor,
@@ -763,7 +763,7 @@ export class TaskBoard {
       /** The files it carries (`tasks.attach`), by id: claimed in the write that records it. */
       attachments?: readonly string[];
     } = {},
-  ): { task: BoardTaskDetail; activity: TaskActivityView } {
+  ): Promise<{ task: BoardTaskDetail; activity: TaskActivityView }> {
     const { clientId } = options;
     const mentions = [...new Set(options.mentions ?? [])];
     const task = this.#existing(id);
@@ -795,7 +795,7 @@ export class TaskBoard {
       })!;
     });
     if (options.deliver !== false)
-      this.#runs?.deliver(id, activity, { wake: options.wake !== false });
+      await this.#runs?.deliver(id, activity, { wake: options.wake !== false });
     return { task: this.#detailOf(this.#existing(id)), activity };
   }
 

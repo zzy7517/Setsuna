@@ -26,7 +26,7 @@ import type {
 import { isThinkingLevel } from "@eta/client-contracts";
 import { PathRules } from "@eta/places";
 import { mkdir, readFile, readdir, rm, stat } from "node:fs/promises";
-import { basename, join, posix } from "node:path";
+import { basename, dirname, join, posix } from "node:path";
 import { Agents, type AgentSnapshot } from "./agents";
 import { Attachments } from "./attachments";
 import type { Args } from "./wire";
@@ -49,6 +49,7 @@ import { type SessionRecord, Sessions, type TaskToolServer } from "./sessions";
 import { machineInSentence } from "./sessions/failure";
 import { Settings } from "./settings";
 import type { SshHosts } from "./ssh/hosts";
+import { shellQuote } from "./ssh/run";
 import { messageOf, newId, type Store } from "./store";
 import { Tasks } from "./tasks";
 import { TaskDrafts } from "./tasks/drafts";
@@ -185,6 +186,18 @@ export function registerProduct(deps: ProductDeps): Product {
   };
   const attachments = new Attachments(store, {
     dir: join(deps.dataDir, "attachments"),
+    // A file for an agent on an SSH machine is pushed there, under the remote program's root.
+    // One that cannot be put there is named with why (`Attachments.tell`); this never throws.
+    send: async (machineId, path, bytes) => {
+      try {
+        const link = ssh.linkOf(machineId);
+        if (link === undefined) return undefined;
+        const remote = `"$HOME"/.yuki-remote/uploads/${shellQuote(basename(dirname(path)))}/${shellQuote(basename(path))}`;
+        return await link.putFile(remote, bytes);
+      } catch {
+        return undefined;
+      }
+    },
   });
   const engine = new EngineClass({
     store,

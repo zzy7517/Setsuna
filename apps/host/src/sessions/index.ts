@@ -39,6 +39,7 @@ import {
   type ControlOutcome,
   type McpServer,
   type Event,
+  type InputImage,
   type RefusedSessionOptions,
   type Runtime,
   type Session,
@@ -342,6 +343,26 @@ function refusalsOf(
 }
 
 /**
+ * Whether this runtime takes images with a prompt. False when it says nothing of them, or the
+ * declaration cannot be read without an installation in hand: a turn is never failed for an image
+ * it would refuse (`capabilities.images` false rejects the prompt).
+ */
+function declaredImages(
+  runtime: Runtime,
+  installation?: AvailableInstallation,
+): boolean {
+  try {
+    return (
+      runtime.sessionCapabilities?.(
+        installation ?? ({} as AvailableInstallation),
+      )?.images === true
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The tools a session is not given: a task's executor asks the user its own way (`ask_user`,
  * `tasks/questions.ts`), and Claude Code's own question tool would end a turn with nothing to
  * answer it — refused before it is called, as eta refused it. A runtime that declares it refuses
@@ -417,6 +438,11 @@ export class Live {
   #nextEstimateAt = 0;
   /** The message being written that the rate is measured on. */
   #measuring: AssistantMessage | undefined;
+  /**
+   * The runtime takes images with a prompt. False, they are left out of it: handing them over is
+   * what makes the prompt be refused, and the turn would fail for a picture.
+   */
+  readonly #images: boolean;
 
   constructor(options: {
     record: SessionRecord;
@@ -444,6 +470,8 @@ export class Live {
       | undefined;
     /** A turn is under way on the machine there: it is this host's from the first record replayed. */
     underWay?: boolean | undefined;
+    /** The runtime takes images (`capabilities.images`). Anything else is not handed one. */
+    images?: boolean | undefined;
   }) {
     this.record = options.record;
     this.#tools = options.tools;
@@ -454,6 +482,7 @@ export class Live {
     this.#remoteSeq = options.skipBefore ?? null;
     this.#beforeOpen = options.skipBefore ?? null;
     this.remote = options.remote === true;
+    this.#images = options.images === true;
     // The machine tells of every session of its that is over, by the machine's id of it: of this
     // one's alone is something made. (Told of any one's, as this was, every session of the machine
     // took the first to end for its own end, and ended its turn as failed.)
@@ -579,6 +608,7 @@ export class Live {
   async prompt(
     text: string,
     onStart?: (start: { runFrom: number; sessionId: string }) => void,
+    images: readonly InputImage[] = [],
   ): Promise<RunOutcome> {
     const runFrom = this.record.lastSeq;
     if (this.#gone) throw new Gone();
@@ -599,7 +629,13 @@ export class Live {
     this.#onChange(this);
     let taken: ControlOutcome;
     try {
-      taken = await this.session.prompt(text);
+      // A runtime that takes no images refuses a prompt that carries them, and the turn would
+      // fail. The text already says of each one why it was not shown (`Attachments.tell`).
+      const shown = this.#images ? images : [];
+      taken = await this.session.prompt(
+        text,
+        shown.length === 0 ? undefined : { images: shown },
+      );
     } catch (error) {
       fold.take();
       this.#finish(turn, {
@@ -953,6 +989,11 @@ export class Sessions {
    * model or runtime changed under the run (`remodel`, `retireAgent`).
    */
   readonly #owed = new Map<string, () => void>();
+  /**
+   * Whether a runtime takes images, once it has been asked: `installation` runs a binary, and a
+   * briefing asks on every wake. A failure is not kept — the machine may be reachable next time.
+   */
+  readonly #imageCap = new Map<string, boolean>();
   /** What serves the host's tools to a task's session; the task runner's, which is made after this. */
   readonly #taskTools:
     | ((agentId: string, taskId: string) => Promise<TaskToolServer | undefined>)
@@ -1044,6 +1085,35 @@ export class Sessions {
     this.#insert(record);
     this.#show(record);
     return record;
+  }
+
+  /**
+   * Whether a turn on this runtime may carry images. False when it declares none, or when it
+   * cannot be asked: the briefing then names each image with why, and the prompt is not given
+   * one it would refuse.
+   */
+  async takesImages(
+    runtimeId: string,
+    machineId?: string | null,
+  ): Promise<boolean> {
+    const machine = this.#machineNamed(machineId);
+    const key = `${machine ?? "here"}:${runtimeId}`;
+    const cached = this.#imageCap.get(key);
+    if (cached !== undefined) return cached;
+    try {
+      const runtime = this.#runtimeOf(runtimeId, machine);
+      if (runtime === undefined) return false;
+      const installation = await this.#installed(
+        runtime,
+        { runtime: runtimeId },
+        machine,
+      );
+      const images = declaredImages(runtime, installation);
+      this.#imageCap.set(key, images);
+      return images;
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -1210,6 +1280,8 @@ export class Sessions {
     hooks: {
       go?: () => boolean;
       onStart?: (start: { runFrom: number; sessionId: string }) => void;
+      /** Images for the turn's first prompt. A steer is never given any (`Live.steer`). */
+      images?: readonly InputImage[];
     } = {},
   ): Promise<RunOutcome & { record: SessionRecord }> {
     let first = await this.open(record, agent, name);
@@ -1222,7 +1294,7 @@ export class Sessions {
             ? text
             : withInstructions(text, agent);
         return {
-          ...(await first.prompt(words, hooks.onStart)),
+          ...(await first.prompt(words, hooks.onStart, hooks.images ?? [])),
           record: first.record,
         };
       } catch (error) {
@@ -1302,6 +1374,8 @@ export class Sessions {
       remote: true,
       closed: (handler) => remote.onClosed(handler),
       tools,
+      // No installation in hand: the machine's runtime answers without reading one.
+      images: declaredImages(runtime),
     });
     this.#live.set(record.id, live);
     this.#changed(record.id);
@@ -1817,6 +1891,7 @@ export class Sessions {
       onContext: (open, saved) => this.#saveContext(open.record, saved),
       tools,
       remote: remote !== null,
+      images: options.images,
       ...(remote === null
         ? {}
         : { closed: (handler) => remote.onClosed(handler) }),
@@ -1848,7 +1923,12 @@ export class Sessions {
     name: string,
     effort: string | undefined,
     tools: TaskToolServer | undefined,
-  ): { build: (withEffort: boolean) => SessionOptions; instructed: boolean } {
+  ): {
+    build: (withEffort: boolean) => SessionOptions;
+    instructed: boolean;
+    /** Whether a prompt on this runtime may carry images. */
+    images: boolean;
+  } {
     const refused = refusalsOf(runtime, installation);
     const disallowed = disallowedToolsFor(record.runtime, refused);
     // A task's session that would be opened without its tools could never report: it is not opened.
@@ -1862,6 +1942,7 @@ export class Sessions {
     const label = refused.name === undefined ? sessionName(name) : undefined;
     return {
       instructed,
+      images: declaredImages(runtime, installation),
       build: (withEffort) => ({
         cwd: record.cwd,
         ...(record.model === null ? {} : { model: record.model }),

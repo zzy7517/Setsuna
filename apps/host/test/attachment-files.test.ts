@@ -109,6 +109,48 @@ describe("a message with a file", () => {
     }
   });
 
+  it("names each image when the runtime takes none, and the turn still runs", async () => {
+    const told: string[] = [];
+    const seen: number[] = [];
+    const scripted = runtimeOf("claude", (turn) => {
+      told.push(turn.input);
+      seen.push(turn.images.length);
+      turn.say("I cannot see it, and the turn went on.");
+    });
+    // The scripted runtime takes images. This one declares it does not, which is what refuses a
+    // prompt that carries them: the turn must still finish, with each file named.
+    const runtime = {
+      ...scripted,
+      sessionCapabilities: () => ({ images: false, steer: true }),
+    };
+    const world = await World.start({ runtimes: registryOf(runtime) });
+    try {
+      const { conversation } = await world.chat();
+      const made = await attach(
+        world,
+        "conversations",
+        conversation.id,
+        "upload-no-images",
+        PICTURE,
+      );
+      const sent = await world.send({
+        conversationId: conversation.id,
+        text: "look",
+        attachments: [made.id],
+      });
+      const reply = sent.replies[0]!;
+      const settled = await world.settled(conversation.id, reply.id, "done");
+      expect(settled.status).toBe("done");
+      expect(told[0]).toContain(
+        `- shot.png (image/png, ${PICTURE.byteLength} B): this runtime takes no images`,
+      );
+      expect(told[0]).not.toContain("open it at");
+      expect(seen).toEqual([0]);
+    } finally {
+      await world.stop();
+    }
+  });
+
   it("serves anything that is not a picture as bytes to save, never as a page", async () => {
     const world = await World.start({
       runtimes: registryOf(runtimeOf("claude", (turn) => turn.say("ok"))),

@@ -22,6 +22,7 @@
  *   host's, so the name in the text is the mention. The same wake budget caps it.
  */
 import { routeMessage } from "@eta/client-contracts/routing";
+import type { InputImage } from "@botiverse/oar";
 import type {
   AttachmentView,
   MessageStatus,
@@ -39,7 +40,7 @@ import { explain } from "../sessions/failure";
 import { type RunOutcome } from "../sessions";
 import { laneKey, messageOf, newId, type Store } from "../store";
 import { Refusal } from "../wire";
-import { briefing, filesOfRow } from "./briefing";
+import { briefing, type Briefing, filesOfRow } from "./briefing";
 import { replyOf } from "./reply";
 import {
   type ConversationRecord,
@@ -380,7 +381,12 @@ export class Engine {
     const running = this.#running.get(laneKey(conversation.id, agentId));
     if (participant?.sessionId == null || running === undefined)
       throw new Error("there is no turn to join");
-    const told = this.#briefingFor(conversation, participant, message, agent);
+    const told = await this.#briefingFor(
+      conversation,
+      participant,
+      message,
+      agent,
+    );
     if (!(await running.steer(participant.sessionId, told.text)))
       throw new Error("the runtime would not take the words");
     this.#conversations.setSeen(conversation.id, agentId, told.seen);
@@ -540,7 +546,12 @@ export class Engine {
       return fail("gone", "The message this reply answers is gone.");
 
     // What it is told is settled before the row says it is working, so one push carries both.
-    const told = this.#briefingFor(conversation, participant, trigger, agent);
+    const told = await this.#briefingFor(
+      conversation,
+      participant,
+      trigger,
+      agent,
+    );
     const session = this.#sessions.ensure(agent, conversation.id, project.path);
     if (participant.sessionId === null)
       this.#conversations.setSession(conversation.id, agent.id, session.id);
@@ -580,6 +591,8 @@ export class Engine {
             this.#timeline.setData(replyId, { ...row.data, runFrom });
             this.#changed([conversationId]);
           },
+          // The turn's first prompt carries the images. A steer is text alone (`#join`).
+          images: told.images,
         },
       );
       this.#settle(reply, outcome, agent, conversation);
@@ -746,32 +759,54 @@ export class Engine {
    * What the agent is told for this wake, and how far that brings it: the rows it has not seen,
    * and then the row that woke it.
    */
-  #briefingFor(
+  async #briefingFor(
     conversation: ConversationRecord,
     participant: { agentId: string; lastSeq: number },
     trigger: MessageRecord,
     me: AgentSnapshot,
-  ) {
-    return briefing({
-      conversation: conversation.name,
-      me: me.id,
-      lastSeq: participant.lastSeq,
-      rows: this.#timeline.after(conversation.id, participant.lastSeq),
-      trigger,
-      nameOf: (message) => this.#nameOf(message),
-      agentName: (agentId) =>
-        this.#agents.get(agentId)?.name ?? "another agent",
-      // Its own machine, or another one's: a file is openable here, and there it is not
-      // (`Attachments.tell`).
-      filesOf: (message) => {
-        const files = filesOfRow(message);
-        return this.#attachments.tell(
+  ): Promise<Briefing & { images: readonly InputImage[] }> {
+    // Placed before `briefing` is called: `filesOf` stays synchronous, and a push onto another
+    // machine is the only thing here that waits.
+    const onThisMachine =
+      me.machineId === null || me.machineId === this.#machines?.primaryId;
+    const imagesOk = await this.#sessions.takesImages(me.runtime, me.machineId);
+    const rows = this.#timeline.after(conversation.id, participant.lastSeq);
+    const shown = rows.some((row) => row.id === trigger.id)
+      ? rows
+      : [...rows, trigger];
+    const handed = new Map<
+      string,
+      { lines: readonly string[]; images: readonly InputImage[] }
+    >();
+    for (const row of shown) {
+      const files = filesOfRow(row);
+      if (files.length === 0) continue;
+      handed.set(
+        row.id,
+        await this.#attachments.tell(
           { kind: "conversation", id: conversation.id },
           files,
-          me.machineId === null || me.machineId === this.#machines?.primaryId,
-        );
-      },
-    });
+          onThisMachine,
+          { machineId: me.machineId, images: imagesOk },
+        ),
+      );
+    }
+    return {
+      ...briefing({
+        conversation: conversation.name,
+        me: me.id,
+        lastSeq: participant.lastSeq,
+        rows,
+        trigger,
+        nameOf: (message) => this.#nameOf(message),
+        agentName: (agentId) =>
+          this.#agents.get(agentId)?.name ?? "another agent",
+        // Its own machine's paths, or the ones pushed onto another (`Attachments.tell`).
+        filesOf: (message) => handed.get(message.id)?.lines ?? [],
+      }),
+      // The images of the message that woke it: they go with this turn's first prompt.
+      images: handed.get(trigger.id)?.images ?? [],
+    };
   }
 
   #nameOf(message: MessageView): string {
