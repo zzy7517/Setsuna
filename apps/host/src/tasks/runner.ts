@@ -1816,12 +1816,22 @@ export class TaskRunner implements TaskRuns {
         ? this.#carryOnOf(task, where, words.length > 0)
         : this.#promptOf(task, where);
     let prompt = told;
+    // The description's files go with the first brief (and a first mention), as a comment's do
+    // with the comment: a path to open, and pictures as images when the runtime takes them.
+    let images: InputImage[] = [];
+    if (!carriesOn && task.descriptionAttachments.length > 0) {
+      const files = await this.#descriptionFiles(task, agent);
+      if (files.lines.length > 0)
+        prompt = `${prompt}\n\n${files.lines.join("\n")}`;
+      images = [...files.images];
+    }
     if (words.length > 0)
       prompt = `${prompt}\n\n${words.map((item) => item.text).join("\n\n")}`;
     // The first prompt of the turn. A comment that joins a turn already going is text (`#hand`).
-    const images = words
-      .flatMap((item) => item.images ?? [])
-      .slice(0, MAX_IMAGES);
+    images = [...images, ...words.flatMap((item) => item.images ?? [])].slice(
+      0,
+      MAX_IMAGES,
+    );
 
     return await this.#turns(run, live, {
       task,
@@ -1833,6 +1843,36 @@ export class TaskRunner implements TaskRuns {
       images,
       first: undefined,
     });
+  }
+
+  /** What the description's files say to one agent: paths it can open, and images for the model. */
+  async #descriptionFiles(
+    task: Task,
+    agent: AgentSnapshot,
+  ): Promise<{ lines: string[]; images: readonly InputImage[] }> {
+    const files = task.descriptionAttachments;
+    if (files.length === 0) return { lines: [], images: [] };
+    const onThisMachine =
+      agent.machineId === null || agent.machineId === this.#deps.machine().id;
+    const takes = await this.#deps.sessions.takesImages(
+      agent.runtime,
+      agent.machineId,
+    );
+    const told = await this.#deps.attachments.tell(
+      { kind: "task", id: task.id },
+      files,
+      onThisMachine,
+      { machineId: agent.machineId, images: takes },
+    );
+    return {
+      lines: [
+        files.length === 1
+          ? "The description carries this file:"
+          : "The description carries these files:",
+        ...told.lines,
+      ],
+      images: told.images,
+    };
   }
 
   /**

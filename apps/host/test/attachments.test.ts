@@ -186,6 +186,35 @@ describe("a file carried by a message", () => {
     expect(() => at.claim(owner, ["up-3"])).toThrow(/already carries/);
   });
 
+  it("keeps a description's files across an edit, and claims only the new ones", async () => {
+    const opened = open();
+    const task = { kind: "task" as const, id: "t-desc" };
+    opened.store.run(
+      `INSERT INTO task (id, title, description, status, created_at, updated_at)
+       VALUES ('t-desc', 'Desc', '', 'todo', 0, 0)`,
+    );
+    const at = opened.attachments;
+    const put = (id: string, bytes: Buffer) =>
+      at.put(task, chunk(id, 0, true, bytes));
+    await put("up-desc-a", Buffer.from("a"));
+    await put("up-desc-b", Buffer.from("b"));
+    expect(at.keep(task, ["up-desc-a"], []).map((file) => file.id)).toEqual([
+      "up-desc-a",
+    ]);
+    // A second save that keeps a and adds b: a stays, b is claimed.
+    expect(
+      at
+        .keep(task, ["up-desc-a", "up-desc-b"], ["up-desc-a"])
+        .map((file) => file.id),
+    ).toEqual(["up-desc-a", "up-desc-b"]);
+    // A file already claimed for a comment cannot sneak onto the description.
+    await put("up-desc-c", Buffer.from("c"));
+    at.claim(task, ["up-desc-c"]);
+    expect(() =>
+      at.keep(task, ["up-desc-a", "up-desc-c"], ["up-desc-a"]),
+    ).toThrow(/already carries/);
+  });
+
   it("takes back a file nothing carries, and not one that a message has", async () => {
     const at = open().attachments;
     await whole(at, "up-4", Buffer.from("abc"));

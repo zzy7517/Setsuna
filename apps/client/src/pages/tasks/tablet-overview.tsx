@@ -3,7 +3,10 @@ import type { TaskDetailState } from "./task-detail-state";
 import { View } from "nsh";
 import { colors, grow, Icon, Label, row, SmoothScroll } from "../../components";
 import { useAgentMentions } from "../../services/agent-mentions";
-import { chatText, shownMentions } from "../../components/eta-editor";
+import {
+  chatText,
+  shownMentions,
+} from "../../components/eta-editor";
 import { propertyHeight } from "../../components/rail-section";
 import { control, icon, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
@@ -193,12 +196,20 @@ export function TabletOverview(props: {
             <DescriptionEditor
               tablet
               value={editDescription()}
+              attachments={item().descriptionAttachments}
+              taskId={item().id}
               disabled={submitting()}
               onCancel={() => describing.set(false)}
               onSave={saveDescription}
             />
           </If>
-          <If when={!describing() && item().description}>
+          <If
+            when={
+              !describing() &&
+              (item().description ||
+                (item().descriptionAttachments?.length ?? 0) > 0)
+            }
+          >
             <View
               style={{
                 ...cardStyle(),
@@ -209,7 +220,10 @@ export function TabletOverview(props: {
             >
               <chatText.View
                 plugins={[shownMentions(), descriptionRoom()]}
-                text={{ text: item().description, mentions: agentMentions() }}
+                text={{
+                  text: item().description,
+                  mentions: agentMentions(),
+                }}
                 label={uiText("description")}
                 variant="body"
               />

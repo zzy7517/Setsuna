@@ -19,6 +19,7 @@ import { control, space } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { agentAllowedOnMachine } from "../../services/agent-machine";
 import { useHost } from "../../services/host";
+import { uploadTaskFiles } from "../../services/upload-queue";
 import { createDescription, DescriptionBox } from "./description-box";
 import { Segmented } from "./segmented";
 
@@ -108,13 +109,15 @@ export function NewTask(props: {
   async function save() {
     if (!ready()) return;
     busy.set(true);
+    const text = description.read();
+    const pending = description.pendingFiles();
     const result = await host.action(() =>
       host.call<TaskResults["create"]>("tasks", "create", {
         parent: parent() || undefined,
         tasks: [
           {
             title: title().trim(),
-            description: description.read(),
+            description: text,
             assignee: executor(),
             dependsOn: waitsFor().map((task) => ({ task })),
           },
@@ -124,10 +127,23 @@ export function NewTask(props: {
         conversationId: conversation() || undefined,
       }),
     );
+    const made = result?.tasks[0];
+    if (made && pending.length > 0) {
+      try {
+        const uploaded = await uploadTaskFiles(host, made.id, pending);
+        await host.call("tasks", "update", {
+          taskId: made.id,
+          description: text,
+          attachments: uploaded.map((file) => file.id),
+        });
+      } catch {
+        // The task is made; its pictures can be added again from the page.
+      }
+    }
     busy.set(false);
-    if (result?.tasks[0]) {
+    if (made) {
       props.onClose();
-      props.onOpen(result.tasks[0].id);
+      props.onOpen(made.id);
     }
   }
   const select = {

@@ -47,6 +47,41 @@ export const taskUploads = (host: Host, taskId: string): UploadTarget => ({
 });
 
 /**
+ * Upload files that were pasted into a new task's description before the task existed: same ids
+ * the editor already used, so a following `tasks.update` can claim them onto the description.
+ */
+export async function uploadTaskFiles(
+  host: Host,
+  taskId: string,
+  files: readonly { id: string; file: File }[],
+): Promise<AttachmentView[]> {
+  const target = taskUploads(host, taskId);
+  const out: AttachmentView[] = [];
+  for (const { id, file } of files) {
+    const data = new Uint8Array(await file.arrayBuffer());
+    let attachment: AttachmentView | null = null;
+    for (
+      let offset = 0, index = 0;
+      offset < data.length || index === 0;
+      offset += ATTACH_CHUNK_BYTES, index++
+    ) {
+      const chunk = data.subarray(offset, offset + ATTACH_CHUNK_BYTES);
+      const result = await target.attach({
+        uploadId: id,
+        name: file.name,
+        contentType: file.type || undefined,
+        index,
+        last: offset + ATTACH_CHUNK_BYTES >= data.length,
+        data: Buffer.from(chunk).toString("base64"),
+      });
+      if (result.attachment) attachment = result.attachment;
+    }
+    if (attachment) out.push(attachment);
+  }
+  return out;
+}
+
+/**
  * A draft's uploads: each file's state by its block id (uploading, failed, done), the files in
  * chunks one after another, a picture's thumbnail from its own bytes while the app has them. The
  * chat's composer and a task's comment box each keep one per draft; `onDone` is where a draft keeps

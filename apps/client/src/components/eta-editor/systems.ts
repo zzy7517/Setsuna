@@ -20,6 +20,8 @@ export const chatText = createTextSystem([
 /**
  * A task's description: formatted, code as code. No folded pastes: a description is kept as its
  * Markdown alone (nowhere to keep where a paste was), so a paste goes in as the text it is.
+ * Pictures are Multica-style inline Markdown (`![…](/attachments/<id>)`); the place adds
+ * `descriptionImages` when `tasks.attach` is on. Shown, `chatText.View` + `pictures()` draws them.
  */
 export const descriptionText = createTextSystem([richText(), codeBlock()]);
 

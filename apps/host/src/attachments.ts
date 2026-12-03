@@ -1,6 +1,6 @@
 /*
- * The files a message or a task's comment carries: where their bytes live, who they belong to, and
- * what the agent that reads them is told.
+ * The files a message, a task's comment, or a task's description carries: where their bytes live,
+ * who they belong to, and what the agent that reads them is told.
  *
  * A file arrives a chunk at a time (`conversations.attach`, `tasks.attach`), because a phone sends
  * a screenshot over a link that drops: chunks are staged under
@@ -12,10 +12,11 @@
  *
  * An upload belongs to the conversation or the task it was made for — one of `conversation_id` and
  * `task_id`, a foreign key either way, so a place that goes takes its rows with it — and `sent`
- * says whether a message carries it yet: taking a file out of a draft drops it, a draft nobody
- * sends is swept, and a file never moves to another owner, which is what makes its id safe to hand
- * to an agent. A file's own row is what says it is still wanted (`sweep`), so no delete path has
- * to remember it.
+ * says whether a message, comment or description carries it yet: taking a file out of a draft
+ * drops it, a draft nobody sends is swept, and a file never moves to another owner, which is what
+ * makes its id safe to hand to an agent. A file's own row is what says it is still wanted
+ * (`sweep`), so no delete path has to remember it. A description keeps its set with `keep`: new
+ * ids are claimed, ones it already named stay.
  *
  * Two owners, one module: eta's client asks the same three questions of a message's file and a
  * comment's (`attach`, `unattach`, `attachment`), and a second copy of the chunking, the limits and
@@ -351,6 +352,21 @@ export class Attachments {
     return this.#store.transaction(() => this.#claimed(owner, ids));
   }
 
+  /**
+   * The files a task's description keeps: new ones are claimed, ones it already named stay.
+   * Ids it no longer names stay claimed on the task until the task goes (a description edit does
+   * not delete bytes). Call inside the write that records the description.
+   */
+  keep(
+    owner: AttachmentOwner,
+    ids: readonly string[],
+    previous: readonly string[],
+  ): AttachmentView[] {
+    return this.#store.transaction(() =>
+      this.#kept(owner, ids, new Set(previous)),
+    );
+  }
+
   #claimed(owner: AttachmentOwner, ids: readonly string[]): AttachmentView[] {
     const wanted = [...new Set(ids)];
     if (wanted.length > MAX_ATTACHMENTS)
@@ -376,6 +392,45 @@ export class Attachments {
             id,
           },
         );
+      return viewOf(row);
+    });
+    for (const view of views)
+      this.#store.run("UPDATE attachment SET sent = 1 WHERE id = ?", view.id);
+    return views;
+  }
+
+  #kept(
+    owner: AttachmentOwner,
+    ids: readonly string[],
+    previous: ReadonlySet<string>,
+  ): AttachmentView[] {
+    const wanted = [...new Set(ids)];
+    if (wanted.length > MAX_ATTACHMENTS)
+      throw new Refusal(
+        "too_many_files",
+        `a message carries at most ${MAX_ATTACHMENTS} files`,
+      );
+    const views = wanted.map((id) => {
+      const row = this.#row(id);
+      if (row === undefined || !this.#mine(row, owner))
+        throw new Refusal(
+          "unknown_attachment",
+          "there is no such file to send",
+          {
+            id,
+          },
+        );
+      if (Number(row.sent) === 1) {
+        if (!previous.has(id))
+          throw new Refusal(
+            "already_sent",
+            "a message already carries this file",
+            {
+              id,
+            },
+          );
+        return viewOf(row);
+      }
       return viewOf(row);
     });
     for (const view of views)

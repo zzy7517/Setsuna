@@ -225,13 +225,17 @@ export function createTaskDetailState(props: {
     if (!title || title === task()?.title) return;
     applyTitle(title);
   }
-  function applyDescription(text: string) {
+  function applyDescription(text: string, attachments: AttachmentView[]) {
     void host
-      .optimistic(props.id, { description: text }, () =>
-        host.call("tasks", "update", {
-          taskId: props.id,
-          description: text,
-        }),
+      .optimistic(
+        props.id,
+        { description: text, descriptionAttachments: attachments },
+        () =>
+          host.call("tasks", "update", {
+            taskId: props.id,
+            description: text,
+            attachments: attachments.map((file) => file.id),
+          }),
       )
       .catch((problem: unknown) => {
         editDescription.set(text);
@@ -241,16 +245,19 @@ export function createTaskDetailState(props: {
           tone: "red",
           action: {
             label: uiText("retry"),
-            onPress: () => applyDescription(text),
+            onPress: () => applyDescription(text, attachments),
           },
         });
       });
   }
-  /** Saves `text` (the description editor's Markdown) optimistically; rolls back and preserves text on error. */
-  function saveDescription(text: string) {
+  /**
+   * Saves `text` (the description editor's Markdown) and its files optimistically; rolls back and
+   * preserves text on error.
+   */
+  function saveDescription(text: string, attachments: AttachmentView[] = []) {
     editDescription.set(text);
     describing.set(false);
-    applyDescription(text);
+    applyDescription(text, attachments);
   }
   function retryStatus() {
     if (lastStatusTarget) change(lastStatusTarget);
