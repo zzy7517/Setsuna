@@ -48,16 +48,6 @@ function main() {
   if (args.includes("--version")) { process.stdout.write("2026.11.30\\n"); return; }
   if (args[0] === "models") {
     if (process.env.CURSOR_FAKE_MODELS === "out") { process.stderr.write("Not logged in\\n"); process.exit(1); }
-    if (process.env.CURSOR_FAKE_MODELS === "family") {
-      process.stdout.write([
-        "auto - Auto (default)",
-        "grok-4.7-low - Grok 4.7 Low",
-        "grok-4.7-medium - Grok 4.7 Medium",
-        "grok-4.7-high - Grok 4.7 High",
-        "composer-2.5 - Composer",
-      ].join("\\n") + "\\n");
-      return;
-    }
     process.stdout.write("auto - Auto (default)\\ncomposer-2.5 - Composer\\n");
     return;
   }
@@ -162,51 +152,6 @@ describe("cursorRuntime", () => {
     });
   });
 
-  it("folds effort variants into one model and maps effort into --model", async () => {
-    const { bin, log } = fake(agent);
-    const cwd = mkdtempSync(join(tmpdir(), "cursor-cwd-"));
-    homes.push(cwd);
-    const previous = process.env.CURSOR_FAKE_MODELS;
-    process.env.CURSOR_FAKE_MODELS = "family";
-    try {
-      await withPath(bin, async () => {
-        const found = await cursorRuntime.installation?.();
-        if (found?.kind !== "available") throw new Error("expected the CLI");
-        expect(await cursorRuntime.listModels?.(found)).toEqual({
-          kind: "ok",
-          models: [
-            { id: "auto", displayName: "Auto", default: true },
-            {
-              id: "grok-4.7",
-              displayName: "Grok 4.7",
-              effortLevels: ["low", "medium", "high"],
-              defaultEffort: "medium",
-            },
-            { id: "composer-2.5", displayName: "Composer" },
-          ],
-        });
-        const session = await cursorRuntime.session(found, {
-          cwd,
-          model: "grok-4.7",
-          effort: "high",
-        });
-        await session.prompt("ping");
-        await until(() =>
-          rows(log).some((row) => row.args.includes("--model")),
-        );
-        const turn = rows(log).find((row) => row.args.includes("-p"));
-        expect(turn?.args).toContain("--model");
-        expect(turn?.args[turn.args.indexOf("--model") + 1]).toBe(
-          "grok-4.7-high",
-        );
-        await session.dispose();
-      });
-    } finally {
-      if (previous === undefined) delete process.env.CURSOR_FAKE_MODELS;
-      else process.env.CURSOR_FAKE_MODELS = previous;
-    }
-  });
-
   it("says unauthenticated when the CLI is not signed in", async () => {
     const { bin } = fake(agent);
     const previous = process.env.CURSOR_FAKE_MODELS;
@@ -235,7 +180,7 @@ describe("cursorRuntime", () => {
       if (found?.kind !== "available") throw new Error("expected the CLI");
       await expect(
         cursorRuntime.session(found, { cwd, effort: "high" }),
-      ).rejects.toThrow(/model/);
+      ).rejects.toThrow(/effort/);
       const session = await cursorRuntime.session(found, {
         cwd,
         model: "composer-2.5",

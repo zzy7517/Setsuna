@@ -71,15 +71,6 @@ test("ultra is offered only where the runtime lists it", async () => {
   expect(await offered(app)).toEqual(["low", "medium", "high", "ultra"]);
 });
 
-test("a runtime model with no effort setting hides the thinking row", async () => {
-  const app = await editor("opus");
-  await app.waitFor("text:Opus");
-  expect(app.count("label:Thinking level")).toBe(0);
-  expect(app.texts().join("\n")).not.toContain(
-    "This runtime has no thinking level for this model",
-  );
-});
-
 test("a saved level the model does not take is shown and flagged", async () => {
   const app = await editor("stale");
   expect(app.texts()).toContain(

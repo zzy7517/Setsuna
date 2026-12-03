@@ -119,11 +119,6 @@ const agents = [
     ...agent("cody", "claude", "claude:sonnet", "ultra"),
     machineId: "m-primary",
   },
-  /** Claude's opus lists no efforts: the thinking row stays hidden. */
-  {
-    ...agent("opus", "claude", "claude:opus", null),
-    machineId: "m-primary",
-  },
 ];
 
 function Fixture() {
