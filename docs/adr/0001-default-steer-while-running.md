@@ -39,10 +39,23 @@ Multica 产品内 Chat 与任务评论在可插话时**默认 steer**（偏好 `
 - 不把外部 IM 渠道群聊（若以后接入）自动当成默认 steer；渠道行为单独定 ADR。  
 - 不要求所有运行时都能插话；不支持时走第 3 条退路即可。
 
+## 运行时是否真能插话（Yuki 现在的三条接入）
+
+产品层一律**尝试** steer；能不能进当前轮，取决于会话上有没有 `session.steer`（`apps/host/src/sessions/index.ts`：成员缺失则返回 `false`）。失败时群聊退成新回复、任务评论进 `pending` 等下一轮——话不丢。
+
+| 接入 | 实现位置 | 能否 mid-turn steer |
+| ---- | -------- | ------------------- |
+| **oar**（`@botiverse/oar` 的 `defaultRuntimes`） | 主机经 oar 开 Claude / Codex / Pi 等 | **视具体 CLI**：Claude、Codex、Pi 有 `steer`；Qwen 等没有；OpenCode 要安装声明 steering。以会话成员为准，不按名字猜。 |
+| **cursor**（Yuki 自写 CLI 适配器） | `packages/runtimes/src/cursor-cli.ts` | **不能**：适配器只声明 `queue`，没有 `steer` 成员。oar 另有 `@cursor/sdk` 运行时支持 steer，Yuki **没用那条**，用的是 CLI。 |
+| **mistral / vibe** | `packages/runtimes/src/vibe-cli.ts`（`vibe-acp`） | **不能**：同样只有 `queue`，没有 `steer`。 |
+
+因此：**不是所有 agent 都能真正插进当前轮**；Cursor CLI 与 Mistral Vibe 上，默认 `mode: "steer"` 会失败并退到「新开一轮 / 等下一轮」。这与本 ADR「不要求全体支持、要有退路」一致；若要对齐产品文案（忙时仍写「插话到当前这一轮」），后续可按会话是否暴露 `steer` 改提示。
+
 ## 后果
 
 - 新的发送入口必须遵守本 ADR；代码评审时核对 `mode` / `#hand` 是否默认插话。  
-- 与 `docs/DESIGN.md` §1「用的时候要感到事情在自己手里」一致：纠偏不必先停再开。
+- 与 `docs/DESIGN.md` §1「用的时候要感到事情在自己手里」一致：纠偏不必先停再开。  
+- 给 Cursor / Vibe 补原生 steer，或改用 oar 的 Cursor SDK 运行时，是单独的能力工作，不在本 ADR 的「默认尝试 steer」范围内。
 
 ## 现状（2026-12-03）
 
@@ -53,6 +66,7 @@ Multica 产品内 Chat 与任务评论在可插话时**默认 steer**（偏好 `
 | 群聊：主输入框发信（`composer-draft`） | 默认 steer | 已符合（`mode: "steer"`） |
 | 主机 `conversations.send` 省略 `mode` | 默认 steer | 已符合（`mode !== "queue"` 即 join） |
 | 乐观 UI / 收件人提示 | 不按排队猜位置；提示插话 | 已符合（`waitsForOf` 对 steer 返回空；文案「插话到当前这一轮」） |
+| 各运行时都能 mid-turn 插话 | 不要求；失败有退路 | oar 部分可以；Yuki 的 Cursor CLI / Vibe **不能**（见上表） |
 
 显式「本轮结束后再发」的 UI 开关尚未做：要排队须由调用方传 `mode: "queue"`。
 
