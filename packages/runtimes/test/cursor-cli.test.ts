@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import {
   chmodSync,
+  existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -10,6 +12,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { cursorRuntime } from "../src/cursor-cli";
+import { CURSOR_HOOK_MARKER } from "../src/cursor-hooks";
 
 const bins: string[] = [];
 const homes: string[] = [];
@@ -33,6 +36,7 @@ function fake(script: string): { bin: string; log: string } {
 const agent = `#!/usr/bin/env node
 const { appendFileSync, existsSync, readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
+const http = require("node:http");
 const log = process.env.CURSOR_FAKE_LOG;
 const note = (row) => appendFileSync(log, JSON.stringify(row) + "\\n");
 let stdin = "";
@@ -44,8 +48,15 @@ if (args.includes("-p")) {
 function main() {
   let mcp;
   try { mcp = readFileSync(join(process.env.HOME, ".cursor", "mcp.json"), "utf8"); } catch { mcp = null; }
-  note({ args, stdin, home: process.env.HOME, xdg: process.env.XDG_CONFIG_HOME, mcp });
-  if (args.includes("--version")) { process.stdout.write("2026.11.30\\n"); return; }
+  note({
+    args, stdin, home: process.env.HOME, xdg: process.env.XDG_CONFIG_HOME, mcp,
+    hookUrl: process.env.YUKI_CURSOR_HOOK_URL || null,
+    hookToken: process.env.YUKI_CURSOR_HOOK_TOKEN || null,
+  });
+  if (args.includes("--version")) {
+    process.stdout.write((process.env.CURSOR_FAKE_VERSION || "2026.11.30") + "\\n");
+    return;
+  }
   if (args[0] === "models") {
     if (process.env.CURSOR_FAKE_MODELS === "out") { process.stderr.write("Not logged in\\n"); process.exit(1); }
     if (process.env.CURSOR_FAKE_MODELS === "family") {
@@ -65,7 +76,7 @@ function main() {
   const started = process.env.CURSOR_FAKE_STARTED;
   const release = process.env.CURSOR_FAKE_RELEASE;
   if (started) writeFileSync(started, "1");
-  const go = () => {
+  const go = async () => {
     if (process.env.CURSOR_FAKE_ECHO) {
       for (const line of [
         { type: "thinking", subtype: "delta", text: "thinking it over" },
@@ -77,6 +88,30 @@ function main() {
       ]) process.stdout.write(JSON.stringify(line) + "\\n");
       return;
     }
+    if (process.env.CURSOR_FAKE_STEER) {
+      process.stdout.write(JSON.stringify({
+        type: "system", subtype: "init", session_id: "chat-123", model: "composer-2.5",
+      }) + "\\n");
+      process.stdout.write(JSON.stringify({
+        type: "tool_call", subtype: "started", call_id: "c1",
+        tool_call: { shellToolCall: { args: { command: "echo hi" } } },
+      }) + "\\n");
+      const contexts = await invokeHook();
+      process.stdout.write(JSON.stringify({
+        type: "tool_call", subtype: "completed", call_id: "c1",
+        tool_call: {
+          hookAdditionalContexts: contexts,
+          shellToolCall: { result: { success: { stdout: "hi", exitCode: 0 } } },
+        },
+      }) + "\\n");
+      process.stdout.write(JSON.stringify({
+        type: "assistant", message: { content: [{ type: "text", text: "steered" }] },
+      }) + "\\n");
+      process.stdout.write(JSON.stringify({
+        type: "result", subtype: "success", session_id: "chat-123",
+      }) + "\\n");
+      return;
+    }
     for (const line of [
       { type: "system", subtype: "init", session_id: "chat-123", model: "composer-2.5" },
       { type: "assistant", message: { content: [{ type: "text", text: "Hello" }] } },
@@ -85,9 +120,47 @@ function main() {
       { type: "result", subtype: "success", session_id: "chat-123" },
     ]) process.stdout.write(JSON.stringify(line) + "\\n");
   };
-  if (!release) { go(); return; }
+  function invokeHook() {
+    return new Promise((resolve) => {
+      const url = process.env.YUKI_CURSOR_HOOK_URL;
+      const token = process.env.YUKI_CURSOR_HOOK_TOKEN;
+      if (!url || !token) { resolve([]); return; }
+      const body = JSON.stringify({
+        hook_event_name: "postToolUse",
+        conversation_id: "chat-123",
+        tool_use_id: "c1",
+      });
+      const target = new URL(url);
+      const req = http.request({
+        protocol: target.protocol,
+        hostname: target.hostname,
+        port: target.port,
+        path: target.pathname,
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+          "Content-Length": Buffer.byteLength(body),
+        },
+      }, (res) => {
+        const chunks = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("end", () => {
+          try {
+            const reply = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+            const text = reply.additional_context;
+            resolve(typeof text === "string" ? [{ content: text }] : []);
+          } catch { resolve([]); }
+        });
+      });
+      req.on("error", () => resolve([]));
+      req.write(body);
+      req.end();
+    });
+  }
+  if (!release) { void go(); return; }
   const timer = setInterval(() => {
-    if (existsSync(release)) { clearInterval(timer); go(); }
+    if (existsSync(release)) { clearInterval(timer); void go(); }
   }, 10);
 }
 `;
@@ -112,6 +185,8 @@ function rows(log: string): {
   home: string;
   xdg: string;
   mcp: string | null;
+  hookUrl: string | null;
+  hookToken: string | null;
 }[] {
   return readFileSync(log, "utf8")
     .trim()
@@ -125,6 +200,8 @@ function rows(log: string): {
           home: string;
           xdg: string;
           mcp: string | null;
+          hookUrl: string | null;
+          hookToken: string | null;
         },
     );
 }
@@ -258,7 +335,9 @@ describe("cursorRuntime", () => {
       const calls = rows(log);
       const prompts = calls.filter((call) => call.args.includes("-p"));
       expect(prompts).toHaveLength(2);
-      expect(prompts[0]?.stdin).toBe("ping-token");
+      // When hooks can be installed, a guidance note is appended so mid-turn
+      // additional_context is trusted; the prompt itself still leads.
+      expect(prompts[0]?.stdin.startsWith("ping-token")).toBe(true);
       expect(prompts[0]?.args.join(" ")).not.toContain("ping-token");
       expect(prompts[0]?.args).toContain("--resume");
       expect(prompts[0]?.args).toContain("chat-123");
@@ -335,7 +414,7 @@ describe("cursorRuntime", () => {
         writeFileSync(release, "1");
         await until(() => ended.length === 2);
         expect(prompts()).toHaveLength(2);
-        expect(prompts()[1]?.stdin).toBe("two");
+        expect(prompts()[1]?.stdin.startsWith("two")).toBe(true);
         // The held input went out as its own prompt, under the id it was queued with.
         expect(JSON.stringify(session.records())).toContain(held);
         await session.dispose();

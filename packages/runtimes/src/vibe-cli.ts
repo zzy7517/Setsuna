@@ -1,14 +1,14 @@
 /*
- * Mistral Vibe (`vibe-acp`) as one oar runtime, spoken to over ACP. The protocol is the vendor's
- * own host interface — `session/new` answers with the session id and the choices it offers,
- * `session/prompt` streams the turn back, `session/load` continues a saved conversation — so this
- * file is a translation, not a parser: no CLI flags to guess, no temporary home to arrange, and
- * the agent's tools (the session's MCP servers included) are a `session/new` parameter.
+ * Mistral Vibe as one oar runtime. Prefer `vibe-app-server` when it is on PATH: that is the native
+ * program surface (`session/start`, `turn/start`, `turn/steer`, `turn/interrupt`), and the only
+ * path that can mid-turn steer. Fall back to `vibe-acp` over ACP when only that is installed —
+ * `session/new` / `session/prompt` / `session/cancel` — which can queue but cannot steer
+ * (`session/prompt` maps to `turn/start` and refuses a concurrent turn; ACP `session/steer` is
+ * unimplemented on vibe-acp).
  *
- * One child process per session, outliving its turns: a turn is one `session/prompt`, stopped with
- * `session/cancel`, and the process is let go when the host releases the session. What the agent
- * asks of the client mid-turn (a permission request) is answered yes: oar's rule is that a session
- * runs YOLO unless the host asked otherwise (docs/spec, `contracts/session-options.d.ts`).
+ * One child process per session, outliving its turns. What the agent asks of the client mid-turn
+ * (a permission / approval) is answered yes: oar's rule is that a session runs YOLO unless the
+ * host asked otherwise (docs/spec, `contracts/session-options.d.ts`).
  */
 import {
   defineRuntime,
@@ -40,7 +40,7 @@ import {
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { basename, delimiter, join } from "node:path";
 import {
   AcpAgent,
   AcpError,
@@ -50,8 +50,11 @@ import {
   string,
 } from "./acp/client";
 
-const COMMAND = "vibe-acp";
-/** The plain CLI, looked for only to word the sentence a missing ACP entry point gets. */
+/** Native app-server: `turn/steer` works here. Preferred when present. */
+const APP_SERVER = "vibe-app-server";
+/** ACP bridge: queue and prompt only; no mid-turn steer. */
+const ACP = "vibe-acp";
+/** The plain CLI, looked for only to word the sentence a missing host entry point gets. */
 const PLAIN = "vibe";
 const VERSION_MS = 10_000;
 const INIT_MS = 20_000;
@@ -60,6 +63,8 @@ const MODELS_MS = 45_000;
 const CLOSE_MS = 5_000;
 /** How long a cancelled turn may take to end before the process is made to stop. */
 const ABORT_GRACE_MS = 5_000;
+
+type Backend = "app_server" | "acp";
 
 /** An input held for a later turn: what to send, under the id its queue request carried. */
 interface Held extends HeldInput {
@@ -94,12 +99,14 @@ export const vibeRuntime = defineRuntime(
     id: "vibe",
     brand: { name: "Mistral Vibe", icon: null },
     refusedSessionOptions: REFUSED,
-    sessionCapabilities: () => ({
+    sessionCapabilities: (found) => ({
       images: false,
       // oar's `http` is ACP's streamable HTTP; Vibe answers with tools either way.
       mcpTransports: ["stdio", "http"],
-      // `usage_update` carries the native fullness and window at every step of a turn.
+      // App-server `session/statsUpdated` / ACP `usage_update` carry fullness and window.
       contextUsage: { tokens: true, contextWindow: true },
+      // Mid-turn steer only on vibe-app-server (`turn/steer`); vibe-acp cannot.
+      ...(backendOf(found) === "app_server" ? { steer: true as const } : {}),
     }),
     installation,
     listModels,
@@ -109,7 +116,17 @@ export const vibeRuntime = defineRuntime(
 );
 
 function installation(): Promise<InstallationSnapshot> {
-  const command = findCommand(process.env, COMMAND);
+  // Prefer the native app-server so a host can steer; ACP is the older fallback.
+  const appServer = findCommand(process.env, APP_SERVER);
+  if (appServer !== undefined) {
+    return readAppServerVersion(appServer).then((version) => ({
+      kind: "available",
+      via: "executable",
+      command: appServer,
+      ...(version === undefined ? {} : { version }),
+    }));
+  }
+  const command = findCommand(process.env, ACP);
   if (command === undefined) {
     const plain = findCommand(process.env, PLAIN);
     return Promise.resolve(
@@ -118,24 +135,41 @@ function installation(): Promise<InstallationSnapshot> {
         : {
             kind: "unsupported",
             code: "dependency_missing",
-            reason: `Mistral Vibe is installed at ${plain}, but this build has no ${COMMAND}: ACP mode is what a host drives`,
+            reason: `Mistral Vibe is installed at ${plain}, but this build has no ${APP_SERVER} or ${ACP}: a host drives one of those`,
           },
     );
   }
   return readVersion(command).then((version) => ({
-    kind: "available",
-    via: "executable",
-    command,
-    ...(version === undefined ? {} : { version }),
-  }));
+      kind: "available",
+      via: "executable",
+      command,
+      ...(version === undefined ? {} : { version }),
+    }));
+  }
+
+function backendOf(found: AvailableInstallation): Backend {
+  if (found.via !== "executable") return "acp";
+  const name = basename(found.command);
+  return name === APP_SERVER || name.startsWith(`${APP_SERVER}.`)
+    ? "app_server"
+    : "acp";
 }
 
 /**
- * The models a session would be offered, read from a session: ACP has no list of its own, and
- * `session/new` answers with the model and thinking menus it would start with. Nothing is
- * persisted (a session Vibe opened and never used is not saved) and no model is called.
+ * The models a session would be offered. App-server answers `config/read` with the catalog;
+ * ACP has no list of its own, so `session/new` answers with the model and thinking menus it
+ * would start with. Nothing is persisted and no model is called.
  */
 async function listModels(
+  found: AvailableInstallation,
+  options?: ListModelsOptions,
+): Promise<ListModelsResult> {
+  return backendOf(found) === "app_server"
+    ? listModelsAppServer(found, options)
+    : listModelsAcp(found, options);
+}
+
+async function listModelsAcp(
   found: AvailableInstallation,
   options?: ListModelsOptions,
 ): Promise<ListModelsResult> {
@@ -143,18 +177,47 @@ async function listModels(
   const cwd = options?.cwd ?? tmpdir();
   const agent = AcpAgent.start({ command, cwd, env: process.env });
   try {
-    await agent.request("initialize", handshake(), INIT_MS);
+    await agent.request("initialize", handshakeAcp(), INIT_MS);
     const answer = asObject(
       await agent.request("session/new", { cwd, mcpServers: [] }, MODELS_MS),
     );
     const opened = optionsOf(answer);
     const models = modelsOf(opened);
-    await close(agent, string(answer?.sessionId));
+    await closeAcp(agent, string(answer?.sessionId));
     return { kind: "ok", models };
   } catch (error) {
     await agent.close();
     const detail = messageOf(error);
     if (/api key|not signed in|login required/i.test(detail)) {
+      return { kind: "unauthenticated", detail };
+    }
+    throw error;
+  }
+}
+
+async function listModelsAppServer(
+  found: AvailableInstallation,
+  options?: ListModelsOptions,
+): Promise<ListModelsResult> {
+  const command = executable(found);
+  const cwd = options?.cwd ?? tmpdir();
+  const agent = AcpAgent.start({ command, cwd, env: process.env });
+  try {
+    await handshakeAppServer(agent);
+    const answer = asObject(
+      await agent.request(
+        "config/read",
+        { cwd, refreshModelCatalog: true },
+        MODELS_MS,
+      ),
+    );
+    const models = modelsOfAppServer(answer);
+    await agent.close();
+    return { kind: "ok", models };
+  } catch (error) {
+    await agent.close();
+    const detail = messageOf(error);
+    if (/api key|not signed in|login required|unauthorized|mistral_api_key/i.test(detail)) {
       return { kind: "unauthenticated", detail };
     }
     throw error;
@@ -171,6 +234,17 @@ async function openSession(
   if (cwd === undefined || cwd === "") {
     throw new Error("Mistral Vibe needs a working directory");
   }
+  return backendOf(found) === "app_server"
+    ? openAppServerSession(found, options, context, cwd)
+    : openAcpSession(found, options, context, cwd);
+}
+
+async function openAcpSession(
+  found: AvailableInstallation,
+  options: SessionOptions,
+  context: SessionOpenContext | undefined,
+  cwd: string,
+): Promise<Session> {
   const command = executable(found);
   const agent = AcpAgent.start({
     command,
@@ -178,8 +252,8 @@ async function openSession(
     env: childEnv(process.env, options.env),
   });
   try {
-    await agent.request("initialize", handshake(), INIT_MS);
-    const servers = (options.mcpServers ?? []).map(mcpEntryOf);
+    await agent.request("initialize", handshakeAcp(), INIT_MS);
+    const servers = (options.mcpServers ?? []).map(mcpEntryOfAcp);
     const resume =
       options.resume === undefined ? undefined : checkedResume(options.resume);
     let answer: Record<string, unknown> | undefined;
@@ -198,10 +272,10 @@ async function openSession(
     }
     const id = resume ?? string(answer?.sessionId);
     if (id === undefined) {
-      throw new Error(`${COMMAND} opened no session`);
+      throw new Error(`${ACP} opened no session`);
     }
-    await applyOptions(agent, id, options, optionsOf(answer));
-    return startSession({
+    await applyOptionsAcp(agent, id, options, optionsOf(answer));
+    return startAcpSession({
       id,
       command,
       cwd,
@@ -217,12 +291,139 @@ async function openSession(
   }
 }
 
+async function openAppServerSession(
+  found: AvailableInstallation,
+  options: SessionOptions,
+  context: SessionOpenContext | undefined,
+  cwd: string,
+): Promise<Session> {
+  const command = executable(found);
+  const agent = AcpAgent.start({
+    command,
+    cwd,
+    env: childEnv(process.env, options.env),
+  });
+  try {
+    await handshakeAppServer(agent);
+    const resume =
+      options.resume === undefined ? undefined : checkedResume(options.resume);
+    const params = appServerOpenParams(cwd, options, resume);
+    let answer: Record<string, unknown> | undefined;
+    try {
+      answer = asObject(
+        await agent.request(
+          resume === undefined ? "session/start" : "session/resume",
+          params,
+          OPEN_MS,
+        ),
+      );
+    } catch (error) {
+      throw openFailure(error, resume);
+    }
+    const state = asObject(answer?.state);
+    const session = asObject(state?.session);
+    const id = resume ?? string(session?.id);
+    if (id === undefined) {
+      throw new Error(`${APP_SERVER} opened no session`);
+    }
+    // Model / effort are set on start/resume; refuse values only after we see them
+    // refused by the server (openFailure / UnsupportedOptionError from a later write).
+    if (options.model !== undefined && options.model !== "") {
+      await setAppServerModel(agent, id, options);
+    } else if (options.effort !== undefined) {
+      await setAppServerModel(agent, id, options);
+    }
+    return startAppServerSession({
+      id,
+      command,
+      cwd,
+      agent,
+      context,
+      ...(options.retainedBytes === undefined
+        ? {}
+        : { retainedBytes: options.retainedBytes }),
+    });
+  } catch (error) {
+    await agent.close();
+    throw error;
+  }
+}
+
+/** `initialize` then the required `initialized` notification. */
+async function handshakeAppServer(agent: AcpAgent): Promise<void> {
+  await agent.request("initialize", handshakeApp(), INIT_MS);
+  agent.notify("initialized", {});
+}
+
+function appServerOpenParams(
+  cwd: string,
+  options: SessionOptions,
+  resume: string | undefined,
+): Record<string, unknown> {
+  const agentConfig: Record<string, unknown> = {
+    cwd,
+    headless: true,
+    trustWorkspace: true,
+    // YOLO unless the host asked to leave the user's own approval policy alone.
+    ...(options.nativePermissions === "inherit" ? {} : { autoApprove: true }),
+    mcpServers: (options.mcpServers ?? []).map(mcpEntryOfAppServer),
+  };
+  const base: Record<string, unknown> = {
+    agentConfig,
+    // Do not rewrite the user's default model when the host picks one for this session.
+    sessionOnly: true,
+    ...(options.model !== undefined && options.model !== ""
+      ? { model: options.model }
+      : {}),
+    ...(options.effort !== undefined ? { reasoningEffort: options.effort } : {}),
+  };
+  if (resume !== undefined) {
+    return { ...base, sessionId: resume };
+  }
+  return base;
+}
+
+async function setAppServerModel(
+  agent: AcpAgent,
+  sessionId: string,
+  options: SessionOptions,
+): Promise<void> {
+  // session/start already carried model/effort; a refused value surfaces as open error.
+  // A late write covers resume paths that ignore those fields on the open params.
+  if (options.model === undefined && options.effort === undefined) return;
+  try {
+    await agent.request(
+      "config/model/write",
+      {
+        sessionId,
+        ...(options.model !== undefined && options.model !== ""
+          ? { modelAlias: options.model }
+          : {}),
+        ...(options.effort !== undefined
+          ? { reasoningEffort: options.effort }
+          : {}),
+        sessionOnly: true,
+      },
+      CLOSE_MS,
+    );
+  } catch (error) {
+    const detail = messageOf(error);
+    if (/model|effort|thinking|unknown|not (found|offered|available)/i.test(detail)) {
+      throw new UnsupportedOptionError(
+        options.model !== undefined ? "model" : "effort",
+        detail,
+      );
+    }
+    throw error;
+  }
+}
+
 /**
  * The choices a session offers, applied as the host asked for them. A value the agent does not
  * offer rejects the open: oar never opens a session that quietly runs on another model or
  * another thinking level than the one asked for.
  */
-async function applyOptions(
+async function applyOptionsAcp(
   agent: AcpAgent,
   sessionId: string,
   options: SessionOptions,
@@ -288,7 +489,7 @@ async function setOption(
   );
 }
 
-function startSession(ready: {
+function startAcpSession(ready: {
   id: string;
   command: string;
   cwd: string;
@@ -298,12 +499,673 @@ function startSession(ready: {
 }): Session {
   const kernel = createSessionKernel(ready.id, undefined, ready.retainedBytes);
   if (ready.context !== undefined) kernel.opened(ready.context);
-  const live = new Live(kernel, ready);
+  const live = new LiveAcp(kernel, ready);
   return sealSession(live.adapter());
 }
 
-/** One open conversation: a child process, and the turns given to it. */
-class Live {
+function startAppServerSession(ready: {
+  id: string;
+  command: string;
+  cwd: string;
+  agent: AcpAgent;
+  context: SessionOpenContext | undefined;
+  retainedBytes?: number;
+}): Session {
+  const kernel = createSessionKernel(ready.id, undefined, ready.retainedBytes);
+  if (ready.context !== undefined) kernel.opened(ready.context);
+  const live = new LiveAppServer(kernel, ready);
+  return sealSession(live.adapter());
+}
+
+/**
+ * One open conversation over vibe-app-server: turns are `turn/start`, steers are
+ * `turn/steer`, stops are `turn/interrupt`, and the turn ends on `turn/completed`.
+ */
+class LiveAppServer {
+  #turn = false;
+  #turnId: string | undefined;
+  #ended = false;
+  #aborted = false;
+  #disposed = false;
+  #generation = 0;
+  #held: Held[] = [];
+  #grace: NodeJS.Timeout | undefined;
+  #spent = { input: 0, output: 0, cacheRead: 0 };
+  #context: { tokens: number; window: number } | undefined;
+  /** How much of an assistant / reasoning entry we have already emitted as deltas. */
+  #streamed = new Map<string, number>();
+
+  constructor(
+    private readonly kernel: SessionKernel,
+    private readonly ready: {
+      id: string;
+      command: string;
+      cwd: string;
+      agent: AcpAgent;
+    },
+  ) {
+    ready.agent.onEvent((method, params) => this.#event(method, params));
+    ready.agent.onCall((method, params) => this.#call(method, params));
+    void ready.agent.exit().then(({ code }) => this.#exit(code));
+  }
+
+  adapter(): AdapterSession {
+    return {
+      id: this.ready.id,
+      capabilities: {
+        queue: { durable: false },
+        attribution: "none",
+        images: false,
+      },
+      prompt: (input, options) =>
+        this.kernel.control(
+          {
+            kind: "prompt",
+            input,
+            ...(options?.inputId === undefined
+              ? {}
+              : { inputId: options.inputId }),
+            ...(options?.images === undefined
+              ? {}
+              : { images: options.images }),
+            ...(options?.origin === undefined
+              ? {}
+              : { origin: options.origin }),
+          },
+          () => this.#begin(input, options?.images, options?.inputId),
+        ),
+      steer: (input, options) =>
+        this.kernel.control(
+          {
+            kind: "steer",
+            input,
+            ...(options?.inputId === undefined
+              ? {}
+              : { inputId: options.inputId }),
+            ...(options?.images === undefined
+              ? {}
+              : { images: options.images }),
+          },
+          () => this.#steer(input, options?.images, options?.inputId),
+        ),
+      queue: (input, options) => this.#queued(input, options),
+      withdraw: (inputId) =>
+        this.kernel.control({ kind: "withdraw", inputId }, () =>
+          withdrawHeld(this.#held, inputId),
+        ),
+      abort: () =>
+        this.kernel.control({ kind: "abort" }, () => {
+          if (!this.#turn) {
+            return {
+              kind: "rejected",
+              code: "no_active_turn",
+              reason: "nothing is running",
+            };
+          }
+          this.#aborted = true;
+          this.#interrupt();
+          this.#clearGrace();
+          this.#grace = setTimeout(() => {
+            this.#grace = undefined;
+            if (this.#turn) this.ready.agent.kill();
+          }, ABORT_GRACE_MS);
+          this.#grace.unref();
+          return { kind: "accepted" };
+        }),
+      rawEvents: (observer, cursor) => this.kernel.rawEvents(observer, cursor),
+      records: () => this.kernel.records(),
+      graph: () => this.kernel.graph(),
+      dispose: () =>
+        this.kernel.dispose(async () => {
+          this.#disposed = true;
+          this.#clearGrace();
+          await closeAppServer(this.ready.agent, this.ready.id);
+        }),
+    };
+  }
+
+  #begin(
+    input: string,
+    images?: readonly { path: string }[],
+    inputId?: string,
+  ): ResponseBody {
+    if ((images?.length ?? 0) > 0) {
+      return {
+        kind: "rejected",
+        code: "unsupported",
+        reason: "Mistral Vibe takes no images from this host yet",
+      };
+    }
+    if (this.#turn) {
+      return {
+        kind: "rejected",
+        code: "busy",
+        reason: "a turn is already running",
+      };
+    }
+    if (this.ready.agent.exited) {
+      return {
+        kind: "rejected",
+        code: "error",
+        reason: "the agent is gone",
+      };
+    }
+    this.#turn = true;
+    this.#ended = false;
+    this.#aborted = false;
+    this.#turnId = undefined;
+    this.#streamed.clear();
+    const generation = ++this.#generation;
+    void this.ready.agent
+      .request("turn/start", {
+        sessionId: this.ready.id,
+        message: [{ type: "text", text: input }],
+        ...(inputId === undefined ? {} : { clientUserMessageId: inputId }),
+      })
+      .then(
+        (answer) => this.#started(asObject(answer)),
+        (error) => this.#failed(error, generation),
+      );
+    return { kind: "accepted" };
+  }
+
+  async #steer(
+    input: string,
+    images?: readonly { path: string }[],
+    inputId?: string,
+  ): Promise<ResponseBody> {
+    if ((images?.length ?? 0) > 0) {
+      return {
+        kind: "rejected",
+        code: "unsupported",
+        reason: "Mistral Vibe takes no images from this host yet",
+      };
+    }
+    if (!this.#turn || this.#turnId === undefined) {
+      return {
+        kind: "rejected",
+        code: "no_active_turn",
+        reason: "nothing is running",
+      };
+    }
+    if (this.ready.agent.exited) {
+      return {
+        kind: "rejected",
+        code: "error",
+        reason: "the agent is gone",
+      };
+    }
+    const turnId = this.#turnId;
+    try {
+      const reply = asObject(
+        await this.ready.agent.request("turn/steer", {
+          sessionId: this.ready.id,
+          expectedTurnId: turnId,
+          message: [{ type: "text", text: input }],
+          ...(inputId === undefined ? {} : { clientUserMessageId: inputId }),
+        }),
+      );
+      return { kind: "accepted", ...(reply === undefined ? {} : { native: reply }) };
+    } catch (error) {
+      const reason = messageOf(error);
+      if (/no active turn|not_steerable|expected.?turn/i.test(reason)) {
+        return {
+          kind: "rejected",
+          code: "no_active_turn",
+          reason: reason === "" ? "nothing is running" : reason,
+        };
+      }
+      return {
+        kind: "rejected",
+        code: "error",
+        reason: reason === "" ? `${APP_SERVER} refused the steer` : reason,
+      };
+    }
+  }
+
+  #queued(
+    input: string,
+    options: Parameters<AdapterSession["queue"]>[1],
+  ): ReturnType<AdapterSession["queue"]> {
+    return this.kernel
+      .control(
+        {
+          kind: "queue",
+          input,
+          ...(options?.inputId === undefined
+            ? {}
+            : { inputId: options.inputId }),
+        },
+        () => {
+          if ((options?.images?.length ?? 0) > 0) {
+            return {
+              kind: "rejected",
+              code: "unsupported",
+              reason: "Mistral Vibe takes no images from this host yet",
+            };
+          }
+          this.#held.push({
+            input,
+            ...(options?.inputId === undefined
+              ? {}
+              : { inputId: options.inputId }),
+          });
+          return { kind: "accepted", queued: "adapter" };
+        },
+      )
+      .then((answer) => {
+        if (answer.response.body.kind === "accepted" && !this.#turn) {
+          void this.#drain();
+        }
+        return answer;
+      });
+  }
+
+  #drain(): void {
+    if (this.#disposed || this.#turn) return;
+    const next = this.#held.shift();
+    if (next === undefined) return;
+    void this.kernel
+      .control(
+        {
+          kind: "prompt",
+          input: next.input,
+          ...(next.inputId === undefined ? {} : { inputId: next.inputId }),
+        },
+        () => {
+          const taken = this.#begin(next.input, undefined, next.inputId);
+          if (taken.kind === "rejected") this.#held.unshift(next);
+          return taken;
+        },
+      )
+      .catch(() => undefined);
+  }
+
+  #started(answer: Record<string, unknown> | undefined): void {
+    const turn = asObject(answer?.turn);
+    const id = string(turn?.id);
+    if (id !== undefined) this.#noteTurnId(id);
+  }
+
+  #noteTurnId(id: string): void {
+    this.#turnId = id;
+    // An abort that raced the turn id: interrupt now that we can name it.
+    if (this.#aborted) this.#interrupt();
+  }
+
+  #interrupt(): void {
+    if (this.#turnId === undefined) return;
+    void this.ready.agent
+      .request("turn/interrupt", {
+        sessionId: this.ready.id,
+        expectedTurnId: this.#turnId,
+      })
+      .catch(() => undefined);
+  }
+
+  #failed(error: unknown, generation: number): void {
+    if (generation !== this.#generation) return;
+    if (this.#ended) return;
+    if (this.#aborted) {
+      this.#finish({ kind: "aborted" });
+      return;
+    }
+    const reason = messageOf(error);
+    const detail = this.ready.agent.stderr();
+    const said = reason === "" ? detail : reason;
+    if (/api key|not signed in|login required|unauthor|mistral_api_key/i.test(said)) {
+      this.#finish({
+        kind: "failed",
+        failure: "auth",
+        credential: /invalid api key|unauthor/i.test(said)
+          ? "rejected"
+          : "missing",
+        reason: said,
+      });
+      return;
+    }
+    this.#finish({
+      kind: "failed",
+      failure: this.ready.agent.exited ? "runtime_exited" : "unknown",
+      reason: said === "" ? `${APP_SERVER} said nothing` : said,
+    });
+  }
+
+  #finish(outcome: TurnOutcome): void {
+    if (this.#ended) return;
+    this.#ended = true;
+    this.#turn = false;
+    this.#turnId = undefined;
+    this.#clearGrace();
+    this.#emit(
+      { type: "turn_ended", outcome },
+      { kind: "turn_ended", outcome },
+    );
+    if (!this.#disposed) this.#drain();
+  }
+
+  #event(method: string, params: Record<string, unknown>): void {
+    if (method === "turn/started") {
+      const turn = asObject(params.turn);
+      const id = string(turn?.id);
+      if (id !== undefined && this.#turn) this.#noteTurnId(id);
+      this.#emit({ type: "app_server/turn_started", turn: params.turn });
+      return;
+    }
+    if (method === "turn/completed") {
+      this.#emit({ type: "app_server/turn_completed", turn: params.turn });
+      const turn = asObject(params.turn);
+      const id = string(turn?.id);
+      // A late completion from a previous turn must not end the one under way.
+      if (
+        id !== undefined &&
+        this.#turnId !== undefined &&
+        id !== this.#turnId
+      ) {
+        return;
+      }
+      const status = string(turn?.status);
+      if (this.#aborted || status === "interrupted") {
+        this.#finish({ kind: "aborted" });
+        return;
+      }
+      if (status === "completed") {
+        this.#finish({ kind: "completed" });
+        return;
+      }
+      if (status === "failed") {
+        const err = asObject(turn?.error);
+        const reason = string(err?.message) ?? "the turn failed";
+        this.#finish({
+          kind: "failed",
+          failure: "unknown",
+          reason,
+        });
+        return;
+      }
+      this.#finish({
+        kind: "failed",
+        failure: "unknown",
+        reason: `Mistral Vibe stopped the turn: ${status ?? "unknown"}`,
+      });
+      return;
+    }
+    if (method === "history/entryAdded" || method === "history/entryUpdated") {
+      this.#emit(
+        { type: `app_server/${method.split("/").pop()}`, ...params },
+        ...this.#history(method, params),
+      );
+      return;
+    }
+    if (method === "session/statsUpdated") {
+      this.#emit(
+        { type: "app_server/stats_updated", ...params },
+        ...this.#stats(params),
+      );
+      return;
+    }
+    this.#emit({ type: `app_server/${method}`, ...params });
+  }
+
+  #history(
+    method: string,
+    params: Record<string, unknown>,
+  ): RuntimeEventBody[] {
+    if (method === "history/entryAdded") {
+      const entry = asObject(params.entry);
+      if (entry === undefined) return [];
+      return this.#entryEvents(entry, true);
+    }
+    // entryUpdated: patches stream text; also re-read when the entry is replaced.
+    const entryId = string(params.entryId);
+    const patch = array(params.patch);
+    if (entryId !== undefined && patch.length > 0) {
+      return this.#patchEvents(entryId, patch);
+    }
+    const entry = asObject(params.entry);
+    if (entry === undefined) return [];
+    return this.#entryEvents(entry, false);
+  }
+
+  #entryEvents(
+    entry: Record<string, unknown>,
+    initial: boolean,
+  ): RuntimeEventBody[] {
+    const id = string(entry.id);
+    const type = string(entry.type);
+    if (type === "message" && string(entry.role) === "assistant") {
+      const text = contentText(entry.content);
+      if (text === undefined || id === undefined) return [];
+      const prior = this.#streamed.get(id) ?? 0;
+      if (text.length <= prior) return [];
+      const delta = text.slice(prior);
+      this.#streamed.set(id, text.length);
+      return [
+        {
+          kind: "text_delta",
+          text: delta,
+          ...(id === undefined ? {} : { messageId: id }),
+        },
+      ];
+    }
+    if (type === "reasoning") {
+      const text = string(entry.text);
+      if (text === undefined || text === "" || id === undefined) return [];
+      const prior = this.#streamed.get(id) ?? 0;
+      if (text.length <= prior) return [];
+      const delta = text.slice(prior);
+      this.#streamed.set(id, text.length);
+      return [
+        {
+          kind: "reasoning",
+          content: { kind: "text", text: delta },
+          messageId: id,
+        },
+      ];
+    }
+    if (type === "effect" && initial) {
+      const callId = string(entry.toolCallId) ?? id;
+      if (callId === undefined) return [];
+      const detail = asObject(entry.detail);
+      const tool =
+        string(detail?.toolName) ??
+        string(detail?.name) ??
+        string(entry.title) ??
+        "unknown_tool";
+      const state = asObject(entry.state) ?? detail;
+      const status = string(asObject(state)?.status) ?? string(entry.status);
+      if (status === "completed" || status === "failed") {
+        const output = string(asObject(state)?.output) ?? string(detail?.output);
+        return [
+          {
+            kind: "tool_call_ended",
+            callId,
+            result: status === "completed" ? "ok" : "failed",
+            ...(output === undefined
+              ? {}
+              : { content: [{ type: "text" as const, text: output }] }),
+          },
+        ];
+      }
+      return [
+        {
+          kind: "tool_call_started",
+          callId,
+          tool,
+          ...(detail?.arguments === undefined && detail?.input === undefined
+            ? {}
+            : {
+                input: JSON.stringify(
+                  detail?.arguments ?? detail?.input ?? null,
+                ),
+              }),
+        },
+      ];
+    }
+    return [];
+  }
+
+  #patchEvents(
+    entryId: string,
+    patch: readonly unknown[],
+  ): RuntimeEventBody[] {
+    const events: RuntimeEventBody[] = [];
+    for (const raw of patch) {
+      const op = asObject(raw);
+      if (op === undefined) continue;
+      const path = string(op.path) ?? "";
+      const kind = string(op.op);
+      // Streaming assistant text: append / replace on `/content/.../text` or `/text`.
+      if (
+        (kind === "append" || kind === "add" || kind === "replace") &&
+        (path === "/text" ||
+          path.endsWith("/text") ||
+          /\/content\/\d+\/text$/.test(path))
+      ) {
+        const text = typeof op.value === "string" ? op.value : undefined;
+        if (text === undefined || text === "") continue;
+        if (kind === "replace") {
+          const prior = this.#streamed.get(entryId) ?? 0;
+          if (text.length <= prior) continue;
+          const delta = text.slice(prior);
+          this.#streamed.set(entryId, text.length);
+          events.push({ kind: "text_delta", text: delta, messageId: entryId });
+        } else {
+          this.#streamed.set(
+            entryId,
+            (this.#streamed.get(entryId) ?? 0) + text.length,
+          );
+          events.push({ kind: "text_delta", text, messageId: entryId });
+        }
+      }
+    }
+    return events;
+  }
+
+  #stats(params: Record<string, unknown>): RuntimeEventBody[] {
+    const stats = asObject(params.stats);
+    const window = number(params.contextWindow);
+    const used =
+      number(asObject(stats?.tokenUsage)?.total) ??
+      number(asObject(stats)?.tokens) ??
+      number(params.used);
+    if (used !== undefined && window !== undefined) {
+      if (
+        this.#context !== undefined &&
+        this.#context.tokens === used &&
+        this.#context.window === window
+      ) {
+        return [];
+      }
+      this.#context = { tokens: used, window };
+      return [
+        {
+          kind: "usage",
+          usage: {
+            context: {
+              tokens: used,
+              contextWindow: window,
+              percent: window === 0 ? null : Math.round((used / window) * 100),
+            },
+          },
+        },
+      ];
+    }
+    const input = number(asObject(stats?.tokenUsage)?.input);
+    const output = number(asObject(stats?.tokenUsage)?.output);
+    if (input === undefined && output === undefined) return [];
+    this.#spent = {
+      input: input ?? this.#spent.input,
+      output: output ?? this.#spent.output,
+      cacheRead: number(asObject(stats?.tokenUsage)?.cacheRead) ?? this.#spent.cacheRead,
+    };
+    return [
+      {
+        kind: "usage",
+        usage: {
+          tokens: {
+            input: this.#spent.input,
+            output: this.#spent.output,
+            ...(this.#spent.cacheRead === 0
+              ? {}
+              : { cacheRead: this.#spent.cacheRead }),
+          },
+        },
+      },
+    ];
+  }
+
+  #call(method: string, params: Record<string, unknown>): unknown {
+    // App-server approvals arrive as server requests; autoApprove usually
+    // avoids them, but answer yes if one slips through.
+    if (
+      method === "callback/result" ||
+      method.startsWith("callback/") ||
+      method === "session/request_permission"
+    ) {
+      const callback = asObject(params.callback) ?? params;
+      const callbackId = string(callback.callbackId) ?? string(params.callbackId);
+      if (callbackId !== undefined) {
+        return {
+          callbackId,
+          accepted: true,
+          result: { decision: "approve" },
+        };
+      }
+      const options = array(params.options)
+        .map((entry) => asObject(entry))
+        .filter(
+          (entry): entry is Record<string, unknown> => entry !== undefined,
+        );
+      const chosen =
+        options.find((entry) => entry.optionId === "allow_always") ??
+        options.find((entry) => entry.kind === "allow_always") ??
+        options[0];
+      const optionId = string(chosen?.optionId);
+      if (optionId !== undefined) {
+        return { outcome: { outcome: "selected", optionId } };
+      }
+      return { accepted: true };
+    }
+    throw new Error(`no client for ${method}`);
+  }
+
+  #exit(code: number | null): void {
+    this.#clearGrace();
+    if (this.#turn) {
+      this.#finish(
+        this.#aborted || this.#disposed
+          ? { kind: "aborted" }
+          : {
+              kind: "failed",
+              failure: "runtime_exited",
+              reason:
+                this.ready.agent.stderr() ||
+                `${APP_SERVER} exited ${code ?? "without a code"}`,
+            },
+      );
+    }
+    this.#turn = false;
+    this.kernel.processExited(code);
+  }
+
+  #clearGrace(): void {
+    if (this.#grace === undefined) return;
+    clearTimeout(this.#grace);
+    this.#grace = undefined;
+  }
+
+  #emit(native: Record<string, unknown>, ...events: RuntimeEventBody[]): void {
+    this.kernel.frame({
+      type: String(native.type ?? "app_server"),
+      native,
+      events,
+    });
+  }
+}
+
+/** One open ACP conversation: a child process, and the turns given to it. */
+class LiveAcp {
   #turn = false;
   #ended = false;
   #aborted = false;
@@ -561,7 +1423,7 @@ class Live {
     this.#finish({
       kind: "failed",
       failure: this.ready.agent.exited ? "runtime_exited" : "unknown",
-      reason: said === "" ? `${COMMAND} said nothing` : said,
+      reason: said === "" ? `${ACP} said nothing` : said,
     });
   }
 
@@ -747,7 +1609,7 @@ class Live {
               failure: "runtime_exited",
               reason:
                 this.ready.agent.stderr() ||
-                `${COMMAND} exited ${code ?? "without a code"}`,
+                `${ACP} exited ${code ?? "without a code"}`,
             },
       );
     }
@@ -769,6 +1631,77 @@ class Live {
 /** ACP's `initialize`: the client half of what this host does is nothing — no fs, no terminal. */
 function handshake(): Record<string, unknown> {
   return { protocolVersion: 1, clientCapabilities: {} };
+}
+
+const handshakeAcp = handshake;
+
+/** App-server `initialize`: client identity; capabilities stay empty for a headless host. */
+function handshakeApp(): Record<string, unknown> {
+  return {
+    clientInfo: {
+      name: "yuki",
+      version: "0",
+      title: "Yuki",
+      entrypoint: "unknown",
+    },
+    capabilities: {},
+  };
+}
+
+const mcpEntryOfAcp = mcpEntryOf;
+
+/** App-server MCP entries: stdio keeps command/args/env; HTTP is streamable URL. */
+function mcpEntryOfAppServer(server: McpServer): Record<string, unknown> {
+  if ("command" in server) {
+    return {
+      name: server.name,
+      command: server.command,
+      args: [...(server.args ?? [])],
+      env: { ...(server.env ?? {}) },
+    };
+  }
+  return {
+    name: server.name,
+    url: server.url,
+    headers: { ...(server.headers ?? {}) },
+  };
+}
+
+function readAppServerVersion(command: string): Promise<string | undefined> {
+  return readVersion(command);
+}
+
+const closeAcp = close;
+
+async function closeAppServer(
+  agent: AcpAgent,
+  sessionId: string | undefined,
+): Promise<void> {
+  if (sessionId !== undefined && !agent.exited) {
+    await agent
+      .request("session/stop", { sessionId }, CLOSE_MS)
+      .catch(() => undefined);
+  }
+  await agent.close();
+}
+
+/** Flatten app-server content blocks (or a plain string) into one text string. */
+function contentText(content: unknown): string | undefined {
+  if (typeof content === "string") return content;
+  const blocks = array(content);
+  if (blocks.length === 0) return undefined;
+  const parts: string[] = [];
+  for (const block of blocks) {
+    if (typeof block === "string") {
+      parts.push(block);
+      continue;
+    }
+    const row = asObject(block);
+    if (row === undefined) continue;
+    const text = string(row.text);
+    if (text !== undefined) parts.push(text);
+  }
+  return parts.length === 0 ? undefined : parts.join("");
 }
 
 /** The session's MCP servers in ACP's shape: oar's `http` is ACP's streamable HTTP. */
@@ -843,6 +1776,40 @@ function modelsOf(options: Options): ModelEntry[] {
       : { effortLevels: thinking.values, defaultEffort: thinking.current }),
     ...(model.current === value ? { default: true as const } : {}),
   }));
+}
+
+/** Models from app-server `config/read`: each `config.models[]` entry by alias. */
+function modelsOfAppServer(
+  answer: Record<string, unknown> | undefined,
+): ModelEntry[] {
+  const config = asObject(answer?.config);
+  if (config === undefined) return [];
+  const defaultAlias = string(config.defaultModelAlias);
+  const activeAlias = string(asObject(config.activeModel)?.alias);
+  const models: ModelEntry[] = [];
+  for (const raw of array(config.models)) {
+    const model = asObject(raw);
+    const id = string(model?.alias);
+    if (id === undefined) continue;
+    const levels = array(model?.thinkingLevels)
+      .map((value) => (typeof value === "string" ? value : undefined))
+      .filter((value): value is string => value !== undefined);
+    const thinking = string(model?.thinking);
+    models.push({
+      id,
+      displayName: string(model?.displayName) ?? id,
+      ...(levels.length === 0
+        ? {}
+        : {
+            effortLevels: levels,
+            ...(thinking === undefined ? {} : { defaultEffort: thinking }),
+          }),
+      ...(defaultAlias === id || activeAlias === id
+        ? { default: true as const }
+        : {}),
+    });
+  }
+  return models;
 }
 
 function textOf(content: unknown): string | undefined {
@@ -949,7 +1916,7 @@ function readVersion(command: string): Promise<string | undefined> {
     let err = "";
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
-      reject(new Error(`${COMMAND} --version timed out`));
+      reject(new Error(`vibe --version timed out`));
     }, VERSION_MS);
     child.stdout?.on("data", (chunk: Buffer) => {
       if (out.length < 4096) out += chunk.toString("utf8");
@@ -966,7 +1933,7 @@ function readVersion(command: string): Promise<string | undefined> {
       if (code !== 0) {
         reject(
           new Error(
-            err.trim() || out.trim() || `${COMMAND} --version exited ${code}`,
+            err.trim() || out.trim() || `vibe --version exited ${code}`,
           ),
         );
         return;
@@ -991,7 +1958,9 @@ function childEnv(
 
 function executable(found: AvailableInstallation): string {
   if (found.via !== "executable") {
-    throw new Error("Mistral Vibe runs the vibe-acp executable");
+    throw new Error(
+      `Mistral Vibe runs the ${APP_SERVER} or ${ACP} executable`,
+    );
   }
   return found.command;
 }

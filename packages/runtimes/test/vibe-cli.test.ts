@@ -295,7 +295,9 @@ describe("vibeRuntime", () => {
     await withPath(plain.bin, async () => {
       const installation = await vibeRuntime.installation?.();
       expect(installation?.kind).toBe("unsupported");
-      expect(JSON.stringify(installation)).toMatch(/no vibe-acp/i);
+      expect(JSON.stringify(installation)).toMatch(
+        /no vibe-app-server or vibe-acp/i,
+      );
     });
   });
 
@@ -697,8 +699,8 @@ describe("vibeRuntime", () => {
         expect((await session.queue("second", { inputId: id })).kind).toBe(
           "accepted",
         );
-        expect((await session.withdraw(id)).kind).toBe("accepted");
-        expect((await session.withdraw(id)).kind).toBe("rejected");
+        expect((await session.withdraw?.(id))?.kind).toBe("accepted");
+        expect((await session.withdraw?.(id))?.kind).toBe("rejected");
         writeFileSync(release, "go");
         await until(() => seen.count("turn_ended") === 1);
         // Nothing was dispatched after the turn: the queued input was taken back.

@@ -48,20 +48,19 @@ Multica 产品内 Chat 与任务评论在可插话时**默认 steer**（偏好 `
 | 接入 | 产品 / CLI 是否支持 mid-turn 插话 | Yuki 适配器现状 |
 | ---- | -------------------------------- | --------------- |
 | **oar**（`defaultRuntimes`） | 视具体 CLI：Claude / Codex / Pi 等有原生 steer；Qwen 等没有。以会话是否暴露 `session.steer` 为准。 | 已接线（有 `steer` 的运行时可用）。 |
-| **cursor**（`cursor-cli.ts`） | **支持。** 交互 CLI：`Enter` 在安全边界把排队消息送进当前轮，再 `Enter` 才打断（[CLI changelog v2026.08.11](https://cursor.com/docs/cli/changelog)；[Agent overview](https://cursor.com/docs/agent/overview)）。无less `--print`：无独立 stdin 插话通道，Multica 用 `postToolUse` / `postToolUseFailure` hook 的 `additional_context` 注入（Cursor ≥ 2026.10.14 已验证）。oar 的 `@cursor/sdk` 运行时亦有 steer，Yuki 未走那条。 | **未接线**：只声明 `queue`，没有 `steer`；忙时只排队到下一轮新进程。 |
-| **mistral / vibe**（`vibe-cli.ts` → `vibe-acp`） | **交互 CLI 支持。** 文档：[Work with the CLI](https://docs.mistral.ai/vibe/code/cli/work-with-cli)——运行中 `Enter` 先排队，空输入再 `Enter` 把队列交给当前轮（文案即 steer）。原生程序面是 app_server 的 `turn/steer`。Yuki 走的 ACP：`vibe-acp` 的 `session/prompt` 落到 `turn/start`；轮次已在跑时 `act` 会拒，**不会**自动改成 `turn/steer`。ACP 协议侧：v2 允许运行中再发 `session/prompt`（不得仅因 busy 拒）；显式 `delivery: steer \| queue` 仍是 [RFD](https://github.com/agentclientprotocol/agent-client-protocol/pull/1261)，未普遍落地。 | **未接线**：只声明 `queue`；适配器在本地对忙轮直接 `busy`，连第二帧 `session/prompt` 都不发。 |
+| **cursor**（`cursor-cli.ts`） | **支持。** 交互 CLI：`Enter` 在安全边界把排队消息送进当前轮，再 `Enter` 才打断（[CLI changelog v2026.08.11](https://cursor.com/docs/cli/changelog)；[Agent overview](https://cursor.com/docs/agent/overview)）。Headless `--print`：无独立 stdin 插话通道，用 `postToolUse` / `postToolUseFailure` hook 的 `additional_context` 注入（Cursor ≥ 2026.10.14）。 | **已接线**（`cursor-hooks.ts`）：可装托管 hooks 时暴露 `session.steer`；cwd 已有非托管 `hooks.json`、版本过旧等装不上时省略 `steer`，退回 queue。 |
+| **mistral / vibe**（`vibe-cli.ts`） | **交互 CLI 支持**（[Work with the CLI](https://docs.mistral.ai/vibe/code/cli/work-with-cli)）。原生是 app_server 的 `turn/steer`。`vibe-acp` 的 `session/prompt` 仍走 `turn/start`，忙轮会拒；ACP `session/steer` 在 vibe-acp 3.2.0 未实现。 | **已接线（优先 app-server）**：PATH 有 `vibe-app-server` 时用其开会话，并暴露 `session.steer` → `turn/steer`；只有 `vibe-acp` 时退回 ACP（仅 queue，与从前一致）。 |
 
-**结论（更正此前「Cursor / Vibe 不能 steer」的说法）：**
+**结论：**
 
-1. 用户在交互 CLI 里能插话——文档与产品行为都成立。  
-2. Yuki 当前默认 `mode: "steer"` 在 **Cursor CLI / Vibe ACP 适配器上仍会失败并退路**，因为适配器没暴露 `session.steer`，也没接上 headless / ACP 各自的插话通道。  
-3. 补齐是单独的能力工作：Cursor → hooks（或 SDK）；Vibe → 把 steer 接到 `turn/steer`（改 ACP 桥或换 app_server），而不是再断言「CLI 不支持」。
+1. 交互 CLI 能插话——文档成立。  
+2. Yuki 适配器：Cursor（hooks）与 Vibe（`vibe-app-server`）已暴露 `session.steer`；装不上 hooks 或只有 `vibe-acp` 时仍走 ADR 第 3 条退路。  
+3. 不改变「默认尝试 steer、失败有退路」的产品约束。
 
 ## 后果
 
 - 新的发送入口必须遵守本 ADR；代码评审时核对 `mode` / `#hand` 是否默认插话。  
-- 与 `docs/DESIGN.md` §1「用的时候要感到事情在自己手里」一致：纠偏不必先停再开。  
-- 给 Cursor / Vibe **接线**原生插话，是能力工作；不改变本 ADR「默认尝试 steer、失败有退路」的产品约束。
+- 与 `docs/DESIGN.md` §1「用的时候要感到事情在自己手里」一致：纠偏不必先停再开。
 
 ## 现状（2026-12-03）
 
@@ -72,7 +71,7 @@ Multica 产品内 Chat 与任务评论在可插话时**默认 steer**（偏好 `
 | 群聊：主输入框发信（`composer-draft`） | 默认 steer | 已符合（`mode: "steer"`） |
 | 主机 `conversations.send` 省略 `mode` | 默认 steer | 已符合（`mode !== "queue"` 即 join） |
 | 乐观 UI / 收件人提示 | 不按排队猜位置；提示插话 | 已符合（`waitsForOf` 对 steer 返回空；文案「插话到当前这一轮」） |
-| 各运行时都能 mid-turn 插话 | 不要求；失败有退路 | oar 部分已接线；Cursor / Vibe **产品支持、Yuki 适配器未接线**（见上表） |
+| 各运行时都能 mid-turn 插话 | 不要求；失败有退路 | oar / Cursor hooks / Vibe app-server 已接线；仅 vibe-acp 或 hooks 装不上时退路 |
 
 显式「本轮结束后再发」的 UI 开关尚未做：要排队须由调用方传 `mode: "queue"`。
 
