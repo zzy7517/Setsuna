@@ -93,7 +93,7 @@ export function ToastStack(props: { phone: () => boolean }) {
                 borderWidth: 1,
                 borderColor: c().border,
                 backgroundColor: c().canvas,
-                boxShadow: [shadow.float],
+                boxShadow: shadow.float,
                 cursor: "pointer",
                 pointerEvents: "auto",
               }}

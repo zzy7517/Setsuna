@@ -24,7 +24,7 @@ export function hint(text: string | undefined, c: ReturnType<typeof colors>) {
 }
 
 /**
- * Rich tooltip container wrapping `nsh/base` `Tooltip` with eta's square-corner surface tokens.
+ * Rich tooltip container wrapping `nsh/base` `Tooltip`: a canvas panel, the floating corner, the popover shadow.
  */
 export function Tooltip(props: {
   delay?: number;
@@ -49,7 +49,7 @@ export function Tooltip(props: {
         borderColor: c().strong,
         borderRadius: radius.lg,
         backgroundColor: c().canvas,
-        boxShadow: [shadow.popover],
+        boxShadow: shadow.popover,
         ...props.style,
       }}
     >

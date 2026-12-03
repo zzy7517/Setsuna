@@ -4,7 +4,14 @@ import type { taskDropZones } from "./drag";
 import { View } from "nsh";
 import { colors, Compact, Icon, Label, row } from "../../components";
 import { dotSize, StatusDot } from "../../components/status-dot";
-import { icon, opacity, radius, space, weight } from "../../components/tokens";
+import {
+  icon,
+  opacity,
+  radius,
+  shadow,
+  space,
+  weight,
+} from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
 import { ownerLine } from "./creator";
@@ -111,6 +118,7 @@ export function BoardCard(props: {
               bottom: 0,
               borderWidth: 1,
               borderColor: c().strong,
+              borderRadius: radius.lg,
               backgroundColor: c().canvas,
             }}
           />
@@ -136,6 +144,7 @@ export function BoardCard(props: {
             borderRadius: radius.lg,
             borderColor: stacked() ? c().strong : c().border,
             backgroundColor: c().canvas,
+            boxShadow: shadow.card,
             cursor: props.draggable ? "grab" : "pointer",
             opacity: props.drag.active() === props.task.id ? opacity.muted : 1,
           }}

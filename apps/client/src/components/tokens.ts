@@ -70,15 +70,26 @@ export const opacity = { disabled: 0.45, muted: 0.7 } as const;
  * component (1, 2, 3) is that component's own. */
 export const layer = { sticky: 10, modal: 100, toast: 1000 } as const;
 
-/** A shadow, as a `boxShadow` entry: `popover` for menus and popovers, `float` for what floats
- * over content (a toast, a floating button), `card` for what rests on the page (a card, a board's
- * column) — a hairline of shadow, so a white card reads as one above a white page.
+/** A shadow, as a `boxShadow` value (already the list the view takes): `popover` for menus and
+ * popovers, `float` for what floats over content (a toast, a floating button), `card` for what
+ * rests on the page (a board's card, a task page's card, the composer's box) — a hairline, so a
+ * white card reads as one above a white page.
+ * Each one is two layers, a short contact and a longer wash, the way a thing sits on paper.
  * The colours are today's, the same in both themes. */
 export const shadow = {
-  card: { x: 0, y: 1, blur: 2, color: "#0f172a0a" },
-  popover: { x: 0, y: 8, blur: 24, color: "#0000001f" },
-  float: { x: 0, y: 4, blur: 16, color: "#0a0a0a14" },
-} as const;
+  card: [
+    { x: 0, y: 1, blur: 1, color: "#0f172a08" },
+    { x: 0, y: 1, blur: 2, color: "#0f172a0a" },
+  ],
+  popover: [
+    { x: 0, y: 2, blur: 6, color: "#0f172a0d" },
+    { x: 0, y: 8, blur: 24, color: "#0f172a14" },
+  ],
+  float: [
+    { x: 0, y: 1, blur: 3, color: "#0a0a0a1f" },
+    { x: 0, y: 4, blur: 16, color: "#0a0a0a14" },
+  ],
+};
 
 /** The keyboard focus ring (its colour is the palette's `ring`): `ring` 2px outside the view,
  * `ringInset` 1px inside, for a row against an edge that would cut a ring outside it off. */

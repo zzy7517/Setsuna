@@ -608,7 +608,7 @@ export function ConfigurePlugin(props: {
             backgroundColor: c().canvas,
             borderWidth: 1,
             borderColor: c().strong,
-            boxShadow: [shadow.popover],
+            boxShadow: shadow.popover,
           }}
         >
           <View

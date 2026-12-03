@@ -481,7 +481,7 @@ function ProgressCard(props: {
         borderColor: c().border,
         borderLeftColor: props.entry().phase === "error" ? c().red : c().border,
         backgroundColor: c().canvas,
-        boxShadow: [shadow.float],
+        boxShadow: shadow.float,
         cursor: canOpen() ? "pointer" : "default",
         pointerEvents: "auto",
       }}

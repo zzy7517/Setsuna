@@ -1,9 +1,9 @@
 import type { BoardTaskDetail } from "@eta/client-contracts";
 import type { TextPlugin } from "../../components/eta-editor";
-import type { JSX, TextStyle } from "nsh";
+import type { JSX, ViewStyle } from "nsh";
 import { View } from "nsh";
 import { colors, Label, row } from "../../components";
-import { radius, space, weight } from "../../components/tokens";
+import { radius, shadow, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { workspaceText } from "./facts";
 import { statusName } from "./status";
@@ -16,13 +16,14 @@ import { statusName } from "./status";
  */
 
 /** A card on a task's page. */
-export function cardStyle(): TextStyle {
+export function cardStyle(): ViewStyle {
   const c = colors();
   return {
     borderWidth: 1,
     borderColor: c().border,
     borderRadius: radius.lg,
     backgroundColor: c().canvas,
+    boxShadow: shadow.card,
   };
 }
 

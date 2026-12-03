@@ -254,6 +254,8 @@ function InsertedBlock(props: {
         style={{
           borderWidth: 1,
           borderColor: c().border,
+          borderRadius: radius.lg,
+          overflow: "hidden",
           backgroundColor: props.phone ? c().selected : c().surface,
           paddingVertical: space[8],
           paddingHorizontal: space[12],
@@ -706,6 +708,8 @@ export function Message(props: {
                   : undefined,
               borderWidth: 1,
               borderColor: c().border,
+              borderRadius: radius.lg,
+              overflow: "hidden",
               backgroundColor: props.delivery?.failure
                 ? c().redFill
                 : props.phone

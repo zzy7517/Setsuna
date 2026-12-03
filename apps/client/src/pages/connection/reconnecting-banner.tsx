@@ -21,7 +21,7 @@ export function ReconnectingBanner(props: {
         left: 0,
         right: 0,
         zIndex: layer.sticky,
-        boxShadow: [shadow.float],
+        boxShadow: shadow.float,
         ...row,
         paddingVertical: props.phone ? space[12] : space[8],
         paddingHorizontal: space[16],
