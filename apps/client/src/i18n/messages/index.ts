@@ -17,6 +17,7 @@ import { skillsMessages } from "./skills";
 import { tasksMessages } from "./tasks";
 import { updatesMessages } from "./updates";
 import { workspacesMessages } from "./workspaces";
+import { pullRequestsMessages } from "./pull-requests";
 import { usageMessages } from "./usage";
 
 export const clientMessages = {
@@ -39,5 +40,6 @@ export const clientMessages = {
   ...tasksMessages,
   ...updatesMessages,
   ...workspacesMessages,
+  ...pullRequestsMessages,
   ...usageMessages,
 };

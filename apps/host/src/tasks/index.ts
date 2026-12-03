@@ -27,6 +27,9 @@ import type {
   InboxResponse,
   InboxResults,
   InboxSections,
+  PullRequestSections,
+  PullRequestsScanResult,
+  PullRequestsScanTaskResult,
   TaskActor,
   TaskArchivedFilter,
   TaskResults,
@@ -81,6 +84,7 @@ import { boardSettings, saveBoardSettings, TaskArchiver } from "./archiver";
 import { assigneeScopeFor, resolveAssignee } from "./assignee";
 import { landingStatus, TaskDrafts } from "./drafts";
 import { anyRuleOn, WorkspaceCleanup, type WorkspaceMachine } from "./cleanup";
+import { OpenPullRequests } from "./pull-requests";
 import { TaskQuestions } from "./questions";
 import { TaskStore } from "./store";
 import { TaskRunStore, viewOf as runViewOf } from "./runs";
@@ -379,6 +383,7 @@ export class Tasks {
   readonly #runner: TaskRunner;
   readonly #questions: TaskQuestions;
   readonly #cleanup: WorkspaceCleanup;
+  readonly #pullRequests: OpenPullRequests;
   /** The files a comment carries, as the board and the runner see them. */
   readonly #attachments: Attachments;
 
@@ -423,6 +428,17 @@ export class Tasks {
       localRoot: deps.worktreesDir,
       warn: deps.warn,
       onChange: () => deps.wire.pushNow("workspaces"),
+      ...(deps.now === undefined ? {} : { now: deps.now }),
+    });
+    // Open PRs found in task worktrees (`pull-requests.ts`): collected into a set of their own,
+    // then refreshed on a timer so merged/closed ones leave the open list.
+    this.#pullRequests = new OpenPullRequests({
+      store: deps.store,
+      tasks: () => tasks.list(),
+      projects: () => deps.projects.list(),
+      primaryMachineId: deps.primary.id,
+      warn: deps.warn,
+      onChange: () => deps.wire.pushNow("pullRequests"),
       ...(deps.now === undefined ? {} : { now: deps.now }),
     });
     this.#runner = new TaskRunner({
@@ -801,6 +817,8 @@ export class Tasks {
         60 * 60 * 1000,
       );
       hourly.unref();
+      // Open PRs: discover + refresh once at startup and every hour (`pull-requests.ts`).
+      this.#pullRequests.start();
     }
 
     /** A task's page, from its creation (or the startup) until it is deleted. */
@@ -1262,6 +1280,34 @@ export class Tasks {
           }),
       ),
 
+      // Open PRs found in task worktrees (`pull-requests.ts`). Eager so Settings draws the list
+      // from hello; a scan or a refresh pushes it.
+      publish(
+        wire,
+        "pullRequests",
+        {
+          list: (): PullRequestSections["list"] => this.#pullRequests.list(),
+          report: (): PullRequestSections["report"] =>
+            this.#pullRequests.report(),
+        },
+        { eager: true },
+      ),
+
+      op(
+        wire,
+        "pullRequests",
+        "scan",
+        (): Promise<PullRequestsScanResult> => this.#pullRequests.scan(),
+      ),
+
+      op(
+        wire,
+        "pullRequests",
+        "scanTask",
+        (args): Promise<PullRequestsScanTaskResult> =>
+          this.#pullRequests.scanTask(args.string("taskId")),
+      ),
+
       // The user answers a question a task's executor asked. What it means for the task and for
       // the run that asked is `questions.ts`; answering one that is over changes nothing, says so.
       op(
@@ -1281,6 +1327,7 @@ export class Tasks {
 
     return () => {
       if (hourly !== undefined) clearInterval(hourly);
+      this.#pullRequests.stop();
       this.#cleanup.stop();
       this.#archiver.stop();
       this.#runner.detach();

@@ -310,6 +310,7 @@ const asView = (facts: WorktreeFacts): WorkspaceFactsView => ({
   changes: facts.changed,
   ahead: facts.ahead,
   atRisk: facts.atRisk,
+  sizeBytes: facts.sizeBytes,
 });
 
 /** The settings as saved, with the defaults for anything a host did not write. */

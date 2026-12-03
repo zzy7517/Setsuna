@@ -118,6 +118,7 @@ describe("what a worktree holds", () => {
       changed: null,
       ahead: null,
       atRisk: null,
+      sizeBytes: null,
       said: null,
     });
     expect(
@@ -143,6 +144,19 @@ describe("what a worktree holds", () => {
         path: work,
       }),
     ).toMatchObject({ state: "unreadable", said: "git could not be run" });
+  });
+
+  it("says how large the worktree is on disk", async () => {
+    const dir = scratch();
+    const { work } = projectWithWorktree(dir);
+    // A known payload so the size is more than git's empty tree alone.
+    writeFileSync(join(work, "blob.bin"), Buffer.alloc(50_000, 7));
+    const facts = await inspectWorktree(runnerOf("host"), { path: work });
+    expect(facts.sizeBytes).toBeGreaterThanOrEqual(50_000);
+    expect(
+      (await inspectWorktree(runnerOf("host"), { path: join(dir, "gone") }))
+        .sizeBytes,
+    ).toBeNull();
   });
 
   it("counts what is not committed by kind", async () => {
