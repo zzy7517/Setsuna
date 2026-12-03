@@ -377,6 +377,82 @@ describe("giving a worktree its dependencies", () => {
     expect(outcome).toEqual({ kind: "installed", directories: 1 });
     expect(existsSync(lock)).toBe(false);
   });
+
+  it("clones when the marker is there even if the lock was left behind", async () => {
+    // Keeper wrote the marker and died before release: waiters must clone, not install again, and
+    // must clear the lock so a later raised lockfile is not blocked by it.
+    scriptPnpm(
+      `mkdir -p node_modules\nprintf installed > node_modules/by-the-manager.txt`,
+    );
+    const first = project("marker-lock-first");
+    const second = project("marker-lock-second");
+    const cache = somewhere("cache");
+    await prepareDeps({
+      projectPath: first,
+      worktreePath: first,
+      cacheRoot: cache,
+      projectId: "project",
+      warn,
+    });
+    const lock = join(cache, "project", `${await lockfileKey(first)}.lock`);
+    writeFileSync(lock, "the keeper never released\n");
+
+    const outcome = await prepareDeps({
+      projectPath: second,
+      worktreePath: second,
+      cacheRoot: cache,
+      projectId: "project",
+      warn,
+    });
+    expect(outcome).toEqual({ kind: "cloned", directories: 1 });
+    expect(
+      readFileSync(join(second, "node_modules", "by-the-manager.txt"), "utf8"),
+    ).toBe("installed");
+    expect(existsSync(lock)).toBe(false);
+  });
+
+  it("installs once for three tasks that start together, the other two cloning", async () => {
+    // Slow enough that both waiters find the lock taken; once the marker is written they must both
+    // clone without one of them holding the lock across its copy (which would push the other into
+    // a second install).
+    scriptPnpm(
+      `mkdir -p node_modules\nsleep 0.8\nprintf installed > node_modules/by-the-manager.txt`,
+    );
+    const trees = [
+      project("triple-a"),
+      project("triple-b"),
+      project("triple-c"),
+    ];
+    const cache = somewhere("cache");
+
+    const outcomes = await Promise.all(
+      trees.map((at) =>
+        prepareDeps({
+          projectPath: at,
+          worktreePath: at,
+          cacheRoot: cache,
+          projectId: "project",
+          warn,
+        }),
+      ),
+    );
+
+    expect(outcomes.map((one) => one.kind).sort()).toEqual([
+      "cloned",
+      "cloned",
+      "installed",
+    ]);
+    for (const at of trees) {
+      expect(
+        readFileSync(join(at, "node_modules", "by-the-manager.txt"), "utf8"),
+      ).toBe("installed");
+    }
+    expect(
+      existsSync(
+        join(cache, "project", `${await lockfileKey(trees[0]!)}.lock`),
+      ),
+    ).toBe(false);
+  });
 });
 
 describe("taking away what nothing asks for", () => {
