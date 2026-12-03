@@ -70,6 +70,20 @@ PR #10 把提问做出来了：任务里的智能体调 `ask_user`，这一轮�
 - 深色主题的焦点环对比度约 3.9:1（PR #6 改的，原来约 7:1），要不要调？
 - 触屏上的「手动」排序（PR #9）：手指拖不动行，所以选了「手动」和「最近」一模一样，有新消息照常往上跳。是拖不了的设备上不放这一档，还是选它的时候把当前顺序存下来？
 
+- 命令面板的入口（PR #16）：现在只有 `mod+k` 和侧栏那个搜索键（`apps/client/src/components/command-palette.tsx`），顶栏要不要也放一个。
+- `F6` 走的顺序（PR #16）：现在是侧栏、时间线、输入框、右栏绕一圈（`apps/client/src/app/focus-areas.ts:17` 的 `areaOrder`），要不要改成屏幕上的顺序（左、中、下、右）。
+- 侧栏读作什么（PR #16）：`apps/client/src/i18n/messages/common.ts:114` 现在是 `sidebarLabel` 写成「Chats and tasks」和「会话与任务」，用在 `apps/client/src/navigation/sidebar.tsx:223`；PR 正文写的是「侧栏」，以代码为准，到底读哪个要定。
+- 空状态留不留白（PR #16）：插画退场以后空页只剩两行灰字（`apps/client/src/components/empty-state.tsx`），某页显得太空时补一句说明，还是就这样留着。
+- 侧栏顶部的记号（PR #14）：现在是程序图标里的记号去掉底板、单色、12 高，后面跟名字（`apps/client/src/navigation/sidebar.tsx:61` 的 `Mark`）；备选是带底板（同程序图标的小方块）或只留名字。
+- 壁纸的原图存哪（PR #14，卡着壁纸整件事，要动合约）：存进主机设置里，还是放宽 `nsh.json` 的 `fs.write` 写进数据目录。
+- 让智能体做主题从哪进（PR #14）：现在只有任务的执行者带主机工具，群聊的会话没有；先走任务，还是等群聊也有工具。
+- 头像的八个内置图案（PR #14）：`apps/client/src/components/avatar-custom.ts` 的 `patternCount` 是 8，现在是临时画的几何图形，要不要重画、画成什么样。
+- 群的「出了错的」标记（PR #14）：主机现在不给；要不要在 `ConversationSummary`（`packages/client-contracts/src/product.ts:215` 一带）上加字段（比如最后一条回复失败），给了以后折起的段里就能留出错行。
+- 外观页照默认定的十条（PR #14）：分「字体」「聊天」两组、组标题下不画线（`apps/client/src/pages/settings/appearance.tsx:531` 与 `:535`）；「圈选元素」改成「选取元素」、「运行时默认模型」改成「默认模型」；行上有模型菜单时状态那栏只剩圆点；进编辑器的入口是一支铅笔。
+- 两行没换（PR #14）：`apps/client/src/pages/settings/machines/machine-detail.tsx:218` 还是 `../setting-row` 的老 `SettingRow`（icon 加标题加说明）；`apps/client/src/pages/settings/agents/editor-row.tsx` 是自己写的 `EditorRow`（`fieldWidth` 是 160，并不叫 `SettingRow`）。要不要都换成 `apps/client/src/ui/setting.tsx` 的 `SettingRow`（name / hint / wide）。
+- C7 只核不改（PR #14）：20 个用 `canHover` 的文件逐个读过，这条线的页面上没有「触屏把操作藏起来」的缺口，任务页那几处只是悬停底色（`apps/client/src/pages/tasks/view-menu.tsx:73`、`dependencies.tsx:72`、`menu.tsx:203`、`activity.tsx:429`）；`docs/DESIGN.md` §17 按「只核不改」记了一行，不认可删掉那行即可，代码没为它改过。
+- `docs/DESIGN.md` §17 里 2026-12-01 起标着「待用户确认」的那十几行（说明长度、破折号、群组列表分段、归档可撤销、成员名字颜色、对话页右栏、模型选择、主理人的中文、引用规范、循环动效、外观个性化、主题卡、头像三种形式、让智能体做主题）这次没有逐条搬过来，回那一节看。
+
 ## 五、先不做的
 
 - 群聊里的提问：任务执行者能调 `ask_user`（「待处理」里有卡片），群聊的会话没有主机的工具，智能体要问就把问题写在回复里等人回。要做就走同一个 `inbox`，给群聊的会话一个只提供 `ask_user` 的工具服务器。
@@ -80,3 +94,8 @@ PR #10 把提问做出来了：任务里的智能体调 `ask_user`，这一轮�
 - 自己加的 ACP 智能体（`acp.<id>`）：契约（`packages/client-contracts/src/acp.ts`）和客户端那几页（设置 → 外部智能体、`acp.test` / `acp.refresh` / `acp.deletePreview`）都是从 eta 搬来的，宿主侧一直没有实现，所以界面现在是隐藏的。Mistral Vibe 已经把 ACP 的客户端写好了（`packages/runtimes/src/acp/client.ts`），要做的时候把它接上 `~/.eta/acp.json`（每个 agent 一条 `{id, label, command, args, env}`）和宿主那几个方法即可，`vibe` 那时只是内置的一条。eta 的 `packages/eta-runtime-acp` 不能直接搬：它建在 eta 自己的 `@eta/server` 抽象上，不是 oar 的运行时。
 - 群组排序在触屏上的拖动（长按以后拖）。PR #9 只让能悬停的指针拖。
 - 群组的手动顺序跨设备同步。现在档位和顺序只存在这台设备上（`eta.groups-sort.v1`、`eta.groups-order.v1`）；要同步，主机得给对话加位置（`conversation.position`）和 `conversations.reorder`。
+- 行上的键盘操作（A 线）：`F2` 重命名和 `Shift+F10` 的行菜单没做。`apps/client/src/navigation/chat-list.tsx` 里 `renaming`（第 136 行）、`GroupMenu`（281 行）和行上的 `onMenu`（271 行）都在，缺的是「键盘光标停在还没打开的行上」这个概念，现在选中就等于打开。
+- 命令面板的页栈，和侧栏用 `↑↓` 走而不打开（A 线）：工作单里「搜索框 + 列表 + 页栈」是三样，第三样没做；侧栏现在没有方向键，只有点开。
+- 右栏改成壳管的检查器槽位（A 线，工作单 C11）：三步是壳加 `Inspector` context、页面只说内容、页签跟着走。工作单标「大」，单开一件。
+- 任务页那一片的 C7 逐页核（B 线）：本轮只核了设置和这条线自己的页面，`apps/client/src/pages/tasks/**` 还没逐页过。
+- 头像的裁剪台（B 线）：`crop` 只出现在 `apps/client/src/components/face-frame.ts` 的注释里（第 86 行），用户传的图直接按方框画，没法自己挪。
