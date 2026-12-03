@@ -33,10 +33,11 @@
  * One installer per lockfile, the rest waiting on it. Two tasks of one project can start at the same
  * moment, and both would find nothing kept: two installs of one tree, side by side, and whichever
  * `keep` finished last taking the entry from the other. So an install is done under a lock made
- * beside the entry (`<entry>.lock`), and the task that finds it taken waits for the marker and
- * clones what it names; a lock whose holder died is taken once it is older than any install may be.
- * A task that waits past its patience installs its own, as it did before, and keeps nothing — the
- * entry belongs to the task that held the lock.
+ * beside the entry (`<entry>.lock`), and the task that finds it taken waits for the marker — not for
+ * the lock itself — then clones what the marker names, without holding the lock across the copy: a
+ * second waiter must not queue behind the first's clone and time out into yet another install. A
+ * lock whose holder died (no marker, older than any install may be) is taken; until then the
+ * waiters stay, rather than each installing their own while the first is still at work.
  *
  * None of it fails a run. A project whose install needs a network it does not have, a package
  * manager that is not on the PATH, a filesystem that cannot clone: each is a line in the host's log
@@ -64,16 +65,15 @@ export const DEPS_INSTALL_TIMEOUT_MS = 15 * 60 * 1000;
 /** How much of an install's own noise is kept, in bytes. */
 const INSTALL_MAX_BUFFER = 8 * 1024 * 1024;
 
-/**
- * How long a task waits for another task's install of the same lockfile before installing its own.
- * An install may take this long, so a lock held for longer than it is a task that died.
- */
-const HOLD_WAIT_MS = DEPS_INSTALL_TIMEOUT_MS;
-
 /** How often a waiting task looks again for the marker, or for the lock to be given up. */
 const HOLD_POLL_MS = 500;
 
-/** After this long, a lock left by a task that died is taken rather than waited on. */
+/**
+ * After this long, a lock left by a task that died is taken rather than waited on. An install may
+ * take `DEPS_INSTALL_TIMEOUT_MS`, so a lock held longer than that — plus a little — is a holder
+ * that never finished; waiters take it rather than each installing their own while it was still
+ * alive.
+ */
 const HOLD_STALE_MS = DEPS_INSTALL_TIMEOUT_MS + 5 * 60 * 1000;
 
 /**
@@ -205,6 +205,9 @@ export async function prepareDeps(input: DepsInput): Promise<DepsOutcome> {
     }
 
     if (existsSync(join(entry, MARKER))) {
+      // A keeper that died after writing the marker may have left the lock; it blocks nothing of
+      // this clone, but would block a later install of a raised lockfile that shares the name.
+      await release(entry);
       try {
         await cloneTree(join(entry, DEPENDENCIES), target);
         cloned += 1;
@@ -218,10 +221,16 @@ export async function prepareDeps(input: DepsInput): Promise<DepsOutcome> {
 
     // Nothing kept and nothing installed: the host installs, once, and keeps what came out. One
     // directory at a time, since a monorepo's `apps/a` and `apps/b` install apart. A task that
-    // arrives while another is installing this lockfile waits for it and clones what it kept.
-    const held = await hold(entry, input.warn);
+    // arrives while another is installing this lockfile waits for the marker and clones what it
+    // kept — without holding the lock across the copy, so the waiters that arrived with it clone
+    // side by side rather than one cloning while the next times out into another install.
+    let holding = await hold(entry, input.warn);
     try {
       if (existsSync(join(entry, MARKER))) {
+        if (holding) {
+          await release(entry);
+          holding = false;
+        }
         try {
           await cloneTree(join(entry, DEPENDENCIES), target);
           cloned += 1;
@@ -232,11 +241,17 @@ export async function prepareDeps(input: DepsInput): Promise<DepsOutcome> {
         }
         continue;
       }
+      if (!holding) {
+        // Waited out a dead lock, or could not make one: install here, keep nothing — the entry
+        // belongs to whoever next holds the lock, not to a task that never took it.
+        if (!(await install(input, point))) continue;
+        continue;
+      }
       if (!(await install(input, point))) continue;
       // Kept only by the task that held the lock: another task's entry is not this one's to take.
-      if (held && (await keep(input, point, entry))) kept += 1;
+      if (await keep(input, point, entry)) kept += 1;
     } finally {
-      if (held) await release(entry);
+      if (holding) await release(entry);
     }
   }
 
@@ -406,21 +421,35 @@ async function keepIfNoOneElseIs(
 /**
  * Take the lock an install of this entry is done under, waiting while another task holds it. What
  * is waited for is the marker: the task that holds the lock writes it last, so finding it means
- * there is a tree to clone. Says `false` when the wait was past what an install may take, or when
- * the lock could not be made at all — the task installs its own either way.
+ * there is a tree to clone — and finding it returns `false` without taking the lock, so every
+ * waiter that saw the marker clones on its own rather than serialising behind one copy. A lock
+ * whose holder died (no marker, older than `HOLD_STALE_MS`) is taken. Says `false` when the marker
+ * is already there, or when the lock could not be made at all — the caller clones or installs
+ * without keeping, either way.
  */
 async function hold(
   entry: string,
   warn: (message: string) => void,
 ): Promise<boolean> {
   const lock = `${entry}${LOCKING}`;
-  const giveUpAt = Date.now() + HOLD_WAIT_MS;
-  let spoke = false;
+  const marker = join(entry, MARKER);
   for (;;) {
+    // The marker is what the waiters came for: take nothing when it is there, so a clone does not
+    // hold the lock against the tasks that arrived with this one. A holder that wrote the marker
+    // and died before release leaves the lock; it is not needed once the tree is kept.
+    if (existsSync(marker)) {
+      await rm(lock, { force: true }).catch(() => {});
+      return false;
+    }
     try {
       await mkdir(dirname(entry), { recursive: true });
       const made = await open(lock, "wx");
       await made.close();
+      // Another task may have written the marker in the gap between the check and the lock.
+      if (existsSync(marker)) {
+        await rm(lock, { force: true }).catch(() => {});
+        return false;
+      }
       return true;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
@@ -437,15 +466,6 @@ async function hold(
     } catch {
       // Taken away while it was looked at: the next turn makes it anew.
       continue;
-    }
-    if (Date.now() >= giveUpAt) {
-      if (!spoke) {
-        spoke = true;
-        warn(
-          `[deps] another task is still installing what ${entry} keeps, ${HOLD_WAIT_MS / 60000} minutes on; installing here too`,
-        );
-      }
-      return false;
     }
     await sleep(HOLD_POLL_MS);
   }
