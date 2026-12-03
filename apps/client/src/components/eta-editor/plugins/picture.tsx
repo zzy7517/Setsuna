@@ -13,6 +13,17 @@ import { PictureCards, PictureChip } from "../../picture-cards";
 import { Lightbox } from "../../picture-viewer";
 import { someInline, swapInline } from "../view-source";
 
+/** A Markdown image whose `src` is a host attachment (`/attachments/<id>`). */
+function attachmentIdOfSrc(src: string): string | undefined {
+  try {
+    const path = src.includes("://") ? new URL(src).pathname : src;
+    const match = /^\/attachments\/([^/]+)$/.exec(path);
+    return match ? decodeURIComponent(match[1]!) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The custom node a picture is drawn as, where it was put (compact). */
 const PICTURE = "etaPicture";
 
@@ -38,6 +49,21 @@ function shownPictures(): ShownPart {
   const known = new Map<string, ShownPicture>();
   function pictureOf(node: TextViewInline): ShownPicture | undefined {
     if (node.type === "image") {
+      // Multica-style description pictures: `![…](/attachments/<id>)` loads with the host token.
+      const attachmentId = attachmentIdOfSrc(node.src);
+      if (attachmentId && ofFile) {
+        let picture = known.get(attachmentId);
+        if (!picture) {
+          const name = node.alt || node.title || uiText("pictureUnnamed");
+          picture = {
+            name,
+            ...ofFile({ id: attachmentId, name, size: 0 }),
+            caption: name,
+          };
+          known.set(attachmentId, picture);
+        }
+        return picture;
+      }
       const key = `image:${node.src}`;
       let picture = known.get(key);
       if (!picture) {

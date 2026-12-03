@@ -160,8 +160,8 @@ export const tasksMessages = {
     "描述这个任务。Markdown 边写边生效。",
   ],
   descriptionMarkdownHint: [
-    "Markdown · # heading · - list · ``` code",
-    "Markdown · # 标题 · - 列表 · ``` 代码",
+    "Markdown · paste image · # heading · - list · ``` code",
+    "Markdown · 粘贴图片 · # 标题 · - 列表 · ``` 代码",
   ],
   mentionInDescription: ["Named in the description", "在描述里点名"],
   newTaskIn: ["In", "所在"],

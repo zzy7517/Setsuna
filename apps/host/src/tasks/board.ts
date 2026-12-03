@@ -21,6 +21,7 @@
  *   whose dependency was retitled. An announcement that changes nothing sends no frame.
  */
 import type {
+  AttachmentView,
   BoardTaskDetail,
   BoardTaskStatus,
   BoardTaskView,
@@ -132,6 +133,8 @@ export interface BoardChange {
 export interface FieldsInput {
   title?: string | undefined;
   description?: string | undefined;
+  /** Files the description carries; only read when `description` is set. */
+  attachments?: readonly string[] | undefined;
   status?: string | undefined;
 }
 
@@ -139,6 +142,7 @@ export interface FieldsInput {
 interface Fields {
   title?: string;
   description?: string;
+  descriptionAttachments?: AttachmentView[];
   status?: BoardTaskStatus;
 }
 
@@ -597,7 +601,7 @@ export class TaskBoard {
    */
   update(id: string, input: FieldsInput, actor: TaskActor): BoardTaskDetail {
     const before = this.#existing(id);
-    const fields = this.#fieldsOf(input);
+    const fields = this.#fieldsOf(input, before);
     const graph = this.graph();
     const parent =
       fields.status !== undefined &&
@@ -630,6 +634,17 @@ export class TaskBoard {
       () => {
         for (const below of cancelled)
           this.#deps.tasks.update(below.id, { status: "cancelled" }, actor);
+        // Description files are claimed (or kept) in this write, as a comment's are.
+        if (
+          fields.description !== undefined &&
+          input.attachments !== undefined
+        ) {
+          fields.descriptionAttachments = this.#deps.attachments.keep(
+            { kind: "task", id },
+            input.attachments,
+            before.descriptionAttachments.map((file) => file.id),
+          );
+        }
         this.#deps.tasks.update(id, fields, actor);
       },
       [before.parentId],
@@ -1454,6 +1469,7 @@ export class TaskBoard {
   #detailOf(task: TaskRecord): BoardTaskDetail {
     const {
       description,
+      descriptionAttachments,
       projectId,
       workspaceMode,
       baseBranch,
@@ -1472,6 +1488,9 @@ export class TaskBoard {
     return {
       ...viewOf(task, graph),
       description,
+      ...(descriptionAttachments.length === 0
+        ? {}
+        : { descriptionAttachments }),
       projectId,
       originConversationId,
       workspace: {
@@ -1535,8 +1554,11 @@ export class TaskBoard {
     return id;
   }
 
-  /** Check what came from outside. A field left out stays out; one that is wrong is refused. */
-  #fieldsOf(input: FieldsInput): Fields {
+  /**
+   * Check what came from outside. A field left out stays out; one that is wrong is refused.
+   * `before` is the task being updated: description attachments are claimed in the update write.
+   */
+  #fieldsOf(input: FieldsInput, _before?: TaskRecord): Fields {
     const fields: Fields = {};
     if (input.title !== undefined) {
       const title = input.title.trim();

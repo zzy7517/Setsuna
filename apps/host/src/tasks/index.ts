@@ -205,9 +205,14 @@ function responseOf(value: unknown): InboxResponse {
 
 /** The fields a call may carry, as strings: the board says which are valid. */
 function fieldsOf(args: Args): FieldsInput {
+  // Absent `attachments` leaves the description's files as they are; `[]` clears them.
+  const attachments = args.raw("attachments");
   return {
     title: args.optionalString("title"),
     description: args.optionalString("description"),
+    ...(attachments === undefined
+      ? {}
+      : { attachments: args.strings("attachments") }),
     status: args.optionalString("status"),
   };
 }

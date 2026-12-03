@@ -28,6 +28,7 @@ import { control, space } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
 import { problemText } from "../../services/problem-text";
+import { uploadTaskFiles } from "../../services/upload-queue";
 import { createDescription, DescriptionBox } from "../tasks/description-box";
 import { Segmented } from "../tasks/segmented";
 
@@ -134,6 +135,8 @@ export function TaskDraftDetail(props: {
     if (!canConfirm()) return;
     busy.set(true);
     failure.set("");
+    const text = description.read();
+    const pending = description.pendingFiles();
     let result: TaskResults["confirmDraft"];
     try {
       result = await host.call<TaskResults["confirmDraft"]>(
@@ -144,7 +147,7 @@ export function TaskDraftDetail(props: {
           messageId: props.message.id,
           edits: {
             title: title().trim(),
-            description: description.read(),
+            description: text,
             status: status(),
           },
         },
@@ -154,8 +157,20 @@ export function TaskDraftDetail(props: {
       failure.set(problemText(problem));
       return;
     }
-    busy.set(false);
     const { task } = result;
+    if (pending.length > 0) {
+      try {
+        const uploaded = await uploadTaskFiles(host, task.id, pending);
+        await host.call("tasks", "update", {
+          taskId: task.id,
+          description: text,
+          attachments: uploaded.map((file) => file.id),
+        });
+      } catch {
+        // The task is on the board; its pictures can be added again from its page.
+      }
+    }
+    busy.set(false);
     showToast({
       title: uiText(
         task.status === "backlog"

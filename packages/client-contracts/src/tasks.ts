@@ -336,6 +336,11 @@ export interface TaskRunView {
 /** A task with what only its own page needs. */
 export interface BoardTaskDetail extends BoardTaskView {
   description: string;
+  /**
+   * The files its description carries (`tasks.attach`), as a comment's `data.attachments` does.
+   * Absent from a host older than this field: the page reads that as none.
+   */
+  descriptionAttachments?: AttachmentView[];
   artifacts: TaskArtifactRef[];
   /** The project the executor works in; null when the project is gone (or for a note). */
   projectId: string | null;
@@ -861,6 +866,13 @@ export interface CreateTasksArgs {
 export interface TaskFields {
   title?: string;
   description?: string;
+  /**
+   * Files the description carries (`tasks.attach`), by id: claimed (or kept, when an earlier
+   * description already named them) in the write that records the description. Absent leaves the
+   * files as they are; `[]` clears them from the description (their bytes stay until the task goes).
+   * Only read when `description` is set.
+   */
+  attachments?: string[];
   status?: BoardTaskStatus;
 }
 

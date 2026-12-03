@@ -1,4 +1,4 @@
-import type { BoardTaskDetail } from "@eta/client-contracts";
+import type { AttachmentView, BoardTaskDetail } from "@eta/client-contracts";
 import type { Layout } from "../../components";
 import type { TaskDetailState } from "./task-detail-state";
 import { TASK_STATUSES } from "@eta/client-contracts";
@@ -551,21 +551,31 @@ function EditTask(props: {
   onClose: () => void;
 }) {
   const host = useHost();
-  const { editDescription, editTitle, submitting } = props.state;
+  const { editDescription, editTitle, submitting, task } = props.state;
   const description = createDescription({
     text: untracked(() => editDescription()),
+    attachments: untracked(() => task()?.descriptionAttachments ?? []),
+    taskId: props.id,
     onSubmit: () => save(),
   });
   const canSave = () => !!editTitle().trim() && !description.tooLong();
   /** Same ahead-of-host path as the page's own title and description edits. */
-  function apply(title: string, text: string) {
+  function apply(title: string, text: string, attachments: AttachmentView[]) {
     void host
-      .optimistic(props.id, { title, description: text }, () =>
-        host.call("tasks", "update", {
-          taskId: props.id,
+      .optimistic(
+        props.id,
+        {
           title,
           description: text,
-        }),
+          descriptionAttachments: attachments,
+        },
+        () =>
+          host.call("tasks", "update", {
+            taskId: props.id,
+            title,
+            description: text,
+            attachments: attachments.map((file) => file.id),
+          }),
       )
       .catch((problem: unknown) => {
         editTitle.set(title);
@@ -576,7 +586,7 @@ function EditTask(props: {
           tone: "red",
           action: {
             label: uiText("retry"),
-            onPress: () => apply(title, text),
+            onPress: () => apply(title, text, attachments),
           },
         });
       });
@@ -585,8 +595,9 @@ function EditTask(props: {
     if (!canSave() || submitting()) return;
     const title = editTitle().trim();
     const text = description.read();
+    const attachments = description.attachments();
     props.onClose();
-    apply(title, text);
+    apply(title, text, attachments);
   }
   return (
     <View style={{ padding: space[16], gap: space[8] }}>

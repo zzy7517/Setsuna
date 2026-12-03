@@ -1,4 +1,5 @@
 import type {
+  AttachmentView,
   BoardTaskDetail,
   TaskDependencyView,
   TaskRunView,
@@ -516,7 +517,13 @@ function DesktopOverview(props: {
           <If when={parent()}>
             <Subtasks item={item()} onTask={props.onTask} />
           </If>
-          <If when={item().description}>
+          <If
+            when={
+              describing() ||
+              item().description ||
+              (item().descriptionAttachments?.length ?? 0) > 0
+            }
+          >
             {/* Read, a description is prose on the page, not a card: the box comes with its editor. */}
             <View
               style={{
@@ -530,6 +537,8 @@ function DesktopOverview(props: {
                 else={
                   <DescriptionEditor
                     value={editDescription()}
+                    attachments={item().descriptionAttachments}
+                    taskId={item().id}
                     disabled={submitting()}
                     onCancel={() => describing.set(false)}
                     onSave={saveDescription}
@@ -810,12 +819,21 @@ export function TaskOverview(props: {
                 <DescriptionEditor
                   phone
                   value={editDescription()}
+                  attachments={item().descriptionAttachments}
+                  taskId={item().id}
                   disabled={submitting()}
                   onCancel={() => describing.set(false)}
                   onSave={saveDescription}
                 />
               </If>
-              <If when={phone() && !describing() && !item().description.trim()}>
+              <If
+                when={
+                  phone() &&
+                  !describing() &&
+                  !item().description.trim() &&
+                  !(item().descriptionAttachments?.length ?? 0)
+                }
+              >
                 <EditDescriptionLink
                   iconSize={icon.sm}
                   onPress={() => {
@@ -824,7 +842,13 @@ export function TaskOverview(props: {
                   }}
                 />
               </If>
-              <If when={item().description && !(phone() && describing())}>
+              <If
+                when={
+                  (item().description ||
+                    (item().descriptionAttachments?.length ?? 0) > 0) &&
+                  !(phone() && describing())
+                }
+              >
                 <View
                   style={{
                     ...cardStyle(),
@@ -1022,6 +1046,10 @@ export function TaskOverview(props: {
 export function DescriptionEditor(props: {
   /** The description as kept (Markdown). */
   value: string;
+  /** Files the description already carries. */
+  attachments?: readonly AttachmentView[];
+  /** The task being edited: uploads go with `tasks.attach`. */
+  taskId: string;
   disabled: boolean;
   /** The task's own agents, offered first by `@`. */
   agents?: () => readonly string[];
@@ -1029,16 +1057,18 @@ export function DescriptionEditor(props: {
   tablet?: boolean;
   phone?: boolean;
   onCancel: () => void;
-  onSave: (text: string) => void;
+  onSave: (text: string, attachments: AttachmentView[]) => void;
 }) {
   const description = createDescription({
     text: untracked(() => props.value),
+    attachments: untracked(() => props.attachments ?? []),
+    taskId: props.taskId,
     agents: props.agents,
     onSubmit: () => save(),
   });
   function save() {
     if (props.disabled || description.tooLong()) return;
-    props.onSave(description.read());
+    props.onSave(description.read(), description.attachments());
   }
   const button = () =>
     props.phone

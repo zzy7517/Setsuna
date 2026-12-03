@@ -6,6 +6,7 @@
  * conversation's task card reads (`lastComment`) and writes (`annotate`) is left out with the cards.
  */
 import type {
+  AttachmentView,
   BoardTaskStatus,
   BoardTaskView,
   TaskActivityKind,
@@ -42,6 +43,8 @@ export interface TaskWorkspaceRecord {
 /** A task as stored: the view, and the description only its own page shows. */
 export interface TaskRecord extends BoardTaskView {
   description: string;
+  /** The files its description carries, in the order they were named. */
+  descriptionAttachments: AttachmentView[];
   /** The first of `workspaces`: where a run's session starts. */
   projectId: string | null;
   /** Every project it works in, in its order; empty for a task with no project. */
@@ -61,6 +64,8 @@ export interface TaskRecord extends BoardTaskView {
 export interface NewTask {
   title: string;
   description?: string | undefined;
+  /** The files its description carries; claimed by the board before the row is written. */
+  descriptionAttachments?: readonly AttachmentView[] | undefined;
   status?: BoardTaskStatus | undefined;
   /** The agent that makes it, and executes it unless someone else is assigned; absent is the user (a task that cannot run). */
   createdByAgent?: string | undefined;
@@ -84,6 +89,8 @@ export interface NewTask {
 export interface TaskChanges {
   title?: string | undefined;
   description?: string | undefined;
+  /** Set with the description: the files it carries after this write. */
+  descriptionAttachments?: readonly AttachmentView[] | undefined;
   status?: BoardTaskStatus | undefined;
   /** Null unlinks. */
   conversationId?: string | null | undefined;
@@ -124,6 +131,7 @@ interface TaskRow extends Row {
   id: string;
   title: string;
   description: string;
+  description_attachments: string | null;
   status: string;
   created_by_agent: string | null;
   conversation_id: string | null;
@@ -154,6 +162,33 @@ interface ActivityRow extends Row {
   created_at: number;
 }
 
+/** The files a description carries, as the column keeps them. */
+function attachmentsOf(raw: string | null | undefined): AttachmentView[] {
+  if (raw === null || raw === undefined || raw === "") return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (file): file is AttachmentView =>
+        !!file &&
+        typeof file === "object" &&
+        typeof (file as AttachmentView).id === "string" &&
+        typeof (file as AttachmentView).name === "string" &&
+        typeof (file as AttachmentView).contentType === "string" &&
+        typeof (file as AttachmentView).size === "number",
+    );
+  } catch {
+    return [];
+  }
+}
+
+const sameAttachments = (
+  left: readonly AttachmentView[],
+  right: readonly AttachmentView[],
+) =>
+  left.length === right.length &&
+  left.every((file, index) => file.id === right[index]?.id);
+
 const recordOf = (
   row: TaskRow,
   workspaces: readonly TaskWorkspaceRecord[],
@@ -162,6 +197,7 @@ const recordOf = (
   number: row.number,
   title: row.title,
   description: row.description,
+  descriptionAttachments: attachmentsOf(row.description_attachments),
   status: row.status as BoardTaskStatus,
   projectId: row.project_id,
   // A task with a project always has a row for it, written with the task; one that predates them
@@ -289,12 +325,13 @@ export class TaskStore {
     this.#store.transaction(() => {
       this.#store.run(
         `INSERT INTO task
-           (id, title, description, status, created_by_agent, assignee_agent, conversation_id, origin_conversation_id,
+           (id, title, description, description_attachments, status, created_by_agent, assignee_agent, conversation_id, origin_conversation_id,
             project_id, workspace_mode, base_branch, parent_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
         input.title,
         input.description ?? "",
+        JSON.stringify(input.descriptionAttachments ?? []),
         status,
         input.createdByAgent ?? null,
         input.assigneeAgent ?? null,
@@ -404,6 +441,10 @@ export class TaskStore {
     const next = {
       title: changes.title ?? before.title,
       description: changes.description ?? before.description,
+      descriptionAttachments:
+        changes.descriptionAttachments === undefined
+          ? before.descriptionAttachments
+          : [...changes.descriptionAttachments],
       status: changes.status ?? before.status,
       conversationId:
         changes.conversationId === undefined
@@ -413,7 +454,13 @@ export class TaskStore {
     const entries: [TaskActivityKind, Record<string, unknown>][] = [];
     if (next.title !== before.title)
       entries.push(["title", { from: before.title, to: next.title }]);
-    if (next.description !== before.description)
+    if (
+      next.description !== before.description ||
+      !sameAttachments(
+        next.descriptionAttachments,
+        before.descriptionAttachments,
+      )
+    )
       entries.push(["description", {}]);
     if (next.status !== before.status)
       entries.push([
@@ -436,10 +483,11 @@ export class TaskStore {
     this.#store.transaction(() => {
       this.#store.run(
         `UPDATE task
-            SET title = ?, description = ?, status = ?, conversation_id = ?, updated_at = ?
+            SET title = ?, description = ?, description_attachments = ?, status = ?, conversation_id = ?, updated_at = ?
           WHERE id = ?`,
         next.title,
         next.description,
+        JSON.stringify(next.descriptionAttachments),
         next.status,
         next.conversationId,
         Date.now(),
