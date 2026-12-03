@@ -96,6 +96,8 @@ export function useSettingsOverview(theme: () => AppearanceProps["theme"]) {
   // Asked for only where the host has them: a target it lacks is answered missing.
   follow(() => (features.mcp() ? "mcp" : undefined));
   follow(() => (features.externalAgents() ? "acp" : undefined));
+  // Eager in hello, but pushes (a scan, a new worktree, a run) only reach subscribers.
+  follow(() => (features.workspaces() ? "workspaces" : undefined));
   // A daemon's external agents are in the `acp` section only once it was asked while online:
   // ask each online daemon once, and again after it was offline.
   const askedAcp = new Set<string>();

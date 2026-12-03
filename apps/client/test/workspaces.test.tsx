@@ -32,6 +32,12 @@ const showsSoon = (app: App, part: string) =>
 
 const dialog = "text:Remove this worktree?";
 
+test("follows the workspaces target so pushes reach the page", async () => {
+  const app = await openIt();
+  // Without this subscription the host's scans and new worktrees never land (wire drops them).
+  await app.waitFor("text:Watching: workspaces");
+});
+
 test("lists each worktree with what it holds and what the rules make of it", async () => {
   const app = await openIt();
   // A task's worktree: its number, its title, its machine, its branch, its path, what it holds,
