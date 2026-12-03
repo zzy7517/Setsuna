@@ -1357,6 +1357,7 @@ export const CONVERSATION_ACTIONS = [
   "remove",
   "setSteward",
   "send",
+  "rewind",
   "stop",
   "read",
   "history",
@@ -1444,6 +1445,17 @@ export interface ConversationArgs {
     attachments?: string[];
   };
   /**
+   * Edit a user message and re-run from it: stop replies in flight, drop every row after it, clear
+   * each member's session, optionally replace its `text`, and queue new replies. Refused while a
+   * reply will not stop (`busy`), or when `messageId` is not a user message of this conversation.
+   */
+  rewind: {
+    conversationId: string;
+    messageId: string;
+    /** Absent keeps the message's current text. */
+    text?: string;
+  };
+  /**
    * One chunk of a file on its way to the conversation, in order from `index` 0; `data` is the
    * chunk in base64 (at most `ATTACH_CHUNK_BYTES` of file). `uploadId` is chosen by the client
    * and becomes the attachment's id, so a chunk resent after a lost reply is the same upload.
@@ -1529,6 +1541,7 @@ export interface ConversationResults {
   remove: { conversation: ConversationSummary };
   setSteward: { conversation: ConversationSummary };
   send: SendResult;
+  rewind: SendResult;
   recall: { conversationId: string; recalled: boolean };
   stop: { stopped: MessageView[] };
   read: { conversation: ConversationSummary };

@@ -900,6 +900,14 @@ export function registerProduct(deps: ProductDeps): Product {
     op(wire, "conversations", "resetContext", async (args) => ({
       cleared: await engine.resetContext(args.string("conversationId")),
     })),
+    // Edit a user message, drop what came after it, and re-run from there.
+    op(wire, "conversations", "rewind", async (args) =>
+      engine.rewind({
+        conversationId: args.string("conversationId"),
+        messageId: args.string("messageId"),
+        text: args.optionalString("text"),
+      }),
+    ),
     op(wire, "conversations", "read", (args) => {
       const id = args.string("conversationId");
       engine.conversations.require(id);

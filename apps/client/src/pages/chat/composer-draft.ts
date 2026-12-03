@@ -61,6 +61,11 @@ function createDraft(key: string, legacyKey: string) {
   const landed = signal<Record<string, Landed>>({});
   /** A failed message the reader chose to edit: the composer takes it back into the box. */
   const editing = signal<Outgoing | undefined>(undefined);
+  /**
+   * A user message of the conversation being edited to rewind from: the next send calls
+   * `conversations.rewind` with this id instead of appending a new row.
+   */
+  const rewinding = signal<string | undefined>(undefined);
   const busy = signal(false);
   /** Upload states of this session's blocks: uploading, failed, done (the done ones persist). */
   const queue = createUploadQueue({
@@ -169,6 +174,7 @@ function createDraft(key: string, legacyKey: string) {
     value,
     landed,
     editing,
+    rewinding,
     loaded,
     ready,
     busy,

@@ -315,6 +315,11 @@ export const chatMessages = {
   queueThem: ["them", "他们"],
   queueSeparator: [", ", "、"],
   queueLabel: ["Queued message: {{text}}", "排队中的消息：{{text}}"],
+  rewindEditing: [
+    "Editing this message — send to re-run from here",
+    "正在编辑这条消息 — 发送后从这里重新跑",
+  ],
+  rewindEdit: ["Edit", "编辑"],
   queuePullBack: ["Pull back to edit", "撤回到输入框"],
   queuePullBackLabel: [
     "Pull back into the box: {{text}}",
