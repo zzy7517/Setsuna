@@ -356,8 +356,10 @@ export function Message(props: {
   onMember?: (agentId: string) => void;
   onTask: (id: string) => void;
   onPending?: () => void;
-  /** Re-send the prompt that triggered a completed or failed reply. */
+  /** Re-run from the user message that triggered a completed or failed reply. */
   onRetry?: () => void;
+  /** Edit this user message and re-run from it (rewind). */
+  onEdit?: () => void;
   onReadDraft: (item: MessageView) => void;
   registerAction: (id: string, focus: () => void) => () => void;
 }) {
@@ -753,6 +755,19 @@ export function Message(props: {
                   ...hiddenUntilRevealed(actionsShown()),
                 }}
               >
+                <If when={props.onEdit}>
+                  <Button
+                    label={uiText("rewindEdit")}
+                    icon="pencil"
+                    tone="ghost"
+                    size={control.sm}
+                    iconSize={icon.sm}
+                    labelVariant="caption"
+                    labelTone="muted"
+                    style={{ gap: space[4], paddingHorizontal: space[4] }}
+                    onPress={() => props.onEdit?.()}
+                  />
+                </If>
                 <InsertTrigger
                   canInsert={props.canInsert}
                   inserting={props.inserting}

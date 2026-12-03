@@ -455,6 +455,18 @@ export class Conversations {
     );
   }
 
+  /**
+   * Set every member's mark to `seq` (may move back): a rewind starts their briefing over from
+   * there so they see the kept rows again in a fresh session.
+   */
+  resetSeen(conversationId: string, seq: number): void {
+    this.#store.run(
+      "UPDATE participant SET last_seq = ? WHERE conversation_id = ?",
+      Math.max(0, seq),
+      conversationId,
+    );
+  }
+
   /** Move the user's read mark forward to `seq` (never back, never past the newest row). */
   markRead(conversationId: string, seq: number): void {
     this.#store.run(
@@ -690,6 +702,40 @@ export class Timeline {
       this.#now(),
       id,
     );
+  }
+
+  /** Change a row's text (a rewind that edits the prompt before re-running). */
+  setText(id: string, text: string): void {
+    this.#store.run(
+      "UPDATE message SET text = ?, revision = revision + 1, updated_at = ? WHERE id = ?",
+      text,
+      this.#now(),
+      id,
+    );
+  }
+
+  /**
+   * Drop every row after `seq` in the conversation, and pull `last_seq` (and `read_seq`) back to
+   * what remains. Returns how many rows went. A rewind keeps the prompt at `seq` and clears what
+   * came after it before re-running.
+   */
+  deleteAfter(conversationId: string, seq: number): number {
+    return this.#store.transaction(() => {
+      const { changes } = this.#store.run(
+        "DELETE FROM message WHERE conversation_id = ? AND seq > ?",
+        conversationId,
+        seq,
+      );
+      const now = this.#now();
+      this.#store.run(
+        "UPDATE conversation SET last_seq = ?, read_seq = MIN(read_seq, ?), updated_at = ? WHERE id = ?",
+        seq,
+        seq,
+        now,
+        conversationId,
+      );
+      return changes;
+    });
   }
 
   /** Move a row from one of `from` to `to`; false when it was in none of them. */

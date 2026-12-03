@@ -78,6 +78,11 @@ interface ComposerProps {
   widgetDraft?: { conversationId: string; text: string } | undefined;
   /** Text the reader selected in a reply: it goes after the draft as a quote. */
   quote?: { conversationId: string; text: string } | undefined;
+  /**
+   * When the composer is editing a prior user message to rewind from: send calls this with the
+   * message id and the new wording instead of appending a row.
+   */
+  onRewind?: (messageId: string, text: string) => void;
 }
 
 /** Quotes already put in a draft: a composer made again (the chat opened again) skips them. */
@@ -327,6 +332,21 @@ function ComposerBody(
   }
   function send() {
     if (!sendable()) return;
+    const rewindId = store.rewinding();
+    if (rewindId && props.onRewind) {
+      const sent = out.read();
+      store.rewinding.set(undefined);
+      store.forget(
+        host,
+        conversationId,
+        sent.attachments.map((file) => file.id),
+      );
+      editor.clear();
+      flush();
+      props.onRewind(rewindId, sent.text);
+      editor.focus();
+      return;
+    }
     const targetAtSend = target();
     const sent = out.read();
     store.forget(
@@ -441,6 +461,27 @@ function ComposerBody(
               props.blocked === "archived" ? "unarchive" : "members",
             )}
             onPress={() => props.onResolveBlock?.()}
+          />
+        </View>
+      </If>
+      <If when={store.rewinding()}>
+        <View
+          testID="rewind-banner"
+          style={{ ...row, gap: space[8], justifyContent: "space-between" }}
+        >
+          <Label variant="small" tone="muted" style={{ flex: 1, minWidth: 0 }}>
+            {uiText("rewindEditing")}
+          </Label>
+          <Button
+            label={uiText("cancel")}
+            tone="ghost"
+            size={control.sm}
+            labelVariant="caption"
+            onPress={() => {
+              store.rewinding.set(undefined);
+              editor.clear();
+              flush();
+            }}
           />
         </View>
       </If>

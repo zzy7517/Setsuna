@@ -95,8 +95,10 @@ export function ConversationTimeline(props: {
   onVisibleRows?: (ids: ReadonlySet<string>) => void;
   /** Quote what the reader selected in a reply into the composer. */
   onQuote: (conversationId: string, text: string) => void;
-  /** Re-send the prompt that triggered a completed or failed reply. */
+  /** Re-run from the user message that triggered a completed or failed reply. */
   onRetryReply?: (reply: MessageView) => void;
+  /** Edit a user message and re-run from it (rewind). */
+  onEditMessage?: (message: MessageView) => void;
   /** A mention's press in a message: its member, by agent id. */
   onMember?: (agentId: string) => void;
 }) {
@@ -442,6 +444,13 @@ export function ConversationTimeline(props: {
                   onRetry={
                     props.onRetryReply
                       ? () => props.onRetryReply?.(message())
+                      : undefined
+                  }
+                  onEdit={
+                    props.onEditMessage &&
+                    message().author === "user" &&
+                    message().kind === "message"
+                      ? () => props.onEditMessage?.(message())
                       : undefined
                   }
                   onMember={props.onMember}

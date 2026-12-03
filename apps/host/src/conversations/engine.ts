@@ -453,6 +453,104 @@ export class Engine {
     return cleared.length;
   }
 
+  /**
+   * Edit a user message and re-run from there: stop what is in flight, drop every row after it,
+   * clear each member's session, and queue new replies to the (possibly edited) prompt. The kept
+   * rows before it are told again via briefing in the fresh sessions.
+   */
+  async rewind(input: {
+    conversationId: string;
+    messageId: string;
+    text?: string | undefined;
+  }): Promise<SendResult> {
+    const conversation = this.#conversations.require(input.conversationId);
+    const message = this.#timeline.get(input.messageId);
+    if (
+      message === undefined ||
+      message.conversationId !== conversation.id ||
+      message.author !== "user" ||
+      message.kind !== "message"
+    )
+      throw new Refusal(
+        "unknown_message",
+        `no user message is ${input.messageId}`,
+      );
+
+    const machines = this.#machines;
+    if (machines !== undefined) {
+      const project = this.#projects.get(conversation.projectId);
+      if (
+        project !== undefined &&
+        project.machineId !== machines.primaryId &&
+        !machines.online(project.machineId)
+      )
+        throw offline(project.machineId);
+    }
+
+    const text = (input.text ?? message.text).trim();
+    const carried = filesOfRow(message);
+    if (text === "" && carried.length === 0)
+      throw new Refusal("empty", "there is nothing in the message to send");
+
+    // Stop what is still running, then wait for its lanes so the rows can be deleted.
+    this.stop(conversation.id);
+    const lane = `${conversation.id}\u0000`;
+    await settlesWithin(
+      Promise.all(
+        [...this.#chains]
+          .filter(([key]) => key.startsWith(lane))
+          .map(([, chain]) => chain.catch(() => undefined)),
+      ),
+      this.#stopGraceMs,
+    );
+    if (
+      this.#timeline.active(conversation.id).length > 0 ||
+      [...this.#chains.keys()].some((key) => key.startsWith(lane))
+    )
+      throw new Refusal(
+        "busy",
+        "a reply is still running here; stop it before rewinding",
+      );
+
+    const replies: MessageRecord[] = [];
+    this.#store.transaction(() => {
+      this.#timeline.deleteAfter(conversation.id, message.seq);
+      if (text !== message.text) this.#timeline.setText(message.id, text);
+      const routing = routeMessage(conversation.kind, {
+        members: this.#conversations
+          .participants(conversation.id)
+          .map((one) => one.agentId),
+        mentions: message.mentions,
+        steward: conversation.stewardId,
+      });
+      const planned = routing.targets.map((agentId) => ({ agentId }));
+      const current = this.#timeline.get(message.id) ?? message;
+      this.#timeline.setData(message.id, {
+        ...current.data,
+        woke: planned.map((target) => target.agentId),
+        joined: [],
+      });
+      this.#timeline.setMentions(message.id, routing.named);
+      for (const target of planned)
+        replies.push(
+          this.#timeline.reply(
+            conversation.id,
+            target.agentId,
+            this.#timeline.get(message.id) ?? current,
+          ),
+        );
+    });
+
+    await this.#sessions.clearConversation(conversation.id);
+    // Briefing starts from the beginning of what was kept, in the new sessions.
+    this.#conversations.resetSeen(conversation.id, 0);
+
+    for (const reply of replies)
+      this.#schedule(conversation.id, reply.agentId ?? "", reply.id);
+    this.#changed([conversation.id]);
+    return this.#sent(this.#timeline.get(message.id) ?? message);
+  }
+
   /** A reply stops. One waiting for its turn ends now; one running is told to stop and ends when its run does. */
   #stopRow(row: MessageRecord): MessageRecord[] {
     if (

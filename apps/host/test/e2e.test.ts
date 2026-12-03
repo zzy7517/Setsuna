@@ -743,6 +743,62 @@ describe("a conversation", () => {
     }
   });
 
+  it("rewinds to a user message: drops what came after, edits the text, and re-runs", async () => {
+    const inputs: string[] = [];
+    const world = await World.start({
+      runtimes: registryOf(
+        runtimeOf("claude", (turn) => {
+          inputs.push(turn.input);
+          turn.say("Working done.");
+        }),
+      ),
+    });
+    try {
+      const { agent, conversation } = await world.chat();
+      const first = await world.send({
+        conversationId: conversation.id,
+        text: "first prompt",
+      });
+      await world.settled(conversation.id, first.replies[0]!.id, "done");
+      const second = await world.send({
+        conversationId: conversation.id,
+        text: "second prompt",
+      });
+      await world.settled(conversation.id, second.replies[0]!.id, "done");
+      const before = await world.session(conversation.id, agent.id);
+      expect(world.timeline(conversation.id).map((row) => row.text)).toEqual([
+        "first prompt",
+        "Working done.",
+        "second prompt",
+        "Working done.",
+      ]);
+
+      const rewound = await world.call<ConversationResults["send"]>(
+        "conversations",
+        "rewind",
+        {
+          conversationId: conversation.id,
+          messageId: first.message.id,
+          text: "edited first",
+        },
+      );
+      expect(rewound.message.text).toBe("edited first");
+      expect(rewound.replies).toHaveLength(1);
+      await world.settled(conversation.id, rewound.replies[0]!.id, "done");
+      expect(world.timeline(conversation.id).map((row) => row.text)).toEqual([
+        "edited first",
+        "Working done.",
+      ]);
+      const after = await world.session(conversation.id, agent.id);
+      expect(after).not.toBe(before);
+      // The new session was told the edited prompt, not the dropped second turn.
+      expect(inputs.at(-1)).toContain("edited first");
+      expect(inputs.at(-1)).not.toContain("second prompt");
+    } finally {
+      await world.stop();
+    }
+  });
+
   it("queues a message behind the reply in flight, in the order they came", async () => {
     const inputs: string[] = [];
     const gate = gated();

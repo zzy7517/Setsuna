@@ -444,6 +444,26 @@ export function Conversation(props: {
     // Nowhere to take the user (no loaded reply, no task matched yet): it is answered right here.
     questionId.set(item.id);
   }
+  /** Drop paged-in rows so a rewind's truncated timeline is not mixed with stale ones. */
+  function forgetOlder() {
+    older.set([]);
+    hasOlder.set(undefined);
+  }
+  /**
+   * Re-run from a user message: truncate what came after it and start the model again (optionally
+   * with new wording once the composer has it).
+   */
+  function rewindFrom(message: MessageView, text?: string) {
+    if (message.author !== "user" || message.kind !== "message") return;
+    forgetOlder();
+    void host.action(() =>
+      host.call("conversations", "rewind", {
+        conversationId: props.id,
+        messageId: message.id,
+        ...(text !== undefined ? { text } : {}),
+      }),
+    );
+  }
   function retryReply(reply: MessageView) {
     const rows = indexed().rows;
     const replyIndex = rows.findIndex((entry) => entry.id === reply.id);
@@ -456,16 +476,22 @@ export function Conversation(props: {
       rows
         .slice(0, replyIndex >= 0 ? replyIndex : rows.length)
         .findLast((entry) => entry.author === "user");
-    if (!source?.text.trim()) return;
-    void host.action(() =>
-      host.call("conversations", "send", {
-        conversationId: props.id,
-        clientId: crypto.randomUUID(),
-        text: source.text,
-        mode: "queue",
-        mentions: reply.agentId ? [reply.agentId] : source.mentions,
-      }),
-    );
+    if (!source) return;
+    rewindFrom(source);
+  }
+  /** Put a user message in the composer to edit, then send as a rewind of that row. */
+  function editMessage(message: MessageView) {
+    if (message.author !== "user" || message.kind !== "message") return;
+    outbox.rewinding.set(message.id);
+    outbox.editing.set({
+      id: message.id,
+      text: message.text,
+      attachments: [],
+      blocks: Array.isArray(message.data.blocks)
+        ? (message.data.blocks as [number, number][])
+        : undefined,
+      mentions: message.mentions,
+    });
   }
   function closeDrawer() {
     drawer.set(false);
@@ -789,6 +815,9 @@ export function Conversation(props: {
                 onRetryReply={
                   host.state().status === "open" ? retryReply : undefined
                 }
+                onEditMessage={
+                  host.state().status === "open" ? editMessage : undefined
+                }
               />
             </View>
             <If when={lateInsert()}>
@@ -864,6 +893,22 @@ export function Conversation(props: {
               }
               widgetDraft={widgetDraft()}
               quote={quote()}
+              onRewind={(messageId, text) => {
+                const message = indexed().rows.find(
+                  (row) => row.id === messageId,
+                );
+                if (message) rewindFrom(message, text);
+                else {
+                  forgetOlder();
+                  void host.action(() =>
+                    host.call("conversations", "rewind", {
+                      conversationId: props.id,
+                      messageId,
+                      text,
+                    }),
+                  );
+                }
+              }}
             />
           </View>
         </View>
