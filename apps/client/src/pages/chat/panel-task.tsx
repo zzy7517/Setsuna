@@ -39,6 +39,7 @@ import { TaskDetailDialogs } from "../tasks/task-detail-dialogs";
 import { TaskDetailMissing } from "../tasks/task-detail-missing";
 import { createTaskDetailState } from "../tasks/task-detail-state";
 import { TaskCommentBox, TaskCommentHint } from "../tasks/task-fields";
+import { TitleInPlace } from "../tasks/task-overview";
 import { TaskTopBar } from "../tasks/top-bar";
 import { messageTime } from "./message-time";
 
@@ -154,18 +155,22 @@ export function PanelTask(props: {
               </ActionMenu>
             </TaskTopBar>
             <SmoothScroll style={grow}>
-              {/* The panel's section title: body 14 / 600 (compact), not the page's subtitle. */}
-              <Label
-                variant="body"
-                weight={weight.strong}
+              {/* The panel's section title: body 14 / 600 (compact), pressed to rename in place. */}
+              <View
                 style={{
+                  ...row,
                   paddingTop: space[12],
                   paddingBottom: space[8],
                   paddingHorizontal: inset,
                 }}
               >
-                {item().title}
-              </Label>
+                <TitleInPlace
+                  title={item().title}
+                  state={state}
+                  variant="body"
+                  weight={weight.strong}
+                />
+              </View>
               <Edges
                 label={uiText("tasksBefore", {
                   count: item().dependsOn?.length ?? 0,
