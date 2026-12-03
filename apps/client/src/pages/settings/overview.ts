@@ -4,6 +4,7 @@ import type {
   MachineView,
   McpServerView,
   ProvidersView,
+  PullRequestSections,
   SshHostView,
   WorkspaceSections,
 } from "@eta/client-contracts";
@@ -28,6 +29,7 @@ export const sections = [
   ["External agents", "terminal", "externalAgents"],
   ["Tasks", "tasks", "tasks"],
   ["Workspaces", "folder", "workspaces"],
+  ["Open PRs", "gitBranch", "openPullRequests"],
   ["Runtimes", "cpu", "runtimes"],
   ["Network", "globe", "network"],
   ["Archived", "archive", "archived"],
@@ -51,6 +53,7 @@ export const settingSectionsOf = (
     | "externalAgents"
     | "tasks"
     | "workspaces"
+    | "pullRequests"
     | "upgrade"
     | "sshHosts"
   >,
@@ -71,6 +74,8 @@ export const settingSectionsOf = (
       // The worktrees' cleanup is tasks' own doing: a host without the board has none to tidy.
       case "Workspaces":
         return features.workspaces();
+      case "Open PRs":
+        return features.pullRequests();
       case "SSH hosts":
         return features.sshHosts();
       case "Update":
@@ -98,6 +103,7 @@ export function useSettingsOverview(theme: () => AppearanceProps["theme"]) {
   follow(() => (features.externalAgents() ? "acp" : undefined));
   // Eager in hello, but pushes (a scan, a new worktree, a run) only reach subscribers.
   follow(() => (features.workspaces() ? "workspaces" : undefined));
+  follow(() => (features.pullRequests() ? "pullRequests" : undefined));
   // A daemon's external agents are in the `acp` section only once it was asked while online:
   // ask each online daemon once, and again after it was offline.
   const askedAcp = new Set<string>();
@@ -191,6 +197,12 @@ export function useSettingsOverview(theme: () => AppearanceProps["theme"]) {
         // How many worktrees there are, and how many the rules would take away now.
         const list =
           host.section<WorkspaceSections["list"]>("workspaces", "list") ?? [];
+        return { text: String(list.length) };
+      }
+      case "Open PRs": {
+        const list =
+          host.section<PullRequestSections["list"]>("pullRequests", "list") ??
+          [];
         return { text: String(list.length) };
       }
       case "Runtimes":

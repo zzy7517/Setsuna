@@ -25,6 +25,7 @@ const messages = {
   projects: ["Projects", "项目"],
   tasks: ["Tasks", "任务"],
   workspaces: ["Workspaces", "工作区"],
+  openPullRequests: ["Open PRs", "开启的 PR"],
   routines: ["Routines", "定时任务"],
   plugins: ["Plugins", "插件"],
   pending: ["Pending", "待处理"],
