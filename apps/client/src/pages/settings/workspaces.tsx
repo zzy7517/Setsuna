@@ -133,13 +133,11 @@ export function WorkspaceSettings(props: { phone?: boolean }) {
       <If when={!host.can("workspaces.setSettings")}>
         <EmptyState
           size="page"
-          quiet
           width="narrow"
           style={emptyStyle}
           status={host.state().ops.length ? "error" : "loading"}
           loading={uiText("loadingEllipsis")}
           error={{
-            tone: "quiet",
             title: uiText("workspacesUnsupported"),
             description: uiText("loadFailedUnsupported"),
           }}
@@ -250,7 +248,6 @@ export function WorkspaceSettings(props: { phone?: boolean }) {
           >
             <EmptyState
               size="page"
-              quiet
               width="narrow"
               style={emptyStyle}
               status={unsigned() > 0 ? "loading" : "empty"}

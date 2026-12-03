@@ -146,7 +146,6 @@ export function PersonaStep(props: {
         <If when={ready() && (props.missing || !props.cards.length)}>
           <EmptyState
             size="card"
-            quiet
             status={props.missing ? "error" : "empty"}
             loading={null}
             error={{

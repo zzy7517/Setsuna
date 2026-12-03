@@ -229,7 +229,6 @@ export function Settings(
                   else={
                     <EmptyState
                       size="page"
-                      quiet
                       width="narrow"
                       style={emptyStyle}
                       status={agentsLoad.shown()}
@@ -278,7 +277,6 @@ export function Settings(
                       else={
                         <EmptyState
                           size="page"
-                          quiet
                           width="narrow"
                           style={emptyStyle}
                           status={sourcesLoad.shown()}
@@ -373,7 +371,6 @@ export function Settings(
                   else={
                     <EmptyState
                       size="page"
-                      quiet
                       width="narrow"
                       style={emptyStyle}
                       status={acpLoad.shown()}

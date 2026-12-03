@@ -58,9 +58,6 @@ export interface EmptyAction {
 /** The text of a state: a title, and at the larger sizes a line under it and up to two actions
  * (only the first is drawn, the one way out; a failure's first is its Retry). */
 interface EmptyContent {
-  /** @deprecated Accepted and ignored: there is no art any more. Callers that still pass it are
-   * on pages this line does not touch; drop it when you touch one. */
-  art?: string;
   title: string;
   description?: string;
   /** At most two: a third is not drawn. */
@@ -74,10 +71,6 @@ interface EmptyFailure extends EmptyContent {
   retry?: () => void;
   retrying?: boolean;
   problem?: unknown;
-  /** @deprecated Accepted and ignored: it was the art's colour, `quiet` for what is gone or cannot
-   * open and `danger` for a failure. A failure's title is ink either way. Callers that still pass
-   * it are on pages this line does not touch; drop it when you touch one. */
-  tone?: "danger" | "quiet";
 }
 
 export interface EmptyStateProps {
@@ -94,9 +87,6 @@ export interface EmptyStateProps {
   announce?: boolean;
   /** A page's description width: `narrow` in a side panel, `wide` in a main column. */
   width?: keyof typeof emptyWidth;
-  /** @deprecated Accepted and ignored: the look without art is the only look (2026-12-02). The
-   * callers that still pass it are on pages this line does not touch; drop it when you touch one. */
-  quiet?: boolean;
   /** Names the state itself: the text block of a page, the card of a card or a row. */
   testID?: string;
   style?: ViewStyle;

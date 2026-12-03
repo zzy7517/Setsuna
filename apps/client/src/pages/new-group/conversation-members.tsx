@@ -211,7 +211,6 @@ export function ConversationMembers(props: {
       <If when={!props.agents.length}>
         <EmptyState
           size="row"
-          quiet
           status={load.shown()}
           loading={uiText("loadingAgents")}
           error={{

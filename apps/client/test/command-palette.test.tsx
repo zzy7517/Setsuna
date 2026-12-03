@@ -30,7 +30,9 @@ test("a query narrows the list to the groups and tasks it names", async () => {
   expect(app.shows("text:Sort the garden")).toBe(true);
   expect(app.shows("text:#34")).toBe(true);
   expect(app.count("id:palette-row:2")).toBe(0);
-  expect(app.accessibility("id:palette-row:1")?.name).toBe("Sort the garden #34");
+  expect(app.accessibility("id:palette-row:1")?.name).toBe(
+    "Sort the garden #34",
+  );
   await app.press("id:palette-row:1");
   await app.waitFor("text:ran task t2");
 });

@@ -78,7 +78,6 @@ export function AgentPlugins(props: { form: AgentForm }) {
         else={
           <EmptyState
             size="card"
-            quiet
             status={load.shown()}
             loading={uiText("loadingPlugins")}
             error={{

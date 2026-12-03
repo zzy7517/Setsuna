@@ -386,7 +386,6 @@ export function Machines(props: {
           <If when={!visible().length}>
             <EmptyState
               size="page"
-              quiet
               width="narrow"
               style={emptyStyle}
               status={load.shown()}

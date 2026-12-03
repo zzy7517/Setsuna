@@ -404,7 +404,6 @@ export function Skills(props: {
   const emptyState = () => (
     <EmptyState
       size="page"
-      quiet
       width="narrow"
       status={
         !loaded() ? "loading" : failure() !== undefined ? "error" : "empty"
@@ -428,7 +427,6 @@ export function Skills(props: {
         retry: refresh,
       }}
       empty={{
-        art: emptyCopy().search ? undefined : "book",
         title: emptyCopy().title,
         description: emptyCopy().hint,
         actions: emptyCopy().search
@@ -684,11 +682,10 @@ export function Skills(props: {
               >
                 <EmptyState
                   size="page"
-                  quiet
                   status="empty"
                   loading={null}
                   error={null}
-                  empty={{ art: "book", title: uiText("skillSelect") }}
+                  empty={{ title: uiText("skillSelect") }}
                 />
               </If>
             }

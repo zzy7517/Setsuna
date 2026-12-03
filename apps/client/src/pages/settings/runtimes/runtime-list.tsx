@@ -516,7 +516,6 @@ export function RuntimeList(props: {
       <If when={!machines().length}>
         <EmptyState
           size="page"
-          quiet
           width="narrow"
           style={emptyStyle}
           status={load.shown()}

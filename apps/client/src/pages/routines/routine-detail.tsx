@@ -244,7 +244,6 @@ export function RoutineDetail(props: {
         <If when={!props.runs.length}>
           <EmptyState
             size="row"
-            quiet
             status="empty"
             loading={null}
             error={null}

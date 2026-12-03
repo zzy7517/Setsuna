@@ -690,7 +690,6 @@ export function ProjectList(props: {
         else={
           <EmptyState
             size="page"
-            quiet
             testID="projects-empty"
             width="wide"
             status={load.shown()}

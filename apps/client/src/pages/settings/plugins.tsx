@@ -182,7 +182,6 @@ export function PluginSettings(props: { phone?: boolean }) {
           else={
             <EmptyState
               size="card"
-              quiet
               status={read()}
               loading={uiText("loadingPluginSources")}
               error={{
