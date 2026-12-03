@@ -74,6 +74,7 @@ test("desktop sidebar aligns every trailing control and compact section nav icon
   // project name, and Settings (the name beside the dot follows it, 20 along).
   const chatIcon = app.layout("id:sidebar-nav-icon-chat")!;
   const tasksIcon = app.layout("id:sidebar-nav-icon-tasks")!;
+  const prIcon = app.layout("id:sidebar-nav-icon-pr")!;
   const routinesIcon = app.layout("id:sidebar-nav-icon-routines")!;
   const pluginsIcon = app.layout("id:sidebar-nav-icon-plugins")!;
   const groupsCaption = app.layout("text:Groups") ?? app.layout("text:GROUPS")!;
@@ -84,6 +85,7 @@ test("desktop sidebar aligns every trailing control and compact section nav icon
     mark,
     chatIcon,
     tasksIcon,
+    prIcon,
     routinesIcon,
     pluginsIcon,
     groupsCaption,

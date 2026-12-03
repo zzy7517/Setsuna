@@ -24,6 +24,7 @@ const messages = {
   chat: ["Chat", "聊天"],
   projects: ["Projects", "项目"],
   tasks: ["Tasks", "任务"],
+  pr: ["pr", "pr"],
   workspaces: ["Workspaces", "工作区"],
   openPullRequests: ["Open PRs", "开启的 PR"],
   routines: ["Routines", "定时任务"],

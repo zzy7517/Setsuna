@@ -1,5 +1,5 @@
 /*
- * Open pull requests, as Settings lists them: title, repo, body preview, and a link out.
+ * Open pull requests on the main pr page: title, repo, body preview, and a link out.
  */
 export const pullRequestsMessages = {
   openPullRequests: ["Open pull requests", "开启的 PR"],

@@ -44,6 +44,7 @@ import { Onboard } from "../pages/onboarding";
 import { PhoneHostSetup } from "../pages/onboarding/phone-host-setup";
 import { Plugins } from "../pages/plugins/plugins";
 import { Projects } from "../pages/projects/projects";
+import { PullRequests } from "../pages/pull-requests";
 import { Routines } from "../pages/routines/routines";
 import { Settings } from "../pages/settings/settings";
 import { NewTask } from "../pages/tasks/new-task";
@@ -673,6 +674,9 @@ export function Workspace(props: {
                 onClose={closeTask}
                 onCreate={() => newTask.set(true)}
               />
+            </If>
+            <If when={page() === "pr"}>
+              <PullRequests layout={props.layout} phone={phone()} />
             </If>
             <If when={page() === "projects"}>
               <Projects
