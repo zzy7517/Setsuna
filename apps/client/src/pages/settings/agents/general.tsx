@@ -303,33 +303,38 @@ export function AgentGeneral(props: {
           />
         </If>
       </EditorRow>
-      <EditorRow
-        label={uiText("thinkingLevel")}
-        stack={stacked()}
-        phone={phoneEditor()}
-        hint={thinkingHint()}
-      >
-        <ActionMenu
+      {/* Thinking only where the model declares levels, or where they are not
+          known yet. A runtime with no effort setting (basis `none`) hides the
+          row — Cursor's levels hang on the model family in the list above. */}
+      <If when={levels().basis !== "none" || thinking() !== null}>
+        <EditorRow
           label={uiText("thinkingLevel")}
-          value={thinking() ?? uiText("modelDefault")}
-          triggerStyle={selectStyle()}
+          stack={stacked()}
+          phone={phoneEditor()}
+          hint={thinkingHint()}
         >
-          <ActionItem
-            label={uiText("modelDefault")}
-            checked={!thinking()}
-            onSelect={() => chooseThinking(null)}
-          />
-          <Each of={levels().levels}>
-            {(option) => (
-              <ActionItem
-                label={option()}
-                checked={thinking() === option()}
-                onSelect={() => chooseThinking(option())}
-              />
-            )}
-          </Each>
-        </ActionMenu>
-      </EditorRow>
+          <ActionMenu
+            label={uiText("thinkingLevel")}
+            value={thinking() ?? uiText("modelDefault")}
+            triggerStyle={selectStyle()}
+          >
+            <ActionItem
+              label={uiText("modelDefault")}
+              checked={!thinking()}
+              onSelect={() => chooseThinking(null)}
+            />
+            <Each of={levels().levels}>
+              {(option) => (
+                <ActionItem
+                  label={option()}
+                  checked={thinking() === option()}
+                  onSelect={() => chooseThinking(option())}
+                />
+              )}
+            </Each>
+          </ActionMenu>
+        </EditorRow>
+      </If>
       <If when={!creating && !isExternalRuntime(runtime())}>
         <PersonaField form={props.form} />
       </If>
