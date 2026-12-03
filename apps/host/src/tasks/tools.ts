@@ -406,12 +406,12 @@ function runTools(
     inputSchema: schema({
       body: { type: "string", description: "What to say" },
     }),
-    handler(input) {
+    async handler(input) {
       try {
         runner.requireGoing(workingRun(), "the comment was not posted");
         const archived = archivedNotice.before(who.taskId);
         // Your own comment is not sent back to you, and does not wake the task either.
-        board.comment(task().id, stringOf(input, "body") ?? "", actor, {
+        await board.comment(task().id, stringOf(input, "body") ?? "", actor, {
           deliver: false,
         });
         return `Commented on #${taskOf(who.taskId).number}.${archived?.after() ?? ""}`;
@@ -603,7 +603,7 @@ function runTools(
       ["question"],
       true,
     ),
-    handler(input) {
+    async handler(input) {
       try {
         const question = stringOf(input, "question")?.trim() ?? "";
         if (question === "") throw new Error("ask_user needs a question");
@@ -629,7 +629,7 @@ function runTools(
           throw new Error("ask_user allowMultiple is true or false");
         const archived = archivedNotice.before(who.taskId);
         const on = task();
-        deps.questions.ask({
+        await deps.questions.ask({
           taskId: on.id,
           runId: run.id,
           agentId: who.agentId,
@@ -676,7 +676,7 @@ function runTools(
       },
       ["summary"],
     ),
-    handler(input) {
+    async handler(input) {
       try {
         const summary = stringOf(input, "summary");
         if (summary === undefined)
@@ -688,7 +688,7 @@ function runTools(
           );
         const run = workingRun();
         runner.requireGoing(run, "there is nothing to report");
-        const said = runner.submit(run.id, { summary, status });
+        const said = await runner.submit(run.id, { summary, status });
         // The report is in, so a question the run asked before it went on to finish the task is
         // over: the task is not waiting for the user any more (`R2` in `questions.ts`). Only
         // once the report is in: one that is refused leaves the question standing, since the task
@@ -729,15 +729,15 @@ function mentionedTools(
     inputSchema: schema({
       body: { type: "string", description: "Your answer" },
     }),
-    handler(input) {
+    async handler(input) {
       try {
         const archived = archivedNotice.before(who.taskId);
         return (
-          runner.answer(
+          (await runner.answer(
             who.taskId,
             who.agentId,
             stringOf(input, "body") ?? "",
-          ) + (archived?.after() ?? "")
+          )) + (archived?.after() ?? "")
         );
       } catch (error) {
         return failure(error);

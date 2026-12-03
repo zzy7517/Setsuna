@@ -81,6 +81,7 @@ import {
   type SshConfigHost,
 } from "./config";
 import {
+  type Link,
   type LinkDeps,
   Links,
   MASTER,
@@ -422,6 +423,15 @@ export class SshHosts {
         },
       );
     return record;
+  }
+
+  /**
+   * The kept connection of the machine a file is pushed to. Undefined when `machineId` is not an
+   * SSH host: a file for an agent there cannot be handed over.
+   */
+  linkOf(machineId: string): Link | undefined {
+    const record = this.byMachine(machineId);
+    return record === undefined ? undefined : this.#links.get(record);
   }
 
   /** The host a machine is: `machineId` names one wherever places and projects do. */

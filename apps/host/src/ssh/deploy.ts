@@ -32,6 +32,7 @@
  * transfer cut short leaves nothing under it.
  */
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { SshConnectionStage, SshFailure } from "@eta/client-contracts";
@@ -205,6 +206,104 @@ export function afterFence(stdout: string, fence: string): string[] {
   const lines = stdout.split("\n");
   const at = lines.indexOf(fence);
   return at === -1 ? [] : lines.slice(at + 1).filter((line) => line !== "");
+}
+
+/** The fence a transfer's answer is read after: a login shell's banner is printed before it. */
+const FENCE = "@@yuki@@";
+
+/**
+ * Whether `remote` (a shell word) is already a file of this many bytes. Prints the path when it
+ * is, and `absent` when it is not: a file of the same size is not written again.
+ */
+export function sameSizeScript(remote: string, bytes: number): string {
+  return [
+    `printf '%s\\n' ${shellQuote(FENCE)}`,
+    `f=${remote}`,
+    // `wc` is only asked of a file that is there: a missing one is absent, not an error.
+    `if [ -f "$f" ]; then b="$(wc -c < "$f" | tr -d '[:space:]')"; if [ "$b" = ${bytes} ]; then printf '%s\\n' "$f"; exit 0; fi; fi`,
+    `printf 'absent\\n'`,
+  ].join("\n");
+}
+
+/**
+ * The script that writes `bytes` to `remote` (a shell word) and checks them before they take the
+ * name: a transfer cut short leaves nothing under it. The first line after the fence is the check
+ * (`sha256`, or `bytes=` where the machine has no `sha256sum`); the last is the path.
+ */
+export function transferScript(
+  remote: string,
+  bytes: number,
+  sha256: string,
+): string {
+  return [
+    `printf '%s\\n' ${shellQuote(FENCE)}`,
+    `f=${remote}`,
+    'd="$(dirname "$f")"',
+    'mkdir -p "$d" && chmod 700 "$d" 2>/dev/null',
+    `cat > "$f.part" || { rm -f "$f.part"; printf "failed\\n"; exit 1; }`,
+    `if command -v sha256sum >/dev/null 2>&1; then s="$(sha256sum "$f.part" | cut -d" " -f1)"; if [ "$s" = "${sha256}" ]; then printf "%s\\n" "$s"; else rm -f "$f.part"; printf "wrong %s\\n" "$s"; exit 1; fi; else b="$(wc -c < "$f.part")"; if [ "$b" = "${bytes}" ]; then printf "bytes=%s\\n" "$b"; else rm -f "$f.part"; printf "wrong bytes=%s\\n" "$b"; exit 1; fi; fi`,
+    'mv -f "$f.part" "$f"',
+    `printf '%s\\n' "$f"`,
+  ].join("\n");
+}
+
+/** What a transfer said of itself, read after the fence. */
+export interface Transfer {
+  code: number;
+  stdout: string;
+  stderr: string;
+  /** The first line after the fence: the check, or why it was not. */
+  said: string;
+  /** The path the script printed last, when it took the name. */
+  path: string;
+}
+
+/**
+ * Write `bytes` through the connection to `remote`, checking them before they take the name.
+ * The caller reads `said`: this does not decide that the transfer went.
+ */
+export async function writeThrough(
+  link: LinkAccess,
+  remote: string,
+  bytes: Buffer,
+  sha256: string,
+): Promise<Transfer> {
+  const stream = await link.stream(
+    transferScript(remote, bytes.length, sha256),
+  );
+  stream.stdin.on("error", () => undefined);
+  stream.stdin.end(bytes);
+  const run = await stream.done;
+  const lines = afterFence(run.stdout, FENCE);
+  return {
+    code: run.code,
+    stdout: run.stdout,
+    stderr: run.stderr,
+    said: lines[0] ?? "",
+    path: lines.length > 1 ? (lines[lines.length - 1] ?? "") : "",
+  };
+}
+
+/**
+ * Put `bytes` at `remote` (a shell word on the machine). A file of the same size already there is
+ * left as it is and its path is returned: writing it again would only wear the link. Undefined
+ * when what arrived was not what was sent. Throws only when the connection itself fails.
+ */
+export async function putBytes(
+  link: LinkAccess,
+  remote: string,
+  bytes: Buffer,
+): Promise<string | undefined> {
+  const looked = await link.command(sameSizeScript(remote, bytes.length));
+  const there = afterFence(looked.stdout, FENCE);
+  if (looked.code === 0 && there[0] !== undefined && there[0] !== "absent")
+    return there[0];
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const written = await writeThrough(link, remote, bytes, sha256);
+  const checked =
+    written.said === sha256 || written.said === `bytes=${bytes.length}`;
+  if (written.code !== 0 || !checked || written.path === "") return undefined;
+  return written.path;
 }
 
 /** Whether a word is a content hash, as a build's file is named by. */
@@ -677,22 +776,10 @@ export class Deployer {
       note(
         `${name} is there but not what it is named by (the machine says ${saidOf(machine, name)}): it is sent again`,
       );
-    const script = [
-      `printf '%s\\n' ${shellQuote("@@yuki@@")}`,
-      `f=${remote}`,
-      'd="$(dirname "$f")"',
-      'mkdir -p "$d" && chmod 700 "$d" 2>/dev/null',
-      // What arrived is checked where it lay, before it is given the name: wrong, it is taken away.
-      `cat > "$f.part" || { rm -f "$f.part"; printf "failed\\n"; exit 1; }`,
-      `if command -v sha256sum >/dev/null 2>&1; then s="$(sha256sum "$f.part" | cut -d" " -f1)"; if [ "$s" = "${sha256}" ]; then printf "%s\\n" "$s"; else rm -f "$f.part"; printf "wrong %s\\n" "$s"; exit 1; fi; else b="$(wc -c < "$f.part")"; if [ "$b" = "${bytes.length}" ]; then printf "bytes=%s\\n" "$b"; else rm -f "$f.part"; printf "wrong bytes=%s\\n" "$b"; exit 1; fi; fi`,
-      'mv -f "$f.part" "$f"',
-    ].join("\n");
-    const stream = await link.stream(script);
-    stream.stdin.on("error", () => undefined);
-    stream.stdin.end(bytes);
-    const run = await stream.done;
-    // The script's one line: the first after the fence, whatever else the shell printed around it.
-    const said = afterFence(run.stdout, "@@yuki@@")[0] ?? "";
+    // What arrived is checked where it lay, before it is given the name: wrong, it is taken away.
+    // The script's one line that matters is the first after the fence; the path follows it.
+    const run = await writeThrough(link, remote, bytes, sha256);
+    const said = run.said;
     const checked = said === sha256 || said === `bytes=${bytes.length}`;
     if (run.code !== 0 || !checked) {
       note(

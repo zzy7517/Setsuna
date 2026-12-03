@@ -47,10 +47,14 @@ import type {
   TaskActivityView,
   TaskQueueReason,
 } from "@eta/client-contracts";
-import type { RefusedSessionOptions, Runtime } from "@botiverse/oar";
+import type {
+  InputImage,
+  RefusedSessionOptions,
+  Runtime,
+} from "@botiverse/oar";
 import { basename } from "node:path";
 import type { AgentSnapshot } from "../agents";
-import type { Attachments } from "../attachments";
+import { MAX_IMAGES, type Attachments } from "../attachments";
 import type { Conversations } from "../conversations/store";
 import type { MachineRecord } from "../machines";
 import type { Projects } from "../projects";
@@ -128,6 +132,11 @@ export interface Submission {
 interface Said {
   text: string;
   activityId?: string | undefined;
+  /**
+   * Images for the turn's first prompt. A steer is text alone (`#hand`): they wait with the
+   * words for the next prompt, when the steer could not join the one under way.
+   */
+  images?: readonly InputImage[] | undefined;
 }
 
 /** A run that is going, as far as this process knows. */
@@ -387,6 +396,7 @@ export interface TaskRunnerDeps {
     | "runOver"
     | "rejoin"
     | "detachRemote"
+    | "takesImages"
   >;
   /**
    * The SSH machines tasks work on too (`ssh/hosts.ts`): how each stands, when one moves, and
@@ -680,9 +690,13 @@ export class TaskRunner implements TaskRuns {
    * no run reads and no run is woken by: the task was to start from something else, and a run
    * that quietly starts elsewhere is a thing a person should be told.
    */
-  #noteBaseGone(task: Task, base: string, project?: string): void {
+  async #noteBaseGone(
+    task: Task,
+    base: string,
+    project?: string,
+  ): Promise<void> {
     const inProject = project === undefined ? "" : `${project}: `;
-    this.#deps.board.comment(
+    await this.#deps.board.comment(
       task.id,
       `${inProject}This run starts from the project's checkout: the base it was to start from, ${base}, is no longer in the repository.`,
       SYSTEM,
@@ -764,11 +778,11 @@ export class TaskRunner implements TaskRuns {
    * mentions only others it reads if it is working. `wake: false` (a mentioned agent's answer)
    * wakes nobody at all.
    */
-  deliver(
+  async deliver(
     taskId: string,
     activity: TaskActivityView,
     options: { wake?: boolean } = {},
-  ): void {
+  ): Promise<void> {
     if (activity.body === null || activity.actor.kind === "system") return;
     const task = this.#deps.tasks.get(taskId);
     if (task === undefined) return;
@@ -793,27 +807,42 @@ export class TaskRunner implements TaskRuns {
      * open, or that the file stays on this host (`Attachments.tell`). Told per lane, because two
      * agents of one comment can work on two machines.
      */
-    const saidFor = (agentId: string | null): Said => {
+    const saidFor = async (agentId: string | null): Promise<Said> => {
       const files = filesOfActivity(activity);
-      const lines =
-        files.length === 0
-          ? []
-          : [
-              "",
-              files.length === 1
-                ? "It carries this file:"
-                : "It carries these files:",
-              ...this.#deps.attachments.tell(
-                { kind: "task", id: task.id },
-                files,
-                onThisMachine(agentId),
-              ),
-            ];
+      const id = agentId ?? executor;
+      const agent = id === null ? undefined : this.#deps.agents.get(id);
+      let lines: string[] = [];
+      let images: readonly InputImage[] = [];
+      if (files.length > 0) {
+        // Unknown, it takes none: a prompt carrying an image the runtime refuses fails the turn.
+        const takes =
+          agent === undefined
+            ? false
+            : await this.#deps.sessions.takesImages(
+                agent.runtime,
+                agent.machineId,
+              );
+        const told = await this.#deps.attachments.tell(
+          { kind: "task", id: task.id },
+          files,
+          onThisMachine(agentId),
+          { machineId: agent?.machineId ?? null, images: takes },
+        );
+        lines = [
+          "",
+          files.length === 1
+            ? "It carries this file:"
+            : "It carries these files:",
+          ...told.lines,
+        ];
+        images = told.images;
+      }
       return {
         text: `A comment from ${who} on task #${task.number}:\n\n${activity.body}${
           lines.length === 0 ? "" : `\n${lines.join("\n")}`
         }`,
         activityId: activity.id,
+        ...(images.length === 0 ? {} : { images }),
       };
     };
     // Only the user calls agents in: agents mentioning each other could wake one another forever.
@@ -826,7 +855,7 @@ export class TaskRunner implements TaskRuns {
         );
         continue;
       }
-      this.#hand({ taskId, agentId }, saidFor(agentId), true);
+      this.#hand({ taskId, agentId }, await saidFor(agentId), true);
     }
     const forExecutor =
       options.wake !== false &&
@@ -837,7 +866,7 @@ export class TaskRunner implements TaskRuns {
     // above work someone put under it) still reads them, but nothing wakes one.
     this.#hand(
       { taskId, agentId: null },
-      saidFor(null),
+      await saidFor(null),
       forExecutor &&
         workable(task.status) &&
         !this.#deps.board.isParent(task.id),
@@ -1002,7 +1031,7 @@ export class TaskRunner implements TaskRuns {
    * A mentioned agent answers in the thread. The answer is a comment in its name that the
    * executor reads if it is working, and that wakes nobody. Returns what to tell the model.
    */
-  answer(taskId: string, agentId: string, body: string): string {
+  async answer(taskId: string, agentId: string, body: string): Promise<string> {
     const run = this.workingRunOf(taskId, agentId);
     const live = run === undefined ? undefined : this.#live.get(run.id);
     if (run === undefined || live === undefined)
@@ -1011,7 +1040,7 @@ export class TaskRunner implements TaskRuns {
       );
     this.requireGoing(run, "there is nothing to answer");
     const task = this.#task(taskId);
-    this.#deps.board.comment(
+    await this.#deps.board.comment(
       task.id,
       body,
       { kind: "agent", agentId },
@@ -1040,7 +1069,7 @@ export class TaskRunner implements TaskRuns {
    * review, and the same words are posted in the conversation the task came from, as the agent.
    * Returns what to tell the model, or throws what it should hear as an error.
    */
-  submit(runId: string, submission: Submission): string {
+  async submit(runId: string, submission: Submission): Promise<string> {
     const run = this.#deps.runs.get(runId);
     const live = this.#live.get(runId);
     if (run === undefined || live === undefined || run.status === "queued")
@@ -1056,7 +1085,9 @@ export class TaskRunner implements TaskRuns {
     const summary = submission.summary.trim();
     if (summary === "") throw new Error("finish_task needs a summary");
     // The comment is the executor's own words: the run that wrote it does not read it back.
-    this.#deps.board.comment(task.id, summary, executor, { deliver: false });
+    await this.#deps.board.comment(task.id, summary, executor, {
+      deliver: false,
+    });
     // A task the executor found subtasks under takes its status from them, not from this run.
     const split = this.#deps.board.isParent(task.id);
     if (!split)
@@ -1476,6 +1507,7 @@ export class TaskRunner implements TaskRuns {
       session: record,
       name: `#${task.number} ${task.title}`,
       prompt: "",
+      images: [],
       first: taken.outcome,
     });
   }
@@ -1691,7 +1723,7 @@ export class TaskRunner implements TaskRuns {
           };
         }
         if (made.baseGone === true && base !== null)
-          this.#noteBaseGone(task, base, at === 0 ? undefined : one.name);
+          await this.#noteBaseGone(task, base, at === 0 ? undefined : one.name);
         one.cwd = made.cwd;
         one.branch = made.branch;
         if (before?.path !== made.path)
@@ -1786,6 +1818,10 @@ export class TaskRunner implements TaskRuns {
     let prompt = told;
     if (words.length > 0)
       prompt = `${prompt}\n\n${words.map((item) => item.text).join("\n\n")}`;
+    // The first prompt of the turn. A comment that joins a turn already going is text (`#hand`).
+    const images = words
+      .flatMap((item) => item.images ?? [])
+      .slice(0, MAX_IMAGES);
 
     return await this.#turns(run, live, {
       task,
@@ -1794,6 +1830,7 @@ export class TaskRunner implements TaskRuns {
       session,
       name,
       prompt,
+      images,
       first: undefined,
     });
   }
@@ -1813,12 +1850,14 @@ export class TaskRunner implements TaskRuns {
       session: SessionRecord;
       name: string;
       prompt: string;
+      images: readonly InputImage[];
       first: Promise<RunOutcome> | null | undefined;
     },
   ): Promise<{ ended: Ended }> {
     const { board, runs } = this.#deps;
     const { task, agent, mentioned, session, name } = work;
     let prompt = work.prompt;
+    let images = work.images;
     let first = work.first;
     for (;;) {
       if (live.stopped !== undefined)
@@ -1848,6 +1887,7 @@ export class TaskRunner implements TaskRuns {
             name,
             {
               go: () => !this.#closing && live.stopped === undefined,
+              images,
             },
           );
         } catch (error) {
@@ -1897,16 +1937,15 @@ export class TaskRunner implements TaskRuns {
       }
       // Comments that came while the turn was ending go in with the next.
       if (live.pending.length > 0) {
-        prompt = live.pending
-          .splice(0)
-          .map((item) => item.text)
-          .join("\n\n");
+        const next = live.pending.splice(0);
+        prompt = next.map((item) => item.text).join("\n\n");
+        images = next.flatMap((item) => item.images ?? []).slice(0, MAX_IMAGES);
         continue;
       }
       if (mentioned) {
         // An answer that never went to the thread goes there now: what it said last is it.
         if (!live.reported && live.said.trim() !== "")
-          board.comment(
+          await board.comment(
             task.id,
             live.said,
             { kind: "agent", agentId: agent.id },

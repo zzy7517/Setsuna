@@ -201,7 +201,7 @@ export class TaskQuestions {
    * task's timeline, the task is blocked until it is answered, and the run is told so it stops.
    * One question waits per task, so one left from an earlier run is cancelled.
    */
-  ask(input: Asked): InteractionView {
+  async ask(input: Asked): Promise<InteractionView> {
     const { board, runner, store } = this.#deps;
     const task = board.find(input.taskId);
     if (task === undefined) throw new Error(`no such task: ${input.taskId}`);
@@ -250,7 +250,7 @@ export class TaskQuestions {
     try {
       // In the executor's own words on the timeline, and not handed back to it: it is the one
       // that asked. The run that asked is reminded to stop by what the tool tells it.
-      board.comment(
+      await board.comment(
         task.id,
         askedText(prompt, context, options, input.multi === true),
         actor,
@@ -275,10 +275,10 @@ export class TaskQuestions {
    * still going, and wakes a run of the same session if it has ended. Answering one that is not
    * waiting any more changes nothing, and says so.
    */
-  answer(
+  async answer(
     id: string,
     response: InboxResponse,
-  ): { interaction: InteractionView; answered: boolean } {
+  ): Promise<{ interaction: InteractionView; answered: boolean }> {
     const { board, runner, store } = this.#deps;
     const row = this.#row(id);
     if (row === undefined) throw new Error(`no such question: ${id}`);
@@ -338,7 +338,7 @@ export class TaskQuestions {
     // The task is worked on again before the words arrive, so a run woken by them finds it so.
     if (task.status === "blocked" && !board.isParent(task.id))
       board.update(task.id, { status: "in_progress" }, USER);
-    board.comment(task.id, text, USER);
+    await board.comment(task.id, text, USER);
     return { interaction: viewOf(this.#row(id)!), answered: true };
   }
 

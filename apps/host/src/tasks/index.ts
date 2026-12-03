@@ -315,6 +315,7 @@ export interface TasksDeps {
     | "detachRemote"
     | "forgetTask"
     | "letGoTask"
+    | "takesImages"
   >;
   /** What a runtime is, by id: what a run's session is opened on, and what it is called in a sentence. */
   runtimes: {
@@ -1012,17 +1013,21 @@ export class Tasks {
         task: board.update(args.string("taskId"), fieldsOf(args), USER),
       })),
 
-      op(wire, "tasks", "comment", (args): TaskResults["comment"] =>
-        board.comment(
-          args.string("taskId"),
-          args.optionalString("body") ?? "",
-          USER,
-          {
-            clientId: args.optionalString("clientId"),
-            mentions: args.strings("mentions"),
-            attachments: args.strings("attachments"),
-          },
-        ),
+      op(
+        wire,
+        "tasks",
+        "comment",
+        async (args): Promise<TaskResults["comment"]> =>
+          await board.comment(
+            args.string("taskId"),
+            args.optionalString("body") ?? "",
+            USER,
+            {
+              clientId: args.optionalString("clientId"),
+              mentions: args.strings("mentions"),
+              attachments: args.strings("attachments"),
+            },
+          ),
       ),
       /*
        * A comment's files arrive a chunk at a time, as a message's do (`attachments.ts`): the task
@@ -1259,11 +1264,15 @@ export class Tasks {
 
       // The user answers a question a task's executor asked. What it means for the task and for
       // the run that asked is `questions.ts`; answering one that is over changes nothing, says so.
-      op(wire, "inbox", "answer", (args): InboxResults["answer"] =>
-        this.#questions.answer(
-          args.string("id"),
-          responseOf(args.raw("response")),
-        ),
+      op(
+        wire,
+        "inbox",
+        "answer",
+        async (args): Promise<InboxResults["answer"]> =>
+          await this.#questions.answer(
+            args.string("id"),
+            responseOf(args.raw("response")),
+          ),
       ),
     ];
 

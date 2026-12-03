@@ -9,7 +9,15 @@ import {
   MAX_ATTACHMENTS,
   MAX_ATTACHMENT_BYTES,
 } from "@eta/client-contracts";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { execFile } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { promisify } from "node:util";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,12 +26,16 @@ import {
   Attachments,
   DRAFT_ATTACHMENT_TTL,
   fileSize,
+  MAX_IMAGES,
   storedName,
 } from "../src/attachments";
+import { putBytes, type LinkAccess } from "../src/ssh/deploy";
+import { shellQuote } from "../src/ssh/run";
 import { applyMigrations, loadMigrations, openDatabase } from "../src/db";
 import { Store } from "../src/store";
 
 const NOW = 1_800_000_000_000;
+const sh = promisify(execFile);
 
 interface Opened {
   attachments: Attachments;
@@ -242,14 +254,87 @@ describe("what a reader is told of a file", () => {
     size: 240 * 1_024,
   };
 
-  it("is where it is on this machine, or that it is not on its own", () => {
+  it("is where it is on this machine, or why it could not be handed over", async () => {
     const at = open().attachments;
-    expect(at.tell(owner, [file], true)).toEqual([
-      `- shot.png (image/png, 240 KB): open it at ${at.pathOf(owner, file.id, file.name)}`,
+    const path = at.pathOf(owner, file.id, file.name);
+    // The bytes are there: a file that is not is "deleted", which is another reason.
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, Buffer.alloc(8));
+    expect((await at.tell(owner, [file], true)).lines).toEqual([
+      `- shot.png (image/png, 240 KB): open it at ${path}`,
     ]);
-    expect(at.tell(owner, [file], false)).toEqual([
-      "- shot.png (image/png, 240 KB): it stays on this host, so you cannot open it from your machine",
+    expect((await at.tell(owner, [file], false)).lines).toEqual([
+      "- shot.png (image/png, 240 KB): not available in this session",
     ]);
+  });
+
+  it("puts at most 4 images on the turn and names every file that was not", async () => {
+    const at = open().attachments;
+    const pictures = Array.from({ length: MAX_IMAGES + 1 }, (_, index) => ({
+      id: `up-img-${index}`,
+      name: `shot-${index}.png`,
+      contentType: picture,
+      size: 100,
+    }));
+    const note = {
+      id: "up-note",
+      name: "notes.txt",
+      contentType: "text/plain",
+      size: 12,
+    };
+    for (const one of [...pictures, note]) {
+      const path = at.pathOf(owner, one.id, one.name);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, Buffer.alloc(8));
+    }
+    const told = await at.tell(owner, [...pictures, note], true);
+    expect(told.images).toEqual(
+      pictures.slice(0, MAX_IMAGES).map((one) => ({
+        path: at.pathOf(owner, one.id, one.name),
+        mediaType: picture,
+      })),
+    );
+    expect(told.lines[MAX_IMAGES]).toBe(
+      `- shot-${MAX_IMAGES}.png (image/png, 100 B): only the first ${MAX_IMAGES} images were sent`,
+    );
+    expect(told.lines[MAX_IMAGES + 1]).toBe(
+      `- notes.txt (text/plain, 12 B): open it at ${at.pathOf(owner, note.id, note.name)}`,
+    );
+    const dropped = await at.tell(owner, pictures.slice(0, 2), true, {
+      images: false,
+    });
+    expect(dropped.images).toEqual([]);
+    expect(dropped.lines).toEqual([
+      "- shot-0.png (image/png, 100 B): this runtime takes no images",
+      "- shot-1.png (image/png, 100 B): this runtime takes no images",
+    ]);
+  });
+
+  it("does not write a remote file that is already the same size", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "yuki-put-"));
+    try {
+      const file = join(dir, "shot.png");
+      const bytes = Buffer.from("already-there");
+      writeFileSync(file, bytes);
+      let writes = 0;
+      const link: LinkAccess = {
+        async command(script) {
+          const run = await sh("sh", ["-c", script]);
+          return { code: 0, stdout: run.stdout, stderr: run.stderr };
+        },
+        stream() {
+          writes += 1;
+          return Promise.reject(new Error("the file was written again"));
+        },
+        deploying() {},
+        note() {},
+      };
+      expect(await putBytes(link, shellQuote(file), bytes)).toBe(file);
+      expect(writes).toBe(0);
+      expect(readFileSync(file)).toEqual(bytes);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("says a size the way a sentence does", () => {

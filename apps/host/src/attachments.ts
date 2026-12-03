@@ -20,7 +20,12 @@
  * Two owners, one module: eta's client asks the same three questions of a message's file and a
  * comment's (`attach`, `unattach`, `attachment`), and a second copy of the chunking, the limits and
  * the staging would be a second place for them to drift apart.
+ *
+ * What an agent is told of a file is a path on the machine it runs on: this machine's own file, or
+ * a copy pushed there. One that cannot be handed over is still named, with why, so it is not read
+ * as a message that carried nothing.
  */
+import type { InputImage } from "@botiverse/oar";
 import type { AttachmentView } from "@eta/client-contracts";
 import {
   ATTACH_CHUNK_BYTES,
@@ -68,6 +73,26 @@ export interface AttachmentChunk {
 
 /** How long a file uploaded into a draft that was never sent is kept before the sweep takes it. */
 export const DRAFT_ATTACHMENT_TTL = 24 * 60 * 60 * 1_000;
+
+/**
+ * How many images one turn is shown. The rest are named, with why they were not: a model that is
+ * handed a pile of pictures attends to none of them, and the first few are the ones just sent.
+ */
+export const MAX_IMAGES = 4;
+
+/** The image types a runtime is handed as images. Anything else is a file, opened by its path. */
+const IMAGE_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+]);
+
+/** Why a file was not handed over, in the one line the agent reads. No other wording. */
+const NO_IMAGES = "this runtime takes no images";
+const ONLY_FIRST = `only the first ${MAX_IMAGES} images were sent`;
+const NOT_IN_SESSION = "not available in this session";
+const DELETED = "deleted";
 
 /** The most of a name that is kept: enough to read, short enough for any file system. */
 const NAME_MAX = 120;
@@ -119,19 +144,40 @@ const MAX_CHUNKS = Math.ceil(MAX_ATTACHMENT_BYTES / ATTACH_CHUNK_BYTES) + 1;
 /** An upload id as a directory name: the client's uuid, and nothing that could climb out. */
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 
+/**
+ * Put one file's bytes on the machine an agent runs on. `path` is the file on this host.
+ * Returns the path on that machine, or undefined when the bytes could not be put there: a failure
+ * is swallowed, because a turn is never failed for a file that could not be handed over.
+ */
+export type SendFile = (
+  machineId: string,
+  path: string,
+  bytes: Buffer,
+) => Promise<string | undefined>;
+
 export class Attachments {
   readonly #store: Store;
   /** Where the files are: `<data dir>/attachments`, with the chunks staging beside them. */
   readonly #dir: string;
   readonly #now: () => number;
+  /**
+   * Push a file onto an SSH machine. Absent, a file for an agent there cannot be handed over, and
+   * the line says so.
+   */
+  readonly #send: SendFile | undefined;
 
   constructor(
     store: Store,
-    options: { dir: string; now?: (() => number) | undefined },
+    options: {
+      dir: string;
+      now?: (() => number) | undefined;
+      send?: SendFile | undefined;
+    },
   ) {
     this.#store = store;
     this.#dir = options.dir;
     this.#now = options.now ?? Date.now;
+    this.#send = options.send;
   }
 
   /** Where a file's bytes are, once it has arrived: `<owner>/<id>-<name>`. */
@@ -144,7 +190,11 @@ export class Attachments {
    * column a delete follows, so that is the column a path is built from.
    */
   #pathOf(row: Row): string {
-    return this.pathOf(this.#ownerOf(row), row.id as string, row.name as string);
+    return this.pathOf(
+      this.#ownerOf(row),
+      row.id as string,
+      row.name as string,
+    );
   }
 
   /** The place a row says it belongs to, from the column a delete follows. */
@@ -354,26 +404,118 @@ export class Attachments {
   }
 
   /**
-   * What an agent is told of the files a row carries: a path it can open, or — for an agent on
-   * another machine, whose files are not its own — that the file could not be handed over. Said
-   * either way, because a message that names a file and hands over nothing reads as one without
-   * files at all.
+   * What an agent is told of the files a row carries, and the images among them to hand the model.
+   *
+   * A file on this machine is its own path. A file for an agent on another machine is pushed there
+   * first (`#send`), and the line names the path on that machine. One that cannot be handed over
+   * is still named, with why — never dropped: a message that names a file and says nothing of it
+   * reads as one that carried nothing. An image the runtime does not take, or past `MAX_IMAGES`,
+   * is named the same way and left out of `images`, so the turn is not failed for it.
+   *
+   * `images` is whether that runtime takes them (`capabilities.images`). It defaults to taking
+   * them; a caller that knows it does not says so, and each image is named with why.
    */
-  tell(
+  async tell(
     owner: AttachmentOwner,
     files: readonly AttachmentView[],
     onThisMachine: boolean,
-  ): readonly string[] {
-    return files.map((file) => {
+    options?: {
+      /** The machine the agent runs on, when it is not this one: where the bytes are pushed. */
+      machineId?: string | null;
+      /** Whether that runtime takes images. False names each image with why and hands none over. */
+      images?: boolean;
+    },
+  ): Promise<{ lines: string[]; images: InputImage[] }> {
+    const takesImages = options?.images !== false;
+    const lines: string[] = [];
+    const images: InputImage[] = [];
+    for (const file of files) {
       const what = `${file.name} (${file.contentType || "a file"}, ${fileSize(file.size)})`;
-      return onThisMachine
-        ? `- ${what}: open it at ${this.pathOf(owner, file.id, file.name)}`
-        : `- ${what}: it stays on this host, so you cannot open it from your machine`;
-    });
+      const said = (rest: string): string => `- ${what}: ${rest}`;
+      const local = this.pathOf(owner, file.id, file.name);
+      // Gone on this machine too: a path to nothing is not a file the agent can open.
+      if (onThisMachine) {
+        const why = await this.#missing(local);
+        if (why !== undefined) {
+          lines.push(said(why));
+          continue;
+        }
+      }
+      const placed = onThisMachine
+        ? local
+        : await this.#placed(local, options?.machineId);
+      if (placed === undefined) {
+        lines.push(said(await this.#whyNot(local)));
+        continue;
+      }
+      const image = IMAGE_TYPES.has(file.contentType);
+      // Not an image the model is shown: the path stays, so the agent can open the file itself.
+      if (!image) {
+        lines.push(said(`open it at ${placed}`));
+        continue;
+      }
+      // Dropped as an image, and said why. The turn goes on with the text.
+      if (!takesImages) {
+        lines.push(said(NO_IMAGES));
+        continue;
+      }
+      if (images.length >= MAX_IMAGES) {
+        lines.push(said(ONLY_FIRST));
+        continue;
+      }
+      lines.push(said(`open it at ${placed}`));
+      images.push({ path: placed, mediaType: file.contentType });
+    }
+    return { lines, images };
+  }
+
+  /**
+   * The path on the agent's machine, once the bytes are there. Undefined when they could not be
+   * put there: the caller names the file with why, and nothing is thrown.
+   */
+  async #placed(
+    local: string,
+    machineId: string | null | undefined,
+  ): Promise<string | undefined> {
+    const send = this.#send;
+    if (send === undefined || machineId == null || machineId === "")
+      return undefined;
+    let bytes: Buffer;
+    try {
+      bytes = await readFile(local);
+    } catch {
+      return undefined;
+    }
+    try {
+      return await send(machineId, local, bytes);
+    } catch {
+      // A push that throws is the same as one that could not: the file is named, the turn is not.
+      return undefined;
+    }
+  }
+
+  /** `deleted` when the bytes are gone; undefined when the file is there. */
+  async #missing(local: string): Promise<string | undefined> {
+    try {
+      await stat(local);
+      return undefined;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      return code === "ENOENT" ? DELETED : NOT_IN_SESSION;
+    }
+  }
+
+  /** Why a file that was not placed could not be: gone, or not put where this session can read it. */
+  async #whyNot(local: string): Promise<string> {
+    return (await this.#missing(local)) ?? NOT_IN_SESSION;
   }
 
   /** Takes one file out of disk, and its owner's directory when that was the last of it. */
-  async #discard(owner: AttachmentOwner, id: string, name: string): Promise<void> {
+  async #discard(
+    owner: AttachmentOwner,
+    id: string,
+    name: string,
+  ): Promise<void> {
     const dir = join(this.#dir, ownerDir(owner));
     await rm(this.pathOf(owner, id, name), { force: true });
     try {
