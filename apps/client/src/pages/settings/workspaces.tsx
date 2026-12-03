@@ -35,7 +35,8 @@ import { control, space } from "../../components/tokens";
 import { WorkspaceRemoveDialog } from "./workspace-remove-dialog";
 import { factsText, verdictText } from "../../components/workspace-text";
 import { formatLocale, uiText } from "../../i18n";
-import { useHost } from "../../services/host";
+import { useFeatures } from "../../services/features";
+import { follow, useHost } from "../../services/host";
 import {
   SettingCell,
   SettingGroup,
@@ -88,9 +89,13 @@ function daysOf(count: number | null) {
 
 export function WorkspaceSettings(props: { phone?: boolean }) {
   const host = useHost();
+  const features = useFeatures();
   const saving = signal(false);
   const working = signal(false);
   const picked = signal<readonly string[]>([]);
+  // Hello carries a snapshot; without a subscription the page keeps that copy and misses every
+  // push (startup look, scan, a task's new worktree), so the list looks empty or stuck.
+  follow(() => (features.workspaces() ? "workspaces" : undefined));
 
   // Until the host's settings arrive, the ones it starts with (`DEFAULT_WORKSPACE_CLEANUP_SETTINGS`).
   const settings = (): WorkspaceCleanupSettings =>
