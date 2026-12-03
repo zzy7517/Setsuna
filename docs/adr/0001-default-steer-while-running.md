@@ -52,6 +52,7 @@ Multica 产品内 Chat 与任务评论在可插话时**默认 steer**（偏好 `
 | 群聊：插入到某条回复（`insert-message`） | steer | 已符合（`mode: "steer"`） |
 | 群聊：主输入框发信（`composer-draft`） | 默认 steer | 已符合（`mode: "steer"`） |
 | 主机 `conversations.send` 省略 `mode` | 默认 steer | 已符合（`mode !== "queue"` 即 join） |
+| 乐观 UI / 收件人提示 | 不按排队猜位置；提示插话 | 已符合（`waitsForOf` 对 steer 返回空；文案「插话到当前这一轮」） |
 
 显式「本轮结束后再发」的 UI 开关尚未做：要排队须由调用方传 `mode: "queue"`。
 

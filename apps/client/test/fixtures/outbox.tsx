@@ -121,13 +121,22 @@ function Fixture() {
     if (pause) await pause;
     if (failing) throw new Error("the host went away");
     const id = String(args!.clientId);
+    // ADR-0001: omitted / steer joins a turn in flight; only explicit queue holds (legacy path).
+    const queue = args!.mode === "queue";
+    const join = busyOnHost && !queue;
     const row = rowOf(id, "user", String(args!.text), {
-      woke: ["ada"],
-      ...(busyOnHost ? { held: true } : {}),
+      woke: join ? [] : ["ada"],
+      ...(join ? { joined: ["ada"] } : {}),
+      ...(busyOnHost && queue ? { held: true } : {}),
     });
-    if (busyOnHost) held.push(row);
+    if (busyOnHost && queue) held.push(row);
     else messages.push(row);
-    const result = { message: row, replies: [], joined: [], nobody: false };
+    const result = {
+      message: row,
+      replies: [],
+      joined: join ? ["ada"] : [],
+      nobody: false,
+    };
     // The answer comes before the row, as it may on the wire.
     setTimeout(publish, 0);
     return result as T;

@@ -66,7 +66,7 @@ export function ComposerRecipients(props: {
   /** The members whose reply is still running. */
   running: string[];
   names: string;
-  /** The recipients a new message would wait for, by name. */
+  /** Busy recipients a new message would join (steer), by name. */
   waitsFor: string;
   onChangeMentions: (mentions: string[] | null) => void;
   onToggleRecipient: (agentId: string) => void;
