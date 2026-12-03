@@ -1,7 +1,4 @@
-import type { CallFrame } from "@eta/client-wire-proto";
-import type { AgentRuntime, ConversationSummary, MessageView } from "./product";
-import type { RoutineSchedule } from "./routines";
-import type { BoardTaskDetail, BoardTaskStatus } from "./tasks";
+import type { ConversationSummary, MessageView } from "./product";
 
 export const CAPTAIN_ACTIONS = [
   "ensure",
@@ -107,91 +104,6 @@ export interface CaptainOperationView {
 }
 
 /**
- * A group Captain proposed: the payload of a `create_group` operation. Nothing exists until the user
- * confirms it; then the directory is added as a project if it is not one yet, and the group is made.
- */
-export interface CaptainGroupProposal {
-  /** Where Captain proposed it: the card is there, and so is the message that tells Captain. */
-  originConversationId: string;
-  /** The card's row in that conversation. */
-  messageId: string;
-  name: string;
-  goal: string | null;
-  memberIds: string[];
-  /** One of `memberIds`, or null: the group has no steward. */
-  stewardId: string | null;
-  /** The project it goes in; null when the directory is not a project yet. */
-  projectId: string | null;
-  machineId: string;
-  path: string;
-  /** What the directory is called on the card: the project's name, or the new one's. */
-  projectName: string;
-}
-
-/** What a confirmed `create_group` made. */
-export interface CaptainGroupResult {
-  conversationId: string;
-  projectId: string;
-  /** The directory became a project when the group was made. */
-  projectCreated: boolean;
-}
-
-/**
- * An agent Captain proposed: the payload of a `create_agent` operation. Nothing exists until the user
- * confirms it; then the agent, its workspace project and its first prompt versions are made, on the
- * primary machine. The persona is one of the cards that already exist, named by its id — no card is
- * written — and the model is the one the user chose.
- */
-export interface CaptainAgentProposal {
-  /** Where Captain proposed it: the card is there. */
-  originConversationId: string;
-  /** The card's row in that conversation. */
-  messageId: string;
-  name: string;
-  /** What the agent is for, and when it should retire: one sentence, read on the card. */
-  purpose: string;
-  instructions: string;
-  /** The id of an existing persona card (empty for external runtimes; never the card's text). */
-  persona: string;
-  model: string;
-  runtime: AgentRuntime;
-  /** The id of the machine it runs on; null follows the project (`"eta"` only). */
-  machineId?: string | null;
-  plugins: string[];
-}
-
-/** What a confirmed `create_agent` made. */
-export interface CaptainAgentResult {
-  agentId: string;
-  projectId: string;
-  name: string;
-}
-
-/**
- * A routine Captain proposed: the payload of a `create_routine` operation. Nothing exists until the
- * user confirms it; then the routine is made, enabled, with this brief as its version 1. It runs as
- * Captain, so it names no agent and no model.
- */
-export interface CaptainRoutineProposal {
-  /** Where Captain proposed it: the card is there. */
-  originConversationId: string;
-  /** The card's row in that conversation. */
-  messageId: string;
-  name: string;
-  brief: string;
-  schedule: RoutineSchedule;
-  timezone: string;
-  /** The schedule as a person reads it, in English: "every Mon at 09:00". */
-  scheduleText: string;
-}
-
-/** What a confirmed `create_routine` made. */
-export interface CaptainRoutineResult {
-  routineId: string;
-  name: string;
-}
-
-/**
  * Every proposal Captain makes goes the same way: a pending operation of its kind (`create_group`,
  * `create_agent`), a card in the conversation it was proposed from, the user's answer on that card,
  * and a message that tells Captain how it ended. What follows is what clients read of that.
@@ -199,14 +111,6 @@ export interface CaptainRoutineResult {
 
 /** The `event` of the system row that draws a proposal as a card. */
 export const CAPTAIN_PROPOSAL_EVENT = "captain_proposal";
-
-/** The data of that row. `kind` is the operation's; `proposal` is its payload, as it was proposed. */
-export interface CaptainProposalRowData<P = Record<string, unknown>> {
-  event: typeof CAPTAIN_PROPOSAL_EVENT;
-  kind: string;
-  operationId: string;
-  proposal: P;
-}
 
 /** A proposal card's row, as `captainProposalOf` reads it. */
 export interface CaptainProposalRow<P = Record<string, unknown>> {
@@ -249,20 +153,6 @@ export function captainProposalOf<P = Record<string, unknown>>(
   )
     return undefined;
   return { kind: known, operationId, proposal: proposal as P };
-}
-
-/**
- * `MessageView.data.captainOutcome` of the message that tells Captain how a proposal it made ended.
- * That message is Captain's context, in English, and wakes its next turn; the user already sees the
- * outcome on the proposal's card, so clients do not draw it.
- *
- * Only a proposal reports back. An agent or a group the user makes in a dialog is no operation, so
- * nothing is said about it.
- */
-export interface CaptainOutcomeData {
-  operationId: string;
-  kind: string;
-  status: CaptainOperationStatus;
 }
 
 /** The keys the mark had before every kind shared one; messages carrying them are still skipped. */
@@ -357,15 +247,6 @@ export interface CaptainSettingsView {
   loopRounds: number;
 }
 
-export interface CaptainSections {
-  /** The host sends a `CaptainIdentitySection`; a client that needs only the identity reads this. */
-  identity: CaptainIdentityView | null;
-  assignments: CaptainAssignmentView[];
-  operations: CaptainOperationView[];
-  memoryPauses: CaptainMemoryPauseView[];
-  settings: CaptainSettingsView;
-}
-
 export interface CaptainAssignInput {
   conversationId: string;
   text: string;
@@ -437,18 +318,4 @@ export interface CaptainResults {
   settingHistory: { versions: CaptainSettingView[] };
   rollbackSetting: { setting: CaptainSettingView };
   markNotificationRead: { notificationId: string };
-}
-
-export type CaptainCall = {
-  [A in CaptainAction]: Omit<CallFrame, "target" | "action" | "args"> & {
-    target: "captain";
-    action: A;
-    args: CaptainArgs[A];
-  };
-}[CaptainAction];
-
-export interface CaptainTaskControl {
-  task: BoardTaskDetail;
-  action: "continue" | "pause" | "interrupt" | "cancel" | "rerun" | "delete";
-  status?: BoardTaskStatus;
 }

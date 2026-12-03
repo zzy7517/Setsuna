@@ -372,21 +372,6 @@ export interface TimelineSection {
 
 /* ------------------------------------------------------------------ sections */
 
-/** The sections each product target publishes. A lookup table for reading, like the session's. */
-export interface AgentsSections {
-  list: AgentView[];
-}
-export interface MachinesSections {
-  list: MachineView[];
-  /** The installs over SSH of this host's life, newest first (the last few). */
-  installs: MachineInstallView[];
-}
-export interface ProjectsSections {
-  list: ProjectView[];
-}
-export interface ConversationsSections {
-  list: ConversationSummary[];
-}
 /** `conversations.<id>`: registered for every conversation, from startup or from its creation. */
 export interface ConversationSections {
   info: ConversationInfo;
@@ -731,13 +716,6 @@ export interface MachineResults {
   /** The host's tailnet address (`http://<MagicDNS name>:<port>`), when it listens there. */
   addresses: { tailnet: string | null };
 }
-export type MachineCall = {
-  [A in MachineAction]: Omit<CallFrame, "target" | "action" | "args"> & {
-    target: "machines";
-    action: A;
-    args: MachineArgs[A];
-  };
-}[MachineAction];
 
 /* ---------------------------------------------------------------- sshHosts */
 
@@ -1066,32 +1044,8 @@ export interface SshHostResults {
   resolveConfigHost: SshConfigHostResolved;
   importConfig: { hosts: SshHostView[]; added: number; existed: number };
 }
-export type SshHostCall = {
-  [A in SshHostAction]: Omit<CallFrame, "target" | "action" | "args"> & {
-    target: "sshHosts";
-    action: A;
-    args: SshHostArgs[A];
-  };
-}[SshHostAction];
-
-/** `sshHosts`: `list` is sent with the `hello`; `prompt` comes and goes. */
-export interface SshHostSections {
-  list: SshHostView[];
-  /** The word ssh is waiting for, on a host that keeps connections; null when it is waiting for none. */
-  prompt?: SshCredentialPrompt | null;
-}
 
 /* ------------------------------------------------------------------ upgrade */
-
-export const UPGRADE_ACTIONS = [
-  "check",
-  "start",
-  "cancel",
-  "setUpstream",
-  "setToken",
-  "setPrerelease",
-] as const;
-export type UpgradeAction = (typeof UPGRADE_ACTIONS)[number];
 
 /** Where a running upgrade is, in order. Until `stopping` the host goes on serving. */
 export const UPGRADE_PHASES = [
@@ -1339,13 +1293,6 @@ export interface ProjectResults {
   files: { files: string[]; truncated: boolean };
   scanNested: NestedScan;
 }
-export type ProjectCall = {
-  [A in ProjectAction]: Omit<CallFrame, "target" | "action" | "args"> & {
-    target: "projects";
-    action: A;
-    args: ProjectArgs[A];
-  };
-}[ProjectAction];
 
 /* ------------------------------------------------------------------ conversations */
 

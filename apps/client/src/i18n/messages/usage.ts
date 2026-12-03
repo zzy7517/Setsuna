@@ -79,9 +79,5 @@ export const usageMessages = {
     "A subtask's runs fold into one line past three. Only eta's own runtime reports a live tok/s",
     "某个子任务超过三次运行时折成一行。只有 eta 自己的运行方式有实时 tok/s",
   ],
-  usageFoldedRuns: [
-    "#{{number}} · {{runs}} · {{tokens}}",
-    "#{{number}} · {{runs}} · {{tokens}}",
-  ],
   usageMoreModels: ["{{count}} more models", "另外 {{count}} 个模型"],
 } as const;

@@ -63,22 +63,5 @@ export interface AcpDeletePreview {
   agents: AcpDeletePreviewAgent[];
 }
 
-export interface AcpDeleteResult {
-  deletedAgents?: string[];
-}
-
-/**
- * The `acp` target's calls. Each takes a `machineId` (the primary when absent); a daemon that is
- * not online is an error, never the primary instead.
- */
-export const ACP_ACTIONS = [
-  "refresh",
-  "save",
-  "deletePreview",
-  "delete",
-  "test",
-] as const;
-export type AcpAction = (typeof ACP_ACTIONS)[number];
-
 /** What an ACP agent's id has to look like. */
 export const ACP_AGENT_ID = /^[a-z0-9][a-z0-9-]*$/;

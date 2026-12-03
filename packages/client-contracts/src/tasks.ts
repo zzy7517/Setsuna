@@ -24,7 +24,6 @@
  * Times are epoch milliseconds. Names carry a `Board`/`Task` prefix because `Task` and
  * `TaskStatus` already mean the session's todo items.
  */
-import type { CallFrame } from "@eta/client-wire-proto";
 import type { AttachmentView, MessageView } from "./product";
 
 /* ------------------------------------------------------------------ views */
@@ -1004,10 +1003,3 @@ export interface TaskResults {
   unattach: { removed: boolean };
   attachment: { contentType: string; data: string };
 }
-export type TaskCall = {
-  [A in TaskAction]: Omit<CallFrame, "target" | "action" | "args"> & {
-    target: "tasks";
-    action: A;
-    args: TaskArgs[A];
-  };
-}[TaskAction];

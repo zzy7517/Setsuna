@@ -1,5 +1,4 @@
 import type {
-  FlowMachine,
   SshConnectionStatus,
   SshCredentialPrompt,
   SshFailure,
@@ -278,19 +277,6 @@ export function sshProgramDetail(host: SshHostView): string | undefined {
     ? uiText("sshProgramFailedShort")
     : uiText("sshProgramUpdateShort");
 }
-
-/**
- * An SSH host as the places flow lists it (`flow.ts`): a machine of the kind `ssh`, always
- * reachable as far as the list knows (a connection is tried when a folder is asked for), and
- * one the host can browse.
- */
-export const flowMachineOf = (host: SshHostView): FlowMachine => ({
-  id: host.machineId,
-  name: host.name,
-  kind: "ssh",
-  status: "online",
-  browse: true,
-});
 
 /** What a person types for a host, read as orca's form reads it (`ssh-target-draft.ts`). */
 export interface SshTarget {

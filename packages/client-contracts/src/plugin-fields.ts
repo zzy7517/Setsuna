@@ -14,9 +14,6 @@
  */
 import { RE2JS } from "re2js";
 
-/** The namespace of eta's private data in a plugin's `extensions`. */
-export const ETA_EXTENSION = "tech.0xfe.eta";
-
 export const PLUGIN_FIELD_LIMITS = {
   fields: 64,
   options: 256,

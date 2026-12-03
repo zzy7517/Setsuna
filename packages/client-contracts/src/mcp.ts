@@ -8,16 +8,6 @@
  * hand back.
  */
 
-/** The actions this target has. One list, so the wire and the plugin cannot disagree. */
-export const MCP_ACTIONS = [
-  "connect",
-  "reconnect",
-  "login",
-  "completeLogin",
-  "logout",
-] as const;
-export type McpAction = (typeof MCP_ACTIONS)[number];
-
 export type McpTransport = "stdio" | "http" | "sse";
 export type McpLifecycleKind = "lazy" | "keep-alive" | "lazy-keep-alive";
 export type McpConnectionState =
@@ -53,31 +43,12 @@ export interface McpServerView {
   overrides: string | null;
 }
 
-export interface McpSections {
-  list: McpServerView[];
-}
-
 /** Names a server the way the list does: an agent's server of that name. */
 export interface McpServerRef {
   agentId: string;
   server: string;
 }
 
-export interface McpArgs {
-  /** Connect now, as a first call would (fetches the tool list). */
-  connect: McpServerRef;
-  /** Drop the connection and the failure memory, then connect again. */
-  reconnect: McpServerRef;
-  /**
-   * Start a sign-in. `redirectOrigin` is the origin the browser reaches the host at
-   * (`location.origin`); the host uses its configured public address instead when it has one.
-   */
-  login: McpServerRef & { redirectOrigin?: string };
-  /** Finish a sign-in from the redirect URL the provider sent the browser to (for a headless host). */
-  completeLogin: { pendingId: string; callbackUrl: string };
-  /** Forget the credentials of the server (they are shared by every agent that uses its URL). */
-  logout: McpServerRef;
-}
 export interface McpResults {
   connect: { ok: boolean; message: string | null };
   reconnect: { ok: boolean; message: string | null };

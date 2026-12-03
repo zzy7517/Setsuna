@@ -11,7 +11,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PROTOCOL } from "./protocol";
 
@@ -160,6 +160,3 @@ export function logLine(
   const tail = extra === undefined ? "" : ` ${JSON.stringify(extra)}`;
   return `${at} [${scope}]${tail === "" ? "" : " "}${message}${tail}\n`;
 }
-
-/** The directory a path is in. */
-export const dirOf = (path: string): string => dirname(path);

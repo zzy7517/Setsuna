@@ -89,11 +89,3 @@ export function messageOf(error: unknown): string {
   }
   return typeof error === "string" ? error : JSON.stringify(error);
 }
-
-/** The first line of a text, trimmed, for a list's preview. */
-export function firstLine(text: string, max = 200): string {
-  const line = text.split("\n").find((part) => part.trim() !== "") ?? "";
-  return line.trim().length > max
-    ? `${line.trim().slice(0, max)}…`
-    : line.trim();
-}

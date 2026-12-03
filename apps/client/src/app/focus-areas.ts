@@ -43,13 +43,6 @@ export type FocusAreas = ReturnType<typeof createFocusAreas>;
 
 export const FocusAreas = context<FocusAreas | undefined>(undefined);
 
-export function useFocusAreas(): FocusAreas {
-  const areas = FocusAreas();
-  if (!areas)
-    throw new Error("FocusAreas.Provider is missing around this view");
-  return areas;
-}
-
 /** Registers an area for as long as the component that calls this is drawn. */
 export function useFocusArea(area: FocusArea) {
   const areas = FocusAreas();

@@ -4,17 +4,14 @@
  * Every request a session makes to a model is counted (tokens, cost, the model, whether the
  * provider answered or failed) with the agent and the conversation it was made for: a turn, each
  * retry of a turn (the failed attempt and the next one are two requests), a compaction's summary,
- * a side question, and the turns of the subagents it spawned. Rows are kept for
- * `USAGE_RETENTION_DAYS` days; the sections are sums over them, so they carry no history beyond it.
+ * a side question, and the turns of the subagents it spawned. Rows are kept for 30
+ * days; the sections are sums over them, so they carry no history beyond it.
  *
  * `agents` is what an agent's usage line needs: its rolling windows and its models. `models` and
  * `days` are the whole picture, for a settings page. A generation made in a session that belongs
  * to no agent and no routine counts under `agentId: null`; a routine's runs count under
  * `routines`.
  */
-
-/** How long a generation is kept. */
-export const USAGE_RETENTION_DAYS = 30;
 
 /** The rolling windows an agent's usage is summed over, ending now. `30d` is the retention. */
 export const USAGE_WINDOWS = ["5h", "24h", "7d", "30d"] as const;
@@ -69,21 +66,4 @@ export interface ProviderUsage {
   /** A provider's id, or an external runtime's (`claude`, `codex`, ...) for the runs it made. */
   provider: string;
   windows: Record<UsageWindow, UsageTotals>;
-}
-
-export interface UsageSections {
-  /** Every agent with usage in the retention window, the most tokens in 30 days first. */
-  agents: AgentUsage[];
-  /**
-   * Every routine with usage in the retention window, the most tokens in 30 days first. Their
-   * generations are not in `agents` (a routine's session belongs to no agent), only in `models`
-   * and `days`.
-   */
-  routines: RoutineUsage[];
-  /** All agents together, the most tokens first. */
-  models: ModelUsage[];
-  /** All agents together, oldest first; a day without usage has no row. */
-  days: DayUsage[];
-  /** Every provider with usage in the retention window, the most tokens in 30 days first. */
-  providers: ProviderUsage[];
 }

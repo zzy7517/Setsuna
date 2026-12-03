@@ -14,24 +14,6 @@ import type {
  * back: its field only ever says that it is set.
  */
 
-/** The actions this target has. One list, so the wire and the plugin cannot disagree. */
-export const PLUGIN_ACTIONS = [
-  "configure",
-  "setLevel",
-  "setEnabled",
-  "setHeaders",
-  "setTokenHeader",
-  "cursorLoginStart",
-  "cursorLoginStatus",
-  "cursorLoginCancel",
-  "setEnv",
-  "add",
-  "update",
-  "remove",
-  "recheck",
-] as const;
-export type PluginAction = (typeof PLUGIN_ACTIONS)[number];
-
 /** Where a plugin's files come from. */
 export type PluginSource =
   | { kind: "local"; path: string }
@@ -86,20 +68,6 @@ export interface PluginServerView {
 
 /** The request header a Cursor-hosted server reads the user's Cursor credential from. */
 export const CURSOR_AUTH_HEADER = "x-cursor-auth";
-
-/** Whether a server's address is Cursor's own: only then is a Cursor credential ever sent to it. */
-export function isCursorServer(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    return (
-      parsed.protocol === "https:" &&
-      (parsed.hostname === "cursor.com" ||
-        parsed.hostname.endsWith(".cursor.com"))
-    );
-  } catch {
-    return false;
-  }
-}
 
 /** Which commands a machine is missing, of the ones the plugin says it needs. */
 export interface PluginMachineView {
@@ -180,111 +148,6 @@ export interface PluginAuditView {
   level: PluginAgentLevel;
 }
 
-export interface PluginsSections {
-  list: PluginView[];
-  /** The connected toolkits, what `composioPlugins` answers, kept current. Absent from an older host. */
-  toolkits?: PluginToolkitView[];
-  audit: PluginAuditView[];
-}
-
-export interface PluginArgs {
-  /** `null` clears a value; a field that is not named stays as it is. */
-  configure: { name: string; values: Record<string, PluginValue | null> };
-  /** Lower what agents may do with a field; `level` cannot be above what the manifest allows. */
-  setLevel: { name: string; field: string; level: PluginAgentLevel };
-  /**
-   * Replace the headers of one remote server: what is not listed is removed. A `value` of null keeps
-   * the saved one (a secret is never read back), so it is allowed only for a header that is saved.
-   */
-  setHeaders: {
-    name: string;
-    server: string;
-    headers: {
-      name: string;
-      value: string | null;
-      secret: boolean;
-      plainOk?: boolean;
-    }[];
-  };
-  /**
-   * Send one remote server's sign-in token in a request header of the given name (`raw`: the token,
-   * `bearer`: "Bearer <token>"); `header: null` turns it off. The token is never stored here.
-   */
-  setTokenHeader: {
-    name: string;
-    server: string;
-    header: { name: string; format: "raw" | "bearer" } | null;
-  };
-  /**
-   * Sign in to a Cursor account for one server of `cursor.com` (UNOFFICIAL, may stop working):
-   * returns the page to open in the browser; the host waits (at most 120 s) and, once the user
-   * confirmed, saves the credential as the secret header `header` (default `x-cursor-auth`) of
-   * that server. Only on this click; one at a time; the credential is never returned.
-   */
-  cursorLoginStart: { name: string; server: string; header?: string };
-  /** How a started Cursor sign-in stands. */
-  cursorLoginStatus: { id: string };
-  /** Stop waiting for the browser. */
-  cursorLoginCancel: { id: string };
-  /** Replace the variables of one stdio server; a `value` of null keeps the saved one. */
-  setEnv: {
-    name: string;
-    server: string;
-    env: { name: string; value: string | null; secret: boolean }[];
-  };
-  /** Switch an installed plugin on or off for every agent; each agent's own choice is kept. */
-  setEnabled: { name: string; enabled: boolean };
-  /** Add a plugin from a git repository; `rev` is a branch, a tag or a commit. */
-  add: { repo: string; rev?: string; path?: string };
-  /** Fetch a git source again, resolving its `rev` anew. Without a name, every one. */
-  update: { name?: string };
-  /** Forget a git source (a local one is a directory the user keeps). */
-  remove: { name: string };
-  /** Read the plugins again and look at the machines for the commands they require. */
-  recheck: Record<string, never>;
-  /**
-   * Connect to one server once, list what it offers (tools, and the counts of resources and
-   * prompts), and close. Lists only: no tool is ever called. Runs on this click, never by itself.
-   */
-  testServer: { name: string; server: string };
-  /** Start a sign-in for one remote server; the browser returns to the host's callback. */
-  loginServer: { name: string; server: string; redirectOrigin?: string };
-  /** Forget a server's sign-in. */
-  logoutServer: { name: string; server: string };
-  /** A plugin's logo as the host finds it: its own address, else the icon of its homepage. */
-  logo: {
-    own?: string | null;
-    homepage?: string | null;
-    plugin?: string | null;
-    /** A market entry in a GitHub repository: its own logo is read from its manifest there (repo, ref, path). */
-    repo?: string | null;
-    ref?: string | null;
-    path?: string | null;
-    /** A Composio toolkit's slug: the host looks up the logo address in its own list, and fetches it over https only. */
-    composio?: string | null;
-  };
-  /** Keep the Composio API key, sealed. It is never sent back: `composioStatus` only says that one is set. */
-  composioSetKey: { key: string };
-  composioClearKey: Record<string, never>;
-  composioStatus: Record<string, never>;
-  /** Which toolkits are connected with Composio (read only). */
-  composioConnected: Record<string, never>;
-  /** The name and description of these toolkits, from the list the host keeps (read only, no request). */
-  composioToolkits: { slugs: string[] };
-  /** Start connecting one toolkit with Composio's own sign-in page; the user finishes it in the browser. */
-  composioLink: { slug: string };
-  /** Delete this host's accounts of one toolkit on Composio; it cannot be undone there. */
-  composioDisconnect: { slug: string };
-  /** Add a toolkit that needs no sign-in: it becomes a plugin, and Composio's sign-in is not asked for. */
-  composioAdd: { slug: string };
-  /** Take an added toolkit away again. Nothing is asked of Composio. */
-  composioRemove: { slug: string };
-  /** Which toolkits were added (read only). */
-  composioAdded: Record<string, never>;
-  /** The connected toolkits as plugins of their own (read only). */
-  composioPlugins: Record<string, never>;
-}
-
 /** What a connection test found. Secrets are never in it. */
 export interface PluginTestResult {
   status: "ok" | "failed" | "needs_setup" | "needs_login" | "off";
@@ -310,26 +173,6 @@ export interface PluginTestResult {
   cursorServer?: boolean;
 }
 
-/**
- * What the host has kept for market entries, asked for many at once. Only memory and the database are
- * read: nothing is fetched, so it answers at once. The answer has one item per entry asked, in order;
- * at most PLUGIN_LOGOS_CACHED_MAX entries are looked at (the rest are "unknown"), and hits past about
- * 2 MB of picture data are "unknown" too. Asked of a host without it, the call fails: treat all as unknown.
- * An entry is a plugin in a repository, or `{ composio: slug }`, a Composio toolkit (the host finds
- * the logo address from its own list). A host that does not know the second form answers "unknown" for it.
- */
-export interface PluginLogosCachedArgs {
-  entries: (
-    | {
-        repo: string;
-        ref: string;
-        path: string;
-        homepage?: string | null;
-      }
-    | { composio: string }
-  )[];
-}
-export const PLUGIN_LOGOS_CACHED_MAX = 200;
 export type PluginLogoCached =
   | { status: "hit"; type: string; data: string }
   /** Known: no picture (a letter is right). */

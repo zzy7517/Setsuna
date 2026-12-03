@@ -6,7 +6,7 @@ export {
   SEARCH_LIMITS,
   SKIPPED_NAMES,
 } from "./places";
-export { flavorOf, PathRules } from "./rules";
+export { PathRules } from "./rules";
 export {
   type EntryKind,
   type FsEntry,

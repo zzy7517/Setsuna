@@ -68,7 +68,6 @@ export const connectionMessages = {
     "仅首次需要下载。之后可在设置中更新主机",
   ],
   runOnThisComputer: ["Run on this computer", "在本机运行"],
-  startingTheNewVersion: ["Starting the new version", "正在启动新版本"],
   theHostAndItsDataStay: [
     "The host and its data stay on this computer",
     "主机和数据保留在这台电脑上",
@@ -86,7 +85,6 @@ export const connectionMessages = {
     "此电脑仅用于访问，数据保留在主机上",
   ],
   updatingTheHost: ["Updating the host", "正在更新主机"],
-  updatingTo: ["Updating to {{to}}", "正在更新到 {{to}}"],
   useAnotherHost: ["Use another host", "使用其他主机"],
   whereShouldEtaRun: ["Where should the host run?", "主机在哪里运行？"],
   yourMachinesInYourPocket: [

@@ -210,12 +210,3 @@ export function buildMenu(input: {
 
   return null;
 }
-
-/** Replace the completed range with the pick. */
-export function applyItem(
-  text: string,
-  menu: MenuState,
-  item: MenuItem,
-): { text: string } {
-  return { text: `${text.slice(0, menu.start)}${item.value}` };
-}

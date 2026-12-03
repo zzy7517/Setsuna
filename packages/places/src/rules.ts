@@ -19,10 +19,6 @@ import isValidFilename from "valid-filename";
 
 export type PathModule = typeof posix;
 
-export function flavorOf(platform: string): PathFlavor {
-  return platform === "win32" ? "win32" : "posix";
-}
-
 export function pathModule(flavor: PathFlavor): PathModule {
   return flavor === "win32" ? win32 : posix;
 }

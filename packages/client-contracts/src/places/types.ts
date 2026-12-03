@@ -189,63 +189,6 @@ export interface RecentPlace extends PlaceRef {
   usedAt: number;
 }
 
-export interface PlacesSections {
-  /** Every machine's, most recent first. */
-  recent: RecentPlace[];
-  /** Clones running and the ones that ended in the last few minutes. */
-  clones: CloneView[];
-}
-
-export const PLACES_ACTIONS = [
-  "capabilities",
-  "resolve",
-  "list",
-  "search",
-  "mkdir",
-  "repos",
-  "clone",
-  "cancelClone",
-  "remember",
-  "importRecent",
-] as const;
-export type PlacesAction = (typeof PLACES_ACTIONS)[number];
-
-/** Every action names a machine; absent means the primary. */
-export interface PlacesArgs {
-  capabilities: { machineId?: string };
-  /** Normalize a typed path by the machine's rules: `~`, drives, backslashes. */
-  resolve: { machineId?: string; path: string };
-  /**
-   * One level; the machine's home when `path` is absent. Directories only, unless `files` asks
-   * for the files beside them too (Yuki's own): directories first, then the files.
-   */
-  list: { machineId?: string; path?: string; files?: boolean };
-  search: { machineId?: string; query: string; limit?: number };
-  /** A new directory `name` inside `parent`; neither may be a path the machine cannot hold. */
-  mkdir: { machineId?: string; parent: string; name: string };
-  /** The account's repositories (empty query) or a search, through the machine's `gh`. */
-  repos: { machineId?: string; query: string };
-  /**
-   * Clone into `parent/<name>`, `name` being the repository's own when absent. Returns at once;
-   * the clone is followed in `places.clones`.
-   */
-  clone: {
-    machineId?: string;
-    url: string;
-    protocol?: "https" | "ssh";
-    parent: string;
-    name?: string;
-  };
-  cancelClone: { cloneId: string };
-  /** Note that a directory was used, putting it first in `recent`. */
-  remember: { machineId?: string; path: string };
-  /**
-   * The recent directories a client kept before they lived here, by machine, most recent first.
-   * Adds what is not known yet behind what is; asking twice changes nothing.
-   */
-  importRecent: { recent: Record<string, string[]> };
-}
-
 export interface PlacesResults {
   capabilities: PlaceCapabilities;
   resolve: PlaceResolved;
