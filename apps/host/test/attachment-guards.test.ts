@@ -35,6 +35,13 @@ function open(): { attachments: Attachments; root: string; store: Store } {
     ),
   );
   const store = new Store(db);
+  // A file's row names the place it was uploaded for, so the place has to be there.
+  for (const sql of [
+    "INSERT INTO machine (id, kind, name, created_at) VALUES ('m-1', 'primary', 'Here', 0)",
+    "INSERT INTO project (id, machine_id, path, name, created_at, updated_at) VALUES ('p-1', 'm-1', '/work', 'Work', 0, 0)",
+    "INSERT INTO conversation (id, project_id, kind, name, created_at, updated_at) VALUES ('c-1', 'p-1', 'group', 'A group', 0, 0)",
+  ])
+    store.run(sql);
   const attachments = new Attachments(store, {
     dir: join(root, "attachments"),
     now: () => NOW,
@@ -282,8 +289,8 @@ const file: AttachmentView = {
 describe("what the agent is told", () => {
   it("never calls a file openable on a machine that cannot open it", () => {
     const { attachments } = open();
-    const here = attachments.tell([file], true).join("\n");
-    const there = attachments.tell([file], false).join("\n");
+    const here = attachments.tell(owner, [file], true).join("\n");
+    const there = attachments.tell(owner, [file], false).join("\n");
     expect(here).toContain("open it at ");
     expect(there).not.toContain("open it at");
     expect(there).toContain("stays on this host");

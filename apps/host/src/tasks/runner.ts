@@ -803,7 +803,11 @@ export class TaskRunner implements TaskRuns {
               files.length === 1
                 ? "It carries this file:"
                 : "It carries these files:",
-              ...this.#deps.attachments.tell(files, onThisMachine(agentId)),
+              ...this.#deps.attachments.tell(
+                { kind: "task", id: task.id },
+                files,
+                onThisMachine(agentId),
+              ),
             ];
       return {
         text: `A comment from ${who} on task #${task.number}:\n\n${activity.body}${

@@ -766,6 +766,7 @@ export class Engine {
       filesOf: (message) => {
         const files = filesOfRow(message);
         return this.#attachments.tell(
+          { kind: "conversation", id: conversation.id },
           files,
           me.machineId === null || me.machineId === this.#machines?.primaryId,
         );
