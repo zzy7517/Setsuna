@@ -28,6 +28,7 @@ function facts(over: Partial<WorkspaceFactsView> = {}): WorkspaceFactsView {
     changes: clean,
     ahead: 0,
     atRisk: { count: 0, samplePaths: [], complete: true },
+    sizeBytes: 1_024,
     ...over,
   };
 }

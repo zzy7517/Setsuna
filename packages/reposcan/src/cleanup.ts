@@ -27,6 +27,9 @@
  *   caches: `REGENERABLE`), nor is a link, which is unlinked and not followed. A check cut short
  *   by its budget or its time is said incomplete, and an incomplete one counts as at risk: the
  *   doubt keeps the worktree. orca's rule, with its lists.
+ * - **How large it is on disk** (`sizeBytes`): `du` of the directory, started beside the git
+ *   questions so a large tree does not stretch the scan by its own alone. Null when `du` is not
+ *   there, times out, or the platform has no cheap way to ask (Windows).
  *
  * What is not here is what a fact means for a worktree — whose task it is, whether a run is going
  * in it, what the user's rules are — which is the host's (`apps/host/src/tasks/cleanup.ts`); and
@@ -38,6 +41,7 @@
  * repository is gone git cannot speak of at all: it is plain files under Yuki's own root, and
  * goes as those when the user insists (`removeDeadWorktree`), by the name of its directory alone.
  */
+import { execFile } from "node:child_process";
 import {
   lstat,
   opendir,
@@ -48,8 +52,15 @@ import {
   stat,
 } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
+import process from "node:process";
+import { promisify } from "node:util";
 import { taskNumberIn } from "./branches";
 import { failed, type GitRunner, isDirectory } from "./worktree";
+
+const run = promisify(execFile);
+
+/** How long `du` may take on one worktree before the size is given up on; the scan still finishes. */
+const SIZE_TIMEOUT_MS = 60_000;
 
 /** Ignored files that are nowhere else: how many, a few names, and whether that is all of them. */
 export interface AtRiskFiles {
@@ -82,6 +93,11 @@ export interface WorktreeFacts {
   ahead: number | null;
   /** Ignored files the project's checkout has no copy of; null when the directory is not there. */
   atRisk: AtRiskFiles | null;
+  /**
+   * Bytes the directory takes on disk; null when it is missing, or when `du` could not say (no
+   * binary, a timeout, Windows).
+   */
+  sizeBytes: number | null;
   /** What git said when it did not answer as asked, for the log; null when it always did. */
   said: string | null;
 }
@@ -116,6 +132,7 @@ export async function inspectWorktree(
     changed: null,
     ahead: null,
     atRisk: null,
+    sizeBytes: null,
   } as const;
   if (!(await isDirectory(input.path)))
     return { state: "missing", ...nothing, said: null };
@@ -128,6 +145,8 @@ export async function inspectWorktree(
     return null;
   };
   const { path } = input;
+  // Start `du` beside the git questions: a large tree walks while status and ahead run.
+  const sizing = directorySizeBytes(path);
   const inside = await ask(
     ["rev-parse", "--is-inside-work-tree"],
     path,
@@ -137,6 +156,7 @@ export async function inspectWorktree(
     return {
       state: "unreadable",
       ...nothing,
+      sizeBytes: await sizing,
       said: said ?? "the directory is not in a work tree",
     };
   const on = await ask(
@@ -157,15 +177,40 @@ export async function inspectWorktree(
   const checkout = (await hasDirectory(input.projectPath))
     ? input.projectPath
     : undefined;
+  const ahead = await aheadOf(runner, input, checkout, ask);
+  const atRisk = await atRiskFiles(runner, { path, checkout }, ask);
   return {
     state: "present",
     branch: on === null ? null : on.trim() === "HEAD" ? null : on.trim(),
     head: head === null ? null : head.trim(),
     changed: status === null ? null : countChanges(status),
-    ahead: await aheadOf(runner, input, checkout, ask),
-    atRisk: await atRiskFiles(runner, { path, checkout }, ask),
+    ahead,
+    atRisk,
+    sizeBytes: await sizing,
     said,
   };
+}
+
+/**
+ * Apparent bytes under `path`, via `du`. Linux: `du -sb`. macOS has no `-b`, so `-sk` and ×1024.
+ * Never throws: a missing `du`, a timeout, or Windows is null so the rest of the scan still lands.
+ */
+async function directorySizeBytes(path: string): Promise<number | null> {
+  if (process.platform === "win32") return null;
+  const darwin = process.platform === "darwin";
+  try {
+    const { stdout } = await run("du", darwin ? ["-sk", path] : ["-sb", path], {
+      timeout: SIZE_TIMEOUT_MS,
+      // One line of output; keep a little headroom for a long path.
+      maxBuffer: 64 * 1024,
+    });
+    const first = stdout.trim().split(/\s+/)[0];
+    const n = Number.parseInt(first ?? "", 10);
+    if (!Number.isFinite(n) || n < 0) return null;
+    return darwin ? n * 1024 : n;
+  } catch {
+    return null;
+  }
 }
 
 const hasDirectory = async (path: string | undefined): Promise<boolean> =>
