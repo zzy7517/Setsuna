@@ -3,7 +3,7 @@ import type { Layout } from "../components";
 import type { ChatListProps } from "./chat-list";
 import type { Destination, Navigation } from "./routes";
 import { sectionsOf } from "./routes";
-import { signal, View } from "nsh";
+import { Image, signal, View } from "nsh";
 import { useFocusArea } from "../app/focus-areas";
 import { paneWidth } from "../app/pane-width";
 import {
@@ -48,8 +48,31 @@ const badgeHeight = 16;
 const footerHeight = 36;
 /** Negative right margin to align a centered icon-only button's glyph with `space[16]`. */
 const collapseButtonRightInset = -(control.md - icon.md) / 2;
-/** The wordmark's own spacing, not a caption's. */
-const wordmarkTracking = 3.2;
+/** The mark beside the name: as tall as the name's capitals, which is what a wordmark's mark is. */
+const markSize = space[12];
+
+/**
+ * Yuki's mark as the wordmark draws it: the ring with an opening and the point in the opening
+ * of `assets/Yuki-Logo.svg` (the program's icon), without its plate and in one colour, as the
+ * icons are drawn (an image from a path). The box is the mark's own: 1190 around the ring's
+ * centre, where the round ends of the ring reach. A moment is a point on a circle that does not
+ * close.
+ */
+function Mark(props: { size: number; color: string; testID?: string }) {
+  const src = () =>
+    `data:image/svg+xml,${encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="405 405 1190 1190"><circle cx="1000" cy="1000" r="520" fill="none" stroke="${props.color}" stroke-width="150" stroke-linecap="round" stroke-dasharray="2380 887"/><circle cx="1341" cy="608" r="125" fill="${props.color}"/></svg>`,
+    )}`;
+  return (
+    <Image
+      testID={props.testID}
+      src={src()}
+      fadeDuration={0}
+      accessibilityElementsHidden
+      style={{ width: props.size, height: props.size, flexShrink: 0 }}
+    />
+  );
+}
 
 export function NavItem(props: {
   item: Destination;
@@ -242,13 +265,17 @@ export function DesktopSidebar(
               justifyContent: "space-between",
             }}
           >
-            <Label
-              variant="subtitle"
-              tone="ink"
-              style={{ letterSpacing: wordmarkTracking }}
+            {/* Yuki's own wordmark (DESIGN §17): its mark and the name as it is written, not a
+                small-caps shout. */}
+            <View
+              accessibilityLabel={PRODUCT}
+              style={{ ...row, alignItems: "center", gap: space[8] }}
             >
-              {PRODUCT.toUpperCase()}
-            </Label>
+              <Mark size={markSize} color={c().ink} testID="sidebar-mark" />
+              <Label variant="subtitle" weight={weight.strong} tone="ink">
+                {PRODUCT}
+              </Label>
+            </View>
             <RailButton
               label={text("collapseSidebar")}
               icon="sidebar"

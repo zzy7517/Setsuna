@@ -376,6 +376,7 @@ export function AgentEditor(props: AgentEditorProps) {
       >
         <Button
           label={uiText("cancel")}
+          tone="ghost"
           onPress={close}
           disabled={busy()}
           size={phoneEditor() ? control.lg : undefined}
@@ -386,7 +387,6 @@ export function AgentEditor(props: AgentEditorProps) {
                 ? undefined
                 : { paddingHorizontal: space[12] }
           }
-          tone={creating ? "ghost" : undefined}
         />
         <If when={creating && step() === 2}>
           <View style={{ flex: 1 }} />
@@ -451,6 +451,7 @@ export function AgentEditor(props: AgentEditorProps) {
             <View style={{ ...row, justifyContent: "flex-end", gap: space[8] }}>
               <Button
                 label={uiText("cancel")}
+                tone="ghost"
                 disabled={busy()}
                 onPress={() => deleting.set(false)}
               />

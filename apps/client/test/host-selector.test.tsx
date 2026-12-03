@@ -19,6 +19,8 @@ async function picker(
     width?: number;
     locale?: "en-US" | "zh-CN";
     urlScheme?: string;
+    /** A manual clock, which the test moves. */
+    clock?: {};
   } = {},
 ) {
   const zh = options.locale === "zh-CN";
@@ -27,6 +29,7 @@ async function picker(
     height: 900,
     locale: options.locale ?? "en-US",
     urlScheme: options.urlScheme ?? "eta://fixture/picker",
+    ...(options.clock ? { clock: options.clock } : {}),
   });
   await app.waitFor(zh ? "text:本机" : "text:This computer");
   return app;
@@ -138,6 +141,33 @@ test("choosing a host that is not up picks it and brings its connection up on th
   await app.waitUntil(() => count(app, "sshHosts.connect") === 2);
   expect(args(app, "sshHosts.connect")).toEqual({ hostId: "s-nas" });
   expect(picks(app)).toEqual(["pick m-box", "pick m-nas"]);
+});
+
+test("a connection that drops while the list is open is said to be coming back only once that has lasted a moment", async () => {
+  const app = await picker({
+    urlScheme: "eta://fixture/self-reconnect",
+    clock: {},
+  });
+  await openList(app);
+  // What `lab`'s own row says (`relay`, already coming back, says so from the start).
+  const lab = (text: string) => app.shows(`label:lab >> text:${text}`);
+  expect(lab("Connected - SSH")).toBe(true);
+  await app.waitUntil(() => count(app, "self.drop") === 1);
+  // Dropped, but not said yet: the row is as it stood, with nothing new beside it.
+  await app.clock!.runFor(250);
+  expect(lab("Connected - SSH")).toBe(true);
+  expect(lab("Reconnecting… - SSH")).toBe(false);
+  expect(app.shows("label:lab >> label:Connect")).toBe(false);
+  expect(app.shows("label:lab >> label:Connecting")).toBe(false);
+  // Said once it has lasted a moment: how it stands, and the button that says so.
+  await app.clock!.runFor(100);
+  expect(lab("Reconnecting… - SSH")).toBe(true);
+  expect(app.shows("label:lab >> label:Connecting")).toBe(true);
+  // Back: said as soon as the host says it.
+  await app.clock!.runFor(700);
+  expect(lab("Connected - SSH")).toBe(true);
+  expect(app.shows("label:lab >> label:Connecting")).toBe(false);
+  expect(app.shows("label:lab >> label:Connect")).toBe(false);
 });
 
 test("a connection brought up from the picker that fails says why in a toast, unless the page draws it", async () => {

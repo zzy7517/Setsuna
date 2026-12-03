@@ -33,6 +33,10 @@ export const emptyStyle: ViewStyle = {
 export interface EntityStatus {
   label: string;
   color: string;
+  /** The state is under way: its dot breathes (DESIGN §9). */
+  running?: boolean;
+  /** The state failed or is blocked: its dot is a cross, not only red (DESIGN §9). */
+  failed?: boolean;
 }
 
 /** The 100px status lane of an entity row: a 6px square and a short label. */
@@ -50,7 +54,11 @@ export function StatusLane(props: { status?: EntityStatus; width?: number }) {
       <If when={props.status}>
         {(status) => (
           <>
-            <StatusDot color={status().color} />
+            <StatusDot
+              color={status().color}
+              running={status().running}
+              failed={status().failed}
+            />
             <Label variant="small" tone="mutedInk" lines={1}>
               {status().label}
             </Label>
@@ -65,7 +73,11 @@ export function StatusLane(props: { status?: EntityStatus; width?: number }) {
 export function StatusLine(props: { status: EntityStatus }) {
   return (
     <View style={{ ...row, height: space[16], gap: space[4], flexShrink: 0 }}>
-      <StatusDot color={props.status.color} />
+      <StatusDot
+        color={props.status.color}
+        running={props.status.running}
+        failed={props.status.failed}
+      />
       <Label variant="small" tone="mutedInk" lines={1}>
         {props.status.label}
       </Label>

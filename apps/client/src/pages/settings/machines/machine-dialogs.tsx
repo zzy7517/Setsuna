@@ -260,6 +260,7 @@ export function RemoveMachine(props: {
         <View style={{ ...row, justifyContent: "flex-end", gap: space[8] }}>
           <Button
             label={uiText("cancel")}
+            tone="ghost"
             disabled={busy()}
             onPress={props.onClose}
           />

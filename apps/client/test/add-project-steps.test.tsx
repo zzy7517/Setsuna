@@ -16,12 +16,13 @@ const added = (app: App) =>
     .find((line) => line.startsWith("Added: "))
     ?.slice(7) ?? "";
 
-async function page(urlScheme?: string) {
+async function page(urlScheme?: string, options: { clock?: {} } = {}) {
   const app = await open(fixture, {
     width: 1440,
     height: 1000,
     locale: "en-US",
     urlScheme: urlScheme ?? "eta://fixture/steps",
+    ...(options.clock ? { clock: options.clock } : {}),
   });
   await app.waitFor("label:Add project");
   return app;
@@ -143,6 +144,34 @@ test("a clone that fails says why in a line above the button, with what to do ab
   expect(
     auth.texts().some((text) => text.includes("authentication failed")),
   ).toBe(true);
+});
+
+test("Clone repository is closed from the press, while the machine is asked whether the folder is taken, and says it is cloning only once that has lasted a moment", async () => {
+  const app = await page("eta://fixture/steps-resolve-slow", { clock: {} });
+  await app.press("label:Add project");
+  await app.press("label:Clone from URL…");
+  await app.waitFor("label:Git URL");
+  await app.type("label:Git URL", "https://example.com/user/repo.git");
+  const button = "label:Clone repository";
+  expect(app.enabled(button)).toBe(true);
+  await app.press(button);
+  await app.waitUntil(() => count(app, "places.resolve") === 1);
+  // While the machine is asked: nothing to press, and nothing said.
+  await app.clock!.runFor(20);
+  expect(app.enabled(button)).toBe(false);
+  expect(app.shows("label:Cloning…")).toBe(false);
+  await expect(app.press(button)).rejects.toMatchObject({
+    code: "ERR_NSH_TEST_DISABLED",
+  });
+  expect(count(app, "places.clone")).toBe(0);
+  // The machine answered: the clone is started, and said to be only once it has lasted a
+  // moment; a press meanwhile is taken and does nothing.
+  await app.waitUntil(() => count(app, "places.clone") === 1);
+  expect(app.shows("label:Cloning…")).toBe(false);
+  await app.press(button);
+  expect(count(app, "places.clone")).toBe(1);
+  await app.clock!.runFor(350);
+  expect(app.shows("label:Cloning…")).toBe(true);
 });
 
 test("Back while a clone runs stops it and returns to the start; the X and Escape wait for it", async () => {

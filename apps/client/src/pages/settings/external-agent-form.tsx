@@ -530,6 +530,7 @@ export function ExternalAgentForm(props: {
           <View style={{ flex: 1 }} />
           <Button
             label={uiText("cancel")}
+            tone="ghost"
             size={control.md}
             style={{ paddingHorizontal: space[8] }}
             disabled={saving()}

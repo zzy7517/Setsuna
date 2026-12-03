@@ -98,6 +98,7 @@ export function UpdateSourceEditor(props: {
               </If>
               <Button
                 label={uiText("cancel")}
+                tone="ghost"
                 disabled={!!pending()}
                 onPress={closeEditor}
               />

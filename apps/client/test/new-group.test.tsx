@@ -408,7 +408,7 @@ test("the fourth step's refusals too, through the error bar's path: a runtime th
     fixed
       .texts()
       .includes(
-        "LabClaude keeps its machine, lab: its folder, its chats and its sessions are there. Make another agent to run elsewhere.",
+        "LabClaude keeps its machine, lab: its folder, its conversations and its sessions are there. Make another agent to run elsewhere.",
       ),
   );
   const zh = await page({

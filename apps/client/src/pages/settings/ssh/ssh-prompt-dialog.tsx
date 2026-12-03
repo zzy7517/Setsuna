@@ -166,6 +166,7 @@ export function SshPromptDialog(props: { phone: boolean }) {
     <>
       <Button
         label={uiText("cancel")}
+        tone="ghost"
         size={size}
         disabled={busy()}
         onPress={() => void submit(null)}
@@ -243,6 +244,7 @@ export function SshPromptDialog(props: { phone: boolean }) {
               />
               <Button
                 label={uiText("cancel")}
+                tone="ghost"
                 size={control.touch}
                 disabled={busy()}
                 onPress={() => void submit(null)}

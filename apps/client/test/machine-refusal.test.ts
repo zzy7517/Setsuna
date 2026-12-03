@@ -105,13 +105,13 @@ test("an agent keeps its machine: said with the agent and the machine it is on, 
     machineId: "m-lab",
   });
   expect(machineRefusalText(fixed, names)).toBe(
-    "LabClaude keeps its machine, lab: its folder, its chats and its sessions are there. Make another agent to run elsewhere.",
+    "LabClaude keeps its machine, lab: its folder, its conversations and its sessions are there. Make another agent to run elsewhere.",
   );
   expect(machineRefusalText(fixed, { agent: names.agent })).toBe(
-    "LabClaude keeps its machine: its folder, its chats and its sessions are there. Make another agent to run elsewhere.",
+    "LabClaude keeps its machine: its folder, its conversations and its sessions are there. Make another agent to run elsewhere.",
   );
   expect(machineRefusalText(fixed, { machine: names.machine })).toBe(
-    "An agent keeps the machine it was made on: its folder, its chats and its sessions are there. Make another agent to run elsewhere.",
+    "An agent keeps the machine it was made on: its folder, its conversations and its sessions are there. Make another agent to run elsewhere.",
   );
 });
 

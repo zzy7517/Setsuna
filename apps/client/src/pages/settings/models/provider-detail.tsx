@@ -32,7 +32,7 @@ import {
 import { uiText } from "../../../i18n";
 import { useHost } from "../../../services/host";
 import { problemText } from "../../../services/problem-text";
-import { Tabs } from "../../../ui";
+import { Disclosure, Tabs } from "../../../ui";
 import { LetterBox, PaneBack, SectionHeader, WarningLine } from "../section";
 import { logoKey, useSourceLogos } from "./logos";
 import { ProviderEditor } from "./provider-editor";
@@ -307,53 +307,48 @@ export function ProviderDetail(props: {
                   onPress={() => connection.set(true)}
                 />
               </View>
-              <View
-                role="button"
-                accessibilityLabel={uiText("sourceAdvanced")}
-                accessibilityState={{ expanded: advanced() }}
-                onPress={() => advanced.set(!advanced())}
-                hoverStyle={{ backgroundColor: c().selected }}
-                style={{ ...preference, gap: space[8], cursor: "pointer" }}
-              >
-                <Icon
-                  name={advanced() ? "down" : "right"}
-                  size={icon.sm}
-                  tone="mutedInk"
-                />
-                <Label>{uiText("sourceAdvanced")}</Label>
-              </View>
-              <If when={advanced()}>
-                <View style={preference}>
-                  <Label style={{ flexShrink: 0 }}>{uiText("sourceUrl")}</Label>
-                  <Label
-                    variant="small"
-                    lines={1}
-                    tone="mutedInk"
-                    style={{ flex: 1, minWidth: 0, textAlign: "right" }}
-                  >
-                    {provider()?.baseUrl ?? ""}
-                  </Label>
-                </View>
-                <View style={preference}>
-                  <Label style={{ flexShrink: 0 }}>
-                    {uiText("sourceHeaders")}
-                  </Label>
-                  <Label
-                    variant="small"
-                    lines={2}
-                    tone="mutedInk"
-                    style={{ flex: 1, minWidth: 0, textAlign: "right" }}
-                  >
-                    {Object.keys(provider()?.headers ?? {}).join(", ") ||
-                      uiText("sourceNoHeaders")}
-                  </Label>
-                  <Button
-                    label={uiText("settingsChange")}
-                    style={{ paddingHorizontal: space[12] }}
-                    onPress={() => connection.set(true)}
-                  />
-                </View>
-              </If>
+              <Disclosure.Root open={advanced} onOpenChange={advanced.set}>
+                <Disclosure.Trigger
+                  label={uiText("sourceAdvanced")}
+                  style={{ ...preference, gap: space[8] }}
+                >
+                  <Label>{uiText("sourceAdvanced")}</Label>
+                </Disclosure.Trigger>
+                <Disclosure.Content>
+                  <View style={preference}>
+                    <Label style={{ flexShrink: 0 }}>
+                      {uiText("sourceUrl")}
+                    </Label>
+                    <Label
+                      variant="small"
+                      lines={1}
+                      tone="mutedInk"
+                      style={{ flex: 1, minWidth: 0, textAlign: "right" }}
+                    >
+                      {provider()?.baseUrl ?? ""}
+                    </Label>
+                  </View>
+                  <View style={preference}>
+                    <Label style={{ flexShrink: 0 }}>
+                      {uiText("sourceHeaders")}
+                    </Label>
+                    <Label
+                      variant="small"
+                      lines={2}
+                      tone="mutedInk"
+                      style={{ flex: 1, minWidth: 0, textAlign: "right" }}
+                    >
+                      {Object.keys(provider()?.headers ?? {}).join(", ") ||
+                        uiText("sourceNoHeaders")}
+                    </Label>
+                    <Button
+                      label={uiText("settingsChange")}
+                      style={{ paddingHorizontal: space[12] }}
+                      onPress={() => connection.set(true)}
+                    />
+                  </View>
+                </Disclosure.Content>
+              </Disclosure.Root>
               <If when={props.phone}>{removeRow()}</If>
             </SmoothScroll>
             <If when={!props.phone}>{removeRow()}</If>
@@ -482,6 +477,7 @@ export function ProviderDetail(props: {
             <View style={{ ...row, gap: space[8], justifyContent: "flex-end" }}>
               <Button
                 label={uiText("cancel")}
+                tone="ghost"
                 disabled={!!busy()}
                 onPress={() => removing.set(false)}
               />

@@ -337,8 +337,10 @@ const opsOf = (variant: string) =>
  *   (no `connect`): the rows fall back to the last test;
  * - "plain": a host without the section's op at all, as eta's host is;
  * - "empty": no host; "single": one host; "many": more than a count can list; "slow": a test
- *   takes a moment to read; "in-sync": every alias of the config is added already; "one-new":
- *   one alias of the config (`pi`) is not added yet.
+ *   takes a moment to read; "connect-slow": a connection takes a moment to come up, long
+ *   enough to be said to be being brought up; "self-reconnect": `lab`'s connection drops by
+ *   itself two seconds in and comes back a second later; "in-sync": every alias of the config
+ *   is added already; "one-new": one alias of the config (`pi`) is not added yet.
  *
  * Every call is logged to `calls`, one line each (`target.action {json}`), as the host was
  * given it.
@@ -613,6 +615,41 @@ export function sshFakeHost(variant: string): {
   // the hope that it has everything.
   host.everConnected.set(true);
   host.address.set({ origin: "http://example.invalid" });
+  // With "self-reconnect" in the URL, `lab`'s connection drops by itself two seconds in and is
+  // brought back by the host a second later, as a connection that dropped is: a row that is on
+  // screen meanwhile sees it come and go. The drop is logged (`self.drop`), for a test to wait by.
+  if (variant.includes("self-reconnect"))
+    setTimeout(() => {
+      hosts = hosts.map((one) =>
+        one.id === "s-lab"
+          ? {
+              ...one,
+              connection: connection("reconnecting", {
+                attempts: 1,
+                at: now,
+                remote,
+              }),
+            }
+          : one,
+      );
+      publish();
+      log("self", "drop", {});
+      setTimeout(() => {
+        hosts = hosts.map((one) =>
+          one.id === "s-lab"
+            ? {
+                ...one,
+                connection: connection("connected", {
+                  remote,
+                  at: now,
+                  program: programOf(variant),
+                }),
+              }
+            : one,
+        );
+        publish();
+      }, 1000);
+    }, 2000);
 
   /** The connection a connect comes to, a moment later, as a real one does. */
   function comeUp(id: string) {
@@ -716,7 +753,11 @@ export function sshFakeHost(variant: string): {
           : one,
       );
       publish();
-      await new Promise((done) => setTimeout(done, 60));
+      // A connection takes a moment, as a real one does: with "connect-slow" in the URL, long
+      // enough to be said to be being brought up.
+      await new Promise((done) =>
+        setTimeout(done, variant.includes("connect-slow") ? 1500 : 60),
+      );
       if (variant.includes("prompt") && input.hostId === "s-box")
         ask(input.hostId);
       else comeUp(input.hostId);

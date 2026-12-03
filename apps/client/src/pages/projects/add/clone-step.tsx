@@ -20,6 +20,7 @@ import {
   textStyle,
 } from "../../../components";
 import { DownloadProgressBar } from "../../../components/download-progress";
+import { shownWhile } from "../../../components/pending";
 import { control, opacity, space } from "../../../components/tokens";
 import { uiText } from "../../../i18n";
 import { follow, useHost } from "../../../services/host";
@@ -88,6 +89,13 @@ export function CloneStep(props: {
   const nameNeeded = signal(false);
   const nameWhy = signal<string | undefined>(undefined);
   const busy = signal(false);
+  /** The machine is asked whether the folder is taken, before anything is cloned: from the press, the button is not to be pressed again (DESIGN §12), and nothing dims but it. */
+  const asking = signal(false);
+  /** The step was left while the machine was being asked: nothing is cloned then. */
+  let gone = false;
+  cleanup(() => {
+    gone = true;
+  });
   const clone = signal<CloneView | undefined>(undefined);
   const failure = signal<string | undefined>(undefined);
   /** The folder browser stands in for the form while a parent is chosen. */
@@ -182,28 +190,35 @@ export function CloneStep(props: {
     return `${base}-new`;
   }
   async function start() {
-    if (busy() || !valid()) return;
+    if (busy() || asking() || !valid()) return;
     failure.set(undefined);
     const own = nameOfUrl(url());
     const folder = nameNeeded() ? name().trim() : own;
     if (folder !== "" && host.can("places.resolve")) {
       // Asked of the machine first, so a folder already there is a field to fill, not a failure.
-      const taken = await host
-        .call<PlacesResults["resolve"]>("places", "resolve", {
-          machineId: props.machineId,
-          path: joined(parent(), folder),
-        })
-        .then(
-          (value) => value.exists,
-          () => false,
-        );
-      if (taken) {
-        nameNeeded.set(true);
-        name.set(await freeName(own));
-        nameWhy.set(uiText("apFolderNameTaken", { name: own }));
-        return;
+      asking.set(true);
+      try {
+        const taken = await host
+          .call<PlacesResults["resolve"]>("places", "resolve", {
+            machineId: props.machineId,
+            path: joined(parent(), folder),
+          })
+          .then(
+            (value) => value.exists,
+            () => false,
+          );
+        if (gone) return;
+        if (taken) {
+          nameNeeded.set(true);
+          nameWhy.set(uiText("apFolderNameTaken", { name: own }));
+          name.set(await freeName(own));
+          return;
+        }
+      } finally {
+        asking.set(false);
       }
     }
+    if (gone) return;
     busy.set(true);
     try {
       const result = await host.call<PlacesResults["clone"]>(
@@ -260,6 +275,9 @@ export function CloneStep(props: {
     props.onPicking?.(picking());
   });
   const progress = () => current()?.progress;
+  // Said to be cloning only once it has lasted a moment (DESIGN §12): the button is disabled
+  // from the press, and a clone that is done at once never says "Cloning…".
+  const shown = shownWhile(() => busy());
   const browser = () => (
     <FolderBrowser
       machineId={props.machineId}
@@ -377,16 +395,16 @@ export function CloneStep(props: {
             />
           </If>
           <Button
-            label={uiText(busy() ? "apCloning" : "apCloneButton")}
+            label={uiText(shown() ? "apCloning" : "apCloneButton")}
             tone="primary"
             size={phone() ? control.touch : control.md}
             expanded
             busy={busy()}
-            disabled={!valid()}
+            disabled={!valid() || asking()}
             onPress={() => void start()}
           />
         </View>
-        <If when={busy() ? (progress() ?? undefined) : undefined}>
+        <If when={shown() ? (progress() ?? undefined) : undefined}>
           {(now) => (
             <View style={{ opacity: opacity.muted }}>
               <View style={{ ...row, justifyContent: "space-between" }}>

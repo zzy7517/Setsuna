@@ -6,6 +6,8 @@ import type {
   SshHostView,
 } from "@eta/client-contracts";
 import { WireError } from "@eta/client-contracts/wire";
+import { effect } from "nsh";
+import { shownWhile } from "../components/pending";
 import { localizedText, uiText } from "../i18n";
 import { follow, useHost } from "./host";
 import { problemText } from "./problem-text";
@@ -141,6 +143,41 @@ export function sshStatus(host: SshHostView, keeps: boolean): SshStatus {
       ? "details"
       : stood;
   return { word: statusWord(host), tone, verb, ready };
+}
+
+/** Whether the host is bringing its connection up: signing in, putting its program there, or trying again after the connection dropped. */
+export const sshSettling = (host: SshHostView): boolean => {
+  const status = host.connection?.status;
+  return (
+    status === "connecting" ||
+    status === "deploying" ||
+    status === "reconnecting"
+  );
+};
+
+/**
+ * The host as a row or a panel says of it (DESIGN §12, a wait matched to its length). While
+ * its connection is being brought up, and that has not lasted `motion.reveal` yet, the host as
+ * it stood before, so a connection that comes up at once never flashes "Connecting…", its dot
+ * and its notes; from then on the host as it is. What has to be at once (a button disabled)
+ * reads the host itself, not this. `underway` says whether the connection is being brought up;
+ * a page that started one itself adds its own word to it, as the host has not said so yet.
+ * `host` is the host as it is said to stand; `saying`, whether its being brought up is said yet.
+ */
+export function useSshSaid(
+  host: () => SshHostView,
+  underway: () => boolean = () => sshSettling(host()),
+): { host: () => SshHostView; saying: () => boolean } {
+  const shown = shownWhile(underway);
+  // The host as it stood before the connection was brought up: a row that arrives while one is
+  // has nothing earlier to stand in, and says what is being done at once.
+  let stood = host();
+  effect(() => {
+    const now = host();
+    if (!underway()) stood = now;
+  });
+  const saying = () => underway() && shown();
+  return { host: () => (underway() && !shown() ? stood : host()), saying };
 }
 
 /** What the row's button is called for what it does. */

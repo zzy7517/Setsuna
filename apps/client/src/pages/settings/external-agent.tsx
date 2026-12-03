@@ -396,6 +396,7 @@ export function ExternalAgentDetail(props: {
             <View style={{ ...row, justifyContent: "flex-end", gap: space[8] }}>
               <Button
                 label={uiText("cancel")}
+                tone="ghost"
                 disabled={removing()}
                 onPress={closeRemoveConfirm}
               />

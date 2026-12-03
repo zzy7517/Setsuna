@@ -22,6 +22,7 @@ import {
 } from "../../../components";
 import { Badge } from "../../../ui/badge";
 import { showToast } from "../../../components/toast";
+import { shownWhile } from "../../../components/pending";
 import {
   control,
   icon,
@@ -85,6 +86,10 @@ export function SshHostForm(props: {
   const configKeys = signal<string[]>([]);
   /** The aliases of ~/.ssh/config: undefined while read, null when they could not be. */
   const config = signal<SshConfigHostView[] | null | undefined>(undefined);
+  /** Said to be being read only once that has lasted a moment (DESIGN §12); the button that needs them is closed from the first moment. */
+  const reading = shownWhile(
+    () => page() === "config" && config() === undefined,
+  );
   const filter = signal("");
   const busy = signal(false);
   /** Why the host refused what was sent, or why an alias could not be read. */
@@ -330,7 +335,7 @@ export function SshHostForm(props: {
               backgroundColor: c().canvas,
             }}
           />
-          <If when={config() === undefined}>
+          <If when={reading()}>
             <Label variant="small" tone="muted">
               {uiText("sshConfigReading")}
             </Label>
@@ -374,62 +379,62 @@ export function SshHostForm(props: {
           </If>
         </View>
         {/* The aliases, each with its address and the key the config names for it; one added
-            already is whole disabled, and says so. */}
+            already is whole disabled, and says so. While one is being filled in, or all added,
+            none is to be pressed. */}
         <Each of={aliases()} key={(one) => one.alias}>
-          {(one, index) => (
-            <View
-              role="button"
-              accessibilityLabel={one().alias}
-              accessibilityState={{ disabled: one().alreadyAdded }}
-              onPress={
-                one().alreadyAdded ? undefined : () => void fill(one().alias)
-              }
-              hoverStyle={
-                one().alreadyAdded
-                  ? undefined
-                  : { backgroundColor: c().selected }
-              }
-              style={{
-                ...row,
-                alignItems: "flex-start",
-                minHeight: aliasRowHeight,
-                marginTop: index() === 0 ? space[12] : 0,
-                paddingHorizontal: space[16],
-                paddingVertical: space[8],
-                gap: space[12],
-                borderBottomWidth: 1,
-                borderColor: c().border,
-                cursor: one().alreadyAdded ? "default" : "pointer",
-                opacity: one().alreadyAdded ? opacity.disabled : 1,
-              }}
-            >
-              <View style={{ width: icon.md, paddingTop: space[4] }}>
-                <Icon name="terminal" size={icon.md} tone="muted" />
-              </View>
-              <View style={{ ...grow, gap: space[2] }}>
-                <View style={{ ...row, gap: space[8] }}>
-                  <Label lines={1} weight={weight.strong}>
-                    {one().alias}
+          {(one, index) => {
+            const closed = () => one().alreadyAdded || busy();
+            return (
+              <View
+                role="button"
+                accessibilityLabel={one().alias}
+                accessibilityState={{ disabled: closed() }}
+                onPress={closed() ? undefined : () => void fill(one().alias)}
+                hoverStyle={
+                  closed() ? undefined : { backgroundColor: c().selected }
+                }
+                style={{
+                  ...row,
+                  alignItems: "flex-start",
+                  minHeight: aliasRowHeight,
+                  marginTop: index() === 0 ? space[12] : 0,
+                  paddingHorizontal: space[16],
+                  paddingVertical: space[8],
+                  gap: space[12],
+                  borderBottomWidth: 1,
+                  borderColor: c().border,
+                  cursor: closed() ? "default" : "pointer",
+                  opacity: closed() ? opacity.disabled : 1,
+                }}
+              >
+                <View style={{ width: icon.md, paddingTop: space[4] }}>
+                  <Icon name="terminal" size={icon.md} tone="muted" />
+                </View>
+                <View style={{ ...grow, gap: space[2] }}>
+                  <View style={{ ...row, gap: space[8] }}>
+                    <Label lines={1} weight={weight.strong}>
+                      {one().alias}
+                    </Label>
+                    <If when={one().alreadyAdded}>
+                      <Badge
+                        label={uiText("sshAlreadyAdded")}
+                        tone="green"
+                        variant="outline"
+                      />
+                    </If>
+                  </View>
+                  <Label variant="small" tone="mutedInk" lines={1}>
+                    {addressOf(one())}
                   </Label>
-                  <If when={one().alreadyAdded}>
-                    <Badge
-                      label={uiText("sshAlreadyAdded")}
-                      tone="green"
-                      variant="outline"
-                    />
+                  <If when={one().identityFile}>
+                    <Label variant="caption" tone="muted" lines={1}>
+                      {one().identityFile}
+                    </Label>
                   </If>
                 </View>
-                <Label variant="small" tone="mutedInk" lines={1}>
-                  {addressOf(one())}
-                </Label>
-                <If when={one().identityFile}>
-                  <Label variant="caption" tone="muted" lines={1}>
-                    {one().identityFile}
-                  </Label>
-                </If>
               </View>
-            </View>
-          )}
+            );
+          }}
         </Each>
       </SmoothScroll>
       <View
@@ -530,6 +535,8 @@ export function SshHostForm(props: {
                   label={uiText("sshHostField")}
                   placeholder={uiText("sshHostPlaceholder")}
                   value={target()}
+                  // The field a person starts with, focused as the form opens off a phone.
+                  autoFocus={!phone()}
                   onChange={target.set}
                   onSubmit={() => void save()}
                   invalid={target().trim() === "" && failure() !== undefined}
@@ -659,6 +666,7 @@ export function SshHostForm(props: {
           <If when={!phone()}>{canFill() ? fillButton() : undefined}</If>
           <Button
             label={uiText("cancel")}
+            tone="ghost"
             size={size()}
             disabled={busy()}
             onPress={close}

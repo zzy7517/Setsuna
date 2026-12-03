@@ -163,6 +163,7 @@ export function AgentSetting(props: {
           ? uiText("working2")
           : uiText("waitingForInput"),
     color: props.agent.status === "working" ? c().blue : c().faint,
+    running: props.agent.status === "working",
   });
   /** Under the name: the runtime and the week's tokens off a phone; what the agent is told to
    * be on a phone. A row without a menu says its model, as it has no menu to. */
