@@ -826,6 +826,8 @@ describe("a conversation", () => {
         conversationId: conversation.id,
         text: "second",
         clientId: "same-every-time",
+        // Explicit queue: omitted mode now steers a turn in flight (ADR-0001).
+        mode: "queue",
       });
 
       // The message is in the conversation now, under the reply still being written, and its own
@@ -908,10 +910,10 @@ describe("a conversation", () => {
         "the first reply working",
       );
 
+      // Omitted mode defaults to steer (ADR-0001).
       const steered = await world.send({
         conversationId: conversation.id,
         text: "and also this",
-        mode: "steer",
       });
       // It joined the turn: no reply of its own.
       expect(steered.replies).toEqual([]);

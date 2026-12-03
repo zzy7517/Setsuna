@@ -9,9 +9,9 @@
  *
  * - A lane per (conversation, agent): one reply of an agent in flight at a time in a
  *   conversation, the rest queued behind it in the order they came.
- * - A `steer` joins the reply in flight instead of starting another; when there is none to join
- *   (it ended under the message, the runtime takes no steer), the message gets a reply of its own,
- *   so the words are not lost.
+ * - A send joins the reply in flight by default (`steer`, ADR-0001); `queue` starts another behind
+ *   it. When there is none to join (it ended under the message, the runtime takes no steer), the
+ *   message gets a reply of its own, so the words are not lost.
  *
  * Changed from eta:
  * - Nothing is held back. A message whose every reader is busy is a message of the conversation at
@@ -112,7 +112,10 @@ export interface SendInput {
   conversationId: string;
   text: string;
   mentions?: readonly string[] | undefined;
-  /** `queue` (the default) waits for the reply in flight and gets one of its own; `steer` joins it. */
+  /**
+   * How it meets a reply in flight: `steer` (the default, ADR-0001) joins it; `queue` waits and
+   * gets a reply of its own.
+   */
   mode?: "queue" | "steer" | undefined;
   clientId?: string | undefined;
   blocks?: readonly (readonly [number, number])[] | undefined;
@@ -280,7 +283,7 @@ export class Engine {
         planned.push({
           agentId,
           join:
-            input.mode === "steer" && this.#joinable(conversation.id, agentId),
+            input.mode !== "queue" && this.#joinable(conversation.id, agentId),
         });
       message = this.#timeline.append({
         id,

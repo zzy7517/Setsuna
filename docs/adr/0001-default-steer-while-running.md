@@ -44,15 +44,16 @@ Multica 产品内 Chat 与任务评论在可插话时**默认 steer**（偏好 `
 - 新的发送入口必须遵守本 ADR；代码评审时核对 `mode` / `#hand` 是否默认插话。  
 - 与 `docs/DESIGN.md` §1「用的时候要感到事情在自己手里」一致：纠偏不必先停再开。
 
-## 现状与差距（2026-12-03）
+## 现状（2026-12-03）
 
 | 入口 | 约束要求 | 现状 |
 | ---- | -------- | ---- |
 | 任务评论 | 运行中默认 steer | 已符合（合约 + `runner.#hand`） |
 | 群聊：插入到某条回复（`insert-message`） | steer | 已符合（`mode: "steer"`） |
-| 群聊：主输入框发信（`composer-draft`） | 运行中默认可插话时 steer | **仍固定 `mode: "queue"`**，与本 ADR 不符 |
+| 群聊：主输入框发信（`composer-draft`） | 默认 steer | 已符合（`mode: "steer"`） |
+| 主机 `conversations.send` 省略 `mode` | 默认 steer | 已符合（`mode !== "queue"` 即 join） |
 
-主输入框改为默认 steer（并在 UI 上保留显式排队）是后续实现，不阻塞本 ADR 生效。
+显式「本轮结束后再发」的 UI 开关尚未做：要排队须由调用方传 `mode: "queue"`。
 
 ## 依据摘录（Multica，只作对照）
 

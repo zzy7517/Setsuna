@@ -278,7 +278,8 @@ export async function drainOutbox(
             conversationId,
             clientId: message.id,
             text: message.text,
-            mode: "queue",
+            // ADR-0001: join a turn in flight; the host opens a reply of its own when none can.
+            mode: "steer",
             mentions: message.mentions,
             blocks: message.blocks,
             attachments: message.attachments.map((file) => file.id),
