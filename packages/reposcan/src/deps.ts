@@ -10,11 +10,12 @@
  *
  * So the host installs them itself, once per lockfile, and keeps what came out. The first task of a
  * lockfile installs as it always did; what the install left is cloned aside under
- * `<worktrees dir>/.deps/<project id>/<lockfiles>/`, and every task after it clones that instead.
- * The clone is a filesystem copy-on-write one — `reflink` on Linux, `clonefile` on APFS — so the
- * bytes are shared while the files are not: taking one task's copy away cannot reach the kept one,
- * and a write into one task's copy allocates its own blocks rather than showing up in another's.
- * A plain copy is what happens where the filesystem cannot do that; only slower to make, not wrong.
+ * `<worktrees dir>/.deps/<project id>/<directory>@<lockfiles>/`, and every task after it clones
+ * that instead. The clone is a filesystem copy-on-write one — `reflink` on Linux, `clonefile` on
+ * APFS — so the bytes are shared while the files are not: taking one task's copy away cannot reach
+ * the kept one, and a write into one task's copy allocates its own blocks rather than showing up in
+ * another's. A plain copy is what happens where the filesystem cannot do that; only slower to make,
+ * not wrong.
  * Do not move the worktrees directory across filesystems afterwards: a cross-device `mv` materialises
  * every clone into a full tree and the sharing is gone.
  *
@@ -123,6 +124,12 @@ const MARKER = ".yuki-deps.json";
  */
 const LOCKING = ".lock";
 
+/** What a directory's path is folded with inside its entry's name, and escaped by, doubled. */
+const FOLDED = "+";
+
+/** What a directory's name is parted from its lockfiles' by. */
+const SPLIT = "@";
+
 /** Where a directory's dependencies go: every package manager this host reads agrees on this. */
 const DEPENDENCIES = "node_modules";
 
@@ -187,7 +194,11 @@ export async function prepareDeps(input: DepsInput): Promise<DepsOutcome> {
 
     let entry: string;
     try {
-      entry = join(input.cacheRoot, input.projectId, await lockfileKey(at));
+      entry = join(
+        input.cacheRoot,
+        input.projectId,
+        await entryName(at, point.directory),
+      );
     } catch (error) {
       input.warn(
         `[deps] could not read ${point.lockfile} in ${point.directory}: ${said(error)}`,
@@ -199,14 +210,14 @@ export async function prepareDeps(input: DepsInput): Promise<DepsOutcome> {
     // alone, and kept if it is not kept yet — it cost what it cost, and the next task can have it.
     if (existsSync(target)) {
       if (
-        !existsSync(join(entry, MARKER)) &&
+        !(await keptHere(entry, point)) &&
         (await keepIfNoOneElseIs(input, point, entry))
       )
         kept += 1;
       continue;
     }
 
-    if (existsSync(join(entry, MARKER))) {
+    if (await keptHere(entry, point)) {
       // A keeper that died after writing the marker may have left the lock; it blocks nothing of
       // this clone, but would block a later install of a raised lockfile that shares the name.
       await release(entry);
@@ -226,9 +237,9 @@ export async function prepareDeps(input: DepsInput): Promise<DepsOutcome> {
     // arrives while another is installing this lockfile waits for the marker and clones what it
     // kept — without holding the lock across the copy, so the waiters that arrived with it clone
     // side by side rather than one cloning while the next times out into another install.
-    let holding = await hold(entry, input.warn);
+    let holding = await hold(entry, () => keptHere(entry, point), input.warn);
     try {
-      if (existsSync(join(entry, MARKER))) {
+      if (await keptHere(entry, point)) {
         if (holding) {
           await release(entry);
           holding = false;
@@ -331,6 +342,49 @@ export async function lockfileKey(directoryPath: string): Promise<string> {
 }
 
 /**
+ * The one name a directory's kept tree takes under its project: the directory of the project it was
+ * installed in, and the lockfiles it was installed from. Both, because two directories of one
+ * project can hold the same lockfile — a monorepo's `apps/a` and `apps/b` pinning the same versions
+ * — and one install is not the other's tree: a package's `postinstall` writes what the directory it
+ * runs in asks for. The directory is folded into one segment, so the sweep still meets every kept
+ * tree at one level under its project.
+ */
+async function entryName(
+  directoryPath: string,
+  directory: string,
+): Promise<string> {
+  return `${directorySegment(directory)}${SPLIT}${await lockfileKey(
+    directoryPath,
+  )}`;
+}
+
+/** A project directory as one name: nothing for the project itself, `app+front` for one below it. */
+function directorySegment(directory: string): string {
+  if (directory === ".") return "";
+  return directory
+    .split(sep)
+    .map((one) => one.split(FOLDED).join(FOLDED + FOLDED))
+    .join(FOLDED);
+}
+
+/**
+ * Whether the kept tree at this entry is the one this directory installs: the marker names the
+ * directory it was kept from and is written last, so a marker that reads back names a whole tree of
+ * this directory's. An entry kept before a project's directories were named in it reads as absent,
+ * and is installed and kept again rather than cloned into the wrong place.
+ */
+async function keptHere(entry: string, point: InstallPoint): Promise<boolean> {
+  try {
+    const marker = JSON.parse(await readFile(join(entry, MARKER), "utf8")) as {
+      directory?: unknown;
+    };
+    return marker.directory === point.directory;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Run a project's install in the worktree it belongs to, and say whether it finished. The
  * executor's own environment with the two paths orca gives a setup script (MIT,
  * `setup-hook-env-vars.ts`), so the project's script can reach the checkout it was copied from.
@@ -410,10 +464,11 @@ async function keepIfNoOneElseIs(
   point: InstallPoint,
   entry: string,
 ): Promise<boolean> {
-  if (!(await hold(entry, input.warn))) return false;
+  if (!(await hold(entry, () => keptHere(entry, point), input.warn)))
+    return false;
   try {
     // Another task may have kept this lockfile while this one waited for the lock.
-    if (existsSync(join(entry, MARKER))) return false;
+    if (await keptHere(entry, point)) return false;
     return await keep(input, point, entry);
   } finally {
     await release(entry);
@@ -431,15 +486,15 @@ async function keepIfNoOneElseIs(
  */
 async function hold(
   entry: string,
+  kept: () => Promise<boolean>,
   warn: (message: string) => void,
 ): Promise<boolean> {
   const lock = `${entry}${LOCKING}`;
-  const marker = join(entry, MARKER);
   for (;;) {
-    // The marker is what the waiters came for: take nothing when it is there, so a clone does not
-    // hold the lock against the tasks that arrived with this one. A holder that wrote the marker
-    // and died before release leaves the lock; it is not needed once the tree is kept.
-    if (existsSync(marker)) {
+    // The tree this directory installs is what the waiters came for: take nothing when it is kept,
+    // so a clone does not hold the lock against the tasks that arrived with this one. A holder that
+    // wrote the marker and died before release leaves the lock; it is not needed once it is kept.
+    if (await kept()) {
       await rm(lock, { force: true }).catch(() => {});
       return false;
     }
@@ -447,8 +502,8 @@ async function hold(
       await mkdir(dirname(entry), { recursive: true });
       const made = await open(lock, "wx");
       await made.close();
-      // Another task may have written the marker in the gap between the check and the lock.
-      if (existsSync(marker)) {
+      // Another task may have kept it in the gap between the check and the lock.
+      if (await kept()) {
         await rm(lock, { force: true }).catch(() => {});
         return false;
       }
@@ -500,7 +555,9 @@ async function cloneTree(from: string, to: string): Promise<void> {
 /**
  * Take away the kept trees nothing has cloned for a while. A tree is a function of a lockfile, and
  * a lockfile a branch no longer has is a tree nothing asks for again; the marker's own time is
- * what says when it was last kept, so a branch that comes back keeps what it had.
+ * what says when it was last kept, so a branch that comes back keeps what it had. A tree an install
+ * is holding is left where it is (`LOCKING`): the marker is written last, and the sweep would
+ * otherwise read an install still being cloned into its entry as one that never finished.
  */
 export async function evictStale(
   cacheRoot: string,
@@ -526,6 +583,9 @@ export async function evictStale(
     for (const entry of entries) {
       if (!entry.isDirectory()) continue;
       const at = join(projectDir, entry.name);
+      // Nothing an install is holding is taken: the marker is written last, so the tree an install
+      // is cloning into an entry is one this sweep would otherwise read as unfinished.
+      if (existsSync(`${at}${LOCKING}`)) continue;
       try {
         if (now - statSync(join(at, MARKER)).mtimeMs < olderThanMs) continue;
       } catch {

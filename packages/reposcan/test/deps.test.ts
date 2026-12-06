@@ -11,6 +11,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -46,6 +47,19 @@ function project(name: string): string {
   writeFileSync(join(at, "package.json"), `{ "name": "the-project" }\n`);
   writeFileSync(join(at, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
   return at;
+}
+
+/**
+ * The one kept tree of a project that installs at its own root: its directory's segment is empty, so
+ * the entry's name is the lockfiles' alone, after the `@` that parts them.
+ */
+async function keptTree(cache: string, project: string): Promise<string> {
+  return join(cache, "project", `@${await lockfileKey(project)}`);
+}
+
+/** The lock an install of that tree is done under. */
+async function keptLock(cache: string, project: string): Promise<string> {
+  return `${await keptTree(cache, project)}.lock`;
 }
 
 /** A `pnpm` of this test's, first on the PATH: it answers with what `body` says. */
@@ -177,7 +191,7 @@ describe("giving a worktree its dependencies", () => {
       readFileSync(join(first, "node_modules", "by-the-manager.txt"), "utf8"),
     ).toBe("installed");
     // Kept, with the marker that says the install finished.
-    const kept = join(cache, "project", await lockfileKey(first));
+    const kept = await keptTree(cache, first);
     expect(existsSync(join(kept, ".yuki-deps.json"))).toBe(true);
 
     const two = await prepareDeps({
@@ -209,8 +223,7 @@ describe("giving a worktree its dependencies", () => {
       warn,
     });
     // The marker is what says an install finished: without it the entry is nobody's.
-    const key = await lockfileKey(first);
-    const marker = join(cache, "project", key, ".yuki-deps.json");
+    const marker = join(await keptTree(cache, first), ".yuki-deps.json");
     expect(existsSync(marker)).toBe(true);
     rmSync(marker);
 
@@ -298,11 +311,8 @@ describe("giving a worktree its dependencies", () => {
 
     // Taken away, as a finished task's worktree is: what was kept stays for the task after it.
     rmSync(join(second, "node_modules"), { recursive: true, force: true });
-    const key = await lockfileKey(first);
     const keptFile = join(
-      cache,
-      "project",
-      key,
+      await keptTree(cache, first),
       "node_modules",
       "by-the-manager.txt",
     );
@@ -351,7 +361,7 @@ describe("giving a worktree its dependencies", () => {
       ).toBe("installed");
     }
     // And the lock is given up, not left for the task after them.
-    const lock = join(cache, "project", `${await lockfileKey(first)}.lock`);
+    const lock = await keptLock(cache, first);
     expect(existsSync(lock)).toBe(false);
   });
 
@@ -362,7 +372,7 @@ describe("giving a worktree its dependencies", () => {
     const at = project("died");
     const cache = somewhere("cache");
     mkdirSync(join(cache, "project"), { recursive: true });
-    const lock = join(cache, "project", `${await lockfileKey(at)}.lock`);
+    const lock = await keptLock(cache, at);
     writeFileSync(lock, "the task that held this never finished\n");
     const hours = new Date(Date.now() - 60 * 60 * 1000);
     utimesSync(lock, hours, hours);
@@ -394,7 +404,7 @@ describe("giving a worktree its dependencies", () => {
       projectId: "project",
       warn,
     });
-    const lock = join(cache, "project", `${await lockfileKey(first)}.lock`);
+    const lock = await keptLock(cache, first);
     writeFileSync(lock, "the keeper never released\n");
 
     const outcome = await prepareDeps({
@@ -447,11 +457,88 @@ describe("giving a worktree its dependencies", () => {
         readFileSync(join(at, "node_modules", "by-the-manager.txt"), "utf8"),
       ).toBe("installed");
     }
-    expect(
-      existsSync(
-        join(cache, "project", `${await lockfileKey(trees[0]!)}.lock`),
-      ),
-    ).toBe(false);
+    expect(existsSync(await keptLock(cache, trees[0]!))).toBe(false);
+  });
+
+  it("keeps a tree of its own for each directory that installs the same lockfile", async () => {
+    // A monorepo whose two apps pin the same versions: one set of lockfile bytes, two installs that
+    // are not the same tree, since what a package's own script writes depends on where it runs.
+    scriptPnpm(
+      `mkdir -p node_modules\nprintf "$(basename "$PWD")" > node_modules/by-the-manager.txt`,
+    );
+    const at = somewhere("two-apps");
+    for (const one of ["a", "b"]) {
+      mkdirSync(join(at, "apps", one), { recursive: true });
+      writeFileSync(
+        join(at, "apps", one, "package.json"),
+        `{ "name": "the-project" }\n`,
+      );
+      writeFileSync(
+        join(at, "apps", one, "pnpm-lock.yaml"),
+        "lockfileVersion: '9.0'\n",
+      );
+    }
+    const cache = somewhere("cache");
+
+    const outcome = await prepareDeps({
+      projectPath: at,
+      worktreePath: at,
+      cacheRoot: cache,
+      projectId: "project",
+      warn,
+    });
+    expect(outcome).toEqual({ kind: "installed", directories: 2 });
+    for (const one of ["a", "b"]) {
+      expect(
+        readFileSync(
+          join(at, "apps", one, "node_modules", "by-the-manager.txt"),
+          "utf8",
+        ),
+      ).toBe(one);
+    }
+    // Two kept trees under one project, each named after the directory it was kept from.
+    const key = await lockfileKey(join(at, "apps", "a"));
+    expect(readdirSync(join(cache, "project")).sort()).toEqual([
+      `apps+a@${key}`,
+      `apps+b@${key}`,
+    ]);
+  });
+
+  it("does not clone a tree kept from another directory", async () => {
+    scriptPnpm(
+      `mkdir -p node_modules\nprintf installed > node_modules/by-the-manager.txt`,
+    );
+    const at = project("named-first");
+    const cache = somewhere("cache");
+
+    await prepareDeps({
+      projectPath: at,
+      worktreePath: at,
+      cacheRoot: cache,
+      projectId: "project",
+      warn,
+    });
+    // A tree whose marker names a directory that is not this one is nobody's here: it is installed
+    // and kept again rather than cloned into a place it was never installed for.
+    writeFileSync(
+      join(await keptTree(cache, at), ".yuki-deps.json"),
+      `${JSON.stringify({
+        directory: "apps/elsewhere",
+        command: "pnpm install",
+        lockfile: "pnpm-lock.yaml",
+        keptAt: new Date().toISOString(),
+      })}\n`,
+    );
+    rmSync(join(at, "node_modules"), { recursive: true, force: true });
+
+    const outcome = await prepareDeps({
+      projectPath: at,
+      worktreePath: at,
+      cacheRoot: cache,
+      projectId: "project",
+      warn,
+    });
+    expect(outcome).toEqual({ kind: "installed", directories: 1 });
   });
 });
 
@@ -471,6 +558,21 @@ describe("taking away what nothing asks for", () => {
     expect(await evictStale(cache, long)).toBe(1);
     expect(existsSync(old)).toBe(false);
     expect(existsSync(recent)).toBe(true);
+  });
+
+  it("leaves a tree an install is holding where it is", async () => {
+    const cache = somewhere("cache");
+    const held = join(cache, "project", "held");
+    mkdirSync(join(held, "node_modules"), { recursive: true });
+    // An install still cloning into its entry: no marker yet, and the lock in its hand.
+    writeFileSync(`${held}.lock`, "a task is installing here\n");
+
+    expect(await evictStale(cache, 0)).toBe(0);
+    expect(existsSync(held)).toBe(true);
+
+    rmSync(`${held}.lock`);
+    expect(await evictStale(cache, 0)).toBe(1);
+    expect(existsSync(held)).toBe(false);
   });
 
   it("evicts an entry whose install never finished", async () => {
