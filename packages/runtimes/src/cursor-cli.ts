@@ -321,7 +321,10 @@ class Live {
       ...(hooks === undefined
         ? {}
         : {
-            steer: (input: string, options?: { images?: readonly { path: string }[] }) =>
+            steer: (
+              input: string,
+              options?: { images?: readonly { path: string }[] },
+            ) =>
               this.kernel.control(
                 {
                   kind: "steer",
@@ -499,7 +502,13 @@ class Live {
     if (!this.ready.inherit) {
       args.push("--force", "--approve-mcps", "--sandbox", "disabled");
     }
-    if (this.ready.model !== undefined && this.ready.model !== "") {
+    // A display name ("Grok 4.7 256K High") is not an id. Leaving it off is
+    // safer than passing the label Cursor just refused.
+    if (
+      this.ready.model !== undefined &&
+      this.ready.model !== "" &&
+      !/\s/u.test(this.ready.model)
+    ) {
       args.push("--model", this.ready.model);
     }
     return args;

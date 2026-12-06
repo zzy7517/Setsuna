@@ -62,6 +62,7 @@ import type {
 import type { AgentSnapshot } from "../agents";
 import type { Wire } from "../pipe/wire-service";
 import { effortFor, effortsFor, type Offering } from "@yuki/runtimes";
+import { modelAskedFor } from "./model-id";
 import { type RemoteRuntimes, type Taken, ThinRuntime } from "../ssh/runtimes";
 import { messageOf, newId, type Row, type Store } from "../store";
 import { publish } from "../wire";
@@ -113,7 +114,10 @@ export interface SessionRecord {
   /** What the runtime calls it; null until it opens. */
   nativeId: string | null;
   cwd: string;
-  /** The model in effect, in the runtime's own names; null until one is asked for or reported. */
+  /**
+   * The id the next launch passes to the CLI. A display name the runtime
+   * reported is not stored here.
+   */
   model: string | null;
   /** The side moved to another runtime session; this one is only what was said. */
   retired: boolean;
@@ -320,6 +324,18 @@ function modelIdOf(model: string | null): string | null {
   if (model === null) return null;
   const cut = model.indexOf(":");
   return cut <= 0 ? model : model.slice(cut + 1);
+}
+
+/**
+ * The id the next launch passes. A display name the runtime reported is not
+ * one (`model-id.ts`); the agent's id is used instead, as Multica keeps the
+ * configured id on `--model` and the label off it.
+ */
+function modelForLaunch(
+  stored: string | null,
+  agentModel: string | null,
+): string | null {
+  return modelAskedFor(stored) ?? modelAskedFor(modelIdOf(agentModel));
 }
 
 /** The session as the runtime's own session list shows it, so a person can tell whose it is. */
@@ -1828,6 +1844,7 @@ export class Sessions {
       first.taskId === null || this.#taskTools === undefined
         ? undefined
         : await this.#taskTools(first.agentId, first.taskId);
+    this.#keepLaunchModel(first, agent.model);
     const options = this.#options(
       runtime,
       installation,
@@ -1910,6 +1927,18 @@ export class Sessions {
     return live;
   }
 
+  /** A stored display name is put back to the agent's id before the next launch. */
+  #keepLaunchModel(record: SessionRecord, agentModel: string | null): void {
+    const launch = modelForLaunch(record.model, agentModel);
+    if (record.model === launch) return;
+    record.model = launch;
+    this.#store.run(
+      "UPDATE session SET model = ? WHERE id = ?",
+      launch,
+      record.id,
+    );
+  }
+
   /**
    * What the runtime opens with: the directory, the model, the effort, the conversation to
    * continue, the agent's words as a system prompt where the runtime takes one, and, for a task's
@@ -1943,18 +1972,21 @@ export class Sessions {
     return {
       instructed,
       images: declaredImages(runtime, installation),
-      build: (withEffort) => ({
-        cwd: record.cwd,
-        ...(record.model === null ? {} : { model: record.model }),
-        ...(withEffort && effort !== undefined ? { effort } : {}),
-        ...(record.nativeId === null ? {} : { resume: record.nativeId }),
-        // Told on every open, continued or not: a continued conversation that is not told keeps
-        // the words only until its next compaction, and then forgets them.
-        ...(instructed ? { appendSystemPrompt: instructions } : {}),
-        ...(label === undefined ? {} : { name: label }),
-        ...(tools === undefined ? {} : { mcpServers: [tools.server] }),
-        ...(disallowed === undefined ? {} : { disallowedTools: disallowed }),
-      }),
+      build: (withEffort) => {
+        const model = modelForLaunch(record.model, agent.model);
+        return {
+          cwd: record.cwd,
+          ...(model === null ? {} : { model }),
+          ...(withEffort && effort !== undefined ? { effort } : {}),
+          ...(record.nativeId === null ? {} : { resume: record.nativeId }),
+          // Told on every open, continued or not: a continued conversation that is not told keeps
+          // the words only until its next compaction, and then forgets them.
+          ...(instructed ? { appendSystemPrompt: instructions } : {}),
+          ...(label === undefined ? {} : { name: label }),
+          ...(tools === undefined ? {} : { mcpServers: [tools.server] }),
+          ...(disallowed === undefined ? {} : { disallowedTools: disallowed }),
+        };
+      },
     };
   }
 
@@ -2124,12 +2156,14 @@ export class Sessions {
     fold: Fold,
     at: number,
   ): void {
-    if (message.model !== "" && record.model !== message.model) {
-      // The model in effect, as the runtime said it: the default when none was asked for.
-      record.model = message.model;
+    const reported = modelAskedFor(message.model);
+    if (reported !== null && record.model !== reported) {
+      // An id the CLI named, kept for the next launch. A display name is not:
+      // passing "Grok 4.7 256K High" back as `--model` is what Cursor refuses.
+      record.model = reported;
       this.#store.run(
         "UPDATE session SET model = ? WHERE id = ?",
-        message.model,
+        reported,
         record.id,
       );
     }

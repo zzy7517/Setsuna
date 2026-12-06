@@ -152,4 +152,22 @@ describe("Cursor model families", () => {
       /ludicrous/,
     );
   });
+
+  it("resolves a display name the CLI reported back to its id", () => {
+    const raw: CursorListedModel[] = [
+      { id: "grok-4.7-low", name: "Grok 4.7 Low" },
+      { id: "grok-4.7-high", name: "Grok 4.7 256K High" },
+      { id: "grok-4.7-xhigh", name: "Grok 4.7 Extra High" },
+    ];
+    expect(resolveCursorModelId(raw, "Grok 4.7 256K High")).toBe(
+      "grok-4.7-high",
+    );
+    expect(resolveCursorModelId(raw, "Grok 4.7 256K High", "high")).toBe(
+      "grok-4.7-high",
+    );
+    expect(resolveCursorModelId(raw, "Grok 4.7 256K High", "low")).toBe(
+      "grok-4.7-low",
+    );
+    expect(resolveCursorModelId(raw, "grok-4.7", "high")).toBe("grok-4.7-high");
+  });
 });

@@ -206,21 +206,28 @@ export function resolveCursorModelId(
   model: string,
   effort?: string,
 ): string {
+  // A name the CLI reported ("Grok 4.7 256K High") is not an id. With no effort
+  // asked, that variant is the one to pass; an effort still hangs on its family.
+  const named = raw.find((entry) => entry.name === model);
+  if (named !== undefined && (effort === undefined || effort === "")) {
+    return named.id;
+  }
+  const asked = named?.id ?? model;
   const groups = familiesOf(raw);
   const family =
-    groups.find((entry) => entry.id === model && entry.variants.length > 1) ??
+    groups.find((entry) => entry.id === asked && entry.variants.length > 1) ??
     (() => {
-      const { family: base } = splitCursorId(model);
-      if (base === model) return undefined;
+      const { family: base } = splitCursorId(asked);
+      if (base === asked) return undefined;
       const found = groups.find(
         (entry) =>
           entry.id === base &&
           entry.variants.length > 1 &&
-          entry.variants.some((variant) => variant.id === model),
+          entry.variants.some((variant) => variant.id === asked),
       );
       return found;
     })();
-  if (family === undefined) return model;
+  if (family === undefined) return asked;
   const variants = byEffort(family);
   if (effort !== undefined && effort !== "") {
     const picked = variants[effort];
