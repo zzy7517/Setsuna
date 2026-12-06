@@ -172,7 +172,7 @@ describe("a reply that could not run", () => {
     }
   });
 
-  it("takes a member out, and what it had in flight there ends", async () => {
+  it("keeps its one agent: a second one is refused, and so is taking the one out", async () => {
     const world = await World.start({
       runtimes: registryOf(runtimeOf("claude", WAITING)),
     });
@@ -180,59 +180,27 @@ describe("a reply that could not run", () => {
       const ada = await world.agent("Ada");
       const bob = await world.agent("Bob");
       const { project } = await world.project();
-      const conversation = await world.conversation(project.id, [
-        ada.id,
-        bob.id,
-      ]);
-      const sent = await world.send({
-        conversationId: conversation.id,
-        text: "go",
-        mentions: [ada.id, bob.id],
-      });
-      await Promise.all(
-        sent.replies.map(async (reply) => {
-          await world.settled(conversation.id, reply.id, "working");
+      const conversation = await world.conversation(project.id, [ada.id]);
+      await refused(
+        world.call("conversations", "invite", {
+          conversationId: conversation.id,
+          agentId: bob.id,
         }),
+        "one_agent",
       );
-      const removed = await world.call<{
-        conversation: { participants: { agentId: string }[] };
-      }>("conversations", "remove", {
-        conversationId: conversation.id,
-        agentId: bob.id,
-      });
+      await refused(
+        world.call("conversations", "remove", {
+          conversationId: conversation.id,
+          agentId: ada.id,
+        }),
+        "one_agent",
+      );
       expect(
-        removed.conversation.participants.map((member) => member.agentId),
+        world
+          .conversations()
+          .find((one) => one.id === conversation.id)
+          ?.participants.map((member) => member.agentId),
       ).toEqual([ada.id]);
-      // Bob's reply is stopped with him; Ada's goes on.
-      const bobs = sent.replies.find((reply) => reply.agentId === bob.id)!;
-      await world.settled(conversation.id, bobs.id, "stopped");
-      const adas = sent.replies.find((reply) => reply.agentId === ada.id)!;
-      expect(["working", "stopping"]).toContain(
-        world.row(conversation.id, adas.id)?.status,
-      );
-
-      // Back in, he is a member again, and a steward that left is no steward.
-      const invited = await world.call<{
-        conversation: { participants: { agentId: string }[] };
-      }>("conversations", "invite", {
-        conversationId: conversation.id,
-        agentId: bob.id,
-      });
-      expect(
-        invited.conversation.participants.map((member) => member.agentId),
-      ).toEqual([ada.id, bob.id]);
-      await world.call("conversations", "setSteward", {
-        conversationId: conversation.id,
-        agentId: bob.id,
-      });
-      await world.call("conversations", "remove", {
-        conversationId: conversation.id,
-        agentId: bob.id,
-      });
-      const steward = world
-        .conversations()
-        .find((one) => one.id === conversation.id);
-      expect(steward?.stewardId).toBeNull();
       await refused(
         world.call("conversations", "setSteward", {
           conversationId: conversation.id,
@@ -240,6 +208,10 @@ describe("a reply that could not run", () => {
         }),
         "steward_not_member",
       );
+      expect(
+        world.conversations().find((one) => one.id === conversation.id)
+          ?.stewardId,
+      ).toBe(ada.id);
     } finally {
       await world.stop();
     }

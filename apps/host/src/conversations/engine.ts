@@ -925,7 +925,7 @@ export class Engine {
       .participants(conversation.id)
       .filter((member) => member.agentId !== agent.id);
     const header = [
-      `In this conversation you are ${agent.name}. The user, and the other members, address you by that name.`,
+      `In this conversation you are ${agent.name}. The user addresses you by that name. This chat is yours alone.`,
     ];
     if (others.length > 0) {
       const first = this.#agents.get(others[0]?.agentId ?? "")?.name ?? "Name";

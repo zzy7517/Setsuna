@@ -166,6 +166,8 @@ describe("migrations", () => {
       "0013-attachments",
       "0014-attachment-owners",
       "0015-open-pull-requests",
+      "0016-description-attachments",
+      "0017-one-agent",
     ]);
     // The group works in the one project its own column names, the first of its rows.
     expect(
@@ -201,6 +203,64 @@ describe("migrations", () => {
     expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
   });
 
+  it("leaves a conversation one agent: its steward, or else the earliest", () => {
+    const db = openDatabase(":memory:");
+    const all = loadMigrations(
+      fileURLToPath(new URL("../src/migrations/", import.meta.url)),
+    );
+    const before = all.slice(
+      0,
+      all.findIndex((one) => one.id === "0017-one-agent"),
+    );
+    applyMigrations(db, before);
+    db.prepare(
+      "INSERT INTO machine (id, kind, name, created_at) VALUES ('m1', 'primary', 'here', 0)",
+    ).run();
+    for (const [id, name] of [
+      ["ada", "Ada"],
+      ["bob", "Bob"],
+    ] as const)
+      db.prepare(
+        "INSERT INTO agent (id, name, runtime, created_at, updated_at) VALUES (?, ?, 'claude', 0, 0)",
+      ).run(id, name);
+    db.prepare(
+      "INSERT INTO project (id, machine_id, path, name, created_at, updated_at) VALUES ('p1', 'm1', '/repos/p1', 'p1', 0, 0)",
+    ).run();
+    db.prepare(
+      "INSERT INTO conversation (id, project_id, kind, name, steward_id, created_at, updated_at) VALUES ('c1', 'p1', 'group', 'Keeps the steward', 'ada', 0, 0)",
+    ).run();
+    db.prepare(
+      "INSERT INTO conversation (id, project_id, kind, name, created_at, updated_at) VALUES ('c2', 'p1', 'group', 'Keeps the earliest', 0, 0)",
+    ).run();
+    const join = db.prepare(
+      "INSERT INTO participant (conversation_id, agent_id, last_seq, invited_at) VALUES (?, ?, 0, ?)",
+    );
+    // The steward joined later. They stay; the earlier one goes.
+    join.run("c1", "bob", 1);
+    join.run("c1", "ada", 2);
+    // No steward: the earliest stays.
+    join.run("c2", "ada", 1);
+    join.run("c2", "bob", 5);
+
+    expect(applyMigrations(db, all)).toEqual(["0017-one-agent"]);
+    expect(
+      db
+        .prepare(
+          "SELECT conversation_id, agent_id FROM participant ORDER BY conversation_id",
+        )
+        .all(),
+    ).toEqual([
+      { conversation_id: "c1", agent_id: "ada" },
+      { conversation_id: "c2", agent_id: "ada" },
+    ]);
+    expect(
+      db.prepare("SELECT id, steward_id FROM conversation ORDER BY id").all(),
+    ).toEqual([
+      { id: "c1", steward_id: "ada" },
+      { id: "c2", steward_id: "ada" },
+    ]);
+  });
+
   it("the host's own, bring up a schema whose foreign keys all point somewhere", () => {
     const db = openDatabase(":memory:");
     const applied = applyMigrations(
@@ -225,6 +285,8 @@ describe("migrations", () => {
       "0013-attachments",
       "0014-attachment-owners",
       "0015-open-pull-requests",
+      "0016-description-attachments",
+      "0017-one-agent",
     ]);
     // The per-machine limit on runs is gone: `machine` no longer carries its column.
     expect(

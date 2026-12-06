@@ -890,9 +890,18 @@ describe("the rules of making a conversation", () => {
           ),
         ),
       ).toBe("steward_not_member");
-      // Left out, the steward is the first member, and the name is the project's.
+      // A bot is one agent. Two names, even with one repeated, are refused.
+      expect(
+        codeOf(() =>
+          world.conversations.create(
+            { projectIds: [code.id], agentIds: [ada.id, bob.id, ada.id] },
+            { ...deps, projects: [code] },
+          ),
+        ),
+      ).toBe("one_agent");
+      // Left out, the steward is that agent, and the name is the project's.
       const room = world.conversations.create(
-        { projectIds: [code.id], agentIds: [ada.id, bob.id, ada.id] },
+        { projectIds: [code.id], agentIds: [ada.id] },
         { ...deps, projects: [code] },
       );
       expect(room).toMatchObject({
@@ -906,7 +915,7 @@ describe("the rules of making a conversation", () => {
         world.conversations
           .participants(room.id)
           .map((member) => member.agentId),
-      ).toEqual([ada.id, bob.id]);
+      ).toEqual([ada.id]);
       // A second one in the same project is a second row with the same name.
       expect(
         world.conversations.create(
@@ -914,13 +923,13 @@ describe("the rules of making a conversation", () => {
           { ...deps, projects: [code] },
         ).name,
       ).toBe("the-project");
-      // Nobody may be the steward too.
+      // Naming nobody still leaves the one agent to answer.
       expect(
         world.conversations.create(
           { projectIds: [code.id], agentIds: [bob.id], stewardId: null },
           { ...deps, projects: [code] },
         ).stewardId,
-      ).toBeNull();
+      ).toBe(bob.id);
     } finally {
       world.clean();
     }
@@ -941,7 +950,7 @@ describe("the rules of making a conversation", () => {
             { ...deps, projects: [home] },
           ),
         ),
-      ).toBe("not_your_home");
+      ).toBe("one_agent");
       expect(
         codeOf(() =>
           world.conversations.create(
@@ -969,7 +978,7 @@ describe("the rules of making a conversation", () => {
     }
   });
 
-  it("members come and go, and a steward that leaves is no steward", () => {
+  it("a bot keeps its one agent, and still renames", () => {
     const world = records();
     try {
       const ada = world.agents.create({ name: "Ada", runtime: "claude" });
@@ -985,20 +994,24 @@ describe("the rules of making a conversation", () => {
         { ...deps, projects: [code] },
       );
       expect(
+        codeOf(() =>
+          world.conversations.invite(room.id, [bob.id, ada.id], deps),
+        ),
+      ).toBe("one_agent");
+      expect(
         world.conversations
-          .invite(room.id, [bob.id, ada.id], deps)
+          .participants(room.id)
           .map((member) => member.agentId),
-      ).toEqual([ada.id, bob.id]);
-      expect(world.conversations.remove(room.id, bob.id)).toBe(true);
+      ).toEqual([ada.id]);
+      // The one agent stays. Someone who was never in is simply not there.
+      expect(codeOf(() => world.conversations.remove(room.id, ada.id))).toBe(
+        "one_agent",
+      );
       expect(world.conversations.remove(room.id, bob.id)).toBe(false);
-      world.conversations.invite(room.id, [bob.id], deps);
-      world.conversations.setSteward(room.id, bob.id);
-      // A steward that left is no steward.
-      world.conversations.remove(room.id, bob.id);
-      expect(world.conversations.require(room.id).stewardId).toBeNull();
       expect(
         codeOf(() => world.conversations.setSteward(room.id, bob.id)),
       ).toBe("steward_not_member");
+      expect(world.conversations.require(room.id).stewardId).toBe(ada.id);
       world.conversations.update(room.id, {
         name: " Plans ",
         goal: "ship it",
@@ -1033,7 +1046,7 @@ describe("the rules of making a conversation", () => {
         name: "code",
       });
       const room = world.conversations.create(
-        { projectIds: [code.id], agentIds: [ada.id, bob.id] },
+        { projectIds: [code.id], agentIds: [ada.id] },
         { agentOf: world.agentOf, projects: [code] },
       );
       const t = world.timeline;

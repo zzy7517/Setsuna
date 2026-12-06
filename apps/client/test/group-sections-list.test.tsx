@@ -69,7 +69,7 @@ test("the archived fold at the foot, and open by their heading", async () => {
   expect(top(app, "ARCHIVED")).toBeGreaterThan(top(app, "Docs"));
   await app.press("label:Archived 1");
   expect(app.shows("text:Gone")).toBe(true);
-  expect(app.shows("label:Restore group")).toBe(true);
+  expect(app.shows("label:Restore bot")).toBe(true);
   expect(top(app, "ARCHIVED")).toBeLessThan(top(app, "Gone"));
   // The choice is kept on the device, and comes back.
   expect(JSON.parse(app.storage()[foldKey]!)).toEqual({ archived: false });
@@ -77,7 +77,7 @@ test("the archived fold at the foot, and open by their heading", async () => {
     [foldKey]: JSON.stringify({ archived: false }),
   });
   await again.waitFor("text:Gone");
-  expect(again.shows("label:Restore group")).toBe(true);
+  expect(again.shows("label:Restore bot")).toBe(true);
 });
 
 test("a folded section keeps what is unread and the group that is open, and nothing else", async () => {
@@ -99,12 +99,12 @@ test("a folded section keeps what is unread and the group that is open, and noth
 test("a group is restored from the archived section and goes back among the others", async () => {
   const app = await sidebar();
   await app.press("label:Archived 1");
-  await app.press("label:Restore group");
+  await app.press("label:Restore bot");
   // Gone said its last word before the others, so it reads last of them.
   await app.waitUntil(() =>
     reads(app, ["Launch", "Pricing page", "Docs", "Gone"]),
   );
-  expect(app.shows("label:Restore group")).toBe(false);
+  expect(app.shows("label:Restore bot")).toBe(false);
   expect(app.shows("label:Archived 1")).toBe(false);
   await app.waitFor("text:Restored “Gone”");
 });
@@ -177,7 +177,8 @@ test("on a phone the sections read the same, under the list's own heading", asyn
       "Docs",
     ]),
   ).toBe(true);
-  expect(top(app, "GROUPS")).toBeLessThan(top(app, "WAITING FOR YOU"));
+  expect(top(app, "BOTS")).toBeGreaterThanOrEqual(0);
+  expect(top(app, "BOTS")).toBeLessThan(top(app, "WAITING FOR YOU"));
   expect(app.shows("label:Archived 1")).toBe(true);
 });
 
@@ -188,8 +189,8 @@ test("the headings say the same in Chinese", async () => {
   expect(app.shows("label:其他 3")).toBe(true);
   expect(app.shows("label:已归档 1")).toBe(true);
   await app.press("label:已归档 1");
-  expect(app.shows("label:恢复群组")).toBe(true);
-  await app.press("label:恢复群组");
+  expect(app.shows("label:恢复 bot")).toBe(true);
+  await app.press("label:恢复 bot");
   await app.waitFor("text:已恢复「Gone」");
   await app.waitUntil(() => reads(app, ["Docs", "Gone"]));
 });

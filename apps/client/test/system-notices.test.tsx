@@ -10,7 +10,7 @@ const fixture = "./fixtures/system-notices.tsx";
 const english = [
   "Ada is now the steward.",
   "Bob is now the steward, taking over from Ada.",
-  "Bob left the group; it has no steward now.",
+  "Bob left the bot; it has no steward now.",
   "Cy is no longer the steward.",
   "This message has used its 5 wake-ups; later @mentions stay in the conversation and wake nobody until you write again.",
   "Created by Captain",
@@ -20,7 +20,7 @@ const english = [
 const chinese = [
   "Ada 成为主理人。",
   "Bob 成为主理人，接替 Ada。",
-  "Bob 退出了群，现在没有主理人。",
+  "Bob 离开了这个 bot，现在没有主理人。",
   "Cy 不再是主理人。",
   "这条消息已经用完 5 次唤醒；之后的 @ 只记入对话，等你再发言才会唤醒。",
   "由 Captain 创建",
@@ -51,9 +51,7 @@ test("a renamed agent's notices use its new name", async () => {
   expect(app.shows("text:Bea is now the steward, taking over from Ada.")).toBe(
     true,
   );
-  expect(app.shows("text:Bea left the group; it has no steward now.")).toBe(
-    true,
-  );
+  expect(app.shows("text:Bea left the bot; it has no steward now.")).toBe(true);
 });
 
 test("Captain's proposal stays a card, not a notice", async () => {

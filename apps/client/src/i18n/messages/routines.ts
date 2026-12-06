@@ -15,12 +15,12 @@ export const routinesMessages = {
   routineNamePlaceholder: ["e.g. Daily tech news", "例如：科技日报"],
   routineBriefLabel: ["Brief", "要求"],
   routineBriefPlaceholder: [
-    "For example: Every Monday morning, look at last week's tasks and what each group did. Report what finished, what is stuck and why. If something needs doing, assign it in the right group. Post the summary in the Team group too.",
-    "例如：每周一早上看一下上周的任务和各个群做了什么。汇报完成了什么、卡在哪里、为什么。需要有人跟进的，到对应的群里派工。总结也发到「团队」群里。",
+    "For example: Every Monday morning, look at last week's tasks and what each bot did. Report what finished, what is stuck and why. If something needs doing, assign it on the right bot. Post the summary in the Team bot too.",
+    "例如：每周一早上看一下上周的任务和各个 bot 做了什么。汇报完成了什么、卡在哪里、为什么。需要有人跟进的，到对应的 bot 里派工。总结也发到「团队」 bot 里。",
   ],
   routineRunByCaptain: [
-    "Captain runs it, in a new session each time, with its own tools and model. To have results sent somewhere (a group, say), write that in the brief.",
-    "由 Captain 执行，每次开一个新会话，用它自己的工具和模型。要把结果发到某个地方（比如某个群），写在要求里就行。",
+    "Captain runs it, in a new session each time, with its own tools and model. To have results sent somewhere (a bot, say), write that in the brief.",
+    "由 Captain 执行，每次开一个新会话，用它自己的工具和模型。要把结果发到某个地方（比如某个 bot），写在要求里就行。",
   ],
   routineCreate: ["Create", "创建"],
   reportsTrail: ["/ Reports", "/ 报告"],
@@ -114,8 +114,8 @@ export const routinesMessages = {
   deleteRoutineMenu: ["Delete…", "删除…"],
   deleteRoutineTitle: ["Delete “{{name}}”?", "删除「{{name}}」？"],
   deleteRoutineBody: [
-    "It stops running on its schedule. Its brief versions, every run and report, and the feedback on them are deleted with it and cannot be restored. What its runs already posted elsewhere, such as in a group, stays.",
-    "删除后它不再按计划运行。它的各版要求、所有运行记录和报告，以及对报告的反馈都会一起删除，无法恢复。运行时已经发到别处（比如某个群）的消息会保留。",
+    "It stops running on its schedule. Its brief versions, every run and report, and the feedback on them are deleted with it and cannot be restored. What its runs already posted elsewhere, such as in a bot, stays.",
+    "删除后它不再按计划运行。它的各版要求、所有运行记录和报告，以及对报告的反馈都会一起删除，无法恢复。运行时已经发到别处（比如某个 bot）的消息会保留。",
   ],
   deleteRoutineRunning: [
     "It is running now, and cannot be deleted until the run ends.",
