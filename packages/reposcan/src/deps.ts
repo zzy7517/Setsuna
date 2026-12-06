@@ -553,11 +553,14 @@ async function cloneTree(from: string, to: string): Promise<void> {
 }
 
 /**
- * Take away the kept trees nothing has cloned for a while. A tree is a function of a lockfile, and
- * a lockfile a branch no longer has is a tree nothing asks for again; the marker's own time is
- * what says when it was last kept, so a branch that comes back keeps what it had. A tree an install
- * is holding is left where it is (`LOCKING`): the marker is written last, and the sweep would
- * otherwise read an install still being cloned into its entry as one that never finished.
+ * Take away the kept trees nothing has cloned for a while. A tree is a function of the directory it
+ * was installed in and the lockfiles it was installed from, and a lockfile a branch no longer has
+ * is a tree nothing asks for again; the marker's own time is what says when it was last kept, so a
+ * branch that comes back keeps what it had. A tree an install is holding is left where it is
+ * (`LOCKING`, younger than `HOLD_STALE_MS`): the marker is written last, and the sweep would
+ * otherwise read an install still being cloned into its entry as one that never finished. A lock
+ * older than that is a holder that died, the same one `hold` takes; it is removed and the entry is
+ * judged by its marker, or as unfinished when it has none.
  */
 export async function evictStale(
   cacheRoot: string,
@@ -583,9 +586,19 @@ export async function evictStale(
     for (const entry of entries) {
       if (!entry.isDirectory()) continue;
       const at = join(projectDir, entry.name);
-      // Nothing an install is holding is taken: the marker is written last, so the tree an install
-      // is cloning into an entry is one this sweep would otherwise read as unfinished.
-      if (existsSync(`${at}${LOCKING}`)) continue;
+      // An install still cloning into this entry holds `<entry>.lock`, and the marker is written
+      // last, so the tree would otherwise read as one that never finished. A lock older than
+      // `HOLD_STALE_MS` is a holder that died — `hold` takes those — and is removed, so a branch
+      // nothing asks for again does not keep its tree for good.
+      const lock = `${at}${LOCKING}`;
+      try {
+        if (now - statSync(lock).mtimeMs < HOLD_STALE_MS) continue;
+        await rm(lock, { force: true });
+      } catch {
+        // No lock, or it went away as it was looked at. One that is still there could not be
+        // taken: the entry stays for the next sweep.
+        if (existsSync(lock)) continue;
+      }
       try {
         if (now - statSync(join(at, MARKER)).mtimeMs < olderThanMs) continue;
       } catch {

@@ -21,6 +21,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  DEPS_INSTALL_TIMEOUT_MS,
   depsRoot,
   evictStale,
   findInstallPoints,
@@ -573,6 +574,41 @@ describe("taking away what nothing asks for", () => {
     rmSync(`${held}.lock`);
     expect(await evictStale(cache, 0)).toBe(1);
     expect(existsSync(held)).toBe(false);
+  });
+
+  it("takes away a tree whose install died holding the lock", async () => {
+    const cache = somewhere("cache");
+    const held = join(cache, "project", "held");
+    mkdirSync(join(held, "node_modules"), { recursive: true });
+    const lock = `${held}.lock`;
+    writeFileSync(lock, "the task that held this never finished\n");
+    // Older than an install may run, plus the slack `hold` allows before it takes a dead lock.
+    const dead = new Date(
+      Date.now() - (DEPS_INSTALL_TIMEOUT_MS + 6 * 60 * 1000),
+    );
+    utimesSync(lock, dead, dead);
+
+    expect(await evictStale(cache, 0)).toBe(1);
+    expect(existsSync(held)).toBe(false);
+    expect(existsSync(lock)).toBe(false);
+  });
+
+  it("drops a dead lock and keeps the tree it had already finished", async () => {
+    const cache = somewhere("cache");
+    const kept = join(cache, "project", "kept");
+    mkdirSync(join(kept, "node_modules"), { recursive: true });
+    writeFileSync(join(kept, ".yuki-deps.json"), "{}\n");
+    const lock = `${kept}.lock`;
+    writeFileSync(lock, "the keeper never released\n");
+    const dead = new Date(
+      Date.now() - (DEPS_INSTALL_TIMEOUT_MS + 6 * 60 * 1000),
+    );
+    utimesSync(lock, dead, dead);
+
+    const month = 40 * 24 * 60 * 60 * 1000;
+    expect(await evictStale(cache, month)).toBe(0);
+    expect(existsSync(kept)).toBe(true);
+    expect(existsSync(lock)).toBe(false);
   });
 
   it("evicts an entry whose install never finished", async () => {
