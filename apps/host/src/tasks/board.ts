@@ -25,6 +25,7 @@ import type {
   BoardTaskDetail,
   BoardTaskStatus,
   BoardTaskView,
+  CommentDelivery,
   TaskActivityKind,
   TaskActivityView,
   TaskActor,
@@ -777,10 +778,15 @@ export class TaskBoard {
       mentions?: readonly string[];
       /** The files it carries (`tasks.attach`), by id: claimed in the write that records it. */
       attachments?: readonly string[];
+      /**
+       * How a run that is going reads it. Absent is a steer. `record` is kept and handed to no one.
+       */
+      delivery?: CommentDelivery;
     } = {},
   ): Promise<{ task: BoardTaskDetail; activity: TaskActivityView }> {
     const { clientId } = options;
     const mentions = [...new Set(options.mentions ?? [])];
+    const delivery = options.delivery ?? "steer";
     const task = this.#existing(id);
     const files = options.attachments ?? [];
     // Files alone are a comment too: a screenshot with no words says something.
@@ -803,6 +809,7 @@ export class TaskBoard {
         ...(clientId === undefined ? {} : { clientId }),
         ...(mentions.length === 0 ? {} : { mentions }),
         ...(carried.length === 0 ? {} : { attachments: carried }),
+        ...(delivery === "steer" ? {} : { delivery }),
       };
       activity = this.#deps.tasks.record(id, "comment", actor, {
         body,

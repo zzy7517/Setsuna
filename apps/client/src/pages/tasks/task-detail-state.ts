@@ -4,6 +4,7 @@ import type {
   BoardTaskDetail,
   BoardTaskStatus,
   BoardTaskView,
+  CommentDelivery,
   TaskActivityView,
   TaskRunView,
 } from "@eta/client-contracts";
@@ -141,12 +142,17 @@ export function createTaskDetailState(props: {
     mentions: string[] = [],
     attachments: readonly AttachmentView[] = [],
     onSuccess?: () => void,
+    delivery: CommentDelivery = "steer",
   ): Promise<boolean> {
     const body = text.trim();
     if ((!body && !attachments.length) || posting()) return false;
     posting.set(true);
-    // The same words with the same files: a retry of the same comment.
-    const key = JSON.stringify([body, attachments.map((file) => file.id)]);
+    // The same words, the same files, the same delivery: a retry of the same comment.
+    const key = JSON.stringify([
+      body,
+      attachments.map((file) => file.id),
+      delivery,
+    ]);
     if (attempt?.key !== key) attempt = { key, id: crypto.randomUUID() };
     const clientId = attempt.id;
     const optimisticRow: TaskActivityView = {
@@ -171,6 +177,7 @@ export function createTaskDetailState(props: {
         attachments: attachments.length
           ? attachments.map((file) => file.id)
           : undefined,
+        ...(delivery === "steer" ? {} : { delivery }),
       });
       attempt = undefined;
       onSuccess?.();

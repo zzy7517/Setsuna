@@ -43,6 +43,7 @@
 import type {
   AttachmentView,
   BoardTaskDetail,
+  CommentDelivery,
   TaskActor,
   TaskActivityView,
   TaskQueueReason,
@@ -239,6 +240,13 @@ function filesOfActivity(
 ): readonly AttachmentView[] {
   const kept = activity.data.attachments;
   return Array.isArray(kept) ? (kept as AttachmentView[]) : [];
+}
+
+/** How a comment asks to be handed over. Absent, or anything else, is a steer. */
+function deliveryOf(activity: TaskActivityView): CommentDelivery {
+  const raw = activity.data.delivery;
+  if (raw === "queue" || raw === "restart" || raw === "record") return raw;
+  return "steer";
 }
 
 /** The agents a comment mentions, as its data keeps them. */
@@ -494,7 +502,10 @@ export class TaskRunner implements TaskRuns {
   readonly #away = new Set<string>();
   #offSsh: (() => void) | undefined;
   /** Comments waiting for the next run of a lane to read, oldest first, by `laneKey`. */
-  readonly #waiting = new Map<string, { lane: Lane; texts: Said[] }>();
+  readonly #waiting = new Map<
+    string,
+    { lane: Lane; texts: Said[]; fresh?: boolean }
+  >();
   readonly #work = new Set<Promise<void>>();
   #attached = false;
   #closing = false;
@@ -845,6 +856,9 @@ export class TaskRunner implements TaskRuns {
         ...(images.length === 0 ? {} : { images }),
       };
     };
+    // A note is kept on the timeline and handed to nobody.
+    const delivery = deliveryOf(activity);
+    if (delivery === "record") return;
     // Only the user calls agents in: agents mentioning each other could wake one another forever.
     const mentions = activity.actor.kind === "user" ? mentionsOf(activity) : [];
     for (const agentId of mentions) {
@@ -855,7 +869,7 @@ export class TaskRunner implements TaskRuns {
         );
         continue;
       }
-      this.#hand({ taskId, agentId }, await saidFor(agentId), true);
+      this.#hand({ taskId, agentId }, await saidFor(agentId), true, delivery);
     }
     const forExecutor =
       options.wake !== false &&
@@ -870,6 +884,7 @@ export class TaskRunner implements TaskRuns {
       forExecutor &&
         workable(task.status) &&
         !this.#deps.board.isParent(task.id),
+      delivery,
     );
   }
 
@@ -877,7 +892,39 @@ export class TaskRunner implements TaskRuns {
    * Hand words to a lane: into its run that is going (steering the turn in flight, or with the
    * next), or — when `wake` — left for its next run, which this asks for if none is waiting.
    */
-  #hand(lane: Lane, said: Said, wake: boolean): void {
+  #hand(
+    lane: Lane,
+    said: Said,
+    wake: boolean,
+    delivery: CommentDelivery = "steer",
+  ): void {
+    if (delivery === "restart") {
+      // Stop first: a run that never started clears whatever was parked for it, and this comment
+      // is parked after that, so the next run is the one that reads it.
+      for (const run of this.#openIn(lane))
+        if (
+          run.status === "queued" ||
+          run.status === "starting" ||
+          run.status === "running"
+        )
+          this.#stop(run, "Stopped so a comment can start this work again.");
+      if (!wake) return;
+      this.#park(lane, said, true);
+      this.pump();
+      return;
+    }
+    if (delivery === "queue") {
+      // Never join the turn in flight. A run that is open reads this when it ends; none does, and
+      // the comment may wake one, so it asks for the next run now.
+      if (this.#openIn(lane).length === 0) {
+        if (!wake) return;
+        this.#park(lane, said);
+        this.pump();
+      } else {
+        this.#park(lane, said);
+      }
+      return;
+    }
     const going = this.#openIn(lane).find(
       (run) => run.status === "starting" || run.status === "running",
     );
@@ -934,7 +981,7 @@ export class TaskRunner implements TaskRuns {
    * moments other than a comment that change it: a run ending.
    */
   #wakeWaiting(): void {
-    for (const [key, { lane, texts }] of [...this.#waiting]) {
+    for (const [key, { lane, texts, fresh }] of [...this.#waiting]) {
       if (texts.length === 0) {
         this.#waiting.delete(key);
         continue;
@@ -953,7 +1000,10 @@ export class TaskRunner implements TaskRuns {
       try {
         // The words stay parked for that run to be told, so a wake that got as far as queueing has
         // its answer in the table and survives a restart; only a refusal empties the park.
-        this.#queue(lane.taskId, { continues: true, agentId: lane.agentId });
+        this.#queue(lane.taskId, {
+          continues: fresh !== true,
+          agentId: lane.agentId,
+        });
       } catch (error) {
         this.#waiting.delete(key);
         this.#deps.warn(
@@ -964,10 +1014,15 @@ export class TaskRunner implements TaskRuns {
   }
 
   /** Leave a comment for the next run of the lane to be told. */
-  #park(lane: Lane, said: Said): void {
+  #park(lane: Lane, said: Said, fresh = false): void {
     const key = laneKey(lane);
-    const waiting = [...(this.#waiting.get(key)?.texts ?? []), said];
-    this.#waiting.set(key, { lane, texts: waiting.slice(-PARK_LIMIT) });
+    const earlier = this.#waiting.get(key);
+    const waiting = [...(earlier?.texts ?? []), said];
+    this.#waiting.set(key, {
+      lane,
+      texts: waiting.slice(-PARK_LIMIT),
+      fresh: earlier?.fresh === true || fresh,
+    });
   }
 
   /** Leave several, in order, for the next run of the lane to be told. Nothing to tell is nothing to leave. */
@@ -1572,9 +1627,13 @@ export class TaskRunner implements TaskRuns {
     // start would else wake itself forever. The words are on the task's timeline either way, and a
     // comment that arrives later asks again.
     const lane = laneOf(run);
+    // A comment that stopped this run to start again is parked as fresh, and stays: the run that
+    // ends here is the one it stopped, and the next one is what reads it. Anything else a stop
+    // left parked goes with the run.
+    const fresh = this.#waiting.get(laneKey(lane))?.fresh === true;
     if (live.stopped === undefined && live.read)
       this.#parkAll(lane, live.pending.splice(0));
-    else this.#waiting.delete(laneKey(lane));
+    else if (!fresh) this.#waiting.delete(laneKey(lane));
     // A comment left unread, a run that has now ended, a task still being worked on: that is a run.
     this.pump();
   }

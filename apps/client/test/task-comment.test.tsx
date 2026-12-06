@@ -108,6 +108,24 @@ test("the line under the box says what ⏎ and ⇧⏎ do", async () => {
   await app.waitFor("text:⏎ send · ⇧⏎ new line");
 });
 
+test("a running task can hold a comment until the turn ends", async () => {
+  const app = await openOn("page", 1440, "running");
+  await app.waitFor("label:Into the current turn");
+  await app.press("label:After this turn");
+  await app.type("label:Comment", "later");
+  await app.press("label:Send comment");
+  await app.waitUntil(() =>
+    app.texts().includes("Sent: tasks.comment t2 later delivery=queue"),
+  );
+});
+
+test("a task that is not running sends a comment straight in", async () => {
+  const app = await openOn("page", 1440, "in_review");
+  expect(
+    app.texts().some((text) => text.includes("Into the current turn")),
+  ).toBe(false);
+});
+
 for (const [surface, width] of surfaces)
   test(`${surface} at ${width}px: @ offers the task's agents first and the comment mentions the one picked`, async () => {
     const app = await openOn(surface, width, "in_review");

@@ -943,6 +943,97 @@ describe("a task's run", () => {
     }
   });
 
+  it("holds a comment until the run ends when asked to wait", async () => {
+    const gate = latch();
+    const ada = model(async (turn, tools) => {
+      await holdsUntil(turn, gate);
+      await finishes("Done.")(turn, tools);
+    }, finishes("Second."));
+    const { world, task } = await yard({ runtimes: [claude(ada.turn)] });
+    try {
+      const made = await task({ title: "Greet", description: "Say hello." });
+      await page(world, made.id);
+      const run = await runIs(world, made.id, "running");
+      await turnUnderWay(world, run.sessionId!);
+
+      await world.call("tasks", "comment", {
+        taskId: made.id,
+        body: "Add a goodbye.",
+        delivery: "queue",
+      });
+      expect(ada.told[0]!.steered).toEqual([]);
+      gate.open();
+
+      const second = await runIs(world, made.id, "completed", 1);
+      expect(second.continuesRunId).toBe(run.id);
+      expect(ada.told[0]!.steered).toEqual([]);
+      expect(ada.told[1]!.input).toContain(
+        commentFrom("the user", 1, "Add a goodbye."),
+      );
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("stops the run and starts a new session when the comment says to", async () => {
+    const ada = model(holds, finishes("Started over."));
+    const { world, task } = await yard({ runtimes: [claude(ada.turn)] });
+    try {
+      const made = await task({ title: "Greet", description: "Say hello." });
+      await page(world, made.id);
+      const run = await runIs(world, made.id, "running");
+      await turnUnderWay(world, run.sessionId!);
+
+      await world.call("tasks", "comment", {
+        taskId: made.id,
+        body: "Start from the new brief.",
+        delivery: "restart",
+      });
+      expect(await runIs(world, made.id, "interrupted")).toMatchObject({
+        id: run.id,
+      });
+      const second = await runIs(world, made.id, "completed", 1);
+      expect(second.continuesRunId).toBeNull();
+      expect(ada.told[0]!.steered).toEqual([]);
+      expect(ada.told[1]!.input).toContain(
+        commentFrom("the user", 1, "Start from the new brief."),
+      );
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("keeps a comment that asks not to start anyone", async () => {
+    const ada = model(holds);
+    const { world, task } = await yard({ runtimes: [claude(ada.turn)] });
+    try {
+      const made = await task({ title: "Greet", description: "Say hello." });
+      await page(world, made.id);
+      const run = await runIs(world, made.id, "running");
+      await turnUnderWay(world, run.sessionId!);
+
+      await world.call("tasks", "comment", {
+        taskId: made.id,
+        body: "Just a note.",
+        delivery: "record",
+      });
+      await until(
+        () =>
+          logOf(world, made.id).some(
+            (entry) =>
+              entry.kind === "comment" && entry.body === "Just a note.",
+          ),
+        "the note to be on the timeline",
+      );
+      expect(ada.told[0]!.steered).toEqual([]);
+      expect(runsOf(world, made.id)).toEqual([
+        expect.objectContaining({ id: run.id, status: "running" }),
+      ]);
+    } finally {
+      await world.stop();
+    }
+  });
+
   it("keeps what was said on a task whose run waits for its dependency, and tells the run when it starts", async () => {
     const gates = [latch(), latch()];
     const ada = model(async (turn, tools) => {

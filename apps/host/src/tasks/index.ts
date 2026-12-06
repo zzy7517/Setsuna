@@ -41,7 +41,11 @@ import type {
   WorkspacesScanResult,
   WorkspacesSetSettingsResult,
 } from "@eta/client-contracts";
-import { TASK_ARCHIVED_FILTERS } from "@eta/client-contracts";
+import {
+  COMMENT_DELIVERIES,
+  TASK_ARCHIVED_FILTERS,
+  type CommentDelivery,
+} from "@eta/client-contracts";
 import {
   DepsTidy,
   depsRoot,
@@ -169,6 +173,16 @@ function archivedFilterOf(value: unknown): TaskArchivedFilter | undefined {
       `tasks.list: archived is ${TASK_ARCHIVED_FILTERS.join(" or ")}`,
     );
   return value as TaskArchivedFilter;
+}
+
+/** How a comment asks to be delivered. Absent is a steer; anything else is refused. */
+function deliveryAsked(value: unknown): CommentDelivery {
+  if (value === undefined) return "steer";
+  if (!(COMMENT_DELIVERIES as readonly unknown[]).includes(value))
+    throw new TypeError(
+      `tasks.comment: delivery is ${COMMENT_DELIVERIES.join(" or ")}`,
+    );
+  return value as CommentDelivery;
 }
 
 /** `inbox.answer`'s response, as the contract has it; a shape it does not have is refused. */
@@ -1049,6 +1063,7 @@ export class Tasks {
               clientId: args.optionalString("clientId"),
               mentions: args.strings("mentions"),
               attachments: args.strings("attachments"),
+              delivery: deliveryAsked(args.optionalString("delivery")),
             },
           ),
       ),
