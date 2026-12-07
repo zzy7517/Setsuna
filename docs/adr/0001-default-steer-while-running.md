@@ -25,8 +25,9 @@ Multica 产品内 Chat 与任务评论在可插话时**默认 steer**（偏好 `
    - 插不进去（轮次已结束、运行时拒收）时，退回为新的一轮回复，话不丢——主机已有这条退路（`conversations/engine.ts`）。
 
 2. **任务评论**  
-   - 任务上有进行中的运行：评论进入该运行的会话并 steer（合约已写明：`packages/client-contracts/src/tasks.ts` 的 `comment`；主机 `tasks/runner.ts` 的 `#hand`）。  
-   - 没有运行、任务仍可做：评论唤醒执行者开续跑，不是「只记一笔」。  
+   - 任务上有进行中的运行：评论默认进入该运行的会话并 steer（合约 `comment.delivery`，缺省 `steer`；主机 `tasks/runner.ts` 的 `#hand`）。  
+   - 发送前可以改成 `queue`（本轮结束后在同一会话续跑）、`restart`（停掉当前运行，新会话从头开始）或 `record`（只留下，不唤醒）。  
+   - 没有运行、任务仍可做：评论唤醒执行者开续跑，不是「只记一笔」。`record` 除外。  
    - 不可再做的状态（`backlog` / `done` / `cancelled`）只记录，不唤醒。
 
 3. **不能 steer 时**（无进行中的轮、运行时不支持、带上当前路径无法随 steer 送达的附件等）退到排队或续跑；不得静默丢弃用户的话。
@@ -73,7 +74,7 @@ Multica 产品内 Chat 与任务评论在可插话时**默认 steer**（偏好 `
 | 乐观 UI / 收件人提示 | 不按排队猜位置；提示插话 | 已符合（`waitsForOf` 对 steer 返回空；文案「插话到当前这一轮」） |
 | 各运行时都能 mid-turn 插话 | 不要求；失败有退路 | oar / Cursor hooks / Vibe app-server 已接线；仅 vibe-acp 或 hooks 装不上时退路 |
 
-显式「本轮结束后再发」的 UI 开关尚未做：要排队须由调用方传 `mode: "queue"`。
+任务评论在执行者有进行中的运行时，发送前可以选择排队、停掉并从头开始，或只留下。没选时仍是 steer。群聊要排队仍须由调用方传 `mode: "queue"`。
 
 ## 依据摘录（Multica，只作对照）
 

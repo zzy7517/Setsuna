@@ -418,6 +418,10 @@ export const tasksMessages = {
     "日志只读。请在任务中回复，给 {{executor}} 补充指令",
   ],
   commentKeysHint: ["⏎ send · ⇧⏎ new line", "⏎ 发送 · ⇧⏎ 换行"],
+  commentDeliverySteer: ["Into the current turn", "插话到当前这一轮"],
+  commentDeliveryQueue: ["After this turn", "本轮结束后再开始"],
+  commentDeliveryRestart: ["Stop and start over", "停掉并从头开始"],
+  commentDeliveryRecord: ["Leave it here", "只留下，不开始"],
   commentFiles: ["Files of the comment", "评论附带的文件"],
   commentImagesUnseen: [
     "{{names}} got the pictures as files only: the model doesn't take images.",

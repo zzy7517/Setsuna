@@ -1,6 +1,7 @@
 import type {
   BoardTaskDetail,
   BoardTaskStatus,
+  CommentDelivery,
   ProjectView,
   ProjectWorkspace,
   TaskWorkspace,
@@ -83,7 +84,12 @@ const filesKey = (origin: string | undefined, taskId: string) =>
  * the Comment button posts, ⇧⏎ is a new line (in a list or a code block ⏎ is theirs, as in the
  * chat). No files: a task's comment carries text only.
  */
-function useCommentEditor(state: TaskDetailState, origin: string | undefined) {
+function useCommentEditor(
+  state: TaskDetailState,
+  origin: string | undefined,
+  delivery: () => CommentDelivery,
+  onSent: () => void,
+) {
   const host = useHost();
   const { post, posting, task } = state;
   const store = openDocDraft(draftKey(origin, state.id));
@@ -159,19 +165,26 @@ function useCommentEditor(state: TaskDetailState, origin: string | undefined) {
     const sent = out.read();
     const sentIds = sent.attachments.map((file) => file.id);
     const sentText = sent.text.trim();
-    await post(sent.text, sent.mentions, sent.attachments, () => {
-      if (!alive) return;
-      const current = out.read();
-      const currentIds = current.attachments.map((file) => file.id);
-      if (
-        current.text.trim() === sentText &&
-        currentIds.length === sentIds.length &&
-        currentIds.every((id, index) => id === sentIds[index])
-      ) {
-        files.sent(host, state.id, sentIds);
-        editor.clear();
-      }
-    });
+    await post(
+      sent.text,
+      sent.mentions,
+      sent.attachments,
+      () => {
+        onSent();
+        if (!alive) return;
+        const current = out.read();
+        const currentIds = current.attachments.map((file) => file.id);
+        if (
+          current.text.trim() === sentText &&
+          currentIds.length === sentIds.length &&
+          currentIds.every((id, index) => id === sentIds[index])
+        ) {
+          files.sent(host, state.id, sentIds);
+          editor.clear();
+        }
+      },
+      delivery(),
+    );
   }
   /** ＋: pick files from the device. */
   const pick = () => void host.action(() => files$.pick(editor));
@@ -253,8 +266,18 @@ function CommentBox(props: {
 }) {
   const c = colors();
   const type = textFaces();
+  const chosen = signal<CommentDelivery>("steer");
+  const running = () =>
+    props.state
+      .task()
+      ?.runs.some((run) => run.agentId === null && activeTaskRun(run)) === true;
   const { editor, submit, disabled, limits, pick, takesFiles } =
-    useCommentEditor(props.state, props.origin);
+    useCommentEditor(
+      props.state,
+      props.origin,
+      () => (running() ? chosen() : "steer"),
+      () => chosen.set("steer"),
+    );
   // In the conversation panel (compact): small text and a 28px foot; on a task's page the regular
   // body text and a 32px foot, the chat composer's. The button is 24 in both, 32 on a phone.
   const density = densityDefaults();
@@ -280,6 +303,38 @@ function CommentBox(props: {
           flexShrink: 0,
         }}
       >
+        <If when={running()}>
+          <View
+            style={{
+              ...row,
+              flexWrap: "wrap",
+              gap: space[12],
+              paddingHorizontal: space[12],
+              paddingTop: space[8],
+            }}
+          >
+            <DeliveryChoice
+              label={uiText("commentDeliverySteer")}
+              selected={chosen() === "steer"}
+              onPress={() => chosen.set("steer")}
+            />
+            <DeliveryChoice
+              label={uiText("commentDeliveryQueue")}
+              selected={chosen() === "queue"}
+              onPress={() => chosen.set("queue")}
+            />
+            <DeliveryChoice
+              label={uiText("commentDeliveryRestart")}
+              selected={chosen() === "restart"}
+              onPress={() => chosen.set("restart")}
+            />
+            <DeliveryChoice
+              label={uiText("commentDeliveryRecord")}
+              selected={chosen() === "record"}
+              onPress={() => chosen.set("record")}
+            />
+          </View>
+        </If>
         <chatText.Editor
           editor={editor}
           label={uiText("comment")}
@@ -341,6 +396,31 @@ function CommentBox(props: {
         </View>
       </View>
     </>
+  );
+}
+
+/** One way a comment can reach a run that is going. The chosen one reads as ink. */
+function DeliveryChoice(props: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <View
+      role="button"
+      accessibilityLabel={props.label}
+      onPress={props.onPress}
+      hoverStyle={{ opacity: opacity.muted }}
+      style={{ cursor: "pointer" }}
+    >
+      <Label
+        variant="caption"
+        tone={props.selected ? undefined : "muted"}
+        weight={props.selected ? weight.medium : weight.regular}
+      >
+        {props.label}
+      </Label>
+    </View>
   );
 }
 

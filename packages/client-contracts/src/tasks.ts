@@ -62,6 +62,20 @@ export const TASK_RUN_STATUSES = [
 export type TaskRunStatus = (typeof TASK_RUN_STATUSES)[number];
 
 /**
+ * How a comment reaches an agent that is already running. `steer` joins the turn in flight (and
+ * is what a comment means when it does not say). `queue` waits until that turn ends, then starts
+ * another in the same session. `restart` stops the turn and starts a new session on this comment.
+ * `record` keeps the comment and starts nobody.
+ */
+export const COMMENT_DELIVERIES = [
+  "steer",
+  "queue",
+  "restart",
+  "record",
+] as const;
+export type CommentDelivery = (typeof COMMENT_DELIVERIES)[number];
+
+/**
  * Why a queued run waits: the task's previous run, the tasks it depends on (`dependsOn` says which
  * are not resolved yet), or the machine being away.
  */
@@ -884,18 +898,26 @@ export interface TaskArgs {
   /** Moving a task to `done` or `cancelled` stops its runs. */
   update: TaskFields & { taskId: string };
   /**
-   * A comment on a task is always read. A run of the task is going: it goes into that run's session
-   * and steers it. None is going and the task is one an executor works on (`todo`, `in_progress`,
-   * `in_review`, `blocked`): the comment queues a run that carries on in the task's session, so the
-   * executor reads it with what it already did. `backlog`, `done` and `cancelled` are not worked on
-   * any more, so their comments are only recorded. A retry with the same `clientId` returns the
-   * comment already added instead of adding another, and so wakes nobody twice.
+   * A comment on a task is always kept. How it reaches the executor is `delivery`, and when that
+   * is left out it is `steer`: a run that is going reads it in that turn; none is going and the
+   * task is one an executor works on (`todo`, `in_progress`, `in_review`, `blocked`): the comment
+   * queues a run that carries on in the task's session. `queue` never joins the turn in flight; it
+   * waits and then carries on. `restart` stops the turn and opens a new session on this comment.
+   * `record` keeps the comment and wakes nobody. `backlog`, `done` and `cancelled` are not worked
+   * on any more, so a comment that would wake one is only recorded. A retry with the same
+   * `clientId` returns the comment already added instead of adding another, and so wakes nobody
+   * twice.
    */
   comment: {
     taskId: string;
     /** May be empty when the comment carries files. */
     body: string;
     clientId?: string;
+    /**
+     * How the comment reaches a run that is going. Absent is `steer`. Kept in the comment's
+     * `data.delivery` when it is not `steer`.
+     */
+    delivery?: CommentDelivery;
     /**
      * Files uploaded with `attach` for this task, by id (at most `MAX_ATTACHMENTS`): they go to the
      * agents the comment reaches as files, and its pictures as images when their models take them.

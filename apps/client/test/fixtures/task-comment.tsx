@@ -153,11 +153,12 @@ function Fixture(props: {
     },
   }));
   host.call = (async (target: string, action: string, args: unknown) => {
-    const { taskId, body, mentions, attachments } = args as {
+    const { taskId, body, mentions, attachments, delivery } = args as {
       taskId?: string;
       body?: string;
       mentions?: string[];
       attachments?: string[];
+      delivery?: string;
     };
     if (action === "attach") {
       // One chunk is the whole file here: the upload is done at once.
@@ -185,7 +186,11 @@ function Fixture(props: {
       ...sent(),
       `${target}.${action} ${taskId ?? ""} ${body ?? ""}${
         mentions?.length ? ` mentions=${mentions.join("+")}` : ""
-      }${files.length ? ` files=${files.map((file) => file.name).join("+")}` : ""}`,
+      }${files.length ? ` files=${files.map((file) => file.name).join("+")}` : ""}${
+        delivery !== undefined && delivery !== "steer"
+          ? ` delivery=${delivery}`
+          : ""
+      }`,
     ]);
     if (action !== "comment" || (!body && !files.length)) return undefined;
     const entry: TaskActivityView = {
