@@ -781,12 +781,12 @@ export class TaskBoard {
   ): Promise<{ task: BoardTaskDetail; activity: TaskActivityView }> {
     const { clientId } = options;
     const mentions = [...new Set(options.mentions ?? [])];
-    const task = this.#existing(id);
+    this.#existing(id);
     const files = options.attachments ?? [];
     // Files alone are a comment too: a screenshot with no words says something.
     if (body.trim() === "" && files.length === 0)
       throw new Error("a comment needs some text");
-    this.#checkMentions(task, mentions);
+    // A mention calls that agent in. It does not have to be the bot's own agent.
     // A retry with the same client id is the same comment: hand back the one already there.
     const earlier =
       clientId === undefined
@@ -1518,27 +1518,6 @@ export class TaskBoard {
       children: graph.childrenOf(task.id).map(refOf),
       ancestors: graph.ancestorsOf(task.id).reverse().map(refOf),
     };
-  }
-
-  /**
-   * A task that came from a group is that group's work: only its members can be called into the
-   * thread. One from nowhere can call in any agent.
-   */
-  #checkMentions(task: TaskRecord, mentions: readonly string[]): void {
-    if (mentions.length === 0) return;
-    if (task.originConversationId === null) return;
-    const origin = this.#deps.conversations.get(task.originConversationId);
-    if (origin?.kind !== "group") return;
-    const members = new Set(
-      this.#deps.conversations
-        .participants(origin.id)
-        .map((member) => member.agentId),
-    );
-    const outside = mentions.filter((agentId) => !members.has(agentId));
-    if (outside.length > 0)
-      throw new Error(
-        `only members of the group "${origin.name}" can be mentioned on this task (not: ${outside.join(", ")})`,
-      );
   }
 
   #existing(id: string): TaskRecord {

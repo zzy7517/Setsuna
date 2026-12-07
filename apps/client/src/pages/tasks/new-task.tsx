@@ -73,14 +73,11 @@ export function NewTask(props: {
     return found && found.kind !== "agent_home" ? found.machineId : undefined;
   };
   const eligiblePeople = () => {
-    const group = effectiveGroup();
     const machineId = projectMachineId();
-    const allowed = host
+    // The bot's own agent does not limit who does the task: anyone on that machine.
+    return host
       .people()
       .filter((entry) => agentAllowedOnMachine(entry, machineId));
-    if (group === undefined) return allowed;
-    const members = new Set(group.participants.map((member) => member.agentId));
-    return allowed.filter((entry) => members.has(entry.id));
   };
   const executor = () => {
     const candidates = eligiblePeople();

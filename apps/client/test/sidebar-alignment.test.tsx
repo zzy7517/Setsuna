@@ -62,7 +62,7 @@ test("desktop sidebar aligns every trailing control and compact section nav icon
 
   // Full hit targets stay intact and clear of the sidebar border / PaneHandle grip.
   const collapseButton = app.layout("label:Collapse sidebar")!;
-  const newGroupButton = app.layout("label:New group")!;
+  const newGroupButton = app.layout("label:New bot")!;
   expect(collapseButton.width).toBe(control.md);
   expect(collapseButton.height).toBe(control.md);
   expect(newGroupButton.width).toBe(control.sm);
@@ -77,7 +77,7 @@ test("desktop sidebar aligns every trailing control and compact section nav icon
   const prIcon = app.layout("id:sidebar-nav-icon-pr")!;
   const routinesIcon = app.layout("id:sidebar-nav-icon-routines")!;
   const pluginsIcon = app.layout("id:sidebar-nav-icon-plugins")!;
-  const groupsCaption = app.layout("text:Groups") ?? app.layout("text:GROUPS")!;
+  const groupsCaption = app.layout("text:Bots") ?? app.layout("text:BOTS")!;
   const projectLabel = app.layout("text:eta >> nth=0")!;
   const settingsIcon = app.layout("id:sidebar-nav-icon-settings")!;
 
@@ -146,7 +146,7 @@ test("desktop sidebar keeps trailing controls aligned in zh-CN locale", async ()
     app.layout("id:sidebar-mark")!,
     app.layout("id:sidebar-nav-icon-chat")!,
     app.layout("id:sidebar-nav-icon-tasks")!,
-    app.layout("text:群组")!,
+    app.layout("text:bot") ?? app.layout("text:BOT")!,
     app.layout("id:sidebar-nav-icon-settings")!,
   ]) {
     expect(box).not.toBeNull();

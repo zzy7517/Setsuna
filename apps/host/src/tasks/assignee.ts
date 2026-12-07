@@ -23,26 +23,17 @@ export interface AssigneeScope {
 }
 
 /**
- * Group membership scope for task assignee validation.
+ * Who a task may be given to.
  *
- * Group conversations restrict task executors to current participants. A task made outside a
- * group imposes no membership restriction.
+ * A bot's chat does not limit it. The executor is any agent, named by id or by name; the machine
+ * the work is on is checked where the task is made. `conversationId` is unused and kept so a
+ * caller that still passes the chat does not have to change shape.
  */
 export function assigneeScopeFor(
-  conversationId: string | null | undefined,
-  conversations: Pick<Conversations, "get" | "participants">,
+  _conversationId: string | null | undefined,
+  _conversations: Pick<Conversations, "get" | "participants">,
 ): AssigneeScope | undefined {
-  if (conversationId == null) return undefined;
-  const conversation = conversations.get(conversationId);
-  if (conversation?.kind !== "group") return undefined;
-  return {
-    memberIds: new Set(
-      conversations
-        .participants(conversation.id)
-        .map((member) => member.agentId),
-    ),
-    conversationName: conversation.name,
-  };
+  return undefined;
 }
 
 const formatAgents = (

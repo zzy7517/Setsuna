@@ -247,7 +247,7 @@ describe("a message with a file", () => {
 });
 
 describe("a message that carries a file and no words", () => {
-  it("is passed on to a member that has not seen it, as a message with a file", async () => {
+  it("is told to the bot's agent, file and all", async () => {
     const told: string[] = [];
     const world = await World.start({
       runtimes: registryOf(
@@ -259,12 +259,8 @@ describe("a message that carries a file and no words", () => {
     });
     try {
       const ada = await world.agent("Ada");
-      const bo = await world.agent("Bo");
       const { project } = await world.project();
-      const conversation = await world.conversation(project.id, [
-        ada.id,
-        bo.id,
-      ]);
+      const conversation = await world.conversation(project.id, [ada.id]);
       const made = await attach(
         world,
         "conversations",
@@ -279,16 +275,9 @@ describe("a message that carries a file and no words", () => {
         attachments: [made.id],
       });
       await world.settled(conversation.id, first.replies[0]!.id, "done");
-      const second = await world.send({
-        conversationId: conversation.id,
-        text: "Bo, take a look.",
-        mentions: [bo.id],
-      });
-      await world.settled(conversation.id, second.replies[0]!.id, "done");
-      // Bo was not there for the first one: it is news to it, and it is not dropped for having no
-      // words of its own.
-      const boTold = told[told.length - 1]!;
-      expect(boTold).toContain("(with 1 file)");
+      // A file and no words is still a message: the bot's agent is told where the file is.
+      expect(told.at(-1)).toContain("It carries this file");
+      expect(told.at(-1)).toContain("shot.png");
     } finally {
       await world.stop();
     }

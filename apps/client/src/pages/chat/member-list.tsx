@@ -54,24 +54,8 @@ export function ConversationMembers(props: {
         }}
       >
         <Label variant="small" tone="muted">
-          {uiText(
-            props.members.length === 1
-              ? "oneConversationMember"
-              : "conversationMembers",
-            {
-              count: props.members.length,
-            },
-          )}
+          {uiText("oneConversationMember", { count: props.members.length })}
         </Label>
-        <If when={props.group}>
-          <Button
-            label={uiText("invite2")}
-            tone="ghost"
-            labelTone="muted"
-            disabled={props.info?.archived}
-            onPress={props.onInvite}
-          />
-        </If>
       </View>
       <If when={!props.members.length}>
         <EmptyState
@@ -81,10 +65,7 @@ export function ConversationMembers(props: {
           error={null}
           empty={{
             title: uiText("noMembersYet"),
-            actions:
-              props.group && !props.info?.archived
-                ? [{ label: uiText("invite2"), onPress: props.onInvite }]
-                : undefined,
+            actions: undefined,
           }}
           style={{ paddingHorizontal: space[12], paddingVertical: space[12] }}
         />

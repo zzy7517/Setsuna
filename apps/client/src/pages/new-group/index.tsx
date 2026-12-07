@@ -59,13 +59,12 @@ interface ProjectRow {
 }
 
 /**
- * New group (after orca's new-conversation flow turned around): a group works in one project or
- * several, ticked first, on the host picked above the list (this computer, or an SSH host, as a
- * project is added on); one not there yet is added on the spot, and ticked. The order they are
- * ticked in is their order: the first is where the members' sessions start. Then the group's name
- * and its members, which are the agents of the machine those projects are on (all of them on one
- * machine), and no other. Where that machine has no agent yet, the agent creator opens at once,
- * as a project is added on the spot: on the machine, and ticked for the group once it is made.
+ * New bot: it works in one project or several, ticked first, on the host picked above the list
+ * (this computer, or an SSH host, as a project is added on); one not there yet is added on the
+ * spot, and ticked. The order they are ticked in is their order: the first is where its session
+ * starts. Then the bot's name and the one agent it runs on, which is an agent of the machine
+ * those projects are on, and no other. Where that machine has no agent yet, the agent creator
+ * opens at once, as a project is added on the spot: on the machine, and picked once it is made.
  */
 export function NewGroup(props: {
   layout: Layout;
@@ -117,7 +116,7 @@ export function NewGroup(props: {
   const failure = signal<string | undefined>(undefined);
   /** The machine the failure was about, when it is one not connected. */
   const failureMachine = signal("");
-  /** The group's name; none means the host names it. */
+  /** The bot's name; none means the host names it. */
   const name = signal("");
 
   const primaryId = () =>
@@ -177,21 +176,13 @@ export function NewGroup(props: {
     if (!one) return [];
     return agentsOnMachine(host.agents(), one.machineId, primaryId());
   };
-  /** The members ticked; the first agent is, until the person chooses. */
+  /** The agent picked; the first one is, until the person chooses. */
   const memberIds = signal<string[] | undefined>(undefined);
   const members = () =>
     memberIds() ??
     agents()
       .slice(0, 1)
       .map((one) => one.id);
-  const steward = signal<string | null | undefined>(undefined);
-  const currentSteward = () => {
-    const now = members();
-    const chosen = steward();
-    if (chosen === null) return null;
-    if (chosen && now.includes(chosen)) return chosen;
-    return now[0];
-  };
   effect(() => {
     // Come to the members of a machine with no agent, and the agents being all here: the creator
     // opens at once. Once for an arrival: cancelled, it stays shut until asked for from the list.
@@ -201,14 +192,8 @@ export function NewGroup(props: {
     addingAgent.set(true);
   });
 
-  const toggleAgent = (id: string) => {
-    const now = members();
-    const next = now.includes(id)
-      ? now.filter((member) => member !== id)
-      : [...now, id];
-    memberIds.set(next);
-    if (!next.length || (steward() === id && !next.includes(id)))
-      steward.set(undefined);
+  const pickAgent = (id: string) => {
+    memberIds.set([id]);
   };
 
   // A filter waits for the typing to rest.
@@ -237,7 +222,6 @@ export function NewGroup(props: {
     if (picked().length === 0 || saving()) return;
     askedForAgent.set(false);
     memberIds.set(undefined);
-    steward.set(undefined);
     failure.set(undefined);
     step.set("members");
   }
@@ -256,8 +240,8 @@ export function NewGroup(props: {
           // The first is the one an older host reads; all of them are the group's.
           projectIds: all.map((each) => each.id),
           ...(name().trim() ? { name: name().trim() } : {}),
-          agentIds: members(),
-          stewardId: currentSteward(),
+          agentIds: members().slice(0, 1),
+          stewardId: members()[0],
         },
       );
       props.onClose();
@@ -319,7 +303,6 @@ export function NewGroup(props: {
             // A group's projects are all on one machine, so another host is another set of them.
             pickedIds.set([]);
             memberIds.set(undefined);
-            steward.set(undefined);
             failure.set(undefined);
             filter.set("");
             shownFilter.set("");
@@ -466,9 +449,7 @@ export function NewGroup(props: {
           onName={name.set}
           phone={phone()}
           agentIds={members()}
-          stewardId={currentSteward()}
-          onToggleAgent={toggleAgent}
-          onSteward={steward.set}
+          onPickAgent={pickAgent}
           onNewAgent={() => addingAgent.set(true)}
         />
       )}
@@ -513,7 +494,7 @@ export function NewGroup(props: {
             <Label variant="small" weight={weight.strong}>
               {step() === "project"
                 ? uiText("ngProjectStep")
-                : uiText("members")}
+                : uiText("ngAgentStep")}
             </Label>
           </View>
           <Label variant="small" tone="muted">

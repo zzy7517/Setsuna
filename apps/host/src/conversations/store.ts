@@ -231,18 +231,24 @@ export class Conversations {
         "no_members",
         "a conversation needs at least one member",
       );
+    // A bot is one chat with one agent. The chat's name is the bot's; this agent is who it runs on.
+    if (known.length !== 1)
+      throw new Refusal("one_agent", "a bot has one agent", {
+        count: known.length,
+      });
     // An agent's own directory is its own: nobody else's sessions run there.
-    if (
-      project.kind === "agent_home" &&
-      (known.length > 1 || known[0] !== project.ownerAgentId)
-    )
+    if (project.kind === "agent_home" && known[0] !== project.ownerAgentId)
       throw new Refusal(
         "not_your_home",
         "only the agent whose directory this is can be in a conversation here",
       );
-    const stewardId =
-      (input.stewardId === undefined ? known[0] : input.stewardId) ?? null;
-    if (stewardId !== null && !known.includes(stewardId))
+    // Messages that name nobody go to this agent. A bot does not sit with no one to answer.
+    const stewardId = known[0] ?? null;
+    if (
+      input.stewardId !== undefined &&
+      input.stewardId !== null &&
+      input.stewardId !== stewardId
+    )
       throw new Refusal("steward_not_member", "the steward has to be a member");
     const given = input.name?.trim();
     // A conversation nobody named takes the project's name: a second one in the same project is a
@@ -370,13 +376,16 @@ export class Conversations {
         "not_your_home",
         "only the agent whose directory this is can be in a conversation here",
       );
+    const present = this.participants(conversationId);
+    const joining = known.filter(
+      (id) => !present.some((member) => member.agentId === id),
+    );
+    if (present.length + joining.length > 1)
+      throw new Refusal("one_agent", "a bot has one agent");
     const now = this.#now();
     this.#store.transaction(() => {
-      for (const agentId of known) {
-        const inAlready = this.participant(conversation.id, agentId);
-        if (inAlready === undefined)
-          this.#insertMember(conversation.id, agentId, now);
-      }
+      for (const agentId of joining)
+        this.#insertMember(conversation.id, agentId, now);
       this.#store.run(
         "UPDATE conversation SET updated_at = ? WHERE id = ?",
         now,
@@ -386,9 +395,12 @@ export class Conversations {
     return this.participants(conversationId);
   }
 
-  /** Take a member out. False when it was not in. */
+  /** Take a member out. False when it was not in. The bot's one agent stays. */
   remove(conversationId: string, agentId: string): boolean {
     const conversation = this.require(conversationId);
+    const present = this.participants(conversationId);
+    if (present.length === 1 && present[0]?.agentId === agentId)
+      throw new Refusal("one_agent", "a bot keeps its one agent");
     const now = this.#now();
     return this.#store.transaction(() => {
       const { changes } = this.#store.run(
