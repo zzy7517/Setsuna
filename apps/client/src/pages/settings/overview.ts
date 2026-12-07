@@ -1,6 +1,7 @@
 import type {
   AcpMachineList,
   BoardTaskView,
+  ChannelView,
   MachineView,
   McpServerView,
   ProvidersView,
@@ -23,6 +24,7 @@ export const sections = [
   ["Model services", "plugsConnected", "modelServices"],
   ["Machines", "monitor", "machines"],
   ["SSH hosts", "hardDrives", "sshHosts"],
+  ["Messaging", "chat", "channels"],
   ["MCP servers", "plug", "mcpServers"],
   ["Plugins", "plugins", "plugins"],
   ["External agents", "terminal", "externalAgents"],
@@ -53,6 +55,7 @@ export const settingSectionsOf = (
     | "workspaces"
     | "upgrade"
     | "sshHosts"
+    | "channels"
   >,
 ): (typeof sections)[number][] =>
   sections.filter(([name]) => {
@@ -73,6 +76,8 @@ export const settingSectionsOf = (
         return features.workspaces();
       case "SSH hosts":
         return features.sshHosts();
+      case "Messaging":
+        return features.channels();
       case "Update":
         return features.upgrade() || clientUpdatable;
       default:
@@ -154,6 +159,13 @@ export function useSettingsOverview(theme: () => AppearanceProps["theme"]) {
           text: uiText("machinesOnlineCount", {
             count: machines().filter((item) => item.status === "online").length,
           }),
+        };
+      case "Messaging":
+        return {
+          text: String(
+            host.list<ChannelView>("channels").filter((item) => item.enabled)
+              .length,
+          ),
         };
       case "SSH hosts":
         // How many are up, on a host that keeps connections; else how many there are.
