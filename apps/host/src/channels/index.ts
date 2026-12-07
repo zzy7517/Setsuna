@@ -1,0 +1,88 @@
+/**
+ * The `channels` target: the list of chat-platform accounts, and what a client can do with one.
+ * Reading them is the service (`service.ts`), not an action.
+ */
+import type { Engine } from "../conversations/engine";
+import type { ConversationRecord, MessageRecord } from "../conversations/store";
+import type { Store } from "../store";
+import type { Wire } from "../pipe/wire-service";
+import { op, publish } from "../wire";
+import { ChannelService } from "./service";
+import { ChannelsStore } from "./store";
+
+export function registerChannels(deps: {
+  store: Store;
+  wire: Wire;
+  engine: Engine;
+  warn: (message: string) => void;
+  now?: () => number;
+}) {
+  const channels = new ChannelService({
+    store: new ChannelsStore(deps.store, deps.now ?? Date.now),
+    engine: {
+      send: (input) => deps.engine.send(input),
+      message: (id) => deps.engine.timeline.get(id),
+      conversation: (id) => deps.engine.conversations.get(id),
+    },
+    warn: deps.warn,
+    changed: () => deps.wire.pushNow("channels"),
+  });
+  const offs = [
+    publish(
+      deps.wire,
+      "channels",
+      { list: () => channels.list() },
+      { eager: true },
+    ),
+    op(deps.wire, "channels", "add", (args) => ({
+      channel: channels.add({
+        platform: args.string("platform"),
+        name: args.string("name"),
+        conversationId: args.string("conversationId"),
+        token: args.string("token"),
+        appKey: args.optionalString("appKey"),
+        allowedSenders: args.strings("allowedSenders"),
+        mirror: args.optionalBoolean("mirror"),
+        enabled: args.optionalBoolean("enabled"),
+      }),
+    })),
+    op(deps.wire, "channels", "update", (args) => ({
+      channel: channels.update({
+        channelId: args.string("channelId"),
+        name: args.optionalString("name"),
+        conversationId: args.optionalString("conversationId"),
+        token: args.optionalString("token"),
+        appKey: args.optionalString("appKey"),
+        allowedSenders:
+          args.raw("allowedSenders") === undefined
+            ? undefined
+            : args.strings("allowedSenders"),
+        mirror: args.optionalBoolean("mirror"),
+        enabled: args.optionalBoolean("enabled"),
+      }),
+    })),
+    op(deps.wire, "channels", "remove", (args) => {
+      const channelId = args.string("channelId");
+      channels.remove(channelId);
+      return { channelId };
+    }),
+    op(deps.wire, "channels", "setEnabled", (args) => {
+      const enabled = args.optionalBoolean("enabled");
+      if (enabled === undefined)
+        throw new Error("channels.setEnabled needs enabled");
+      return {
+        channel: channels.setEnabled(args.string("channelId"), enabled),
+      };
+    }),
+  ];
+  channels.start();
+  return {
+    stop: () => channels.stop(),
+    deliver: (reply: MessageRecord, conversation: ConversationRecord) =>
+      channels.deliver(reply, conversation),
+    dispose: () => {
+      channels.stop();
+      for (const off of offs.reverse()) off();
+    },
+  };
+}

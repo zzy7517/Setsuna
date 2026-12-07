@@ -327,6 +327,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
       // so however this process ends before the rest is done, they are down (`ssh/hosts.ts` takes
       // them at `exit` too). Then the runs and the replies, so each keeps what it said and none
       // is left going when the port closes; then the port, so nobody is left waiting on it.
+      product.channels.stop();
       ssh.halt();
       await product.tasks
         .detach()

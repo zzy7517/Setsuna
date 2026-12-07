@@ -13,6 +13,7 @@ const messages = {
   modelServices: ["Model services", "模型服务"],
   machines: ["Machines", "机器"],
   sshHosts: ["SSH hosts", "SSH 主机"],
+  channels: ["Messaging", "外部聊天"],
   mcpServers: ["MCP servers", "MCP 服务器"],
   externalAgents: ["External agents", "外部智能体"],
   runtimes: ["Runtimes", "运行方式"],
