@@ -150,15 +150,15 @@ export const projectsMessages = {
   ],
   /** The same, on a host that runs the remote program there: groups are made in it too. */
   projectRemoteNoteRunning: [
-    "This project is on the SSH host {{name}}: its groups run there, over the SSH connection kept to it",
-    "这个项目在 SSH 主机 {{name}} 上：群组在那台机器上运行，经留着的那条 SSH 连接",
+    "This project is on the SSH host {{name}}: its bots run there, over the SSH connection kept to it",
+    "这个项目在 SSH 主机 {{name}} 上：bot 在那台机器上运行，经留着的那条 SSH 连接",
   ],
-  projectTabGroups: ["Groups", "群组"],
+  projectTabGroups: ["Bots", "bot"],
   projectGroupsEmpty: [
-    "No groups in this project yet. A group works in this project's folder, with the agents on its machine",
-    "这个项目里还没有群组。群组在这个项目的目录里干活，成员是它所在机器上的智能体",
+    "No bots in this project yet. A bot works in this project's folder, on one agent of its machine",
+    "这个项目里还没有 bot。bot 在这个项目的目录里干活，用它所在机器上的一个智能体",
   ],
-  projectNewGroup: ["New group", "新建群组"],
+  projectNewGroup: ["New bot", "新建 bot"],
   projectGroupsMembers: ["{{count}} agents", "{{count}} 个智能体"],
   projectGroupsMembersOne: ["1 agent", "1 个智能体"],
   projectGroupsNoMessages: ["No messages yet", "还没有消息"],

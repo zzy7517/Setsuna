@@ -24,7 +24,7 @@ for (const [width, open_] of [
     // Each of the three members has its face in such a slot, the one without a session too.
     expect(app.count("id:member-face")).toBe(3);
     // A member with no session has nothing to measure.
-    expect(app.texts()).toContain("no conversation with it in this group yet");
+    expect(app.texts()).toContain("no conversation with it yet");
     expect(app.texts().filter((text) => /^\d+%$/.test(text))).toHaveLength(2);
   });
 }

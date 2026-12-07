@@ -738,10 +738,11 @@ export class Tasks {
 
   /**
    * Whether the agent a proposal hands its work to can do it where the work would be, asked of the
-   * board as it is asked when the user confirms the draft (`board.make`): a member of the group,
-   * and on the machine of every project the work would be in, which is the parent's for a subtask
-   * and else the conversation's. Asked before the row is written, so the model hears the board's
-   * own refusal now, and the user is not asked to confirm a draft that cannot be made. Throws it.
+   * board as it is asked when the user confirms the draft (`board.make`): any agent, on the machine
+   * of every project the work would be in, which is the parent's for a subtask and else the
+   * conversation's. The bot's chat does not limit who. Asked before the row is written, so the
+   * model hears the board's own refusal now, and the user is not asked to confirm a draft that
+   * cannot be made. Throws it.
    */
   #assigneeFits(taskId: string, agentId: string, subtask: boolean): void {
     const task = this.board.find(taskId);

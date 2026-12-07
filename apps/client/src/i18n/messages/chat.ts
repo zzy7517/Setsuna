@@ -104,8 +104,8 @@ export const chatMessages = {
   offlineRunSteps: ["Steps unavailable offline", "离线时无法查看步骤"],
   stepCount: ["Steps {{completed}}/{{total}}", "步骤 {{completed}}/{{total}}"],
   allAgentsAreAlreadyMembers: [
-    "Every agent is already in this group",
-    "所有智能体都在这个群组里了",
+    "This bot already has its agent",
+    "这个 bot 已经有智能体了",
   ],
   attachFiles: ["Attach files", "添加附件"],
   captainModel: ["Captain model", "Captain 模型"],
@@ -133,8 +133,8 @@ export const chatMessages = {
   loadingConversation: ["Loading conversation…", "正在读取对话…"],
   members: ["Members", "成员"],
   membersCanReadTheGroupChat: [
-    "Members can read the group chat and reply when @mentioned",
-    "加入后可以查看群聊，并在被 @ 时回复",
+    "This bot runs on one agent. It reads this chat and answers",
+    "这个 bot 只用一个智能体。它看这段聊天并回答",
   ],
   mention: ["Mention {{name}}", "提及 {{name}}"],
   projectFile: ["Project file", "项目文件"],
@@ -229,12 +229,12 @@ export const chatMessages = {
     "还没有和 Captain 说过话",
   ],
   noCaptainMessagesYetHint: [
-    "Ask it anything, or have it set up groups and hand out tasks",
-    "问它任何事，或让它帮你建群组、派任务",
+    "Ask it anything, or have it set up bots and hand out tasks",
+    "问它任何事，或让它帮你建 bot、派任务",
   ],
   noGroupsMatch: [
-    "No groups match “{{query}}”",
-    "没有找到「{{query}}」相关的群组",
+    "No bots match “{{query}}”",
+    "没有找到「{{query}}」相关的 bot",
   ],
   noMentionsMatch: [
     "No members or files match “{{query}}”",
@@ -382,10 +382,7 @@ export const chatMessages = {
   reviewWaiting: ["Waiting for user", "等待用户回答"],
   reviewOther: ["Observation", "巡检观察"],
   captainLastReply: ["last reply {{time}}", "上次回复 {{time}}"],
-  memberNoConversation: [
-    "no conversation with it in this group yet",
-    "这个群组还没有与它的对话",
-  ],
+  memberNoConversation: ["no conversation with it yet", "还没有和它说过话"],
   memberActions: ["Actions for {{name}}", "{{name}} 的操作"],
   makeSteward: ["Make steward", "设为主理人"],
   memberUsage: [
@@ -419,13 +416,13 @@ export const chatMessages = {
   backToLatest: ["Back to the latest", "回到最新"],
   paletteTitle: ["Command palette", "命令面板"],
   paletteSearch: ["Search or run a command", "搜索或运行命令"],
-  palettePlaceholder: ["Groups, tasks, commands…", "群组、任务、命令…"],
+  palettePlaceholder: ["Bots, tasks, commands…", "bot、任务、命令…"],
   paletteNothing: ["Nothing matches", "没有匹配的"],
-  paletteGroups: ["Groups", "群组"],
+  paletteGroups: ["Bots", "bot"],
   paletteTasks: ["Tasks", "任务"],
   paletteCommands: ["Commands", "命令"],
   paletteOpen: ["Search and commands", "搜索和命令"],
-  proposalNewGroup: ["New group", "新建群组"],
+  proposalNewGroup: ["New bot", "新建 bot"],
   proposalNewAgent: ["New agent", "新建智能体"],
   proposalNewRoutine: ["New routine", "新建定时任务"],
   proposalDirectory: ["Directory", "目录"],
@@ -502,8 +499,8 @@ export const chatMessages = {
     "{{from}} 不再是主理人。",
   ],
   systemStewardLeft: [
-    "{{from}} left the group; it has no steward now.",
-    "{{from}} 退出了群，现在没有主理人。",
+    "{{from}} left the bot; it has no steward now.",
+    "{{from}} 离开了这个 bot，现在没有主理人。",
   ],
   systemWakeBudget: [
     "This message has used its {{budget}} wake-ups; later @mentions stay in the conversation and wake nobody until you write again.",

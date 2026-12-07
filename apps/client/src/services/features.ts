@@ -15,6 +15,8 @@ export interface Features {
   projects: () => boolean;
   /** SSH hosts, as a page of Settings' own: the host adds them (`sshHosts.add`). */
   sshHosts: () => boolean;
+  /** Chat-platform accounts whose direct messages land in a group (`channels.add`). */
+  channels: () => boolean;
   tasks: () => boolean;
   /** The worktrees' cleanup, as the host lists and judges them (`workspaces`). */
   workspaces: () => boolean;
@@ -55,6 +57,7 @@ export function useFeatures(): Features {
     // host that adds projects, and only that one offers it.
     projects: () => !host.everConnected() || host.can("projects.add"),
     sshHosts: () => !host.everConnected() || host.can("sshHosts.add"),
+    channels: () => !host.everConnected() || host.can("channels.add"),
     tasks: served("tasks"),
     workspaces: served("workspaces"),
     pullRequests: served("pullRequests"),

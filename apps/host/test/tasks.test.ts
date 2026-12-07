@@ -177,11 +177,13 @@ describe("the task board", () => {
       await expect(
         make(world, { ...inGroup, tasks: one("For nobody", " ") }),
       ).rejects.toThrow(/needs assignee/);
-      // An agent that is not in the group the task is made in.
+      // An agent that is not the bot's own can still be the one who does the task.
       const outsider = await world.agent("Grace");
-      await expect(
-        make(world, { ...inGroup, tasks: one("Outsider", outsider.id) }),
-      ).rejects.toThrow(/is not a member of group/);
+      const { tasks: outside } = await make(world, {
+        ...inGroup,
+        tasks: one("Outsider", outsider.id),
+      });
+      expect(outside[0]?.assigneeAgentId).toBe(outsider.id);
       // Only todo and backlog are statuses a task can start in.
       for (const status of ["done", "in_progress", "cancelled"])
         await expect(
@@ -214,7 +216,8 @@ describe("the task board", () => {
       ).rejects.toThrow(
         /task 1 can only point at a task before it in the batch, not 2/,
       );
-      expect(listed(world)).toEqual([]);
+      // The outsider's task stayed: a refused batch after it adds nothing else.
+      expect(listed(world).map((row) => row.title)).toEqual(["Outsider"]);
 
       // An agent's name names it as its id does, not caring about case or room around it.
       const { tasks } = await make(world, {
@@ -229,7 +232,7 @@ describe("the task board", () => {
       });
       const task = tasks[0]!;
       expect(task).toMatchObject({
-        number: 1,
+        number: 2,
         title: "By name",
         description: "What is to be done.",
         status: "todo",
@@ -263,7 +266,7 @@ describe("the task board", () => {
       expect(task.createdAt).toBe(task.updatedAt);
 
       // The board shows it, and its page's first entry says it was made, and how.
-      expect(ids(await board(world, 1))).toEqual([task.id]);
+      expect(ids(await board(world, 2))).toEqual([task.id, outside[0]!.id]);
       expect(
         (await world.call<TaskResults["list"]>("tasks", "list", {})).tasks,
       ).toEqual(listed(world));
@@ -1963,7 +1966,7 @@ describe("the task board", () => {
           ...args,
         });
 
-      // A comment is some text or some files, and calls only the group's members.
+      // A comment is some text or some files. A mention can name an agent who is not the bot's.
       await expect(comment(first!.id, { body: "  " })).rejects.toThrow(
         /a comment needs some text/,
       );
@@ -1971,13 +1974,11 @@ describe("the task board", () => {
       await expect(
         comment(first!.id, { body: "Look", attachments: ["a-file"] }),
       ).rejects.toThrow(/there is no such file to send/);
-      await expect(
-        comment(first!.id, { body: "Look", mentions: [other.id] }),
-      ).rejects.toThrow(
-        new RegExp(
-          `only members of the group ".*" can be mentioned on this task \\(not: ${other.id}\\)`,
-        ),
-      );
+      const called = await comment(first!.id, {
+        body: "Grace, anything to add?",
+        mentions: [other.id],
+      });
+      expect(called.activity.data).toMatchObject({ mentions: [other.id] });
       // A retry with the same client id is the same comment.
       const said = {
         body: "Look here.",
@@ -1995,18 +1996,18 @@ describe("the task board", () => {
         body: "Look here.",
         data: { clientId: "retry-1", mentions: [agent.id] },
       });
-      expect(commented).toMatchObject({ comments: 1 });
+      expect(commented).toMatchObject({ comments: 2 });
       expect((await comment(first!.id, said)).activity.id).toBe(entry.id);
-      expect(held(world, first!.id)?.comments).toBe(1);
+      expect(held(world, first!.id)?.comments).toBe(2);
       // Without a client id, each comment is its own.
       const twice = await comment(first!.id, { body: "And this." });
       expect(twice.activity.data).toEqual({});
-      expect(twice.task).toMatchObject({ comments: 2 });
+      expect(twice.task).toMatchObject({ comments: 3 });
 
       // The board's row counts them.
       expect(
         (await board(world, 4)).find((task) => task.id === first!.id),
-      ).toMatchObject({ comments: 2 });
+      ).toMatchObject({ comments: 3 });
 
       // Where it is discussed moves, or is unlinked; where it came from does not.
       await expect(

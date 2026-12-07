@@ -431,7 +431,7 @@ async function yard(options: {
   /** The first agent: its name, and the runtime it is on. */
   name?: string;
   runtime?: string;
-  /** More agents, each in the group with the first. */
+  /** More agents on the same machine. They are not in the bot's chat. */
   others?: { name: string; runtime: string }[];
   /** The time the host reads, for a test that moves a clock. */
   now?: WorldOptions["now"];
@@ -453,10 +453,7 @@ async function yard(options: {
   for (const other of options.others ?? [])
     others.push(await world.agent(other.name, other.runtime));
   const { project } = await world.project(repo);
-  const conversation = await world.conversation(project.id, [
-    agent.id,
-    ...others.map((member) => member.id),
-  ]);
+  const conversation = await world.conversation(project.id, [agent.id]);
   const task = async (fields: Record<string, unknown>) =>
     (
       await world.call<TaskResults["create"]>("tasks", "create", {
@@ -2472,7 +2469,7 @@ describe("the host's tools", () => {
     }
   }, 20_000);
 
-  it("refuses to draft for an agent the board would refuse, in the board's words, and drafts for one it would take", async () => {
+  it("drafts for any agent on the machine, in or out of the bot's chat", async () => {
     const said: { text: string; refused: boolean }[] = [];
     const ada = model(async (turn, tools) => {
       const host = served(tools);
@@ -2514,49 +2511,41 @@ describe("the host's tools", () => {
       await host.call("finish_task", { summary: "Proposed." });
       turn.say("Proposed.");
     });
-    const { world, agent, conversation, task, others } = await yard({
+    const { world, conversation, task, others } = await yard({
       runtimes: [claude(ada.turn)],
       others: [{ name: "Bob", runtime: "claude" }],
     });
     const bob = others[0]!;
     try {
-      // An agent that exists, on this machine, and is in no group.
-      await world.agent("Cara");
+      // An agent that exists, on this machine, and is not the bot's own.
+      const cara = await world.agent("Cara");
       const made = await task({ title: "Greet", description: "Say hello." });
       await page(world, made.id);
       await runIs(world, made.id, "completed");
 
-      // What the board says of the user's own task for an agent outside the group, it says to the
-      // model now, by the name it gave and by the name in another case, for a subtask as for a task.
-      for (const refused of said.slice(0, 2)) {
-        expect(refused.refused).toBe(true);
-        expect(refused.text).toContain("is not a member of group");
-        expect(refused.text).toContain(`Ada (${agent.id})`);
-        expect(refused.text).toContain(`Bob (${bob.id})`);
-      }
-      // A member is taken, as the tool always said it was.
+      // The chat's agent does not limit who the work is for: a name, another case, a subtask.
+      for (const drafted of said) expect(drafted.refused).toBe(false);
       expect(said[2]).toEqual({
         text: 'Drafted "For a member" for the user to confirm, for Bob.',
         refused: false,
       });
-      expect(said[3]).toMatchObject({ refused: false });
 
-      // Nothing of what was refused is left for the user, and what was drafted is the member's.
       const drafts = world
         .timeline(conversation.id)
         .filter((row) => row.kind === "task_draft");
       expect(drafts.map((row) => [row.data.title, row.data.assignee])).toEqual([
+        ["For a stranger", cara.id],
+        ["Split for a stranger", cara.id],
         ["For a member", bob.id],
         ["Split for a member", bob.id],
       ]);
-      // Each confirms, as the user's own task made by the board: the member's to do.
       for (const draft of drafts) {
         const confirmed = await world.call<TaskResults["confirmDraft"]>(
           "tasks",
           "confirmDraft",
           { conversationId: conversation.id, messageId: draft.id },
         );
-        expect(confirmed.task.assigneeAgentId).toBe(bob.id);
+        expect(confirmed.task.assigneeAgentId).toBe(draft.data.assignee);
       }
     } finally {
       await world.stop();

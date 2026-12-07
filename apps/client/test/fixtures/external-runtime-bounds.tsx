@@ -444,8 +444,7 @@ function MembersHarness() {
     name: "Studio App",
     projectId: "p-primary",
   });
-  const agentIds = signal<string[]>(["a-eta", "a-ext-primary"]);
-  const stewardId = signal<string | null | undefined>("a-eta");
+  const agentIds = signal<string[]>(["a-eta"]);
   return (
     <View style={{ gap: 8 }}>
       <Button
@@ -481,13 +480,7 @@ function MembersHarness() {
         onName={() => {}}
         phone={false}
         agentIds={agentIds()}
-        stewardId={stewardId()}
-        onToggleAgent={(id) =>
-          agentIds.update((list) =>
-            list.includes(id) ? list.filter((x) => x !== id) : [...list, id],
-          )
-        }
-        onSteward={stewardId.set}
+        onPickAgent={(id) => agentIds.set([id])}
         onNewAgent={() => {}}
       />
     </View>

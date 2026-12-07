@@ -132,8 +132,8 @@ export const agentOtherMachine = (
 
 /**
  * A project of a group that is on another machine than the group's first project: refused, in a
- * sentence a page shows (`project_other_machine`). A group's projects are all on one machine,
- * since one member's session has one directory to start in and a task of the group makes its
+ * sentence a page shows (`project_other_machine`). A bot's projects are all on one machine,
+ * since its agent's session has one directory to start in and a task of the bot makes its
  * worktrees there.
  */
 export const projectOtherMachine = (
@@ -142,7 +142,7 @@ export const projectOtherMachine = (
 ): Refusal =>
   new Refusal(
     "project_other_machine",
-    `${project.name} is on another machine than the first project of the group: a group's projects are all to be on one machine.`,
+    `${project.name} is on another machine than the bot's first project: a bot's projects are all to be on one machine.`,
     { projectId: project.id, machineId },
   );
 

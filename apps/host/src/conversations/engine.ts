@@ -120,6 +120,11 @@ export interface SendInput {
   clientId?: string | undefined;
   blocks?: readonly (readonly [number, number])[] | undefined;
   attachments?: readonly string[] | undefined;
+  /**
+   * Set when a chat platform wrote this message. Kept on the row so the reply that answers it
+   * can be sent back to that person (`channels/`).
+   */
+  channel?: import("../channels/mark").ChannelMark | undefined;
 }
 
 export interface EngineDeps {
@@ -147,6 +152,10 @@ export interface EngineDeps {
   machines?:
     | { primaryId: string; online(machineId: string): boolean }
     | undefined;
+  /** A reply reached `done`: a channel sends it back to the person it answers. */
+  onReply?:
+    | ((reply: MessageRecord, conversation: ConversationRecord) => void)
+    | undefined;
 }
 
 /** Statuses a reply has left for good. */
@@ -172,6 +181,9 @@ export class Engine {
   readonly #machines:
     | { primaryId: string; online(machineId: string): boolean }
     | undefined;
+  readonly #onReply:
+    | ((reply: MessageRecord, conversation: ConversationRecord) => void)
+    | undefined;
   /** The lanes: what each (conversation, agent) still has to run, in order. */
   readonly #chains = new Map<string, Promise<void>>();
   /** The reply each lane has under way. */
@@ -192,6 +204,7 @@ export class Engine {
     this.#changed = deps.changed;
     this.#stopGraceMs = deps.stopGraceMs ?? 8_000;
     this.#machines = deps.machines;
+    this.#onReply = deps.onReply;
   }
 
   get conversations(): Conversations {
@@ -306,6 +319,8 @@ export class Engine {
           ...(carried.length === 0 ? {} : { attachments: carried }),
           // Where the sender's folded pastes sit in `text`, kept as sent and never read.
           ...(blocks.length === 0 ? {} : { blocks }),
+          // Who on a chat platform wrote it, so the reply can be sent back there.
+          ...(input.channel === undefined ? {} : { channel: input.channel }),
         },
       });
       for (const target of planned)
@@ -776,8 +791,11 @@ export class Engine {
         thinking: kept.thinking,
         data: { ...current.data, ...activity },
       });
-      if (outcome.end.status === "completed")
-        this.#wake(this.#timeline.get(reply.id) ?? reply, agent, conversation);
+      if (outcome.end.status === "completed") {
+        const finished = this.#timeline.get(reply.id) ?? reply;
+        this.#wake(finished, agent, conversation);
+        this.#onReply?.(finished, conversation);
+      }
     }
   }
 
@@ -925,7 +943,7 @@ export class Engine {
       .participants(conversation.id)
       .filter((member) => member.agentId !== agent.id);
     const header = [
-      `In this conversation you are ${agent.name}. The user, and the other members, address you by that name.`,
+      `In this conversation you are ${agent.name}. The user addresses you by that name. This chat is yours alone.`,
     ];
     if (others.length > 0) {
       const first = this.#agents.get(others[0]?.agentId ?? "")?.name ?? "Name";

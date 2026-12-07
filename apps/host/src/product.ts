@@ -53,6 +53,7 @@ import { shellQuote } from "./ssh/run";
 import { messageOf, newId, type Store } from "./store";
 import { Tasks } from "./tasks";
 import { TaskDrafts } from "./tasks/drafts";
+import { registerChannels } from "./channels";
 import { op, publish, Refusal } from "./wire";
 import type { Wire } from "./pipe/wire-service";
 
@@ -107,6 +108,8 @@ export interface Product {
   tasks: Tasks;
   /** End the replies a process that went away left in flight, and say so where they were. */
   recover(): void;
+  /** The chat-platform accounts. Stopped before the replies, so a reply is not sent back as the host goes. */
+  channels: { stop(): void };
   dispose(): void;
 }
 
@@ -199,6 +202,12 @@ export function registerProduct(deps: ProductDeps): Product {
       }
     },
   });
+  let deliver:
+    | ((
+        reply: import("./conversations/store").MessageRecord,
+        conversation: import("./conversations/store").ConversationRecord,
+      ) => void)
+    | undefined;
   const engine = new EngineClass({
     store,
     agents,
@@ -213,7 +222,16 @@ export function registerProduct(deps: ProductDeps): Product {
       primaryId: primary.id,
       online: (machineId) => ssh.online(machineId),
     },
+    onReply: (reply, conversation) => deliver?.(reply, conversation),
   });
+  const channels = registerChannels({
+    store,
+    wire,
+    engine,
+    warn: deps.warn,
+    ...(deps.now === undefined ? {} : { now: deps.now }),
+  });
+  deliver = (reply, conversation) => channels.deliver(reply, conversation);
   const views = new Views({
     conversations: engine.conversations,
     timeline: engine.timeline,
@@ -1082,7 +1100,9 @@ export function registerProduct(deps: ProductDeps): Product {
       const touched = engine.timeline.failInterrupted(RESTART_TEXT);
       if (touched.length > 0) moved(touched);
     },
+    channels,
     dispose(): void {
+      channels.dispose();
       for (const off of offs.reverse()) off();
     },
   };
