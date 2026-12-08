@@ -61,11 +61,13 @@ test("a pasted picture goes into the description as Markdown and shows after sav
   );
   await app.press("label:Save");
   await app.waitUntil(() =>
-    app.texts().some(
-      (text) =>
-        text.includes("files=onboard.jpg") &&
-        text.includes("![onboard.jpg](/attachments/"),
-    ),
+    app
+      .texts()
+      .some(
+        (text) =>
+          text.includes("files=onboard.jpg") &&
+          text.includes("![onboard.jpg](/attachments/"),
+      ),
   );
   // Shown: pictures() draws the inline Markdown image (compact chip uses the alt name).
   await app.waitFor("text:onboard.jpg");

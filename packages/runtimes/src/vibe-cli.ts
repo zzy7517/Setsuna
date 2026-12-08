@@ -140,12 +140,12 @@ function installation(): Promise<InstallationSnapshot> {
     );
   }
   return readVersion(command).then((version) => ({
-      kind: "available",
-      via: "executable",
-      command,
-      ...(version === undefined ? {} : { version }),
-    }));
-  }
+    kind: "available",
+    via: "executable",
+    command,
+    ...(version === undefined ? {} : { version }),
+  }));
+}
 
 function backendOf(found: AvailableInstallation): Backend {
   if (found.via !== "executable") return "acp";
@@ -217,7 +217,11 @@ async function listModelsAppServer(
   } catch (error) {
     await agent.close();
     const detail = messageOf(error);
-    if (/api key|not signed in|login required|unauthorized|mistral_api_key/i.test(detail)) {
+    if (
+      /api key|not signed in|login required|unauthorized|mistral_api_key/i.test(
+        detail,
+      )
+    ) {
       return { kind: "unauthenticated", detail };
     }
     throw error;
@@ -375,7 +379,9 @@ function appServerOpenParams(
     ...(options.model !== undefined && options.model !== ""
       ? { model: options.model }
       : {}),
-    ...(options.effort !== undefined ? { reasoningEffort: options.effort } : {}),
+    ...(options.effort !== undefined
+      ? { reasoningEffort: options.effort }
+      : {}),
   };
   if (resume !== undefined) {
     return { ...base, sessionId: resume };
@@ -408,7 +414,11 @@ async function setAppServerModel(
     );
   } catch (error) {
     const detail = messageOf(error);
-    if (/model|effort|thinking|unknown|not (found|offered|available)/i.test(detail)) {
+    if (
+      /model|effort|thinking|unknown|not (found|offered|available)/i.test(
+        detail,
+      )
+    ) {
       throw new UnsupportedOptionError(
         options.model !== undefined ? "model" : "effort",
         detail,
@@ -705,7 +715,10 @@ class LiveAppServer {
           ...(inputId === undefined ? {} : { clientUserMessageId: inputId }),
         }),
       );
-      return { kind: "accepted", ...(reply === undefined ? {} : { native: reply }) };
+      return {
+        kind: "accepted",
+        ...(reply === undefined ? {} : { native: reply }),
+      };
     } catch (error) {
       const reason = messageOf(error);
       if (/no active turn|not_steerable|expected.?turn/i.test(reason)) {
@@ -813,7 +826,11 @@ class LiveAppServer {
     const reason = messageOf(error);
     const detail = this.ready.agent.stderr();
     const said = reason === "" ? detail : reason;
-    if (/api key|not signed in|login required|unauthor|mistral_api_key/i.test(said)) {
+    if (
+      /api key|not signed in|login required|unauthor|mistral_api_key/i.test(
+        said,
+      )
+    ) {
       this.#finish({
         kind: "failed",
         failure: "auth",
@@ -975,7 +992,8 @@ class LiveAppServer {
       const state = asObject(entry.state) ?? detail;
       const status = string(asObject(state)?.status) ?? string(entry.status);
       if (status === "completed" || status === "failed") {
-        const output = string(asObject(state)?.output) ?? string(detail?.output);
+        const output =
+          string(asObject(state)?.output) ?? string(detail?.output);
         return [
           {
             kind: "tool_call_ended",
@@ -1005,10 +1023,7 @@ class LiveAppServer {
     return [];
   }
 
-  #patchEvents(
-    entryId: string,
-    patch: readonly unknown[],
-  ): RuntimeEventBody[] {
+  #patchEvents(entryId: string, patch: readonly unknown[]): RuntimeEventBody[] {
     const events: RuntimeEventBody[] = [];
     for (const raw of patch) {
       const op = asObject(raw);
@@ -1077,7 +1092,8 @@ class LiveAppServer {
     this.#spent = {
       input: input ?? this.#spent.input,
       output: output ?? this.#spent.output,
-      cacheRead: number(asObject(stats?.tokenUsage)?.cacheRead) ?? this.#spent.cacheRead,
+      cacheRead:
+        number(asObject(stats?.tokenUsage)?.cacheRead) ?? this.#spent.cacheRead,
     };
     return [
       {
@@ -1104,7 +1120,8 @@ class LiveAppServer {
       method === "session/request_permission"
     ) {
       const callback = asObject(params.callback) ?? params;
-      const callbackId = string(callback.callbackId) ?? string(params.callbackId);
+      const callbackId =
+        string(callback.callbackId) ?? string(params.callbackId);
       if (callbackId !== undefined) {
         return {
           callbackId,
@@ -1991,9 +2008,7 @@ function childEnv(
 
 function executable(found: AvailableInstallation): string {
   if (found.via !== "executable") {
-    throw new Error(
-      `Mistral Vibe runs the ${APP_SERVER} or ${ACP} executable`,
-    );
+    throw new Error(`Mistral Vibe runs the ${APP_SERVER} or ${ACP} executable`);
   }
   return found.command;
 }

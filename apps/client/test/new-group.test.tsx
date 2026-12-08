@@ -85,9 +85,7 @@ test("a group may work in several projects: the order ticked is the order kept, 
   await app.press("label:Beta");
   await app.press("label:Alpha");
   expect(app.texts()).toContain("Ticked: Beta, Alpha");
-  expect(app.texts()).toContain(
-    "Beta is the first: its session starts there.",
-  );
+  expect(app.texts()).toContain("Beta is the first: its session starts there.");
   // Unticking one takes it out of the list, and out of the order.
   await app.press("label:Beta");
   expect(app.texts()).toContain("Ticked: Alpha");
@@ -141,9 +139,7 @@ test("a project on an SSH host is reached by the host picker, and its agents alo
   await app.press("label:lab");
   await app.waitUntil(() => !app.shows("label:lab"));
   // Nothing of that host is a project yet: said, with the way to add one.
-  await app.waitFor(
-    "text:No projects yet. Add one, and the bot is made in it",
-  );
+  await app.waitFor("text:No projects yet. Add one, and the bot is made in it");
   await app.press("label:Add project…");
   await app.waitFor("label:Browse folder…");
   await app.press("label:Browse folder…");
@@ -244,9 +240,7 @@ test("a host that is not up is connected where it is chosen, and its projects ar
   await app.press("label:Host");
   await app.press("label:box");
   await app.waitUntil(() => count(app, "sshHosts.connect") === 1);
-  await app.waitFor(
-    "text:No projects yet. Add one, and the bot is made in it",
-  );
+  await app.waitFor("text:No projects yet. Add one, and the bot is made in it");
 });
 
 test("from a project's page the project is ticked already, and Back is the projects again", async () => {

@@ -86,10 +86,7 @@ function Fixture() {
             publish({ ...row(), status: "connected", droppedCount: 3 })
           }
         />
-        <ChannelsSettings
-          phone={windowSize().width < 600}
-          onBack={() => {}}
-        />
+        <ChannelsSettings phone={windowSize().width < 600} onBack={() => {}} />
       </View>
     </Host.Provider>
   );
