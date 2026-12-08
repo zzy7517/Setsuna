@@ -4,7 +4,9 @@
  * Work leaves a conversation as a draft, never as a task: the row is a `task_draft` in the
  * timeline, the user reads it there, edits it and confirms it (`tasks.confirmDraft`), and only
  * then is a task made (`board.ts`, as the user's own). An agent cannot put work on the board
- * behind the user's back, which is the rule eta has and this host keeps.
+ * behind the user's back, which is the rule eta has and this host keeps. The one way a proposal is
+ * a task at once is the user's own setting (`tasks.createTasksDirectly`): then the card is written
+ * where the draft would have waited (`made`, `proposals.ts`).
  *
  * The shape is the contracts' (`TaskDraftData`, `packages/client-contracts/src/tasks.ts`): what the
  * row carries is what the client already reads, so a host that writes drafts and a client that has
@@ -12,10 +14,10 @@
  *
  * Ported rules: eta's `apps/eta/src/tasks/drafts.ts` (0xfe-project/eta, MIT; see VENDORED.md),
  * which keeps the same row and the same two decisions. Changed: a draft is written here by a task's
- * executor (`draft_task`, `tools.ts`), where eta's also came from a conversation's agent and from
- * Captain; there is no draft timeout yet (`archiver.ts` says the setting is kept, unread), no
- * automatic confirmation, and no refreshing of the card after it is made (`cards.ts` is not here),
- * so the row keeps the facts it had when it was confirmed.
+ * executor (`draft_task`, `tools.ts`) and by a conversation's agent (`conversation-tools.ts`),
+ * where eta's also came from Captain; there is no draft timeout yet (`archiver.ts` says the setting
+ * is kept, unread), no automatic confirmation, and no refreshing of the card after it is made
+ * (`cards.ts` is not here), so the row keeps the facts it had when it was confirmed.
  */
 import type {
   MessageView,
@@ -38,6 +40,23 @@ interface DraftTask {
   title: string;
   status: string;
 }
+
+/**
+ * The facts a row carries once it is a task's card (`TaskCardData`), in one place: a card written
+ * where a draft became the task, and one the bot writes itself with nothing to confirm
+ * (`createTasksDirectly`), read the same.
+ */
+const cardDataOf = (
+  task: DraftTask,
+  turnMessageId: string | undefined,
+): Record<string, unknown> => ({
+  taskId: task.id,
+  number: task.number,
+  taskNumber: task.number,
+  title: task.title,
+  status: task.status,
+  ...(turnMessageId === undefined ? {} : { turnMessageId }),
+});
 
 export class TaskDrafts {
   readonly #timeline: DraftTimeline;
@@ -150,21 +169,36 @@ export class TaskDrafts {
    */
   confirmed(row: MessageView, task: DraftTask): MessageView {
     const data = row.data as Partial<TaskDraftData>;
-    const card = {
-      taskId: task.id,
-      number: task.number,
-      taskNumber: task.number,
-      title: task.title,
-      status: task.status,
-      ...(data.turnMessageId === undefined
-        ? {}
-        : { turnMessageId: data.turnMessageId }),
-    };
+    const card = cardDataOf(task, data.turnMessageId);
     this.#timeline.setKind(row.id, "task_card");
     this.#timeline.setData(row.id, card);
     return (
       this.#timeline.get(row.id) ?? { ...row, kind: "task_card", data: card }
     );
+  }
+
+  /**
+   * The task a proposal made itself, with no draft to wait in (`createTasksDirectly`): its card is
+   * written where the draft would have been, in the proposing agent's name, so the reader sees the
+   * task in the turn that asked for it as they see a confirmed draft.
+   */
+  made(input: {
+    conversationId: string;
+    agentId: string;
+    task: DraftTask;
+    /** The reply row this proposal came out of, when it came out of one. */
+    turnMessageId?: string | undefined;
+  }): MessageView {
+    const row = this.#timeline.append({
+      conversationId: input.conversationId,
+      kind: "task_card",
+      author: "agent",
+      agentId: input.agentId,
+      text: input.task.title,
+      data: cardDataOf(input.task, input.turnMessageId),
+    });
+    this.#moved(row.conversationId);
+    return row;
   }
 
   /** The user said no: the row stays where it is, saying it makes no task. */
