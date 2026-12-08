@@ -68,7 +68,10 @@ export interface ConversationToolDeps {
     | "whereTheyWork"
   >;
   agents: Pick<Agents, "get" | "list" | "statuses">;
-  projects: { get(id: string): ProjectRecord | undefined };
+  projects: {
+    get(id: string): ProjectRecord | undefined;
+    list(): ProjectRecord[];
+  };
   conversations: Pick<Conversations, "get">;
   /** This machine, where an agent that names none runs. */
   primary: { id: string; name: string };
@@ -79,11 +82,12 @@ export interface ConversationToolDeps {
   agentOf: (agentId: string) => { name: string } | undefined;
   /** The drafts and the tasks a proposal makes (`proposals.ts`), with the setting it reads. */
   proposals: Pick<TaskProposals, "write" | "direct">;
-  /** Whether an agent runs where this work would go (the parent's projects, or this chat's): throws the board's own refusal when it does not. */
+  /** Whether an agent runs where this work would go (the parent's projects, an explicit target project, or this chat's): throws the board's own refusal when it does not. */
   assigneeFits: (
     conversationId: string,
     agentId: string,
     parentId?: string,
+    projectId?: string,
   ) => void;
   /** The reply row the agent is writing now, which a proposal's row hangs on. */
   turnOf?:
@@ -93,14 +97,16 @@ export interface ConversationToolDeps {
 
 /** The guidance the server gives with its tools, once per session. */
 const INSTRUCTIONS = [
-  "These tools are the task board of this chat's project. Use them only when the user asks you " +
+  "These tools are the task board of this host. Use them only when the user asks you " +
     "to create a task, hand work to an agent, or follow one up: while you are talking, reading " +
     "code or explaining, call none of them and no task appears.",
-  "Look before you dispatch: list_agents says which agents exist, where they run and whether they " +
-    "can work in this chat's project, so you never guess a name; list_tasks and get_task say what " +
-    "is already open, so the same work is not dispatched twice. draft_task proposes the task, and " +
-    "its answer says whether it waits for the user as a draft or was created at once; comment_task " +
-    "answers on a task someone else is running.",
+  "Look before you dispatch: list_projects says which code projects exist, their paths, and which " +
+    "machine each is on (required before draft_task when this chat is not bound to a project, or " +
+    "when dispatching to another project); list_agents says which agents exist, where they run and " +
+    "whether they can work in the target project, so you never guess a name; list_tasks and " +
+    "get_task say what is already open, so the same work is not dispatched twice. draft_task " +
+    "proposes the task, and its answer says whether it waits for the user as a draft or was " +
+    "created at once; comment_task answers on a task someone else is running.",
   "Tell the user what the tool's answer says: a draft waits for them to confirm, and a task that " +
     "was created has a number, an assignee and a status. Never say that work has started when only " +
     "a draft was written.",
@@ -175,9 +181,63 @@ export function conversationTools(
     deps.agentOf(agentId)?.name ?? "a deleted agent";
   const projectIds = (): string[] => [...conversation().projectIds];
   const projectOf = (id: string) => deps.projects.get(id);
+  const boundProjects = (): ProjectRecord[] =>
+    projectIds()
+      .map((id) => projectOf(id))
+      .filter((one): one is ProjectRecord => one !== undefined);
+  /** A general chat lives in its agent's own `agent_home` rather than in a code project. */
+  const isGeneralChat = (): boolean => {
+    const bound = boundProjects();
+    return bound.length > 0 && bound.every((one) => one.kind === "agent_home");
+  };
+  /** All active code projects on this host (non-`agent_home`, non-archived). */
+  const codeProjects = (): ProjectRecord[] =>
+    deps.projects
+      .list()
+      .filter((one) => one.kind !== "agent_home" && !one.archived);
   /** Where an agent runs: the machine it is pinned to, or this one. */
   const machineOf = (agent: { machineId: string | null }): string =>
     agent.machineId ?? deps.primary.id;
+  const isMachineOnline = (machineId: string): boolean =>
+    deps.machineOnline === undefined || deps.machineOnline(machineId);
+
+  /**
+   * Resolve a project named by id or case-insensitive name. Refuses `agent_home`, archived
+   * projects, missing projects, and ambiguous names (listing every candidate with its id).
+   */
+  const resolveProject = (asked: string): ProjectRecord => {
+    const wanted = asked.trim();
+    const byId =
+      deps.projects.get(wanted) ??
+      deps.projects.list().find((one) => one.id === wanted);
+    if (byId !== undefined) {
+      if (byId.kind === "agent_home")
+        throw new Error(
+          "cannot create a task in an agent home directory; call list_projects and pass a code project",
+        );
+      if (byId.archived)
+        throw new Error(
+          `project "${byId.name}" (${byId.id}) is archived; call list_projects to choose an active project`,
+        );
+      return byId;
+    }
+    const lower = wanted.toLowerCase();
+    const matches = codeProjects().filter(
+      (one) => one.name.toLowerCase() === lower,
+    );
+    if (matches.length === 1) return matches[0]!;
+    if (matches.length > 1) {
+      const candidates = matches
+        .map((one) => `${one.name} (${one.id}, ${one.path})`)
+        .join("; ");
+      throw new Error(
+        `project "${wanted}" is ambiguous; pass the project id instead: ${candidates}`,
+      );
+    }
+    throw new Error(
+      `no project is ${wanted}; call list_projects to see available projects`,
+    );
+  };
 
   /**
    * Why an agent cannot take work here, or undefined when it can: it has to run on the machine of
@@ -188,31 +248,58 @@ export function conversationTools(
     machineId: string | null;
   }): string | undefined => {
     const machine = machineOf(agent);
-    for (const id of projectIds()) {
-      const project = projectOf(id);
-      if (project === undefined) continue;
-      if (project.machineId !== machine)
-        return `${deps.machineName(machine)} is where it runs, and this chat works in ${project.name} on ${deps.machineName(project.machineId)}`;
+    if (!isGeneralChat()) {
+      for (const id of projectIds()) {
+        const project = projectOf(id);
+        if (project === undefined) continue;
+        if (project.machineId !== machine)
+          return `${deps.machineName(machine)} is where it runs, and this chat works in ${project.name} on ${deps.machineName(project.machineId)}`;
+      }
     }
-    if (deps.machineOnline !== undefined && !deps.machineOnline(machine))
+    if (!isMachineOnline(machine))
       return `${deps.machineName(machine)} is offline`;
     return undefined;
+  };
+
+  const listProjects: HostTool = {
+    name: "list_projects",
+    description:
+      "The active code projects on this host: their id, name, path, machine, and whether that " +
+      "machine is online. Read it before passing `project` to draft_task (required when this chat " +
+      "is not bound to a project).",
+    inputSchema: schema({}, [], true),
+    handler() {
+      try {
+        conversation();
+        const all = codeProjects();
+        if (all.length === 0) return "This host has no projects.";
+        const lines = all.map(
+          (one) =>
+            `- ${one.name} (${one.id}), ${one.path}, on ${deps.machineName(one.machineId)} (${isMachineOnline(one.machineId) ? "online" : "offline"})`,
+        );
+        return `Projects of this host:\n${lines.join("\n")}`;
+      } catch (error) {
+        return failure(error);
+      }
+    },
   };
 
   const listAgents: HostTool = {
     name: "list_agents",
     description:
       "The agents of this host: their id, their name, the runtime they run on, the machine, and " +
-      "whether they can take work in this chat's project (with why not). Read it before naming " +
-      "an assignee, and read it again when the user says they made another agent: names and " +
-      "machines change.",
+      "whether they can take work in this chat's project (or, in a general chat, which machine's " +
+      "projects they can work on). Read it before naming an assignee, and read it again when the " +
+      "user says they made another agent: names and machines change.",
     inputSchema: schema({}, [], true),
     handler() {
       try {
         conversation();
+        const general = isGeneralChat();
         const statuses = agents.statuses();
         const lines = agents.list().map((agent) => {
           const why = whyNotEligible(agent);
+          const machine = machineOf(agent);
           const status = statuses.get(agent.id) ?? "idle";
           const busy =
             status === "working"
@@ -220,9 +307,15 @@ export function conversationTools(
               : status === "waiting_for_input"
                 ? "waiting for the user"
                 : "idle";
+          const availability =
+            why !== undefined
+              ? `cannot take it here, ${why}`
+              : general
+                ? `online, can take work in projects on ${deps.machineName(machine)} (assignee must be on the same machine as the target project)`
+                : "can take work in this chat";
           return (
-            `- ${agent.name} (${agent.id}), ${agent.runtime} on ${deps.machineName(machineOf(agent))}, ` +
-            `${busy}: ${why === undefined ? "can take work in this chat" : `cannot take it here, ${why}`}`
+            `- ${agent.name} (${agent.id}), ${agent.runtime} on ${deps.machineName(machine)}, ` +
+            `${busy}: ${availability}`
           );
         });
         return lines.length === 0
@@ -347,8 +440,11 @@ export function conversationTools(
             return true;
           })
           .slice(0, typeof limit === "number" ? limit : 20);
-        if (tasks.length === 0)
+        if (tasks.length === 0) {
+          if (scope === "project" && isGeneralChat())
+            return 'This chat is not bound to a project; use scope "conversation" or "all".';
           return "There is no task like that on the board.";
+        }
         return `${tasks.length} task${tasks.length === 1 ? "" : "s"}:\n${tasks.map(line).join("\n")}`;
       } catch (error) {
         return failure(error);
@@ -369,10 +465,11 @@ export function conversationTools(
   const draftTask: HostTool = {
     name: "draft_task",
     description:
-      "Propose work for this project: a task on the board, for an agent to do. Call it only " +
+      "Propose work for a project: a task on the board, for an agent to do. Call it only " +
       "when the user has asked for the work to be done or handed to an agent, never on your " +
       "own to move a discussion along, and never for what you can look up here. Without " +
-      "assignee the work is yours. Its answer says whether it is a draft the user confirms or, " +
+      "assignee the work is yours. In a general chat (not bound to a project), pass `project` " +
+      "from list_projects. Its answer says whether it is a draft the user confirms or, " +
       `when they have turned drafts off in the settings, the task itself. Write the goal and the ` +
       "acceptance for a reader who knows nothing else.",
     inputSchema: schema(
@@ -391,11 +488,17 @@ export function conversationTools(
           type: "string",
           description: "How it will be judged done",
         },
+        project: {
+          type: "string",
+          description:
+            "The target project, by id or name, as list_projects names them. Required when this " +
+            "chat is not bound to a project; optional in a project chat to dispatch work to another project",
+        },
         assignee: {
           type: "string",
           description:
             "The agent to do it, by name or id, as list_agents names them; absent is you. It has " +
-            "to run on the machine of the chat's projects: list_agents says which do",
+            "to run on the machine of the target project: list_agents says which do",
         },
         workspace: {
           type: "string",
@@ -448,9 +551,43 @@ export function conversationTools(
         const assignee = resolved ?? who.agentId;
         const askedParent = stringOf(input, "parent")?.trim() ?? "";
         const parent = askedParent === "" ? undefined : taskOf(askedParent);
+        const askedProject = stringOf(input, "project")?.trim() ?? "";
+        let targetProject: ProjectRecord | undefined;
+        if (askedProject !== "") {
+          targetProject = resolveProject(askedProject);
+          if (parent !== undefined) {
+            const parentProjects =
+              parent.workspaces.length > 0
+                ? parent.workspaces.map((one) => one.projectId)
+                : parent.projectId === null
+                  ? []
+                  : [parent.projectId];
+            if (
+              parentProjects.length > 0 &&
+              !parentProjects.includes(targetProject.id)
+            )
+              throw new Error(
+                `#${parent.number} works in another project; omit project for a subtask or pick a parent in ${targetProject.name}`,
+              );
+          }
+        } else if (parent === undefined && isGeneralChat()) {
+          if (codeProjects().length > 0)
+            throw new Error(
+              "this chat is not bound to a project; call list_projects to see available projects and pass one in `project`",
+            );
+          throw new Error(
+            "this chat is not bound to a project and this host has no code projects yet; add a project before creating a task",
+          );
+        }
         // What the board would refuse is said now, before a card or a draft is written: a subtask
-        // works in its parent's projects, so check against those when a parent is named.
-        deps.assigneeFits(who.conversationId, assignee, parent?.id);
+        // works in its parent's projects, an explicit target project uses that one, and else this
+        // chat's projects.
+        deps.assigneeFits(
+          who.conversationId,
+          assignee,
+          parent?.id,
+          parent === undefined ? targetProject?.id : undefined,
+        );
         const workspace = stringOf(input, "workspace") ?? "worktree";
         if (workspace !== "worktree" && workspace !== "local")
           throw new Error(`workspace is worktree or local, not ${workspace}`);
@@ -475,6 +612,9 @@ export function conversationTools(
           title,
           parentId: parent?.id ?? null,
           conversationId: who.conversationId,
+          ...(parent === undefined && targetProject !== undefined
+            ? { projectId: targetProject.id }
+            : {}),
           allowDuplicate: input.allow_duplicate === true,
         });
         const data: TaskDraftData = {
@@ -483,6 +623,9 @@ export function conversationTools(
           workspace: workspace as TaskWorkspaceMode,
           status,
           assignee,
+          ...(parent === undefined && targetProject !== undefined
+            ? { projectId: targetProject.id }
+            : {}),
           ...(base === undefined || base === "" ? {} : { base }),
           ...(parent === undefined ? {} : { parentId: parent.id }),
           ...(dependsOn.length === 0 ? {} : { dependsOn }),
@@ -559,7 +702,14 @@ export function conversationTools(
     },
   };
 
-  return [listAgents, listTasks, readingTool(deps), draftTask, commentTask];
+  return [
+    listProjects,
+    listAgents,
+    listTasks,
+    readingTool(deps),
+    draftTask,
+    commentTask,
+  ];
 }
 
 /** The tools of one chat session, served over MCP: the server its runtime session opens with. */

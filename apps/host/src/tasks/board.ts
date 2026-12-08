@@ -402,9 +402,9 @@ export class TaskBoard {
   whereTheyWork(input: {
     parent?: string | undefined;
     conversationId?: string | undefined;
-    /** The project the call names, for a task with no parent and no conversation. */
+    /** Explicit project to work in when there is no parent (a project-page task, or a cross-project dispatch). */
     projectId?: string | undefined;
-    /** Some of the conversation's projects to work in; read only when there is no parent. */
+    /** Some of the conversation's projects to work in; read only when there is no parent and no explicit projectId. */
     projectIds?: readonly string[] | undefined;
   }): { projectId: string; projectIds: string[] } {
     const parent =
@@ -416,6 +416,8 @@ export class TaskBoard {
         projectId: parent.workspaces[0]!.projectId,
         projectIds: parent.workspaces.map((one) => one.projectId),
       };
+    if (input.projectId !== undefined)
+      return { projectId: input.projectId, projectIds: [input.projectId] };
     const conversationId =
       this.#conversation(input.conversationId) ??
       parent?.conversationId ??
@@ -437,11 +439,9 @@ export class TaskBoard {
           );
       return { projectId: asked[0]!, projectIds: asked };
     }
-    if (input.projectId === undefined)
-      throw new Error(
-        "a task needs a project to work in: give it a parent, or a conversation in a project",
-      );
-    return { projectId: input.projectId, projectIds: [input.projectId] };
+    throw new Error(
+      "a task needs a project to work in: give it a parent, or a conversation in a project",
+    );
   }
 
   /**

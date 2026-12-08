@@ -848,14 +848,41 @@ export function registerProduct(deps: ProductDeps): Product {
 
   offs.push(
     op(wire, "conversations", "create", (args) => {
-      const projectId = args.string("projectId");
-      // The group's projects, the first first. A client older than this field says the one only.
-      const named = [...new Set(args.strings("projectIds"))];
-      const projectIds = named.length === 0 ? [projectId] : named;
-      if (projectIds[0] !== projectId)
-        throw new TypeError(
-          "conversations.create: projectId is to be the first of projectIds",
-        );
+      const givenProjectId = args.optionalString("projectId")?.trim();
+      // The group's projects, the first first. A client older than this field says the one only;
+      // omitting both creates a general chat in the sole agent's own `agent_home`.
+      const named = [
+        ...new Set(
+          args
+            .strings("projectIds")
+            .map((id) => id.trim())
+            .filter((id) => id !== ""),
+        ),
+      ];
+      const agentIds = args.strings("agentIds");
+      let projectIds: string[];
+      if (givenProjectId !== undefined && givenProjectId !== "") {
+        projectIds = named.length === 0 ? [givenProjectId] : named;
+        if (projectIds[0] !== givenProjectId)
+          throw new TypeError(
+            "conversations.create: projectId is to be the first of projectIds",
+          );
+      } else if (named.length > 0) {
+        projectIds = named;
+      } else {
+        const uniqueAgents = [...new Set(agentIds)];
+        if (uniqueAgents.length === 0)
+          throw new Refusal(
+            "no_members",
+            "a conversation needs at least one member",
+          );
+        if (uniqueAgents.length !== 1)
+          throw new Refusal("one_agent", "a bot has one agent", {
+            count: uniqueAgents.length,
+          });
+        const sole = agents.require(uniqueAgents[0]!);
+        projectIds = [agents.ensureHome(sole.id).id];
+      }
       const all = projectIds.map((id) => projects.require(id));
       const [first] = all as [ProjectRecord];
       // One machine, since one member's session has one directory to start in and a task of the
@@ -863,11 +890,11 @@ export function registerProduct(deps: ProductDeps): Product {
       for (const one of all.slice(1))
         if (one.machineId !== first.machineId)
           throw projectOtherMachine(one, one.machineId);
-      membersOn(all, args.strings("agentIds"));
+      membersOn(all, agentIds);
       const record = engine.conversations.create(
         {
           projectIds,
-          agentIds: args.strings("agentIds"),
+          agentIds,
           stewardId: args.nullableString("stewardId"),
           name: args.optionalString("name"),
         },
@@ -913,17 +940,27 @@ export function registerProduct(deps: ProductDeps): Product {
     op(wire, "conversations", "setSteward", async (args) => {
       const id = args.string("conversationId");
       const agentId = args.nullableString("agentId") ?? null;
+      let createdHome = false;
       // Same machine check as an invite, before the seat changes hands.
       if (agentId !== null) {
         const conversation = engine.conversations.require(id);
-        membersOn(
-          conversation.projectIds.map((projectId) =>
-            projects.require(projectId),
-          ),
-          [agentId],
+        const bound = conversation.projectIds.map((projectId) =>
+          projects.require(projectId),
         );
+        // A general (`agent_home`) conversation moves to the incoming agent's own `agent_home`,
+        // so check that agent's own machine is online rather than comparing with the old agent's.
+        if (bound.length === 1 && bound[0]?.kind === "agent_home") {
+          const next = agents.get(agentId);
+          if (next !== undefined) {
+            createdHome = projects.homeOf(next.id) === undefined;
+            membersOn([agents.ensureHome(next.id)], [agentId]);
+          }
+        } else {
+          membersOn(bound, [agentId]);
+        }
       }
       await engine.appoint(id, agentId);
+      if (createdHome) wire.pushNow("projects");
       moved([id]);
       return { conversation: conversationNow(id) };
     }),

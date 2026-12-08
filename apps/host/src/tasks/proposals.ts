@@ -128,6 +128,7 @@ export class TaskProposals {
         tasks: [this.#inputOf(data, agentId)],
         conversationId,
         ...(data.parentId === undefined ? {} : { parent: data.parentId }),
+        ...(data.projectId === undefined ? {} : { projectId: data.projectId }),
         status: landingStatus(data, undefined),
         workspace: data.workspace,
         madeBy: agentId,
@@ -259,6 +260,8 @@ export function requireNoDuplicate(input: {
   parentId?: string | null | undefined;
   /** The conversation it was asked in, which says the projects when there is no parent. */
   conversationId: string;
+  /** Explicit target project when the proposal targets one directly. */
+  projectId?: string | undefined;
   allowDuplicate?: boolean | undefined;
 }): void {
   if (input.allowDuplicate === true) return;
@@ -266,6 +269,7 @@ export function requireNoDuplicate(input: {
   const { projectIds } = input.board.whereTheyWork({
     ...(parent === null ? {} : { parent }),
     conversationId: input.conversationId,
+    ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
   });
   const same = duplicateOf({
     tasks: input.board.list({ archived: "include" }),

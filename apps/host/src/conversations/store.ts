@@ -431,6 +431,12 @@ export class Conversations {
     swap?: {
       agentOf: (id: string) => AgentSnapshot | undefined;
       project: ProjectRecord;
+      /**
+       * For a general (`agent_home`) conversation: the incoming agent's own `agent_home` to
+       * migrate the conversation to when changing seats. Without it, putting another agent in an
+       * `agent_home` is still refused (`not_your_home`).
+       */
+      nextProject?: ProjectRecord | undefined;
     },
   ): ConversationRecord {
     const conversation = this.require(conversationId);
@@ -448,9 +454,18 @@ export class Conversations {
         throw new Refusal("unknown_agent", `no agent is ${agentId}`, {
           id: agentId,
         });
+      const migrateHome =
+        swap.project.kind === "agent_home" &&
+        agentId !== swap.project.ownerAgentId &&
+        swap.nextProject !== undefined &&
+        swap.nextProject.kind === "agent_home" &&
+        swap.nextProject.ownerAgentId === agentId
+          ? swap.nextProject
+          : undefined;
       if (
         swap.project.kind === "agent_home" &&
-        agentId !== swap.project.ownerAgentId
+        agentId !== swap.project.ownerAgentId &&
+        migrateHome === undefined
       )
         throw new Refusal(
           "not_your_home",
@@ -463,12 +478,31 @@ export class Conversations {
           conversation.id,
         );
         this.#insertMember(conversation.id, agentId, now);
-        this.#store.run(
-          "UPDATE conversation SET steward_id = ?, updated_at = ? WHERE id = ?",
-          agentId,
-          now,
-          conversation.id,
-        );
+        if (migrateHome !== undefined) {
+          this.#store.run(
+            "DELETE FROM conversation_project WHERE conversation_id = ?",
+            conversation.id,
+          );
+          this.#store.run(
+            "INSERT INTO conversation_project (conversation_id, project_id, position) VALUES (?, ?, 0)",
+            conversation.id,
+            migrateHome.id,
+          );
+          this.#store.run(
+            "UPDATE conversation SET project_id = ?, steward_id = ?, updated_at = ? WHERE id = ?",
+            migrateHome.id,
+            agentId,
+            now,
+            conversation.id,
+          );
+        } else {
+          this.#store.run(
+            "UPDATE conversation SET steward_id = ?, updated_at = ? WHERE id = ?",
+            agentId,
+            now,
+            conversation.id,
+          );
+        }
       });
       return this.require(conversationId);
     }

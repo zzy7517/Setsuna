@@ -146,6 +146,7 @@ const project = {
   machineId: HERE.id,
   path: "/home/lab/notes",
   kind: "project",
+  archived: false,
 } as unknown as ProjectRecord;
 
 /** What the tools are given: three agents, one of them on another machine. */
@@ -153,6 +154,12 @@ function depsOf(options: {
   tasks?: readonly BoardTaskView[];
   /** The agents, by id: their name, machine and runtime. */
   people?: readonly AgentRecord[];
+  /** The projects on the host; defaults to `[project]`. */
+  projects?: readonly ProjectRecord[];
+  /** The conversation the tools run in; defaults to `conversation`. */
+  conversation?: ConversationRecord;
+  /** Whether a machine is online; absent treats all online. */
+  machineOnline?: (machineId: string) => boolean;
   /** Whether a proposal becomes a task at once, as the setting would say. */
   direct?: boolean;
   /** The agent a task cannot be given to, and why, as the board says it. */
@@ -169,8 +176,16 @@ function depsOf(options: {
     actor: unknown;
     options: unknown;
   }[];
+  fitsCalls: {
+    conversationId: string;
+    agentId: string;
+    parentId?: string | undefined;
+    projectId?: string | undefined;
+  }[];
 } {
   const tasks = [...(options.tasks ?? [])];
+  const allProjects = [...(options.projects ?? [project])];
+  const currentConversation = options.conversation ?? conversation;
   const people = [
     ...(options.people ?? [
       agentOf("ada", "Ada", null, "eta"),
@@ -189,6 +204,12 @@ function depsOf(options: {
     actor: unknown;
     options: unknown;
   }[] = [];
+  const fitsCalls: {
+    conversationId: string;
+    agentId: string;
+    parentId?: string | undefined;
+    projectId?: string | undefined;
+  }[] = [];
   const look = (idOrNumber: string) => {
     const wanted = idOrNumber.trim().replace(/^#/, "");
     return tasks.find(
@@ -198,6 +219,7 @@ function depsOf(options: {
   return {
     written,
     comments,
+    fitsCalls,
     board: {
       find: (idOrNumber) => {
         const found = look(idOrNumber);
@@ -227,20 +249,34 @@ function depsOf(options: {
         };
       }) as never,
       make: (() => [] as BoardTaskDetail[]) as never,
-      whereTheyWork: () => ({ projectId: "notes", projectIds: ["notes"] }),
+      whereTheyWork: (input) => {
+        if (input.projectId !== undefined)
+          return { projectId: input.projectId, projectIds: [input.projectId] };
+        return {
+          projectId: currentConversation.projectId,
+          projectIds: [...currentConversation.projectIds],
+        };
+      },
     },
     agents: {
       get: (id) => people.find((one) => one.id === id),
       list: () => people,
       statuses: () => new Map([["bo", "working" as const]]),
     },
-    projects: { get: (id) => (id === project.id ? project : undefined) },
+    projects: {
+      get: (id) => allProjects.find((one) => one.id === id),
+      list: () => allProjects,
+    },
     conversations: {
-      get: (id) => (id === conversation.id ? conversation : undefined),
+      get: (id) =>
+        id === currentConversation.id ? currentConversation : undefined,
     },
     primary: HERE,
     machineName: (id) =>
       id === HERE.id ? HERE.name : id === FAR.id ? FAR.name : "another machine",
+    ...(options.machineOnline === undefined
+      ? {}
+      : { machineOnline: options.machineOnline }),
     agentOf: (id) => people.find((one) => one.id === id),
     proposals: {
       direct: options.direct === true,
@@ -258,8 +294,9 @@ function depsOf(options: {
         };
       },
     },
-    assigneeFits: (conversationId, agentId) => {
-      if (conversationId !== conversation.id)
+    assigneeFits: (conversationId, agentId, parentId, projectId) => {
+      fitsCalls.push({ conversationId, agentId, parentId, projectId });
+      if (conversationId !== currentConversation.id)
         throw new Error(`no such conversation: ${conversationId}`);
       if (options.refuse !== undefined && options.refuse.agentId === agentId)
         throw new Error(options.refuse.message);
@@ -276,6 +313,7 @@ describe("the tools of a chat session", () => {
   it("are the ones a bot dispatches work with, and none of the executor's", () => {
     const tools = conversationTools(depsOf({}), who);
     expect(tools.map((tool) => tool.name)).toEqual([
+      "list_projects",
       "list_agents",
       "list_tasks",
       "get_task",
@@ -622,5 +660,164 @@ describe("the tools of a chat session", () => {
     expect(listed.text).toContain(
       "cannot take it here, This computer is offline",
     );
+  });
+
+  it("lists active code projects in list_projects, excluding agent_home and archived", async () => {
+    const home = {
+      id: "home-ada",
+      name: "Ada",
+      machineId: HERE.id,
+      path: "/home/lab/.yuki/agents/ada",
+      kind: "agent_home",
+      ownerAgentId: "ada",
+      archived: false,
+    } as unknown as ProjectRecord;
+    const gpuRepo = {
+      id: "p-gpu",
+      name: "Trainer",
+      machineId: FAR.id,
+      path: "/srv/trainer",
+      kind: "project",
+      archived: false,
+    } as unknown as ProjectRecord;
+    const oldRepo = {
+      id: "p-old",
+      name: "Legacy",
+      machineId: HERE.id,
+      path: "/home/lab/legacy",
+      kind: "project",
+      archived: true,
+    } as unknown as ProjectRecord;
+    const tools = conversationTools(
+      depsOf({
+        projects: [home, project, gpuRepo, oldRepo],
+        machineOnline: (id) => id !== FAR.id,
+      }),
+      who,
+    );
+    const listed = await call(tools, "list_projects");
+    expect(listed.refused).toBe(false);
+    expect(listed.text).toContain(
+      "- Notes (notes), /home/lab/notes, on This computer (online)",
+    );
+    expect(listed.text).toContain(
+      "- Trainer (p-gpu), /srv/trainer, on gpu-box (offline)",
+    );
+    expect(listed.text).not.toContain("home-ada");
+    expect(listed.text).not.toContain("Legacy");
+  });
+
+  it("handles general (agent_home) chats: truthful list_agents, requires project on draft_task, and dispatches by name or id", async () => {
+    const home = {
+      id: "home-ada",
+      name: "Ada",
+      machineId: HERE.id,
+      path: "/home/lab/.yuki/agents/ada",
+      kind: "agent_home",
+      ownerAgentId: "ada",
+      archived: false,
+    } as unknown as ProjectRecord;
+    const webA = {
+      id: "p-web-1",
+      name: "Web",
+      machineId: HERE.id,
+      path: "/home/lab/web",
+      kind: "project",
+      archived: false,
+    } as unknown as ProjectRecord;
+    const webB = {
+      id: "p-web-2",
+      name: "web",
+      machineId: FAR.id,
+      path: "/srv/web",
+      kind: "project",
+      archived: false,
+    } as unknown as ProjectRecord;
+    const generalConversation: ConversationRecord = {
+      ...conversation,
+      projectId: home.id,
+      projectIds: [home.id],
+    };
+    const deps = depsOf({
+      conversation: generalConversation,
+      projects: [home, project, webA, webB],
+      machineOnline: () => true,
+    });
+    const tools = conversationTools(deps, who);
+
+    // list_agents in an agent_home chat does not misjudge agents on another machine against agent_home.
+    const listedAgents = await call(tools, "list_agents");
+    expect(listedAgents.refused).toBe(false);
+    expect(listedAgents.text).toContain(
+      "- Bo (bo), claude on gpu-box, working on something: online, can take work in projects on gpu-box",
+    );
+    expect(listedAgents.text).not.toContain("cannot take it here");
+
+    // draft_task without project is refused in an agent_home chat and points to list_projects.
+    const noProject = await call(tools, "draft_task", {
+      title: "Fix bug",
+      goal: "Fix it.",
+      acceptance: "Tests pass.",
+    });
+    expect(noProject.refused).toBe(true);
+    expect(noProject.text).toContain("list_projects");
+    expect(deps.written).toHaveLength(0);
+
+    // Passing agent_home id directly is also refused.
+    const homeTarget = await call(tools, "draft_task", {
+      title: "Fix bug",
+      goal: "Fix it.",
+      acceptance: "Tests pass.",
+      project: home.id,
+    });
+    expect(homeTarget.refused).toBe(true);
+    expect(homeTarget.text).toContain("agent home directory");
+
+    // Ambiguous project name lists candidates with ids.
+    const ambiguous = await call(tools, "draft_task", {
+      title: "Fix bug",
+      goal: "Fix it.",
+      acceptance: "Tests pass.",
+      project: "Web",
+    });
+    expect(ambiguous.refused).toBe(true);
+    expect(ambiguous.text).toContain("ambiguous");
+    expect(ambiguous.text).toContain("p-web-1");
+    expect(ambiguous.text).toContain("p-web-2");
+
+    // Case-insensitive unique name succeeds and records projectId in TaskDraftData.
+    const byName = await call(tools, "draft_task", {
+      title: "Update notes",
+      goal: "Add section.",
+      acceptance: "Section exists.",
+      project: "notes",
+      assignee: "Lin",
+    });
+    expect(byName.refused).toBe(false);
+    expect(deps.written).toHaveLength(1);
+    expect(deps.written[0]!.data.projectId).toBe("notes");
+    expect(deps.fitsCalls.at(-1)).toEqual({
+      conversationId: "chat",
+      agentId: "lin",
+      parentId: undefined,
+      projectId: "notes",
+    });
+
+    // Exact id disambiguates and passes projectId to assigneeFits.
+    const byId = await call(tools, "draft_task", {
+      title: "Remote fix",
+      goal: "Fix remote.",
+      acceptance: "Remote passes.",
+      project: "p-web-2",
+      assignee: "Bo",
+    });
+    expect(byId.refused).toBe(false);
+    expect(deps.written[1]!.data.projectId).toBe("p-web-2");
+    expect(deps.fitsCalls.at(-1)).toEqual({
+      conversationId: "chat",
+      agentId: "bo",
+      parentId: undefined,
+      projectId: "p-web-2",
+    });
   });
 });

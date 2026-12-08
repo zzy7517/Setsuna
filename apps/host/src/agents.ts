@@ -216,6 +216,32 @@ export class Agents {
     return this.#projects.homeOf(agentId);
   }
 
+  /**
+   * The agent's own directory project (`agent_home`). Creates it on disk and in the database when
+   * missing on this machine; on an SSH host its directory is created with the agent and cannot be
+   * created synchronously here.
+   */
+  ensureHome(agentId: string): ProjectRecord {
+    const existing = this.#projects.homeOf(agentId);
+    if (existing !== undefined) return existing;
+    const agent = this.require(agentId);
+    const machineId = agent.machineId ?? this.#primary.id;
+    if (machineId !== this.#primary.id)
+      throw new Refusal(
+        "unknown_project",
+        `${agent.name} has no home directory on its machine`,
+        { agentId },
+      );
+    const home = join(this.#home, agent.id);
+    mkdirSync(home, { recursive: true });
+    return this.#projects.home({
+      agentId: agent.id,
+      path: home,
+      name: agent.name,
+      machineId,
+    });
+  }
+
   view(record: AgentRecord, status: AgentStatus = "idle"): AgentView {
     const home = this.#projects.homeOf(record.id);
     const homePath = home?.path ?? join(this.#home, record.id);

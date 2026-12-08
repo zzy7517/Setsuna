@@ -245,6 +245,7 @@ function fieldsOf(args: Args): FieldsInput {
 function draftEditsOf(args: Args): FieldsInput & {
   assignee?: string | undefined;
   workspace?: TaskWorkspaceMode | undefined;
+  projectId?: string | undefined;
 } {
   const raw = args.raw("edits");
   if (raw === undefined || raw === null) return {};
@@ -265,10 +266,12 @@ function draftEditsOf(args: Args): FieldsInput & {
     throw new TypeError(
       `tasks.confirmDraft: edits.workspace is worktree or local, not ${JSON.stringify(workspace)}`,
     );
+  const projectId = edits.optionalString("projectId");
   return {
     ...fieldsOf(edits),
     assignee: edits.optionalString("assignee"),
     ...(workspace === undefined ? {} : { workspace }),
+    ...(projectId === undefined ? {} : { projectId }),
   };
 }
 
@@ -846,8 +849,13 @@ export class Tasks {
           this.#deps.ssh?.standing(machineId) === "online",
         agentOf: (id) => this.#deps.agents.get(id),
         proposals: this.#proposals,
-        assigneeFits: (conversationId, agentId, parentId) =>
-          this.#conversationAssigneeFits(conversationId, agentId, parentId),
+        assigneeFits: (conversationId, agentId, parentId, projectId) =>
+          this.#conversationAssigneeFits(
+            conversationId,
+            agentId,
+            parentId,
+            projectId,
+          ),
         ...(this.#deps.turnOf === undefined
           ? {}
           : { turnOf: this.#deps.turnOf }),
@@ -873,6 +881,7 @@ export class Tasks {
     conversationId: string,
     agentId: string,
     parentId?: string,
+    projectId?: string,
   ): void {
     const conversation = this.#deps.conversations.get(conversationId);
     if (conversation === undefined)
@@ -880,8 +889,9 @@ export class Tasks {
     const { projectIds } = this.board.whereTheyWork({
       conversationId,
       ...(parentId === undefined ? {} : { parent: parentId }),
+      ...(projectId === undefined ? {} : { projectId }),
     });
-    for (const projectId of projectIds) this.#executorOn(agentId, projectId);
+    for (const id of projectIds) this.#executorOn(agentId, id);
   }
 
   /** An agent is going away: its runs end, saying why. */
@@ -1016,6 +1026,10 @@ export class Tasks {
             throw new Refusal("unknown_project", `no project is ${named}`, {
               id: named,
             });
+          const owns =
+            project !== undefined &&
+            parent === undefined &&
+            conversationId === undefined;
           // Where they work, and so whose machine their executors are to run on (`#executorOn`):
           // the parent's projects, else the conversation's (all of them, or the ones the call
           // picked out of those), else the one named. On an SSH host's project, that host is to be
@@ -1023,16 +1037,12 @@ export class Tasks {
           const places = board.whereTheyWork({
             parent,
             conversationId,
-            projectId: named,
+            projectId: owns ? named : undefined,
             projectIds: args.strings("projectIds"),
           });
           this.#executorsOn(tasks, places.projectIds);
           for (const id of places.projectIds)
             this.#onThisMachine(this.#deps.projects.get(id));
-          const owns =
-            project !== undefined &&
-            parent === undefined &&
-            conversationId === undefined;
           // With no parent to take it from, the projects they work in say whether there is a
           // repository to work in. What the call asks for is kept as said, as in eta: only an
           // agent's proposal is refused a worktree where there is no repository.
@@ -1100,6 +1110,34 @@ export class Tasks {
               id: messageId,
             },
           );
+        const targetProjectId = edits.projectId ?? data.projectId;
+        if (targetProjectId !== undefined) {
+          const targetProject = this.#deps.projects.get(targetProjectId);
+          if (targetProject === undefined)
+            throw new Refusal(
+              "unknown_project",
+              `no project is ${targetProjectId}`,
+              { id: targetProjectId },
+            );
+          if (targetProject.kind === "agent_home")
+            throw new Refusal(
+              "invalid_project",
+              "a task cannot be created in an agent home directory; choose a code project",
+              { id: targetProjectId },
+            );
+        } else if (data.parentId === undefined) {
+          const conv = this.#deps.conversations.get(conversationId);
+          const first =
+            conv === undefined
+              ? undefined
+              : this.#deps.projects.get(conv.projectId);
+          if (first?.kind === "agent_home")
+            throw new Refusal(
+              "project_required",
+              "this chat is not bound to a project; choose a target project before creating a task",
+              { id: messageId },
+            );
+        }
         const [task] = this.board.make(
           {
             tasks: [
@@ -1122,6 +1160,9 @@ export class Tasks {
             ],
             conversationId,
             ...(data.parentId === undefined ? {} : { parent: data.parentId }),
+            ...(targetProjectId === undefined
+              ? {}
+              : { projectId: targetProjectId }),
             // A task starts in todo or backlog; the draft says which, and the user may say.
             status: landingStatus(
               data,

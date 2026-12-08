@@ -2396,9 +2396,143 @@ describe("the host's tools", () => {
         "draft_task",
         "get_task",
         "list_agents",
+        "list_projects",
         "list_tasks",
       ]);
       expect(world.timeline(conversation.id).at(-1)!.text).toBe("Hello.");
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("dispatches cross-project drafts and direct tasks from a general (agent_home) chat", async () => {
+    const calls: { text: string; refused: boolean }[] = [];
+    const ada = model(
+      async (turn, tools) => {
+        const mine = served(tools);
+        calls.push(await mine.call("list_projects", {}));
+        // Without project, draft_task in an agent_home chat is refused.
+        calls.push(
+          await mine.call("draft_task", {
+            title: "Missing project",
+            goal: "Should fail.",
+            acceptance: "Rejected.",
+          }),
+        );
+        // Assigning a primary-machine agent to a project on another machine is refused.
+        calls.push(
+          await mine.call("draft_task", {
+            title: "Wrong machine",
+            goal: "Should fail machine check.",
+            acceptance: "Rejected.",
+            project: "gpu-repo",
+            assignee: "Ada",
+          }),
+        );
+        // Specifying the code project by name creates a draft targeting that project.
+        calls.push(
+          await mine.call("draft_task", {
+            title: "Build widget",
+            goal: "Implement widget.",
+            acceptance: "Widget works.",
+            project: "app-repo",
+          }),
+        );
+        turn.say("Drafted for app-repo.");
+      },
+      async (turn, tools) => {
+        const mine = served(tools);
+        calls.push(
+          await mine.call("draft_task", {
+            title: "Direct widget",
+            goal: "Implement directly.",
+            acceptance: "Direct task runs.",
+            project: "app-repo",
+            status: "backlog",
+          }),
+        );
+        turn.say("Created directly.");
+      },
+    );
+    const world = await World.start({
+      runtimes: registryOf(claude(ada.turn)),
+      taskRuns: false,
+    });
+    try {
+      const repoDir = join(world.dataDir, "app-repo");
+      repository(repoDir);
+      const repo = (await world.project(repoDir)).project;
+      // Add a project hosted on a second machine to test same-machine enforcement.
+      world.host.store.run(
+        "INSERT INTO machine (id, kind, name, created_at) VALUES ('m-gpu', 'ssh', 'gpu-box', 0)",
+      );
+      world.host.store.run(
+        "INSERT INTO ssh_host (id, machine_id, label, host, port, username, source, created_at, updated_at) VALUES ('s-gpu', 'm-gpu', 'gpu-box', 'gpu.internal', 22, 'lab', 'manual', 0, 0)",
+      );
+      world.host.store.run(
+        "INSERT INTO project (id, machine_id, path, name, kind, owner_agent_id, archived, git, description, created_at, updated_at) VALUES ('p-gpu', 'm-gpu', '/srv/gpu-repo', 'gpu-repo', 'project', NULL, 0, 1, '', 0, 0)",
+      );
+      const agent = await world.agent("Ada");
+      // Project-free general chat lands in Ada's agent_home.
+      const { conversation } = await world.call<ConversationResults["create"]>(
+        "conversations",
+        "create",
+        { agentIds: [agent.id] },
+      );
+      world.client.wire.subscribe(`conversations.${conversation.id}`);
+      expect(conversation.projectId).toBe(agent.homeProjectId);
+
+      const first = await world.send({
+        conversationId: conversation.id,
+        text: "Please draft a task in app-repo.",
+      });
+      await world.settled(conversation.id, first.replies[0]!.id, "done");
+
+      expect(calls[0]!.refused).toBe(false);
+      expect(calls[0]!.text).toContain("app-repo");
+      expect(calls[0]!.text).not.toContain(agent.homeProjectId);
+      expect(calls[1]!.refused).toBe(true);
+      expect(calls[1]!.text).toContain("list_projects");
+      expect(calls[2]!.refused).toBe(true);
+      expect(calls[2]!.text).toContain("runs on another machine");
+      expect(calls[3]!.refused).toBe(false);
+
+      const draft = world
+        .timeline(conversation.id)
+        .find((row) => row.kind === "task_draft");
+      expect(draft).toBeDefined();
+      expect(draft!.data.projectId).toBe(repo.id);
+
+      const confirmed = await world.call<TaskResults["confirmDraft"]>(
+        "tasks",
+        "confirmDraft",
+        {
+          conversationId: conversation.id,
+          messageId: draft!.id,
+          edits: { status: "backlog" },
+        },
+      );
+      expect(confirmed.task.projectId).toBe(repo.id);
+      expect(confirmed.task.projectIds).toEqual([repo.id]);
+      expect(confirmed.task.conversationId).toBe(conversation.id);
+
+      // Direct creation mode also creates the task in the target code project, not agent_home.
+      await world.call("tasks", "setSettings", { createTasksDirectly: true });
+      const second = await world.send({
+        conversationId: conversation.id,
+        text: "Create one directly in app-repo.",
+      });
+      await world.settled(conversation.id, second.replies[0]!.id, "done");
+      expect(calls[4]!.refused).toBe(false);
+      expect(calls[4]!.text).toContain('Created #2 "Direct widget"');
+      const direct = boardOf(world).find(
+        (task) => task.title === "Direct widget",
+      );
+      expect(direct).toMatchObject({
+        projectId: repo.id,
+        projectIds: [repo.id],
+        conversationId: conversation.id,
+      });
     } finally {
       await world.stop();
     }

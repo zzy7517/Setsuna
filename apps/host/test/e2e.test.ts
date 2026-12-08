@@ -1328,4 +1328,71 @@ describe("reading back", () => {
       await world.stop();
     }
   });
+
+  it("creates a project-free general bot in agent_home and migrates home when switching steward", async () => {
+    const told: string[] = [];
+    const world = await World.start({
+      runtimes: registryOf(
+        runtimeOf("claude", (turn) => {
+          told.push(turn.input);
+          turn.say("Got it.");
+        }),
+      ),
+    });
+    try {
+      const ada = await world.agent("Ada");
+      const bob = await world.agent("Bob");
+      // Omitting projectId and projectIds places the bot in Ada's agent_home.
+      const { conversation } = await world.call<ConversationResults["create"]>(
+        "conversations",
+        "create",
+        {
+          name: "General",
+          agentIds: [ada.id],
+        },
+      );
+      world.client.wire.subscribe(`conversations.${conversation.id}`);
+      expect(conversation.projectId).toBe(ada.homeProjectId);
+      expect(conversation.projectIds).toEqual([ada.homeProjectId]);
+      expect(conversation.stewardId).toBe(ada.id);
+
+      const first = await world.send({
+        conversationId: conversation.id,
+        text: "First topic with Ada",
+      });
+      await world.settled(conversation.id, first.replies[0]!.id, "done");
+      const adaSession = await world.session(conversation.id, ada.id);
+      expect(world.core(adaSession)?.cwd).toBe(ada.home);
+
+      // Switching steward to Bob moves the general chat to Bob's agent_home instead of refusing not_your_home.
+      const swapped = await world.call<ConversationResults["setSteward"]>(
+        "conversations",
+        "setSteward",
+        {
+          conversationId: conversation.id,
+          agentId: bob.id,
+        },
+      );
+      expect(swapped.conversation.stewardId).toBe(bob.id);
+      expect(swapped.conversation.projectId).toBe(bob.homeProjectId);
+      expect(swapped.conversation.projectIds).toEqual([bob.homeProjectId]);
+      expect(
+        swapped.conversation.participants.map((one) => one.agentId),
+      ).toEqual([bob.id]);
+
+      const second = await world.send({
+        conversationId: conversation.id,
+        text: "Continue with Bob",
+      });
+      await world.settled(conversation.id, second.replies[0]!.id, "done");
+      const bobSession = await world.session(conversation.id, bob.id);
+      expect(world.core(bobSession)?.cwd).toBe(bob.home);
+      // Bob starts a fresh session and gets the earlier history replayed per PR #39.
+      expect(told[1]).toContain("The conversation so far:");
+      expect(told[1]).toContain("First topic with Ada");
+      expect(told[1]).toContain("Continue with Bob");
+    } finally {
+      await world.stop();
+    }
+  });
 });

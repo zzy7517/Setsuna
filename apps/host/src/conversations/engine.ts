@@ -34,7 +34,7 @@ import { basename } from "node:path";
 import type { AgentSnapshot } from "../agents";
 import type { Attachments } from "../attachments";
 import { Agents } from "../agents";
-import type { Projects } from "../projects";
+import type { ProjectRecord, Projects } from "../projects";
 import { Sessions, Unavailable } from "../sessions";
 import { offline } from "../ssh/runtimes";
 import { explain } from "../sessions/failure";
@@ -654,23 +654,24 @@ export class Engine {
     const replacing =
       agentId !== null &&
       this.#conversations.participant(conversationId, agentId) === undefined;
+    let nextProject: ProjectRecord | undefined;
     if (replacing && agentId !== null) {
       const next = agentId;
       if (this.#agents.get(next) === undefined)
         throw new Refusal("unknown_agent", `no agent is ${next}`, {
           id: next,
         });
+      // A general (`agent_home`) conversation moves with its seat to the incoming agent's own
+      // `agent_home`, so switching agents never leaves someone running in another agent's folder.
       if (project.kind === "agent_home" && next !== project.ownerAgentId)
-        throw new Refusal(
-          "not_your_home",
-          "only the agent whose directory this is can be in a conversation here",
-        );
+        nextProject = this.#agents.ensureHome(next);
       for (const member of this.#conversations.participants(conversationId))
         await this.#halt(conversationId, member.agentId);
     }
     this.#conversations.setSteward(conversationId, agentId, {
       agentOf: (id) => this.#agents.get(id),
       project,
+      ...(nextProject === undefined ? {} : { nextProject }),
     });
     // The agent who left still holds a session. Drop it so the new one starts clean.
     if (replacing) await this.#sessions.clearConversation(conversationId);

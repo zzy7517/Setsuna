@@ -636,6 +636,11 @@ export interface TaskDraftData {
   dependsOn?: { taskId: string; requireDone: boolean }[] | undefined;
   /** The task it will be a subtask of, checked like `dependsOn`. Absent is none. */
   parentId?: string | undefined;
+  /**
+   * The target project for this draft when explicitly chosen (for example from a general chat
+   * bound to an `agent_home`, or across projects). Absent means the conversation's own projects.
+   */
+  projectId?: string | undefined;
   /** The user discarded it: it waits for nothing and makes no task. Absent is still waiting. */
   discarded?: boolean | undefined;
   /**
@@ -905,6 +910,8 @@ export interface TaskDraftEdits extends TaskFields {
   assignee?: string;
   /** Where it works; absent is the draft's own. */
   workspace?: TaskWorkspaceMode;
+  /** Target project id override; absent keeps the draft's or conversation's own project. */
+  projectId?: string;
 }
 
 export interface TaskArgs {

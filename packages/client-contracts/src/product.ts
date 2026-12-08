@@ -1322,14 +1322,17 @@ export interface ConversationArgs {
    * The group's projects are all on one machine (`project_other_machine`).
    */
   create: {
-    /** The first of `projectIds`: where its members' sessions start. */
-    projectId: string;
+    /**
+     * The first of `projectIds`: where its members' sessions start. Left out together with an
+     * omitted or empty `projectIds`, the host places the bot in its sole agent's own `agent_home`.
+     */
+    projectId?: string;
     /**
      * Every project the group works in, `projectId` first: the order is the group's own, and the
      * first is the one whose directory a member's session starts in. Left out, the group works in
-     * `projectId` alone (which is what a host older than this field reads). Each has to be a
-     * project there is (`unknown_project`) on the same machine as the first
-     * (`project_other_machine`), and `projectId` is to be the first of them.
+     * `projectId` alone (or the sole agent's `agent_home` when `projectId` is also omitted). Each
+     * has to be a project there is (`unknown_project`) on the same machine as the first
+     * (`project_other_machine`), and when both are given `projectId` is to be the first of them.
      */
     projectIds?: string[];
     name?: string;
