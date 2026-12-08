@@ -28,7 +28,7 @@ test("a draft returns to its own chat and a failed delivery can be retried with 
   expect(screen(app)).toContain("elsewhere");
   await app.press("label:Switch");
   await app.press("label:Retry");
-  await app.waitFor(sent(["alpha", "retry", "queue", []]));
+  await app.waitFor(sent(["alpha", "retry", "steer", []]));
 });
 
 test("Enter while an input method composes neither sends nor picks; Tab picks the highlighted row", async () => {
@@ -43,7 +43,7 @@ test("Enter while an input method composes neither sends nor picks; Tab picks th
   await app.keyboard.press("tab");
   expect(app.shows("role:listbox")).toBe(false);
   await app.keyboard.press("enter");
-  await app.waitFor(sent(["alpha", "询问，@README.md", "queue", []]));
+  await app.waitFor(sent(["alpha", "询问，@README.md", "steer", []]));
 });
 
 test("Escape closes the list first and only an empty draft can stop the running replies", async () => {
@@ -65,7 +65,7 @@ test("a picked member goes in as a mention and out in the text", async () => {
   await app.press("label:Mention Ada");
   await app.type(input, "hi");
   await app.keyboard.press("enter");
-  await app.waitFor(sent(["alpha", "看 @Ada hi", "queue", []]));
+  await app.waitFor(sent(["alpha", "看 @Ada hi", "steer", []]));
 });
 
 test("a pasted file is a block where the caret is, kept with its chat, sent as an attachment", async () => {
@@ -80,7 +80,7 @@ test("a pasted file is a block where the caret is, kept with its chat, sent as a
   await app.waitFor("label:File composer-fixture.tsx");
   await app.keyboard.press("enter");
   await app.waitFor("text:attachments composer-fixture.tsx");
-  expect(screen(app)).toContain('sent ["alpha","see  please","queue",[');
+  expect(screen(app)).toContain('sent ["alpha","see  please","steer",[');
 });
 
 test("files a file manager copied or dropped are read from their file: URLs and sent", async () => {
@@ -128,7 +128,7 @@ test("a failed send comes back above the new draft, or is discarded on its own",
   await app.type(input, "later");
   await app.press("label:Edit");
   await app.keyboard.press("enter");
-  await app.waitFor(sent(["alpha", "retry\nlater", "queue", []]));
+  await app.waitFor(sent(["alpha", "retry\nlater", "steer", []]));
   await app.press("label:Switch");
   await app.type(input, "retry");
   await app.keyboard.press("enter");
@@ -150,7 +150,7 @@ test("a long paste folds where the caret is, survives switching and sends its te
   await app.press("label:Switch");
   await app.waitFor("label:Unfold pasted text (4 lines)");
   await app.keyboard.press("enter");
-  await app.waitFor(sent(["alpha", `😀${log}!`, "queue", []]));
+  await app.waitFor(sent(["alpha", `😀${log}!`, "steer", []]));
   expect(app.shows("text:[[2,9]]")).toBe(true);
 });
 
@@ -177,7 +177,7 @@ test("removing a folded paste keeps the words on both sides", async () => {
   await app.hover("label:Unfold pasted text (4 lines)");
   await app.press("label:Remove pasted text");
   await app.keyboard.press("enter");
-  await app.waitFor(sent(["alpha", "leftright", "queue", []]));
+  await app.waitFor(sent(["alpha", "leftright", "steer", []]));
 });
 
 test("an interrupted upload shows on its block and can be retried in its chat", async () => {
@@ -204,7 +204,7 @@ test("phone: Enter picks a task and Shift+Enter starts a second line", async () 
   await app.keyboard.press("shift+enter");
   await app.type(input, "ok");
   await app.keyboard.press("enter");
-  await app.waitFor(sent(["alpha", "看，#1 \nok", "queue", []]));
+  await app.waitFor(sent(["alpha", "看，#1 \nok", "steer", []]));
 });
 
 test("a paste beyond the message limit is attached as a text file", async () => {
@@ -235,7 +235,7 @@ test("reconnecting drains a saved message even when another chat is open, and an
       }),
     },
   });
-  await app.waitFor(sent(["beta", "saved send", "queue", []]));
+  await app.waitFor(sent(["beta", "saved send", "steer", []]));
   await app.press("label:Switch");
   await app.waitFor("label:Unfold pasted text (4 lines)");
   expect(screen(app)).toContain("draft in beta");
@@ -252,7 +252,7 @@ test("a queued message waits above the box and pulls back above the draft", asyn
   await app.press("label:Pull back into the box: earlier");
   expect(app.shows("label:Queued message: earlier")).toBe(false);
   await app.keyboard.press("enter");
-  await app.waitFor(sent(["alpha", "earlier\n\ncurrent", "queue", []]));
+  await app.waitFor(sent(["alpha", "earlier\n\ncurrent", "steer", []]));
 });
 
 test("a queued message the host had already handed on stays out of the box", async () => {
@@ -263,7 +263,7 @@ test("a queued message the host had already handed on stays out of the box", asy
   await app.press("label:Pull back into the box: earlier");
   await app.waitFor("text:Ada already read this one");
   await app.keyboard.press("enter");
-  await app.waitFor(sent(["alpha", "current", "queue", []]));
+  await app.waitFor(sent(["alpha", "current", "steer", []]));
 });
 
 test("a queued message can be deleted from the queue without entering the box", async () => {
@@ -274,7 +274,7 @@ test("a queued message can be deleted from the queue without entering the box", 
   await app.press("label:Delete this one: earlier");
   await app.waitUntil(() => !app.shows("label:Queued message: earlier"));
   await app.keyboard.press("enter");
-  await app.waitFor(sent(["alpha", "draft", "queue", []]));
+  await app.waitFor(sent(["alpha", "draft", "steer", []]));
 });
 
 test("a second pasted file waits for the first upload in the same draft", async () => {
@@ -293,7 +293,7 @@ test("a paste is an undo step of its own, even right after typing", async () => 
   await app.keyboard.press("mod+z");
   expect(app.shows("label:Unfold pasted text (4 lines)")).toBe(false);
   await app.keyboard.press("enter");
-  await app.waitFor(sent(["alpha", "typed", "queue", []]));
+  await app.waitFor(sent(["alpha", "typed", "steer", []]));
 });
 
 test("a pasted BMP screenshot goes in as a PNG and other images keep their name", async () => {
@@ -342,7 +342,7 @@ test("a quoted selection goes after the draft, and a second quote after the firs
     sent([
       "alpha",
       `Look at this:\n\n${quoted}\n\nWhy?\n\n${quoted}\n\nAnd this?`,
-      "queue",
+      "steer",
       [],
     ]),
   );
@@ -353,7 +353,7 @@ test("two quotes in a row stay two quotes", async () => {
   await app.press("label:Quote");
   await app.press("label:Quote");
   await app.keyboard.press("enter");
-  await app.waitFor(sent(["alpha", `${quoted}\n\n${quoted}`, "queue", []]));
+  await app.waitFor(sent(["alpha", `${quoted}\n\n${quoted}`, "steer", []]));
 });
 
 test("a quote keeps the draft's words and files, and stays in its own chat", async () => {
@@ -370,7 +370,7 @@ test("a quote keeps the draft's words and files, and stays in its own chat", asy
   await app.keyboard.press("enter");
   await app.waitFor("text:attachments composer-fixture.tsx");
   expect(screen(app)).toContain(
-    `sent ${JSON.stringify(["alpha", `😀 see \n\n${quoted}\n\nok`, "queue"]).slice(0, -1)},[`,
+    `sent ${JSON.stringify(["alpha", `😀 see \n\n${quoted}\n\nok`, "steer"]).slice(0, -1)},[`,
   );
 });
 
@@ -383,7 +383,7 @@ test("one undo takes a quote back out", async () => {
   await app.keyboard.press("mod+z");
   expect(screen(app)).not.toContain("Line one");
   await app.keyboard.press("enter");
-  await app.waitFor(sent(["alpha", "keep", "queue", []]));
+  await app.waitFor(sent(["alpha", "keep", "steer", []]));
 });
 
 test("Markdown typed turns into formatting and goes out as Markdown; Enter is a list's and a code block's own", async () => {
@@ -411,7 +411,7 @@ test("Markdown typed turns into formatting and goes out as Markdown; Enter is a 
     sent([
       "alpha",
       "## Plan\n\n- keep the **band**\n- two\n\n```ts\na = 1\nb = 2\n```\n\ndone",
-      "queue",
+      "steer",
       [],
     ]),
   );
@@ -431,7 +431,7 @@ test("Markdown pasted is formatted, and code from an editor is a code block", as
     sent([
       "alpha",
       "## Rollout\n\n- week 1: **team**\n\n```\nconst a = 1;\nconst b = 2;\n```",
-      "queue",
+      "steer",
       [],
     ]),
   );
