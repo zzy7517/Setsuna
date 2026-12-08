@@ -2,8 +2,8 @@ import type { MessageView } from "@eta/client-contracts";
 import { captainProposalOf, systemNoticeOf } from "@eta/client-contracts";
 import { View } from "nsh";
 import { AgentFace } from "../../components/agent-face";
-import { Label, row } from "../../components";
-import { avatar, space } from "../../components/tokens";
+import { colors, Label, row } from "../../components";
+import { avatar, border, space } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
 
@@ -24,6 +24,7 @@ export function isSystemNotice(message: MessageView): boolean {
  */
 export function SystemNotice(props: { item: MessageView; phone: boolean }) {
   const host = useHost();
+  const c = colors();
   const name = (id: string) =>
     host.agent(id)?.name ?? uiText("taskDeletedAgent");
   const notice = () => systemNoticeOf(props.item);
@@ -57,6 +58,8 @@ export function SystemNotice(props: { item: MessageView; phone: boolean }) {
         return uiText("systemStewardLeft", { from: name(current.from) });
       case "wakeBudget":
         return uiText("systemWakeBudget", { budget: current.budget });
+      case "contextCleared":
+        return uiText("systemContextCleared");
       case "createdByCaptain":
         return uiText("systemCreatedByCaptain");
       case "routineReport":
@@ -71,29 +74,65 @@ export function SystemNotice(props: { item: MessageView; phone: boolean }) {
     }
   };
   return (
-    <View
-      testID="system-notice"
-      style={{
-        ...row,
-        alignSelf: "stretch",
-        justifyContent: "center",
-        gap: space[8],
-        paddingVertical: space[4],
-        paddingHorizontal: props.phone ? 0 : space[16],
-      }}
+    <If
+      when={notice().kind !== "contextCleared"}
+      else={
+        <View
+          testID="context-cleared-divider"
+          accessibilityLabel={uiText("systemContextCleared")}
+          style={{
+            ...row,
+            alignSelf: "stretch",
+            alignItems: "center",
+            gap: space[12],
+            paddingVertical: space[12],
+            paddingHorizontal: props.phone ? 0 : space[16],
+          }}
+        >
+          <View
+            style={{
+              flex: 1,
+              height: border.hair,
+              backgroundColor: c().border,
+            }}
+          />
+          <Label variant="caption" tone="muted" lines={1}>
+            {uiText("systemContextCleared")}
+          </Label>
+          <View
+            style={{
+              flex: 1,
+              height: border.hair,
+              backgroundColor: c().border,
+            }}
+          />
+        </View>
+      }
     >
-      <If when={about()}>
-        {(id) => (
-          <View testID="notice-face">
-            <AgentFace id={id()} size={avatar.sm} />
-          </View>
-        )}
-      </If>
-      <View selectable style={{ flexShrink: 1, maxWidth: noticeWidth }}>
-        <Label variant="caption" tone="muted" style={{ textAlign: "center" }}>
-          {text()}
-        </Label>
+      <View
+        testID="system-notice"
+        style={{
+          ...row,
+          alignSelf: "stretch",
+          justifyContent: "center",
+          gap: space[8],
+          paddingVertical: space[4],
+          paddingHorizontal: props.phone ? 0 : space[16],
+        }}
+      >
+        <If when={about()}>
+          {(id) => (
+            <View testID="notice-face">
+              <AgentFace id={id()} size={avatar.sm} />
+            </View>
+          )}
+        </If>
+        <View selectable style={{ flexShrink: 1, maxWidth: noticeWidth }}>
+          <Label variant="caption" tone="muted" style={{ textAlign: "center" }}>
+            {text()}
+          </Label>
+        </View>
       </View>
-    </View>
+    </If>
   );
 }

@@ -43,6 +43,17 @@ export const conversationsMessages = {
     "还有回复在进行，请先停止。",
   ],
   resetContextConfirm: ["Clear context", "清理上下文"],
+  clearContextAction: ["New session", "新会话"],
+  clearContextTooltip: [
+    "Clear context and start a new session",
+    "清空上下文并开始新会话",
+  ],
+  contextClearedToast: ["Context cleared", "上下文已清空"],
+  resetContextBusyToast: [
+    "Stop the running reply before clearing context",
+    "还有回复在进行，请先停止再清空上下文",
+  ],
+  resetContextFailed: ["Could not clear context", "没能清空上下文"],
   renameGroupTitle: ["Rename bot", "重命名 bot"],
   groupArchivedToast: ["Archived “{{name}}”", "已归档「{{name}}」"],
   groupArchiveFailed: ["Could not archive the bot", "没能归档这个 bot"],

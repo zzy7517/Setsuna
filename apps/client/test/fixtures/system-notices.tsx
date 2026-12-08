@@ -74,6 +74,7 @@ const rows: MessageView[] = [
       proposal: { name: "Docs revamp" },
     },
   ),
+  system("Context cleared. New session.", { event: "context_cleared" }),
 ];
 
 function Fixture() {

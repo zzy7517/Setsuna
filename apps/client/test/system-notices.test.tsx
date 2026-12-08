@@ -104,3 +104,21 @@ test("a notice is one centred line with the face of the member it is about, and 
   expect(app.shows("id:system-notice >> nth=4 >> id:notice-face")).toBe(false);
   expect(app.shows("id:system-notice >> nth=0 >> id:notice-face")).toBe(true);
 });
+
+for (const [locale, expected] of [
+  ["en-US", "New session · Context cleared"],
+  ["zh-CN", "新会话 · 上下文已清空"],
+] as const)
+  test(`context_cleared renders a centred horizontal divider (${locale})`, async () => {
+    const app = await open(fixture, { width: 1440, height: 1400, locale });
+    expect(app.shows("id:context-cleared-divider")).toBe(true);
+    expect(app.shows(`id:context-cleared-divider >> text:${expected}`)).toBe(
+      true,
+    );
+    const divider = app.layout("id:context-cleared-divider")!;
+    const label = app.layout(`id:context-cleared-divider >> text:${expected}`)!;
+    const dividerMid = divider.x + divider.width / 2;
+    const labelMid = label.x + label.width / 2;
+    expect(Math.abs(labelMid - dividerMid)).toBeLessThanOrEqual(1);
+    expect(divider.width).toBeGreaterThan(label.width + 80);
+  });

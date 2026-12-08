@@ -1,5 +1,6 @@
 import type {
   ArtifactView,
+  AttachmentView,
   BoardTaskDetail,
   CaptainOperationView,
   ConversationInfo,
@@ -31,6 +32,7 @@ import {
 } from "../../components";
 import { AgentFace } from "../../components/agent-face";
 import { dotSize, StatusDot } from "../../components/status-dot";
+import { showToast } from "../../components/toast";
 import {
   avatar,
   control,
@@ -48,6 +50,7 @@ import { RailButton } from "../../navigation/rail-controls";
 import { projectsOf } from "../../services/bindings";
 import { follow, useHost } from "../../services/host";
 import { useFeatures } from "../../services/features";
+import { problemText } from "../../services/problem-text";
 import { useSshHosts } from "../../services/ssh-hosts";
 import { MachineLinkNote, machineLinkOf } from "../hosts/machine-link";
 import { isActiveRunStatus } from "../tasks/run-log";
@@ -76,6 +79,38 @@ import { RunPanel } from "./run/run-panel";
 
 /** The toast that says a late insert went in, as wide as the app's toasts. */
 const lateInsertWidth = 356;
+
+const IN_FLIGHT_STATUSES = new Set<MessageView["status"]>([
+  "queued",
+  "working",
+  "waiting_for_input",
+  "stopping",
+]);
+
+/** Whether a stopped reply produced no text, thinking, tool calls, or non-steer steps. */
+function isEmptyStoppedReply(message: MessageView): boolean {
+  if (
+    message.author !== "agent" ||
+    message.kind !== "message" ||
+    message.status !== "stopped"
+  )
+    return false;
+  if (message.text.trim() !== "" || message.thinking.trim() !== "")
+    return false;
+  if (Array.isArray(message.data.activity) && message.data.activity.length > 0)
+    return false;
+  if (
+    Array.isArray(message.data.process) &&
+    message.data.process.some(
+      (step) =>
+        typeof step === "object" &&
+        step !== null &&
+        (step as { type?: unknown }).type !== "steer",
+    )
+  )
+    return false;
+  return true;
+}
 
 function FollowTask(props: { id: string }) {
   follow(() => `tasks.${props.id}`);
@@ -131,6 +166,7 @@ export function Conversation(props: {
   const older = signal<MessageView[]>([]);
   const hasOlder = signal<boolean | undefined>(undefined);
   const paging = signal(false);
+  const clearingContext = signal(false);
   const model = signal("");
   const target = () => `conversations.${props.id}`;
   follow(target);
@@ -227,6 +263,67 @@ export function Conversation(props: {
   );
   // The host's rows came: they show from now on.
   effect(() => outbox.settle([...shownIds()]));
+  // When a live reply stops before producing any text, thinking, or tool steps, hand its tail
+  // user prompt to the composer so it can be restored into an empty box (or kept if a draft exists).
+  const seenStatuses = new Map<string, MessageView["status"]>();
+  const handledStopped = new Set<string>();
+  let statusFor = props.id;
+  effect(() => {
+    if (props.id !== statusFor) {
+      statusFor = props.id;
+      seenStatuses.clear();
+      handledStopped.clear();
+    }
+    const list = timeline()?.messages;
+    if (!list) return;
+    const newlyStopped: MessageView[] = [];
+    for (const row of list) {
+      const prev = seenStatuses.get(row.id);
+      if (
+        prev !== undefined &&
+        IN_FLIGHT_STATUSES.has(prev) &&
+        row.status === "stopped" &&
+        isEmptyStoppedReply(row)
+      )
+        newlyStopped.push(row);
+      seenStatuses.set(row.id, row.status);
+    }
+    for (const reply of newlyStopped) {
+      const triggerId = reply.replyToId;
+      if (!triggerId || handledStopped.has(triggerId)) continue;
+      const trigger = list.find((entry) => entry.id === triggerId);
+      if (
+        !trigger ||
+        trigger.author !== "user" ||
+        trigger.kind !== "message" ||
+        trigger.data.channel !== undefined
+      )
+        continue;
+      const tail = list.filter((entry) => entry.seq > trigger.seq);
+      if (
+        tail.length === 0 ||
+        !tail.every(
+          (entry) =>
+            entry.replyToId === trigger.id && isEmptyStoppedReply(entry),
+        )
+      )
+        continue;
+      handledStopped.add(trigger.id);
+      untracked(() =>
+        outbox.retracting.set({
+          id: trigger.id,
+          text: trigger.text,
+          attachments: Array.isArray(trigger.data.attachments)
+            ? (trigger.data.attachments as AttachmentView[])
+            : [],
+          blocks: Array.isArray(trigger.data.blocks)
+            ? (trigger.data.blocks as [number, number][])
+            : undefined,
+          mentions: trigger.mentions,
+        }),
+      );
+    }
+  });
   // A message saved by an earlier run of the app is placed once its chat knows who is busy.
   effect(() => {
     const kind = info()?.kind ?? summary()?.kind;
@@ -494,6 +591,43 @@ export function Conversation(props: {
       mentions: message.mentions,
     });
   }
+  const archived = () => Boolean(info()?.archived ?? summary()?.archived);
+  const runningReplies = () =>
+    messages().some(
+      (message) =>
+        message.author === "agent" && IN_FLIGHT_STATUSES.has(message.status),
+    );
+  const canResetContext = () =>
+    !props.captain &&
+    group() &&
+    (host.state().ops.length === 0 || host.can("conversations.resetContext"));
+  async function resetContextNow(): Promise<boolean> {
+    if (clearingContext() || archived()) return false;
+    if (runningReplies()) {
+      showToast({
+        title: uiText("resetContextBusyToast"),
+        tone: "warning",
+      });
+      return false;
+    }
+    clearingContext.set(true);
+    try {
+      await host.call("conversations", "resetContext", {
+        conversationId: props.id,
+      });
+      showToast({ title: uiText("contextClearedToast") });
+      return true;
+    } catch (problem) {
+      showToast({
+        title: uiText("resetContextFailed"),
+        body: problemText(problem),
+        tone: "red",
+      });
+      return false;
+    } finally {
+      clearingContext.set(false);
+    }
+  }
   function closeDrawer() {
     drawer.set(false);
     member.set(undefined);
@@ -588,6 +722,22 @@ export function Conversation(props: {
             </If>
             <If when={!phone()}>
               <View style={{ flex: 1 }} />
+            </If>
+            <If when={canResetContext()}>
+              <Button
+                label={uiText("clearContextAction")}
+                tooltip={phone() ? undefined : uiText("clearContextTooltip")}
+                icon="refresh"
+                iconOnly
+                tone="ghost"
+                labelTone="muted"
+                hoverTone="ink"
+                size={phone() ? control.touch : control.md}
+                iconSize={icon.md}
+                busy={clearingContext()}
+                disabled={clearingContext() || archived()}
+                onPress={() => void resetContextNow()}
+              />
             </If>
             <If when={!phone() || !props.captain}>
               <View>
@@ -881,12 +1031,7 @@ export function Conversation(props: {
                   );
                 else invite.set(true);
               }}
-              writing={messages().some(
-                (message) =>
-                  message.author === "agent" &&
-                  (message.status === "working" ||
-                    message.status === "waiting_for_input"),
-              )}
+              writing={runningReplies()}
               phone={phone()}
               tablet={props.layout === "tablet"}
               alignWithContent={props.alignComposer}
@@ -898,6 +1043,7 @@ export function Conversation(props: {
               }
               widgetDraft={widgetDraft()}
               quote={quote()}
+              onResetContext={canResetContext() ? resetContextNow : undefined}
               onRewind={(messageId, text) => {
                 const message = indexed().rows.find(
                   (row) => row.id === messageId,

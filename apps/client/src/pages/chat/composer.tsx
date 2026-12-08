@@ -1,4 +1,5 @@
 import type {
+  ConversationResults,
   MemberView,
   MessageView,
   ProjectResults,
@@ -42,6 +43,7 @@ import {
   serialize,
   submitKeys,
 } from "../../components/eta-editor";
+import { showToast } from "../../components/toast";
 import {
   control,
   icon,
@@ -54,6 +56,7 @@ import {
 import { uiText } from "../../i18n";
 import { useFeatures } from "../../services/features";
 import { useHost } from "../../services/host";
+import { problemText } from "../../services/problem-text";
 import {
   drainOutbox,
   openComposerDraft,
@@ -91,6 +94,8 @@ interface ComposerProps {
    * message id and the new wording instead of appending a row.
    */
   onRewind?: (messageId: string, text: string) => void;
+  /** Clears the conversation's session context (used by `/clear` and `/new`). */
+  onResetContext?: () => Promise<boolean>;
 }
 
 /** Quotes already put in a draft: a composer made again (the chat opened again) skips them. */
@@ -338,6 +343,35 @@ function ComposerBody(
   function removeOutgoing(id: string) {
     return outgoing().filter((item) => item.id !== id);
   }
+  async function runSlashReset() {
+    if (props.onResetContext) {
+      const ok = await props.onResetContext();
+      if (ok) {
+        editor.clear();
+        editor.focus();
+      }
+      return;
+    }
+    if (props.writing) {
+      showToast({
+        title: uiText("resetContextBusyToast"),
+        tone: "warning",
+      });
+      return;
+    }
+    try {
+      await host.call("conversations", "resetContext", { conversationId });
+      editor.clear();
+      editor.focus();
+      showToast({ title: uiText("contextClearedToast") });
+    } catch (problem) {
+      showToast({
+        title: uiText("resetContextFailed"),
+        body: problemText(problem),
+        tone: "red",
+      });
+    }
+  }
   function send() {
     if (!sendable()) return;
     const rewindId = store.rewinding();
@@ -357,6 +391,18 @@ function ComposerBody(
     }
     const targetAtSend = target();
     const sent = out.read();
+    const slash =
+      sent.attachments.length === 0 ? sent.text.trim().toLowerCase() : "";
+    if (
+      (slash === "/clear" || slash === "/new") &&
+      (props.onResetContext ||
+        (props.group &&
+          (host.state().ops.length === 0 ||
+            host.can("conversations.resetContext"))))
+    ) {
+      void runSlashReset();
+      return;
+    }
     store.forget(
       host,
       conversationId,
@@ -425,6 +471,51 @@ function ComposerBody(
     if (!message) return;
     store.editing.set(undefined);
     untracked(() => restore(message));
+  });
+  /**
+   * A tail message whose reply was stopped before producing any output: retract it back into an
+   * empty composer, or leave it in the timeline without overwriting an existing draft.
+   */
+  async function handleRetracted(message: Outgoing) {
+    const boxEmpty =
+      isBlankDoc(editor.doc()) && state().files === 0 && !store.rewinding();
+    const canRetract =
+      host.state().ops.length === 0 || host.can("conversations.retract");
+    if (!boxEmpty) {
+      if (canRetract && host.state().status === "open") {
+        await host
+          .call("conversations", "retract", {
+            conversationId,
+            messageId: message.id,
+            keepMessage: true,
+          })
+          .catch(() => {});
+      }
+      showToast({ title: uiText("stoppedKeptInTimeline") });
+      return;
+    }
+    if (canRetract && host.state().status === "open") {
+      try {
+        const answer = await host.call<ConversationResults["retract"]>(
+          "conversations",
+          "retract",
+          {
+            conversationId,
+            messageId: message.id,
+          },
+        );
+        if (answer && answer.retracted === false) return;
+      } catch {
+        return;
+      }
+    }
+    restore(message);
+  }
+  effect(() => {
+    const message = store.retracting();
+    if (!message) return;
+    store.retracting.set(undefined);
+    untracked(() => void handleRetracted(message));
   });
   function toggle(id: string) {
     const selected = target().ids;

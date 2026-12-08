@@ -508,6 +508,14 @@ export const chatMessages = {
     "This message has used its {{budget}} wake-ups; later @mentions stay in the conversation and wake nobody until you write again.",
     "这条消息已经用完 {{budget}} 次唤醒；之后的 @ 只记入对话，等你再发言才会唤醒。",
   ],
+  systemContextCleared: [
+    "New session · Context cleared",
+    "新会话 · 上下文已清空",
+  ],
+  stoppedKeptInTimeline: [
+    "Stopped. Kept your message in the chat because the box has a draft",
+    "已停止，输入框已有草稿，原消息留在对话里",
+  ],
   systemCreatedByCaptain: ["Created by Captain", "由 Captain 创建"],
   systemRoutineReport: [
     "Routine “{{name}}” sent a report: {{title}}",

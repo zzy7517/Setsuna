@@ -62,6 +62,11 @@ function createDraft(key: string, legacyKey: string) {
   /** A failed message the reader chose to edit: the composer takes it back into the box. */
   const editing = signal<Outgoing | undefined>(undefined);
   /**
+   * A tail user message whose reply was stopped before producing any output: restored into the
+   * composer when the box is empty, or left in the timeline when the user already has a draft.
+   */
+  const retracting = signal<Outgoing | undefined>(undefined);
+  /**
    * A user message of the conversation being edited to rewind from: the next send calls
    * `conversations.rewind` with this id instead of appending a new row.
    */
@@ -174,6 +179,7 @@ function createDraft(key: string, legacyKey: string) {
     value,
     landed,
     editing,
+    retracting,
     rewinding,
     loaded,
     ready,
