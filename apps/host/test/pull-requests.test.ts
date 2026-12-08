@@ -114,9 +114,11 @@ describe("collectOpenPullRequests", () => {
     expect(first.next).toHaveLength(1);
     expect(first.next[0]!.id).toBe(pullRequestId("acme/app", 18));
 
-    const again = collectOpenPullRequests(first.next, [
-      { ...found[0]!, title: "Open PRs updated", body: "second" },
-    ], 2_000);
+    const again = collectOpenPullRequests(
+      first.next,
+      [{ ...found[0]!, title: "Open PRs updated", body: "second" }],
+      2_000,
+    );
     expect(again.discovered).toBe(0);
     expect(again.next).toHaveLength(1);
     expect(again.next[0]!.title).toBe("Open PRs updated");
@@ -153,10 +155,7 @@ describe("status refresh", () => {
     expect(openPullRequestsOnly([merged])).toEqual([]);
     expect(pruneClosedPullRequests([merged], 3_000)).toHaveLength(1);
     expect(
-      pruneClosedPullRequests(
-        [merged],
-        3_000 + 8 * 24 * 60 * 60 * 1000,
-      ),
+      pruneClosedPullRequests([merged], 3_000 + 8 * 24 * 60 * 60 * 1000),
     ).toEqual([]);
   });
 });
@@ -192,23 +191,25 @@ describe("OpenPullRequests store", () => {
       createdAt: 0,
       updatedAt: 0,
     };
-    const task = {
-      id: "t1",
-      workspaces: [
-        { projectId: "p1", path: "/worktrees/t1", branch: "yuki/task-1" },
-      ],
-    } as TaskRecord;
+    const tasks: TaskRecord[] = [
+      {
+        id: "t1",
+        workspaces: [
+          { projectId: "p1", path: "/worktrees/t1", branch: "yuki/task-1" },
+        ],
+      } as TaskRecord,
+    ];
     const warnings: string[] = [];
     const open = new OpenPullRequests({
       store,
-      tasks: () => [task],
+      tasks: () => tasks,
       projects: () => [project],
       primaryMachineId: "m1",
       now: () => 5_000,
       warn: (message) => warnings.push(message),
       run,
     });
-    return { open, warnings };
+    return { open, warnings, tasks };
   }
 
   it("collects open PRs and drops them after a merged status look", async () => {
@@ -283,5 +284,93 @@ describe("OpenPullRequests store", () => {
     expect(warnings.some((one) => one.includes("gh is not on PATH"))).toBe(
       true,
     );
+  });
+
+  it("keeps a PR found while a refresh is in flight, and git ignores GIT_DIR", async () => {
+    const previous = process.env.GIT_DIR;
+    process.env.GIT_DIR = "/tmp/other-repo";
+    let release: (() => void) | undefined;
+    let views = 0;
+    const entered = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let unblock: (() => void) | undefined;
+    const run: CommandRunner = async (command, args, options) => {
+      if (command === "git") {
+        expect(options?.env?.GIT_DIR).toBeUndefined();
+        expect(options?.env?.GIT_WORK_TREE).toBeUndefined();
+        expect(options?.env?.LC_ALL).toBe("C");
+        return {
+          code: 0,
+          stdout: "git@github.com:acme/app.git\n",
+          stderr: "",
+        };
+      }
+      if (command === "gh" && args[1] === "list") {
+        const head = args[args.indexOf("--head") + 1];
+        const number = head === "yuki/task-2" ? 19 : 18;
+        return {
+          code: 0,
+          stdout: JSON.stringify([
+            {
+              number,
+              title: number === 19 ? "Newer" : "Open PRs",
+              body: "scan",
+              url: `https://github.com/acme/app/pull/${number}`,
+              state: "OPEN",
+            },
+          ]),
+          stderr: "",
+        };
+      }
+      if (command === "gh" && args[1] === "view") {
+        views += 1;
+        if (views === 2) {
+          release?.();
+          await new Promise<void>((resolve) => {
+            unblock = resolve;
+          });
+        }
+        return {
+          code: 0,
+          stdout: JSON.stringify({
+            state: "OPEN",
+            title: "Retitled",
+            body: "scan",
+            url: "https://github.com/acme/app/pull/18",
+          }),
+          stderr: "",
+        };
+      }
+      return { code: 1, stdout: "", stderr: `unexpected ${command}` };
+    };
+    try {
+      const { open, tasks } = tracker(run);
+      await open.scan();
+      expect(open.list().map((one) => one.id)).toEqual(["acme/app#18"]);
+      const pending = open.scan();
+      await entered;
+      tasks.push({
+        id: "t2",
+        workspaces: [
+          { projectId: "p1", path: "/worktrees/t2", branch: "yuki/task-2" },
+        ],
+      } as TaskRecord);
+      await open.scanTask("t2");
+      unblock?.();
+      await pending;
+      expect(
+        open
+          .list()
+          .map((one) => one.id)
+          .sort(),
+      ).toEqual(["acme/app#18", "acme/app#19"]);
+      expect(open.list().find((one) => one.number === 18)?.title).toBe(
+        "Retitled",
+      );
+    } finally {
+      if (previous === undefined) delete process.env.GIT_DIR;
+      else process.env.GIT_DIR = previous;
+    }
   });
 });
