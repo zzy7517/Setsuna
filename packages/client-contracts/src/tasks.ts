@@ -280,6 +280,12 @@ export interface TaskBoardSettings {
   reactToResults: boolean;
   /** Whether the agent that made a task answers its executor's questions before the user is asked. */
   autoAnswerAsks: boolean;
+  /**
+   * Whether an agent's proposal becomes the task at once instead of waiting in a draft for the
+   * user: off, the proposal is a card to confirm, edit or discard; on, the task is made and its
+   * card says so. Absent from a host that predates it, which is off (`false`).
+   */
+  createTasksDirectly?: boolean | undefined;
   /** What happens to a draft nobody confirmed or discarded in time. Absent from a host that predates it. */
   draftTimeout?: TaskDraftTimeout | undefined;
 }
@@ -889,6 +895,18 @@ export interface TaskFields {
   status?: BoardTaskStatus;
 }
 
+/**
+ * What the user may change about a draft on its way to the board: the fields a task has
+ * (`TaskFields`), and who does the work and where, which only a draft's confirmation names (a task
+ * keeps its executor).
+ */
+export interface TaskDraftEdits extends TaskFields {
+  /** The agent that does it: an id, or the name as the user typed it. Absent is the draft's own. */
+  assignee?: string;
+  /** Where it works; absent is the draft's own. */
+  workspace?: TaskWorkspaceMode;
+}
+
 export interface TaskArgs {
   /**
    * The user's own tasks, from the page's form: the call is the user pressing "Create", the
@@ -941,12 +959,14 @@ export interface TaskArgs {
   /**
    * Turn a `task_draft` row of the conversation into a task and the row into its `task_card`, and
    * start its first run unless it lands in the backlog. The status is `edits.status` when given,
-   * else the draft's own (`todo` for a draft that does not say). Confirming again, from a second click or a retry, returns the same task.
+   * else the draft's own (`todo` for a draft that does not say); `edits.assignee` and
+   * `edits.workspace` say who does it and where, over the draft's own. Confirming again, from a
+   * second click or a retry, returns the same task.
    */
   confirmDraft: {
     conversationId: string;
     messageId: string;
-    edits?: TaskFields;
+    edits?: TaskDraftEdits;
   };
   /**
    * Discard a `task_draft` row of the conversation: no task is made and the row stays, marked

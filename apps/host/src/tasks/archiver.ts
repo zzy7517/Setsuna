@@ -12,8 +12,9 @@
  * user's setting, kept with the host's others.
  *
  * The board's other settings are kept here too, as the page reads and writes them all together.
- * Only archiving acts on them yet: `reactToResults`, `autoAnswerAsks` and `draftTimeout` are about
- * runs, agents' questions and drafts, none of which this host has until tasks run.
+ * Only archiving acts on them here: `reactToResults`, `autoAnswerAsks`, `createTasksDirectly` and
+ * `draftTimeout` are read where they act, by runs, agents' questions and proposals
+ * (`runner.ts`, `questions.ts`, `proposals.ts`).
  */
 import type {
   TaskArchiveDays,
@@ -38,6 +39,11 @@ const ARCHIVE_AFTER_SETTING = "tasks.archiveAfterDays";
 const REACT_TO_RESULTS_SETTING = "tasks.reactToResults";
 /** The setting's key: true lets a task's maker answer its executor's questions first; off by default. */
 const AUTO_ANSWER_ASKS_SETTING = "tasks.autoAnswerAsks";
+/**
+ * The setting's key: whether an agent's proposal becomes a task at once, with no draft to confirm
+ * (a boolean; off when never set, which is the draft the user still decides).
+ */
+const CREATE_TASKS_DIRECTLY_SETTING = "tasks.createTasksDirectly";
 /** The setting's key: a `TaskDraftTimeout`; off, 10 minutes, discard when never set. */
 const DRAFT_TIMEOUT_SETTING = "tasks.draftTimeout";
 
@@ -107,12 +113,15 @@ export function boardSettings(
   const stored = settings.get(ARCHIVE_AFTER_SETTING);
   const reactToResults = settings.get(REACT_TO_RESULTS_SETTING) === true;
   const autoAnswerAsks = settings.get(AUTO_ANSWER_ASKS_SETTING) === true;
+  const createTasksDirectly =
+    settings.get(CREATE_TASKS_DIRECTLY_SETTING) === true;
   const draftTimeout = draftTimeoutOf(settings.get(DRAFT_TIMEOUT_SETTING));
   if (stored === null)
     return {
       archiveAfterDays: null,
       reactToResults,
       autoAnswerAsks,
+      createTasksDirectly,
       draftTimeout,
     };
   return {
@@ -121,8 +130,18 @@ export function boardSettings(
       : DEFAULT_TASK_ARCHIVE_DAYS,
     reactToResults,
     autoAnswerAsks,
+    createTasksDirectly,
     draftTimeout,
   };
+}
+
+/**
+ * Whether an agent's proposal becomes the task at once, as the setting stands now: what a
+ * `draft_task` call reads each time it is made, so a change in the settings is in effect for the
+ * next call and no session has to be opened again.
+ */
+export function createTasksDirectly(settings: Pick<Settings, "get">): boolean {
+  return settings.get(CREATE_TASKS_DIRECTLY_SETTING) === true;
 }
 
 /**
@@ -136,6 +155,7 @@ export function saveBoardSettings(
     archiveAfterDays?: unknown;
     reactToResults?: unknown;
     autoAnswerAsks?: unknown;
+    createTasksDirectly?: unknown;
     draftTimeout?: unknown;
   },
 ): TaskBoardSettings {
@@ -161,6 +181,13 @@ export function saveBoardSettings(
     throw new Error(
       `autoAnswerAsks is true or false, not ${JSON.stringify(input.autoAnswerAsks)}`,
     );
+  if (
+    input.createTasksDirectly !== undefined &&
+    typeof input.createTasksDirectly !== "boolean"
+  )
+    throw new Error(
+      `createTasksDirectly is true or false, not ${JSON.stringify(input.createTasksDirectly)}`,
+    );
   const days = input.archiveAfterDays;
   if (
     days !== undefined &&
@@ -176,6 +203,8 @@ export function saveBoardSettings(
       settings.set(REACT_TO_RESULTS_SETTING, input.reactToResults);
     if (input.autoAnswerAsks !== undefined)
       settings.set(AUTO_ANSWER_ASKS_SETTING, input.autoAnswerAsks);
+    if (input.createTasksDirectly !== undefined)
+      settings.set(CREATE_TASKS_DIRECTLY_SETTING, input.createTasksDirectly);
     if (draftTimeout !== undefined)
       settings.set(DRAFT_TIMEOUT_SETTING, draftTimeout);
     return boardSettings(settings);
