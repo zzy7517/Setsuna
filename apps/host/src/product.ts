@@ -887,12 +887,20 @@ export function registerProduct(deps: ProductDeps): Product {
       moved([id]);
       return { conversation: conversationNow(id) };
     }),
-    op(wire, "conversations", "setSteward", (args) => {
+    op(wire, "conversations", "setSteward", async (args) => {
       const id = args.string("conversationId");
-      engine.conversations.setSteward(
-        id,
-        args.nullableString("agentId") ?? null,
-      );
+      const agentId = args.nullableString("agentId") ?? null;
+      // Same machine check as an invite, before the seat changes hands.
+      if (agentId !== null) {
+        const conversation = engine.conversations.require(id);
+        membersOn(
+          conversation.projectIds.map((projectId) =>
+            projects.require(projectId),
+          ),
+          [agentId],
+        );
+      }
+      await engine.appoint(id, agentId);
       moved([id]);
       return { conversation: conversationNow(id) };
     }),

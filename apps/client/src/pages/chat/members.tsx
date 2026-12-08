@@ -100,6 +100,34 @@ export function StewardMenu(props: {
         });
       });
   }
+  // The one seat can be handed to any agent this bot's machine allows, not
+  // only whoever sits in it now. Current members stay first, so the person
+  // already here is the first choice.
+  const choices = () => {
+    const conversation = host
+      .conversations()
+      .find((entry) => entry.id === props.conversationId);
+    const project = conversation
+      ? host.projects().find((entry) => entry.id === conversation.projectId)
+      : undefined;
+    const machineId =
+      project && project.kind !== "agent_home" ? project.machineId : undefined;
+    const seen = new Set<string>();
+    const ids: string[] = [];
+    const add = (id: string) => {
+      if (seen.has(id)) return;
+      seen.add(id);
+      ids.push(id);
+    };
+    for (const member of props.members) add(member.agentId);
+    for (const agent of host.people()) {
+      if (project?.kind === "agent_home" && project.ownerAgentId !== agent.id)
+        continue;
+      if (!agentAllowedOnMachine(agent, machineId)) continue;
+      add(agent.id);
+    }
+    return ids;
+  };
   const itemStyle = () => ({
     ...row,
     gap: space[8],
@@ -151,20 +179,20 @@ export function StewardMenu(props: {
         </View>
       }
     >
-      <Each of={props.members} key={(member) => member.agentId}>
-        {(member) => (
+      <Each of={choices()} key={(id) => id}>
+        {(id) => (
           <MenuRow
             role="menuitemradio"
-            checked={member().agentId === activeSteward()}
-            label={host.agent(member().agentId)?.name ?? uiText("agent")}
+            checked={id() === activeSteward()}
+            label={host.agent(id())?.name ?? uiText("agent")}
             style={itemStyle()}
-            onSelect={() => choose(member().agentId)}
+            onSelect={() => choose(id())}
           >
-            <AgentFace id={member().agentId} size={avatar.sm} />
+            <AgentFace id={id()} size={avatar.sm} />
             <Label variant="caption" style={{ flex: 1 }}>
-              {host.agent(member().agentId)?.name ?? uiText("agent")}
+              {host.agent(id())?.name ?? uiText("agent")}
             </Label>
-            <If when={member().agentId === activeSteward()}>
+            <If when={id() === activeSteward()}>
               <Icon name="check" size={icon.sm} />
             </If>
           </MenuRow>

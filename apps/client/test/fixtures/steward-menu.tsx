@@ -77,6 +77,7 @@ function Fixture(props: {
             list: [
               { id: "ada", name: "Ada" },
               { id: "ben", name: "Ben" },
+              { id: "cara", name: "Cara" },
             ],
           },
         },

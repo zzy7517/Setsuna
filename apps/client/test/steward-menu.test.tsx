@@ -90,6 +90,21 @@ test("steward picker stays visible when opened with no steward chosen", async ()
   );
 });
 
+test("steward picker can hand the seat to an agent who is not in the chat", async () => {
+  const app = await open(fixture, {
+    platform: "macos",
+    width: 1280,
+    height: 800,
+    locale: "en-US",
+    colorScheme: "light",
+  });
+  await app.waitFor("label:Steward");
+  await app.press("label:Steward");
+  await app.waitFor("label:Cara");
+  await app.press("label:Cara");
+  await app.waitFor("label:Steward >> text:Cara");
+});
+
 test("steward picker rolls back and offers retry when setSteward fails", async () => {
   const app = await open(fixture, {
     platform: "macos",
