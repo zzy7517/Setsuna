@@ -527,4 +527,100 @@ describe("the tools of a chat session", () => {
     expect(bad.refused).toBe(true);
     expect(bad.text).toBe("workspace is worktree or local, not cloud");
   });
+
+  it("includes closed tasks when status asks for done or cancelled, and refuses unknown statuses", async () => {
+    const done = taskOf({ number: 8, title: "Shipped", status: "done" });
+    const cancelled = taskOf({
+      number: 9,
+      title: "Dropped",
+      status: "cancelled",
+    });
+    const open = taskOf({ number: 10, title: "Active", status: "todo" });
+    const tools = conversationTools(
+      depsOf({ tasks: [open, cancelled, done] }),
+      who,
+    );
+
+    const listedDone = await call(tools, "list_tasks", { status: "done" });
+    expect(listedDone.refused).toBe(false);
+    expect(listedDone.text).toContain("#8 [done] Shipped");
+    expect(listedDone.text).not.toContain("#10");
+
+    const listedCancelled = await call(tools, "list_tasks", {
+      status: "cancelled",
+    });
+    expect(listedCancelled.refused).toBe(false);
+    expect(listedCancelled.text).toContain("#9 [cancelled] Dropped");
+
+    const invalid = await call(tools, "list_tasks", { status: "open" });
+    expect(invalid.refused).toBe(true);
+    expect(invalid.text).toContain("status is backlog");
+  });
+
+  it("checks parent project fit, names the parent subtask, and deduplicates depends_on", async () => {
+    const parent = taskOf({ number: 4, title: "Epic" });
+    const dep = taskOf({ number: 5, title: "Prereq" });
+    const fitsCalls: {
+      conversationId: string;
+      agentId: string;
+      parentId?: string;
+    }[] = [];
+    const deps = depsOf({ tasks: [parent, dep] });
+    const tools = conversationTools(
+      {
+        ...deps,
+        assigneeFits(conversationId, agentId, parentId) {
+          fitsCalls.push({ conversationId, agentId, parentId });
+          if (parentId === parent.id && agentId === "lin")
+            throw new Error("Lin runs on gpu-box, not the parent's machine");
+        },
+      },
+      who,
+    );
+
+    const refused = await call(tools, "draft_task", {
+      title: "Sub",
+      goal: "Do part one.",
+      acceptance: "Part one passes.",
+      assignee: "Lin",
+      parent: "#4",
+    });
+    expect(refused.refused).toBe(true);
+    expect(refused.text).toContain("parent's machine");
+    expect(fitsCalls[0]).toEqual({
+      conversationId: "chat",
+      agentId: "lin",
+      parentId: parent.id,
+    });
+
+    const ok = await call(tools, "draft_task", {
+      title: "Sub",
+      goal: "Do part one.",
+      acceptance: "Part one passes.",
+      assignee: "Bo",
+      parent: "#4",
+      depends_on: ["#5", "task-5", "#5"],
+    });
+    expect(ok.refused).toBe(false);
+    expect(ok.text).toContain("It is a subtask of #4.");
+    expect(deps.written[0]!.data.dependsOn).toEqual([
+      { taskId: dep.id, requireDone: false },
+    ]);
+  });
+
+  it("marks agents on an offline machine as ineligible in list_agents", async () => {
+    const deps = depsOf({});
+    const tools = conversationTools(
+      {
+        ...deps,
+        machineOnline: (id) => id !== HERE.id,
+      },
+      who,
+    );
+    const listed = await call(tools, "list_agents");
+    expect(listed.refused).toBe(false);
+    expect(listed.text).toContain(
+      "cannot take it here, This computer is offline",
+    );
+  });
 });

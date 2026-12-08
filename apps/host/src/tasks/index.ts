@@ -841,10 +841,13 @@ export class Tasks {
         conversations: this.#deps.conversations,
         primary: this.#deps.primary,
         machineName: (machineId) => this.#machineName(machineId),
+        machineOnline: (machineId) =>
+          machineId === this.#deps.primary.id ||
+          this.#deps.ssh?.standing(machineId) === "online",
         agentOf: (id) => this.#deps.agents.get(id),
         proposals: this.#proposals,
-        assigneeFits: (conversationId, agentId) =>
-          this.#conversationAssigneeFits(conversationId, agentId),
+        assigneeFits: (conversationId, agentId, parentId) =>
+          this.#conversationAssigneeFits(conversationId, agentId, parentId),
         ...(this.#deps.turnOf === undefined
           ? {}
           : { turnOf: this.#deps.turnOf }),
@@ -862,15 +865,22 @@ export class Tasks {
 
   /**
    * Whether an agent a chat hands its work to can do it where the work would be: on the machine of
-   * every project the conversation works in, which is what the board asks when it makes the task.
-   * Any agent will do, not only the ones in the chat; what the board would refuse, this throws
-   * now, in its words, before a card or a draft is written.
+   * every project the parent (for a subtask) or the conversation works in, which is what the board
+   * asks when it makes the task. Any agent will do, not only the ones in the chat; what the board
+   * would refuse, this throws now, in its words, before a card or a draft is written.
    */
-  #conversationAssigneeFits(conversationId: string, agentId: string): void {
+  #conversationAssigneeFits(
+    conversationId: string,
+    agentId: string,
+    parentId?: string,
+  ): void {
     const conversation = this.#deps.conversations.get(conversationId);
     if (conversation === undefined)
       throw new Error(`no such conversation: ${conversationId}`);
-    const { projectIds } = this.board.whereTheyWork({ conversationId });
+    const { projectIds } = this.board.whereTheyWork({
+      conversationId,
+      ...(parentId === undefined ? {} : { parent: parentId }),
+    });
     for (const projectId of projectIds) this.#executorOn(agentId, projectId);
   }
 

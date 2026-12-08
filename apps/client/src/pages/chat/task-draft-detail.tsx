@@ -117,26 +117,37 @@ export function TaskDraftDetail(props: {
     data().assignee ?? props.message.agentId ?? "",
   );
   const workspace = signal<TaskWorkspaceMode>(data().workspace ?? "worktree");
-  /** The machine the draft's project is on: who can run the task is who runs there. */
-  const projectMachineId = () => {
+  /** The machines the draft's projects are on: who can run the task has to run on every one of them. */
+  const projectMachineIds = () => {
     const conversation = host.conversation(props.message.conversationId);
-    if (conversation === undefined) return undefined;
-    const first = (conversation.projectIds ?? [conversation.projectId])[0];
-    const project = host
-      .projects()
-      .find((entry) => entry.id === first && entry.kind !== "agent_home");
-    return project?.machineId;
+    if (conversation === undefined) return [];
+    const ids = conversation.projectIds ?? [conversation.projectId];
+    const projects = host.projects();
+    const machines = new Set<string>();
+    for (const id of ids) {
+      const project = projects.find(
+        (entry) => entry.id === id && entry.kind !== "agent_home",
+      );
+      if (project?.machineId) machines.add(project.machineId);
+    }
+    return [...machines];
   };
   /**
-   * Who may be given the work: any agent that runs on the project's machine, in this chat or not.
-   * The one the draft names stays in the list even when the page cannot vouch for it, so a choice
-   * is never silently swapped for another.
+   * Who may be given the work: any agent that runs on the machine of every project in this chat,
+   * in this chat or not. The one the draft names stays in the list even when the page cannot vouch
+   * for it, so a choice is never silently swapped for another.
    */
   const candidates = () => {
-    const machineId = projectMachineId();
+    const machines = projectMachineIds();
     const people = host
       .people()
-      .filter((entry) => agentAllowedOnMachine(entry, machineId));
+      .filter((entry) =>
+        machines.length === 0
+          ? true
+          : machines.every((machineId) =>
+              agentAllowedOnMachine(entry, machineId),
+            ),
+      );
     const chosen = assignee();
     if (chosen === "" || people.some((entry) => entry.id === chosen))
       return people;
@@ -347,8 +358,9 @@ export function TaskDraftDetail(props: {
                   value={assigneeName()}
                   truncateValue
                   triggerStyle={{
-                    width: executorWidth,
-                    height: control.sm,
+                    minWidth: executorWidth,
+                    maxWidth: "100%",
+                    height: props.phone ? control.touch : control.md,
                     paddingHorizontal: space[8],
                   }}
                   empty={

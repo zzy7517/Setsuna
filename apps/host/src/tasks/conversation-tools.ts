@@ -36,7 +36,7 @@ import type {
   TaskDraftData,
   TaskWorkspaceMode,
 } from "@eta/client-contracts";
-import { COMMENT_DELIVERIES } from "@eta/client-contracts";
+import { COMMENT_DELIVERIES, TASK_STATUSES } from "@eta/client-contracts";
 import { serveMcpTools } from "@botiverse/oar";
 import type { HostTool, HostToolResult, ServedMcpTools } from "@botiverse/oar";
 import type { Agents } from "../agents";
@@ -74,11 +74,17 @@ export interface ConversationToolDeps {
   primary: { id: string; name: string };
   /** What a machine is called in a sentence. */
   machineName: (machineId: string | null | undefined) => string;
+  /** Whether a machine is connected now; absent treats every machine as online. */
+  machineOnline?: ((machineId: string) => boolean) | undefined;
   agentOf: (agentId: string) => { name: string } | undefined;
   /** The drafts and the tasks a proposal makes (`proposals.ts`), with the setting it reads. */
   proposals: Pick<TaskProposals, "write" | "direct">;
-  /** Whether an agent runs where this chat works: throws the board's own refusal when it does not. */
-  assigneeFits: (conversationId: string, agentId: string) => void;
+  /** Whether an agent runs where this work would go (the parent's projects, or this chat's): throws the board's own refusal when it does not. */
+  assigneeFits: (
+    conversationId: string,
+    agentId: string,
+    parentId?: string,
+  ) => void;
   /** The reply row the agent is writing now, which a proposal's row hangs on. */
   turnOf?:
     | ((agentId: string, conversationId: string) => string | undefined)
@@ -175,7 +181,8 @@ export function conversationTools(
 
   /**
    * Why an agent cannot take work here, or undefined when it can: it has to run on the machine of
-   * every project this chat works in, which is what the board asks when it makes the task.
+   * every project this chat works in, and that machine has to be online, which is what the board
+   * asks when it makes the task.
    */
   const whyNotEligible = (agent: {
     machineId: string | null;
@@ -183,9 +190,12 @@ export function conversationTools(
     const machine = machineOf(agent);
     for (const id of projectIds()) {
       const project = projectOf(id);
-      if (project === undefined || project.machineId === machine) continue;
-      return `${deps.machineName(machine)} is where it runs, and this chat works in ${project.name} on ${deps.machineName(project.machineId)}`;
+      if (project === undefined) continue;
+      if (project.machineId !== machine)
+        return `${deps.machineName(machine)} is where it runs, and this chat works in ${project.name} on ${deps.machineName(project.machineId)}`;
     }
+    if (deps.machineOnline !== undefined && !deps.machineOnline(machine))
+      return `${deps.machineName(machine)} is offline`;
     return undefined;
   };
 
@@ -290,7 +300,22 @@ export function conversationTools(
         if (asked !== "" && assignee === undefined)
           throw new Error(`no agent is ${asked}`);
         const search = (stringOf(input, "search") ?? "").trim().toLowerCase();
-        const includeClosed = input.include_closed === true;
+        const status = stringOf(input, "status")?.trim();
+        if (
+          status !== undefined &&
+          status !== "" &&
+          !(TASK_STATUSES as readonly string[]).includes(status)
+        )
+          throw new Error(
+            `status is ${TASK_STATUSES.join(", ")}, not ${JSON.stringify(status)}`,
+          );
+        const wantedStatus =
+          status === undefined || status === "" ? undefined : status;
+        // Explicitly asking for done or cancelled includes closed tasks without needing a second flag.
+        const includeClosed =
+          input.include_closed === true ||
+          wantedStatus === "done" ||
+          wantedStatus === "cancelled";
         const limit = input.limit;
         if (
           limit !== undefined &&
@@ -313,8 +338,8 @@ export function conversationTools(
               return false;
             if (!includeClosed && task.status === "done") return false;
             if (!includeClosed && task.status === "cancelled") return false;
-            const status = stringOf(input, "status");
-            if (status !== undefined && task.status !== status) return false;
+            if (wantedStatus !== undefined && task.status !== wantedStatus)
+              return false;
             if (assignee !== undefined && executorOf(task) !== assignee)
               return false;
             if (search !== "" && !task.title.toLowerCase().includes(search))
@@ -421,8 +446,11 @@ export function conversationTools(
         if (asked !== "" && resolved === undefined)
           throw new Error(`no agent is ${asked}`);
         const assignee = resolved ?? who.agentId;
-        // What the board would refuse is said now, before a card or a draft is written.
-        deps.assigneeFits(who.conversationId, assignee);
+        const askedParent = stringOf(input, "parent")?.trim() ?? "";
+        const parent = askedParent === "" ? undefined : taskOf(askedParent);
+        // What the board would refuse is said now, before a card or a draft is written: a subtask
+        // works in its parent's projects, so check against those when a parent is named.
+        deps.assigneeFits(who.conversationId, assignee, parent?.id);
         const workspace = stringOf(input, "workspace") ?? "worktree";
         if (workspace !== "worktree" && workspace !== "local")
           throw new Error(`workspace is worktree or local, not ${workspace}`);
@@ -430,16 +458,18 @@ export function conversationTools(
         if (status !== "todo" && status !== "backlog")
           throw new Error(`status is todo or backlog, not ${status}`);
         const base = stringOf(input, "base")?.trim();
-        const askedParent = stringOf(input, "parent")?.trim() ?? "";
-        const parent = askedParent === "" ? undefined : taskOf(askedParent);
-        const dependsOn = stringsOf(input, "depends_on").map((asked) => {
-          const task = taskOf(asked);
+        const seenDeps = new Set<string>();
+        const dependsOn: { taskId: string; requireDone: boolean }[] = [];
+        for (const askedDep of stringsOf(input, "depends_on")) {
+          const task = taskOf(askedDep);
           if (parent !== undefined && task.id === parent.id)
             throw new Error(
               `#${task.number} cannot be both the parent and something this task waits for`,
             );
-          return { taskId: task.id, requireDone: false };
-        });
+          if (seenDeps.has(task.id)) continue;
+          seenDeps.add(task.id);
+          dependsOn.push({ taskId: task.id, requireDone: false });
+        }
         requireNoDuplicate({
           board,
           title,
@@ -471,6 +501,7 @@ export function conversationTools(
           written,
           title,
           executor: nameOf(assignee),
+          ...(parent === undefined ? {} : { subtaskOf: parent }),
           sayDraftWaits: true,
         });
       } catch (error) {

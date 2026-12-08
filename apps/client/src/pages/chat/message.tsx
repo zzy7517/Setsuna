@@ -625,9 +625,16 @@ export function Message(props: {
       >
         {draftTitle(item())}
       </Label>
-      <Label variant="caption" tone="muted" lines={1} style={{ flexShrink: 0 }}>
-        {draftAssignee()}
-      </Label>
+      <If when={draftAssignee()}>
+        <Label
+          variant="caption"
+          tone="muted"
+          lines={1}
+          style={{ flexShrink: 1, minWidth: 0 }}
+        >
+          {draftAssignee()}
+        </Label>
+      </If>
       <If
         when={!discarded() && host.can("tasks.confirmDraft")}
         else={
