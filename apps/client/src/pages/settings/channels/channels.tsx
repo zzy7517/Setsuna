@@ -339,6 +339,7 @@ function ChannelForm(props: {
             <Field
               label={uiText("channelsAppKey")}
               value={appKey()}
+              masked={platform() === "slack"}
               placeholder={uiText(
                 existing
                   ? "channelsTokenKeep"

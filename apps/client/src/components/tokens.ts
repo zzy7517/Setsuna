@@ -94,18 +94,18 @@ const shadowLight: ShadowSet = {
   ],
 };
 
-/** Dark ground (`#111113`): a light edge plus a deeper black, so the lift is still a lift. */
+/** Dark ground (`#111113`): a tighter black contact shadow plus a deeper ambient wash. */
 const shadowDark: ShadowSet = {
   card: [
-    { x: 0, y: 1, blur: 0, color: "#ffffff1f" },
+    { x: 0, y: 1, blur: 2, color: "#00000080" },
     { x: 0, y: 4, blur: 12, color: "#00000099" },
   ],
   popover: [
-    { x: 0, y: 1, blur: 0, color: "#ffffff29" },
+    { x: 0, y: 2, blur: 6, color: "#00000099" },
     { x: 0, y: 12, blur: 32, color: "#000000cc" },
   ],
   float: [
-    { x: 0, y: 1, blur: 0, color: "#ffffff24" },
+    { x: 0, y: 2, blur: 6, color: "#00000099" },
     { x: 0, y: 8, blur: 24, color: "#000000cc" },
   ],
 };
@@ -114,8 +114,8 @@ const shadowDark: ShadowSet = {
  * A shadow, as a `boxShadow` value (already the list the view takes): `popover` for menus and
  * popovers, `float` for what floats over content (a toast, a floating button), `card` for what
  * rests on the page (a board's card, a task page's card, the composer's box).
- * Each one is two layers. Light and dark are different: a slate hair on white, a light edge and
- * a black wash on the dark ground. Read it in the view, so a theme change redraws it.
+ * Each one is two layers. Light and dark are different: a slate hair on white, a deeper black
+ * contact and ambient wash on the dark ground. Read it in the view, so a theme change redraws it.
  */
 export function shadow(): ShadowSet {
   return colorScheme() === "dark" ? shadowDark : shadowLight;
