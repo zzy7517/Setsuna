@@ -65,12 +65,91 @@ function Fixture() {
         "Goal: the login page lays out right in Safari.\n\n### Steps\n* reproduce on Safari 18\n* fix `login_form` padding\n\n| browser | ok |\n| --- | --- |\n| Safari | no |\n\n1) keep snake_case names\n2) ship",
       workspace: "local",
     };
+  // A draft that names another agent than the one proposing it, on a project of a machine of its
+  // own: what the form's executor and workspace pickers are chosen from.
+  if (scenario === "eta://fixture/pick")
+    sample.data = {
+      title: "Legacy title",
+      description: "## Scope\n\nKeep the order.",
+      assignee: "Lin",
+      workspace: "worktree",
+      status: "todo",
+    };
   if (scenario === "eta://fixture/discarded")
     sample.data = { ...sample.data, discarded: true };
   if (scenario === "eta://fixture/empty") {
     sample.data = {};
     sample.agentId = null;
     sample.text = "";
+  }
+  // The agents, the project and the chat the draft is in, for the form's pickers: one agent on
+  // this project's machine, one on another, and one of eta's own that runs anywhere.
+  if (scenario === "eta://fixture/pick") {
+    host.state.update((state) => ({
+      ...state,
+      targets: {
+        ...state.targets,
+        agents: {
+          version: 1,
+          revisions: {},
+          sections: {
+            list: [
+              {
+                id: "Ada",
+                name: "Ada",
+                runtime: "eta",
+                machineId: null,
+                systemRole: null,
+              },
+              {
+                id: "Lin",
+                name: "Lin",
+                runtime: "claude",
+                machineId: "here",
+                systemRole: null,
+              },
+              {
+                id: "Bo",
+                name: "Bo",
+                runtime: "claude",
+                machineId: "far",
+                systemRole: null,
+              },
+            ],
+          },
+        },
+        projects: {
+          version: 1,
+          revisions: {},
+          sections: {
+            list: [
+              {
+                id: "notes",
+                name: "Notes",
+                kind: "project",
+                machineId: "here",
+              },
+            ],
+          },
+        },
+        conversations: {
+          version: 1,
+          revisions: {},
+          sections: {
+            list: [
+              {
+                id: "group",
+                projectId: "notes",
+                projectIds: ["notes"],
+                kind: "group",
+                name: "Group",
+                archived: false,
+              },
+            ],
+          },
+        },
+      },
+    }));
   }
   const calls = signal<string[]>([]);
   const rows = signal<MessageView[]>([sample]);

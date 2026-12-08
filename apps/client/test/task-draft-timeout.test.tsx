@@ -29,6 +29,18 @@ test("shows the three settings with their defaults, and sends nothing yet", asyn
   );
 });
 
+test("creating tasks directly is its own switch, off until the user turns it on", async () => {
+  const app = await openIt();
+  const write = "label:Create tasks directly";
+  expect(app.texts()).toContain("Create tasks directly");
+  expect(app.accessibility(write)?.checked).toBe("false");
+  await app.press(write);
+  await app.waitFor(
+    'text:Sent: tasks.setSettings {"createTasksDirectly":true}',
+  );
+  expect(app.accessibility(write)?.checked).toBe("true");
+});
+
 test("the switch is sent alone and the host's answer is shown", async () => {
   const app = await openIt();
   await app.press(enable);
@@ -73,4 +85,5 @@ test("is in Chinese too", async () => {
   const app = await openIt("zh-CN", "label:自动处理超时未答复的草稿");
   expect(app.texts()).toContain("任务草稿");
   expect(app.texts()).toContain("丢弃草稿");
+  expect(app.texts()).toContain("直接创建任务");
 });

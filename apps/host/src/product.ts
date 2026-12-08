@@ -66,6 +66,18 @@ export interface TaskToolsHook {
   serve(agentId: string, taskId: string): Promise<TaskToolServer | undefined>;
 }
 
+/**
+ * Where the sessions get the host's tools for a chat's session (`sessions/index.ts`): the task
+ * board serves them too (`tasks/conversation-tools.ts`), from when it is there, for the same
+ * reason.
+ */
+export interface ConversationToolsHook {
+  serve(
+    agentId: string,
+    conversationId: string,
+  ): Promise<TaskToolServer | undefined>;
+}
+
 export interface ProductDeps {
   store: Store;
   wire: Wire;
@@ -92,6 +104,8 @@ export interface ProductDeps {
   /** False leaves tasks where they are: the board alone, for a test of it. */
   taskRuns?: boolean | undefined;
   taskTools: TaskToolsHook;
+  /** The tools a chat's session is opened with, as `taskTools` are a task's. */
+  conversationTools: ConversationToolsHook;
   /** The SSH hosts, whose folders are walked and added as projects. */
   ssh: SshHosts;
 }
@@ -281,6 +295,12 @@ export function registerProduct(deps: ProductDeps): Product {
     ssh,
     // The host's tools for a session taken up again by a host that started again (`tasks/runner.ts`).
     toolsFor: (agentId, taskId) => deps.taskTools.serve(agentId, taskId),
+    // The turn an agent of a conversation is writing, which a proposal it makes hangs its row on.
+    turnOf: (agentId, conversationId) =>
+      engine.timeline
+        .active(conversationId)
+        .filter((row) => row.author === "agent" && row.agentId === agentId)
+        .at(-1)?.id,
     // A run's result goes where the task came from, in the executor's name (`tasks/runner.ts`).
     post: (input) => {
       const row = engine.timeline.append({
@@ -296,6 +316,9 @@ export function registerProduct(deps: ProductDeps): Product {
   });
   // Before a task can run: a run's session is opened with these.
   deps.taskTools.serve = (agentId, taskId) => tasks.serveTools(agentId, taskId);
+  // And a chat's session with these, so a bot can propose and follow up work (`conversation-tools.ts`).
+  deps.conversationTools.serve = (agentId, conversationId) =>
+    tasks.serveConversationTools(agentId, conversationId);
 
   const agentViews = () => {
     const statuses = agents.statuses();

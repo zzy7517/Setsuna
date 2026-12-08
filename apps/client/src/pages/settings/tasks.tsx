@@ -47,6 +47,19 @@ export function TaskSettings() {
     );
     saving.set(false);
   }
+  // Whether an agent's proposal becomes a task at once: the user's standing yes to what a draft
+  // would otherwise ask them (`tasks.createTasksDirectly`).
+  const creatingDirectly = () =>
+    host.section<TaskBoardSettings>("tasks", "settings")
+      ?.createTasksDirectly === true;
+  async function setCreatingDirectly(value: boolean) {
+    if (saving()) return;
+    saving.set(true);
+    await host.action(() =>
+      host.call("tasks", "setSettings", { createTasksDirectly: value }),
+    );
+    saving.set(false);
+  }
   const autoAnswer = () =>
     host.section<TaskBoardSettings>("tasks", "settings")?.autoAnswerAsks ??
     false;
@@ -145,6 +158,17 @@ export function TaskSettings() {
           </SettingRow>
         </SettingGroup>
         <SettingGroup title={uiText("taskDraftTimeout")}>
+          <SettingRow
+            name={uiText("createTasksDirectly")}
+            hint={uiText("createTasksDirectlyHint")}
+          >
+            <ToggleSwitch
+              label={uiText("createTasksDirectly")}
+              checked={creatingDirectly()}
+              disabled={saving()}
+              onChange={(value) => void setCreatingDirectly(value)}
+            />
+          </SettingRow>
           <SettingRow
             name={uiText("draftTimeoutEnabled")}
             hint={uiText("draftTimeoutEnabledHint")}

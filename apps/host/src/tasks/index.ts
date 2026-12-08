@@ -84,9 +84,16 @@ import {
   type FieldsInput,
   type NewTaskInput,
 } from "./board";
-import { boardSettings, saveBoardSettings, TaskArchiver } from "./archiver";
+import {
+  boardSettings,
+  createTasksDirectly,
+  saveBoardSettings,
+  TaskArchiver,
+} from "./archiver";
 import { assigneeScopeFor, resolveAssignee } from "./assignee";
 import { landingStatus, TaskDrafts } from "./drafts";
+import { serveConversationTools } from "./conversation-tools";
+import { TaskProposals } from "./proposals";
 import { anyRuleOn, WorkspaceCleanup, type WorkspaceMachine } from "./cleanup";
 import { OpenPullRequests } from "./pull-requests";
 import { TaskQuestions } from "./questions";
@@ -231,20 +238,38 @@ function fieldsOf(args: Args): FieldsInput {
   };
 }
 
-/** What a call edits on its way to the board: the fields a draft's user may change. */
-function draftEditsOf(args: Args): FieldsInput {
+/**
+ * What a call edits on its way to the board: the fields a draft's user may change, and who does the
+ * work and where, which a confirmed draft is the only place to say (`TaskDraftEdits`).
+ */
+function draftEditsOf(args: Args): FieldsInput & {
+  assignee?: string | undefined;
+  workspace?: TaskWorkspaceMode | undefined;
+} {
   const raw = args.raw("edits");
   if (raw === undefined || raw === null) return {};
   if (!isObject(raw))
     throw new TypeError("tasks.confirmDraft: edits must be an object");
-  return fieldsOf(
-    new Args({
-      op: "call",
-      target: "tasks",
-      action: "confirmDraft",
-      args: raw,
-    }),
-  );
+  const edits = new Args({
+    op: "call",
+    target: "tasks",
+    action: "confirmDraft",
+    args: raw,
+  });
+  const workspace = edits.optionalString("workspace");
+  if (
+    workspace !== undefined &&
+    workspace !== "worktree" &&
+    workspace !== "local"
+  )
+    throw new TypeError(
+      `tasks.confirmDraft: edits.workspace is worktree or local, not ${JSON.stringify(workspace)}`,
+    );
+  return {
+    ...fieldsOf(edits),
+    assignee: edits.optionalString("assignee"),
+    ...(workspace === undefined ? {} : { workspace }),
+  };
 }
 
 /** A string of `tasks.create`: `tasks.create: <what> must be a string`. */
@@ -313,6 +338,14 @@ export interface TasksDeps {
   conversations: Pick<Conversations, "get" | "participants">;
   /** The drafts an agent proposes, and what becomes of them (`drafts.ts`). */
   drafts: TaskDrafts;
+  /**
+   * The reply row an agent of a conversation is writing now, by agent and conversation: what a
+   * proposal made from that chat hangs its row on, so the card is drawn in the turn that asked for
+   * it (`TaskDraftData.turnMessageId`). Left out, the row stands on its own.
+   */
+  turnOf?:
+    | ((agentId: string, conversationId: string) => string | undefined)
+    | undefined;
   settings: Settings;
   warn: (message: string) => void;
   /** The git program the board asks whether a directory is in a work tree. */
@@ -400,6 +433,8 @@ export class Tasks {
   readonly #isRepository: (path: string) => Promise<boolean>;
   readonly #archiver: TaskArchiver;
   readonly #runner: TaskRunner;
+  /** What a proposal becomes: a draft, or, with the setting on, the task itself (`proposals.ts`). */
+  readonly #proposals: TaskProposals;
   readonly #questions: TaskQuestions;
   readonly #cleanup: WorkspaceCleanup;
   readonly #pullRequests: OpenPullRequests;
@@ -427,6 +462,13 @@ export class Tasks {
       // Whoever is to work in a project is to run on the machine it is on (`#executorOn`).
       executorFits: (agentId, projectId) =>
         this.#executorOn(agentId, projectId),
+    });
+    // The setting is read at each proposal, not when a session opens: turning it on or off is in
+    // effect for the next one, and no chat or run has to be opened again (`archiver.ts`).
+    this.#proposals = new TaskProposals({
+      board: this.board,
+      drafts: deps.drafts,
+      directly: () => createTasksDirectly(deps.settings),
     });
     // The worktrees of every machine, and the rules that take them away (`cleanup.ts`): what was
     // the runner's own cleanup, now on the wire, with the rules the user switches on.
@@ -771,7 +813,7 @@ export class Tasks {
         board: this.board,
         runner: this.#runner,
         agentOf: (id) => this.#deps.agents.get(id),
-        drafts: this.#deps.drafts,
+        proposals: this.#proposals,
         questions: this.#questions,
         agentNamed: (name) => this.#agentNamed(name),
         assigneeFits: (taskId, agentId, subtask) =>
@@ -779,6 +821,67 @@ export class Tasks {
       },
       { agentId, taskId },
     );
+  }
+
+  /**
+   * The host's tools for one chat session, served over MCP (`conversation-tools.ts`): what a bot
+   * talking in a conversation is opened with, so it can look at the board and at the agents it
+   * could hand work to, and propose a task when the user asks for one. The executor's tools
+   * (`finish_task`, `ask_user`, `update_task`) are not among them: a chat session works on no task.
+   */
+  serveConversationTools(
+    agentId: string,
+    conversationId: string,
+  ): Promise<TaskToolServer> {
+    return serveConversationTools(
+      {
+        board: this.board,
+        agents: this.#deps.agents,
+        projects: this.#deps.projects,
+        conversations: this.#deps.conversations,
+        primary: this.#deps.primary,
+        machineName: (machineId) => this.#machineName(machineId),
+        machineOnline: (machineId) =>
+          machineId === this.#deps.primary.id ||
+          this.#deps.ssh?.standing(machineId) === "online",
+        agentOf: (id) => this.#deps.agents.get(id),
+        proposals: this.#proposals,
+        assigneeFits: (conversationId, agentId, parentId) =>
+          this.#conversationAssigneeFits(conversationId, agentId, parentId),
+        ...(this.#deps.turnOf === undefined
+          ? {}
+          : { turnOf: this.#deps.turnOf }),
+      },
+      { agentId, conversationId },
+    );
+  }
+
+  /** What a machine is called in a sentence: this one, or the SSH host's own name. */
+  #machineName(machineId: string | null | undefined): string {
+    if (machineId === null || machineId === undefined) return "another machine";
+    if (machineId === this.#deps.primary.id) return this.#deps.primary.name;
+    return this.#deps.ssh?.byMachine(machineId)?.label ?? machineId;
+  }
+
+  /**
+   * Whether an agent a chat hands its work to can do it where the work would be: on the machine of
+   * every project the parent (for a subtask) or the conversation works in, which is what the board
+   * asks when it makes the task. Any agent will do, not only the ones in the chat; what the board
+   * would refuse, this throws now, in its words, before a card or a draft is written.
+   */
+  #conversationAssigneeFits(
+    conversationId: string,
+    agentId: string,
+    parentId?: string,
+  ): void {
+    const conversation = this.#deps.conversations.get(conversationId);
+    if (conversation === undefined)
+      throw new Error(`no such conversation: ${conversationId}`);
+    const { projectIds } = this.board.whereTheyWork({
+      conversationId,
+      ...(parentId === undefined ? {} : { parent: parentId }),
+    });
+    for (const projectId of projectIds) this.#executorOn(agentId, projectId);
   }
 
   /** An agent is going away: its runs end, saying why. */
@@ -986,8 +1089,9 @@ export class Tasks {
           conversationId,
           messageId,
         );
-        // Absent an assignee, the agent that proposed it does the work itself.
-        const assignee = data.assignee ?? row.agentId ?? "";
+        // Who does it: the user's own choice in the form, else the draft's, else the agent that
+        // proposed it, which does the work itself.
+        const assignee = edits.assignee ?? data.assignee ?? row.agentId ?? "";
         if (assignee === "")
           throw new Refusal(
             "draft_no_executor",
@@ -1023,7 +1127,8 @@ export class Tasks {
               data,
               edits.status === "backlog" ? "backlog" : "todo",
             ),
-            workspace: data.workspace,
+            // Where it works: what the user chose in the form, else the draft's own.
+            workspace: edits.workspace ?? data.workspace,
             ...(row.agentId === null ? {} : { madeBy: row.agentId }),
           },
           USER,
@@ -1212,6 +1317,7 @@ export class Tasks {
           archiveAfterDays: args.raw("archiveAfterDays"),
           reactToResults: args.raw("reactToResults"),
           autoAnswerAsks: args.raw("autoAnswerAsks"),
+          createTasksDirectly: args.raw("createTasksDirectly"),
           draftTimeout: args.raw("draftTimeout"),
         });
         wire.pushNow("tasks");

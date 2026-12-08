@@ -9,6 +9,7 @@ const kept: TaskBoardSettings = {
   archiveAfterDays: 7,
   autoAnswerAsks: false,
   reactToResults: false,
+  createTasksDirectly: false,
   draftTimeout: { enabled: false, minutes: 10, action: "discard" },
 };
 
@@ -26,10 +27,11 @@ function Fixture() {
   }));
   host.call = (async (target: string, action: string, args: unknown) => {
     sent.set([...sent(), `${target}.${action} ${JSON.stringify(args)}`]);
-    const change = (args as { draftTimeout?: object }).draftTimeout ?? {};
+    const change = (args ?? {}) as Partial<TaskBoardSettings>;
     const next: TaskBoardSettings = {
       ...kept,
-      draftTimeout: { ...kept.draftTimeout!, ...change },
+      ...change,
+      draftTimeout: { ...kept.draftTimeout!, ...(change.draftTimeout ?? {}) },
     };
     Object.assign(kept, next);
     host.state.update((state) => ({

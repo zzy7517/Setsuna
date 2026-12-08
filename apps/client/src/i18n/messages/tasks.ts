@@ -269,6 +269,7 @@ export const tasksMessages = {
   draftLocal: ["Project directory", "项目目录"],
   draftBase: ["Base", "基线"],
   draftProposer: ["{{name}} (proposer)", "{{name}}（提案人）"],
+  draftFor: ["For {{name}}", "指派给 {{name}}"],
   draftParent: ["Parent task", "父任务"],
   draftRequireDone: ["Must be done", "须已完成"],
   draftAllowReview: ["In review or done", "待验收或已完成即可"],

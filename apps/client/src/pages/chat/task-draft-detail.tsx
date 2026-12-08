@@ -4,11 +4,14 @@ import type {
   TaskDraftData,
   TaskDraftStatus,
   TaskResults,
+  TaskWorkspaceMode,
 } from "@eta/client-contracts";
 import type { JSX } from "nsh";
 import { draftStatus } from "@eta/client-contracts";
 import { cleanup, signal, View, windowSize } from "nsh";
 import {
+  ActionItem,
+  ActionMenu,
   Button,
   Caption,
   colors,
@@ -26,6 +29,7 @@ import { sendShortcut } from "../../components/eta-editor";
 import { showToast } from "../../components/toast";
 import { control, space } from "../../components/tokens";
 import { uiText } from "../../i18n";
+import { agentAllowedOnMachine } from "../../services/agent-machine";
 import { useHost } from "../../services/host";
 import { problemText } from "../../services/problem-text";
 import { uploadTaskFiles } from "../../services/upload-queue";
@@ -40,6 +44,9 @@ export function draftTitle(message: MessageView) {
 
 /** The label column of a draft's details. */
 const detailLabelWidth = 84;
+
+/** The executor select's width, as the new-task form's is. */
+const executorWidth = 116;
 
 /** The confirm dialog's height off phones (a phone gives it the whole page). */
 const dialogHeight = "85%";
@@ -104,6 +111,54 @@ export function TaskDraftDetail(props: {
       : props.message.text;
   const title = signal(initialTitle.trim());
   const status = signal<TaskDraftStatus>(draftStatus(data()));
+  // Who does the work and where, as the draft proposed them: the two things a reader of a draft
+  // may still want to change before it is a task (the executor is not fixed until then).
+  const assignee = signal<string>(
+    data().assignee ?? props.message.agentId ?? "",
+  );
+  const workspace = signal<TaskWorkspaceMode>(data().workspace ?? "worktree");
+  /** The machines the draft's projects are on: who can run the task has to run on every one of them. */
+  const projectMachineIds = () => {
+    const conversation = host.conversation(props.message.conversationId);
+    if (conversation === undefined) return [];
+    const ids = conversation.projectIds ?? [conversation.projectId];
+    const projects = host.projects();
+    const machines = new Set<string>();
+    for (const id of ids) {
+      const project = projects.find(
+        (entry) => entry.id === id && entry.kind !== "agent_home",
+      );
+      if (project?.machineId) machines.add(project.machineId);
+    }
+    return [...machines];
+  };
+  /**
+   * Who may be given the work: any agent that runs on the machine of every project in this chat,
+   * in this chat or not. The one the draft names stays in the list even when the page cannot vouch
+   * for it, so a choice is never silently swapped for another.
+   */
+  const candidates = () => {
+    const machines = projectMachineIds();
+    const people = host
+      .people()
+      .filter((entry) =>
+        machines.length === 0
+          ? true
+          : machines.every((machineId) =>
+              agentAllowedOnMachine(entry, machineId),
+            ),
+      );
+    const chosen = assignee();
+    if (chosen === "" || people.some((entry) => entry.id === chosen))
+      return people;
+    const named = host.agent(chosen);
+    return named === undefined ? people : [named, ...people];
+  };
+  const assigneeName = () => {
+    const id = assignee();
+    if (id === "") return uiText("unassigned");
+    return host.state().missing.agents ? id : (host.agent(id)?.name ?? id);
+  };
   const busy = signal(false);
   /** Why the last confirmation failed, in the host's words. */
   const failure = signal("");
@@ -149,6 +204,10 @@ export function TaskDraftDetail(props: {
             title: title().trim(),
             description: text,
             status: status(),
+            // Who does it and where, as the form now shows them: the draft's own are kept when
+            // they were not touched.
+            ...(assignee() === "" ? {} : { assignee: assignee() }),
+            workspace: workspace(),
           },
         },
       );
@@ -182,35 +241,17 @@ export function TaskDraftDetail(props: {
     });
     if (open) props.onClose();
   }
-  const executor = () => {
-    const id = data().assignee || props.message.agentId;
-    if (!id) return undefined;
-    const name = host.state().missing.agents
-      ? id
-      : (host.agent(id)?.name ?? id);
-    return data().assignee ? name : uiText("draftProposer", { name });
-  };
   /** A row of a project the group is bound to: the first carries the label, the rest lie under it. */
   const projects = () =>
     (props.projectNames ?? []).map((name, at) => ({
       name,
       labelled: at === 0,
     }));
+  /** What a draft cannot change here: the branch its worktree starts at, and the projects. */
   const execution = () =>
-    [
-      {
-        label: uiText("draftWorkspace"),
-        value:
-          data().workspace === "worktree"
-            ? uiText("draftWorktree")
-            : data().workspace === "local"
-              ? uiText("draftLocal")
-              : undefined,
-      },
-      { label: uiText("executor"), value: executor() },
-      { label: uiText("draftBase"), value: data().base },
-    ].filter((field): field is { label: string; value: string } =>
-      Boolean(field.value),
+    [{ label: uiText("draftBase"), value: data().base }].filter(
+      (field): field is { label: string; value: string } =>
+        Boolean(field.value),
     );
   const taskName = (id: string) => {
     if (host.state().missing.tasks) return id;
@@ -309,6 +350,46 @@ export function TaskDraftDetail(props: {
                   status() === "backlog" ? "draftToBacklog" : "draftToDo",
                 )}
               </Label>
+            </FormRow>
+            <FormRow label={uiText("executor")}>
+              <View style={{ ...row }}>
+                <ActionMenu
+                  label={uiText("executor")}
+                  value={assigneeName()}
+                  truncateValue
+                  triggerStyle={{
+                    minWidth: executorWidth,
+                    maxWidth: "100%",
+                    height: props.phone ? control.touch : control.md,
+                    paddingHorizontal: space[8],
+                  }}
+                  empty={
+                    candidates().length ? undefined : uiText("noAgentsToPick")
+                  }
+                >
+                  <Each of={candidates()} key={(entry) => entry.id}>
+                    {(entry) => (
+                      <ActionItem
+                        label={entry().name}
+                        checked={assignee() === entry().id}
+                        onSelect={() => assignee.set(entry().id)}
+                      />
+                    )}
+                  </Each>
+                </ActionMenu>
+              </View>
+            </FormRow>
+            <FormRow label={uiText("draftWorkspace")}>
+              <View style={{ ...row }}>
+                <Segmented
+                  options={[
+                    { value: "worktree", label: uiText("draftWorktree") },
+                    { value: "local", label: uiText("draftLocal") },
+                  ]}
+                  value={workspace()}
+                  onChange={workspace.set}
+                />
+              </View>
             </FormRow>
             <If when={execution().length || projects().length}>
               <View style={{ gap: space[4] }}>

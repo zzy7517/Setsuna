@@ -29,7 +29,12 @@ import { createWire } from "./pipe/wire-service";
 import { type PipeServer, servePipe } from "./pipe/serve";
 import { Projects } from "./projects";
 import { offered } from "@yuki/runtimes";
-import { type Product, type TaskToolsHook, registerProduct } from "./product";
+import {
+  type ConversationToolsHook,
+  type Product,
+  type TaskToolsHook,
+  registerProduct,
+} from "./product";
 import { Sessions } from "./sessions";
 import type { Timings } from "./ssh/connection";
 import { SshHosts, type RemoteHostOptions } from "./ssh/hosts";
@@ -227,6 +232,11 @@ export async function startHost(options: HostOptions): Promise<Host> {
   // the product answers anything. Until then it says no session has tools, which nothing asks:
   // no task runs before the board is registered.
   const taskTools: TaskToolsHook = { serve: async () => undefined };
+  // The same stand-in for a chat's session (`conversationTools`), which the board answers from the
+  // same `registerProduct`: no chat is opened before the product is registered either.
+  const conversationTools: ConversationToolsHook = {
+    serve: async () => undefined,
+  };
   const sessions = new Sessions(store, {
     wire,
     runtimes,
@@ -236,6 +246,8 @@ export async function startHost(options: HostOptions): Promise<Host> {
     remote: (machineId) => ssh.runtimes(machineId),
     warn,
     taskTools: (agentId, taskId) => taskTools.serve(agentId, taskId),
+    conversationTools: (agentId, conversationId) =>
+      conversationTools.serve(agentId, conversationId),
   });
   // A session ended from an SSH host's page has its turn stopped first, as a Stop does, so that
   // the session's going does not end it as failed (the board is told of the same for a run).
@@ -269,6 +281,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
     worktreesDir,
     ...(options.taskRuns === undefined ? {} : { taskRuns: options.taskRuns }),
     taskTools,
+    conversationTools,
     ssh,
   });
   // Replies a process that went away left in flight are ended, as interrupted. (Runs of tasks

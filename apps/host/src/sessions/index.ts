@@ -22,7 +22,9 @@
  * session is opened with the host's tools for the task over MCP (`taskTools`), which the runner
  * serves. A conversation's session is never a task's, and nothing that looks one up by its
  * conversation finds a task's. (eta files a task's session under a key of its own,
- * `session-owner.ts`.)
+ * `session-owner.ts`.) A conversation's session is opened with its own tools over MCP
+ * (`conversationTools`, `tasks/conversation-tools.ts`): what a bot needs to propose and follow up
+ * work, never an executor's tools, since it works on no task.
  *
  * An agent pinned to an SSH machine has its sessions there (`ssh/runtimes.ts`, the thin runtime):
  * the runtime session is the machine's daemon's, and what it says is streamed here and folded the
@@ -1014,6 +1016,16 @@ export class Sessions {
   readonly #taskTools:
     | ((agentId: string, taskId: string) => Promise<TaskToolServer | undefined>)
     | undefined;
+  /**
+   * What serves a chat session the tools it needs to dispatch work (`tasks/conversation-tools.ts`);
+   * the task board's, which is made after this.
+   */
+  readonly #conversationTools:
+    | ((
+        agentId: string,
+        conversationId: string,
+      ) => Promise<TaskToolServer | undefined>)
+    | undefined;
 
   constructor(
     store: Store,
@@ -1033,6 +1045,13 @@ export class Sessions {
             taskId: string,
           ) => Promise<TaskToolServer | undefined>)
         | undefined;
+      /** The host's tools for a chat session, by the agent and the conversation it speaks in. */
+      conversationTools?:
+        | ((
+            agentId: string,
+            conversationId: string,
+          ) => Promise<TaskToolServer | undefined>)
+        | undefined;
     },
   ) {
     this.#store = store;
@@ -1044,6 +1063,7 @@ export class Sessions {
     this.#warn = options.warn;
     this.#now = options.now ?? Date.now;
     this.#taskTools = options.taskTools;
+    this.#conversationTools = options.conversationTools;
   }
 
   /**
@@ -1839,11 +1859,14 @@ export class Sessions {
               ? await effortsFor(this.#runtimes, first.runtime, first.model)
               : await remote.effortsFor(first.runtime, first.model),
           );
-    // A task's session is opened with the host's tools; a conversation's is asked nothing of the kind.
+    // A task's session is opened with the tools of its task (`taskTools`), a chat's with the ones
+    // it dispatches work through (`conversationTools`); the two are not mixed.
     const tools =
-      first.taskId === null || this.#taskTools === undefined
-        ? undefined
-        : await this.#taskTools(first.agentId, first.taskId);
+      first.taskId !== null
+        ? await this.#taskTools?.(first.agentId, first.taskId)
+        : first.conversationId !== null
+          ? await this.#conversationTools?.(first.agentId, first.conversationId)
+          : undefined;
     this.#keepLaunchModel(first, agent.model);
     const options = this.#options(
       runtime,
