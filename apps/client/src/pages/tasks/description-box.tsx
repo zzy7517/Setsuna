@@ -15,14 +15,11 @@ import {
   mention,
   submitKeys,
 } from "../../components/eta-editor";
-import { icon, space } from "../../components/tokens";
+import { icon, opacity, space } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
 import { rememberPicture } from "../../services/pictures";
-import {
-  createUploadQueue,
-  taskUploads,
-} from "../../services/upload-queue";
+import { createUploadQueue, taskUploads } from "../../services/upload-queue";
 import {
   attachmentIdsInMarkdown,
   descriptionImages,
@@ -310,7 +307,7 @@ export function DescriptionBox(props: {
             role="button"
             accessibilityLabel={uiText("attachFiles")}
             onPress={() => props.description.pick?.()}
-            hoverStyle={{ opacity: 0.7 }}
+            hoverStyle={{ opacity: opacity.muted }}
             focusVisibleStyle={focusRing(c())}
             style={{
               ...row,
