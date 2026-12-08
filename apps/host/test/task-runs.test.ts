@@ -2102,36 +2102,41 @@ describe("stopping", () => {
 /* ---------------------------------------------------------------- the host's tools */
 
 describe("the host's tools", () => {
-  it("serve the executor the board itself, and a conversation's session none", async () => {
+  it("serve the executor the board's tools, and a chat's session the ones it dispatches with", async () => {
     const said: { name: string; text: string; refused: boolean }[] = [];
     let listed: string[] = [];
-    const ada = model(async (turn, tools) => {
-      // The conversation's turn, at the end: a session of the group's has no host tools.
-      if (tools === undefined) {
-        turn.say(`Hello.${turn.options.mcpServers === undefined ? "" : "?"}`);
-        return;
-      }
-      listed = await tools.names();
-      const call = async (name: string, args: Record<string, unknown>) => {
-        const reply = await tools.call(name, args);
-        said.push({ name, ...reply });
-        return reply;
-      };
-      await call("get_task", { task: "#1" });
-      await call("update_task", { status: "blocked" });
-      await call("update_task", { status: "in_progress" });
-      await call("update_task", { status: "done" });
-      await call("update_task", { status: "in_review" });
-      await call("comment_task", { body: "Half way." });
-      await call("finish_task", {});
-      await call("finish_task", {
-        summary: "Not mine to say.",
-        status: "done",
-      });
-      await call("finish_task", { summary: "Done." });
-      await call("finish_task", { summary: "Again." });
-      turn.say("Done.");
-    });
+    let chatListed: string[] = [];
+    const ada = model(
+      async (turn, tools) => {
+        const mine = served(tools);
+        listed = await mine.names();
+        const call = async (name: string, args: Record<string, unknown>) => {
+          const reply = await mine.call(name, args);
+          said.push({ name, ...reply });
+          return reply;
+        };
+        await call("get_task", { task: "#1" });
+        await call("update_task", { status: "blocked" });
+        await call("update_task", { status: "in_progress" });
+        await call("update_task", { status: "done" });
+        await call("update_task", { status: "in_review" });
+        await call("comment_task", { body: "Half way." });
+        await call("finish_task", {});
+        await call("finish_task", {
+          summary: "Not mine to say.",
+          status: "done",
+        });
+        await call("finish_task", { summary: "Done." });
+        await call("finish_task", { summary: "Again." });
+        turn.say("Done.");
+      },
+      async (turn, tools) => {
+        // The chat's own turn: the tools of a session that works on no task, and none of the
+        // executor's.
+        chatListed = await served(tools).names();
+        turn.say("Hello.");
+      },
+    );
     const { world, agent, project, conversation, task } = await yard({
       runtimes: [claude(ada.turn)],
     });
@@ -2242,7 +2247,8 @@ describe("the host's tools", () => {
         { from: "in_progress", to: "in_review" },
       ]);
 
-      // The same agent, in the conversation: no host tools there.
+      // The same agent, in the conversation: the tools a bot dispatches work with, and no
+      // executor's among them.
       const { replies } = await world.send({
         conversationId: conversation.id,
         text: "Hello there.",
@@ -2255,8 +2261,15 @@ describe("the host's tools", () => {
       expect(reply.text).toBe("Hello.");
       expect(ada.told.at(-1)).toMatchObject({
         input: expect.stringContaining("Hello there."),
-        served: false,
+        served: true,
       });
+      expect(chatListed).toEqual([
+        "comment_task",
+        "draft_task",
+        "get_task",
+        "list_agents",
+        "list_tasks",
+      ]);
       expect(world.timeline(conversation.id).at(-1)!.text).toBe("Hello.");
     } finally {
       await world.stop();
@@ -2403,6 +2416,139 @@ describe("the host's tools", () => {
       expect(above.children?.map((child) => child.taskId)).toEqual([
         confirmed.task.id,
       ]);
+    } finally {
+      await world.stop();
+    }
+  }, 20_000);
+
+  it("drafts for an agent outside the chat, and the user's confirmation starts it where they say", async () => {
+    const drafted: { text: string; refused: boolean }[] = [];
+    const ada = model(async (turn, tools) => {
+      drafted.push(
+        await served(tools).call("draft_task", {
+          title: "Wave",
+          goal: "Say hello and wave, in hello.txt.",
+          acceptance: "hello.txt says hello, and the agent waved.",
+          assignee: "Bo",
+        }),
+      );
+      turn.say("Asked Bo.");
+    }, finishes("Waved."));
+    const { world, agent, others, repo, conversation } = await yard({
+      runtimes: [claude(ada.turn)],
+      others: [{ name: "Bo", runtime: "claude" }],
+    });
+    try {
+      const bo = others[0]!;
+      const { replies } = await world.send({
+        conversationId: conversation.id,
+        text: "Ask Bo to wave, please.",
+      });
+      await world.settled(conversation.id, replies[0]!.id, "done");
+      // The proposal names the agent that is not in this chat, and the turn it came out of.
+      expect(drafted[0]!.refused).toBe(false);
+      expect(drafted[0]!.text).toContain("for Bo");
+      const draft = world
+        .timeline(conversation.id)
+        .find((row) => row.kind === "task_draft")!;
+      expect(draft.agentId).toBe(agent.id);
+      expect(draft.data.assignee).toBe(bo.id);
+      expect(draft.data.turnMessageId).toBe(replies[0]!.id);
+      // Nothing is on the board yet: the user decides.
+      expect(boardOf(world)).toHaveLength(0);
+
+      // What the form may change: who does it, and where, which the board checks. A workspace
+      // the board does not offer is refused, and nothing is made.
+      await expect(
+        world.call("tasks", "confirmDraft", {
+          conversationId: conversation.id,
+          messageId: draft.id,
+          edits: { workspace: "cloud" },
+        }),
+      ).rejects.toThrow(/edits.workspace is worktree or local, not "cloud"/);
+      expect(boardOf(world)).toHaveLength(0);
+      const confirmed = await world.call<TaskResults["confirmDraft"]>(
+        "tasks",
+        "confirmDraft",
+        {
+          conversationId: conversation.id,
+          messageId: draft.id,
+          // By name, as the form sends the agent it shows.
+          edits: { assignee: "Bo", workspace: "local" },
+        },
+      );
+      expect(confirmed.task.assigneeAgentId).toBe(bo.id);
+      expect(confirmed.task.createdBy).toEqual({
+        kind: "agent",
+        agentId: agent.id,
+      });
+      expect(confirmed.task.workspace.mode).toBe("local");
+      await page(world, confirmed.task.id);
+      const run = await runIs(world, confirmed.task.id, "completed");
+      // In the project's own directory, as the user chose.
+      expect(run.workspace).toBe(repo);
+      expect(await taskIs(world, confirmed.task.id, "in_review")).toMatchObject(
+        {
+          assigneeAgentId: bo.id,
+        },
+      );
+    } finally {
+      await world.stop();
+    }
+  }, 20_000);
+
+  it("makes the task at once when the settings say so, and starts the agent it names", async () => {
+    const said: { text: string; refused: boolean }[] = [];
+    const ada = model(async (turn, tools) => {
+      said.push(
+        await served(tools).call("draft_task", {
+          title: "Wave",
+          goal: "Say hello and wave, in hello.txt.",
+          acceptance: "hello.txt says hello, and the agent waved.",
+          assignee: "Bo",
+        }),
+      );
+      turn.say("Gave Bo the wave.");
+    }, finishes("Waved."));
+    const { world, agent, others, conversation } = await yard({
+      runtimes: [claude(ada.turn)],
+      others: [{ name: "Bo", runtime: "claude" }],
+    });
+    try {
+      const bo = others[0]!;
+      await world.call("tasks", "setSettings", { createTasksDirectly: true });
+      const { replies } = await world.send({
+        conversationId: conversation.id,
+        text: "Give Bo the wave.",
+      });
+      await world.settled(conversation.id, replies[0]!.id, "done");
+
+      // The answer says what happened, with the number, and that nobody waits.
+      expect(said[0]!.refused).toBe(false);
+      expect(said[0]!.text).toContain(
+        'Created #1 "Wave" and assigned it to Bo [todo].',
+      );
+      expect(said[0]!.text).toContain("It starts now.");
+      // The card is in the chat where the draft would have waited, in the turn that asked.
+      const card = world
+        .timeline(conversation.id)
+        .find((row) => row.kind === "task_card")!;
+      expect(card.author).toBe("agent");
+      expect(card.agentId).toBe(agent.id);
+      expect(card.data.turnMessageId).toBe(replies[0]!.id);
+      const taskId = String(card.data.taskId);
+      const made = await page(world, taskId);
+      expect(made.number).toBe(1);
+      expect(made.assigneeAgentId).toBe(bo.id);
+      expect(made.createdBy).toEqual({ kind: "agent", agentId: agent.id });
+      await runIs(world, taskId, "completed");
+      await taskIs(world, taskId, "in_review");
+      // No draft waited for anybody: the setting is the user's yes.
+      expect(
+        world
+          .timeline(conversation.id)
+          .some((row) => row.kind === "task_draft"),
+      ).toBe(false);
     } finally {
       await world.stop();
     }

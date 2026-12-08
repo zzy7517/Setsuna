@@ -150,6 +150,7 @@ const DEFAULTS: TaskBoardSettings = {
   archiveAfterDays: 7,
   reactToResults: false,
   autoAnswerAsks: false,
+  createTasksDirectly: false,
   draftTimeout: { enabled: false, minutes: 10, action: "discard" },
 };
 
@@ -1466,6 +1467,10 @@ describe("the task board", () => {
         ],
         [{ autoAnswerAsks: 1 }, /autoAnswerAsks is true or false, not 1/],
         [
+          { createTasksDirectly: "yes" },
+          /createTasksDirectly is true or false, not "yes"/,
+        ],
+        [
           { draftTimeout: "soon" },
           /draftTimeout is an object of enabled, minutes and action/,
         ],
@@ -1494,12 +1499,14 @@ describe("the task board", () => {
       const saved = await set({
         archiveAfterDays: 30,
         reactToResults: true,
+        createTasksDirectly: true,
         draftTimeout: { enabled: true, minutes: 30, action: "accept" },
       });
       expect(saved.settings).toEqual({
         archiveAfterDays: 30,
         reactToResults: true,
         autoAnswerAsks: false,
+        createTasksDirectly: true,
         draftTimeout: { enabled: true, minutes: 30, action: "accept" },
       });
       // The section moved with it.

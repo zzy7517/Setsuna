@@ -23,9 +23,11 @@
  *   (its task made done, cancelled or archived; its agent deleted) is in its last turn for a
  *   moment yet, and what the model says in it is not written; eta takes it.
  * - `draft_task` and `create_subtask` are here, as eta has them: an executor proposes work that
- *   leaves the task, and the user confirms it (`drafts.ts`, `tasks.confirmDraft`). Still absent:
- *   `list_tasks`, which nothing tells of, and the tools for a session that is an agent in a
- *   conversation (eta's `conversationTools`): a task is made from the page, or from a draft.
+ *   leaves the task, and the user confirms it (`drafts.ts`, `tasks.confirmDraft`). The user's
+ *   `tasks.createTasksDirectly` setting is the one exception, and it is the user's: what they would
+ *   confirm, the board makes at once (`proposals.ts`). The tools of a session that is an agent in a
+ *   conversation are eta's `conversationTools`, and they are `conversation-tools.ts`, which reads a
+ *   task with this file's `readingTool`.
  * - `ask_user` is here, and it is the executor's alone: a mentioned agent answers in the thread
  *   and asks nothing (`tasks/questions.ts`). Claude Code's own question tool is not given to a
  *   session at all (`sessions/index.ts`, `disallowedToolsFor`).
@@ -51,24 +53,51 @@ import type { HostTool, HostToolResult, ServedMcpTools } from "@botiverse/oar";
 import { branchOf } from "@yuki/reposcan";
 import type { TaskBoard } from "./board";
 import { ARCHIVED_RULE, archivedNote, archivedSaid } from "./archived";
-import type { TaskDrafts } from "./drafts";
 import type { TaskQuestions } from "./questions";
+import {
+  proposalSaid,
+  proposedDescription,
+  requireNoDuplicate,
+  type TaskProposals,
+} from "./proposals";
 import type { TaskRunner } from "./runner";
 import { executorOf, type TaskRecord } from "./store";
 
 /** The MCP server the task tools are served under: what a runtime builds its spellings from. */
 export const TOOLS_SERVER = "yuki";
 
+/**
+ * What the tools that read the board need: the board's rules, and a name for an agent. Kept apart
+ * from the rest so a session that only reads (a chat's, `conversation-tools.ts`) reads a task the
+ * same way an executor does.
+ */
+export interface TaskReadingDeps {
+  board: Pick<TaskBoard, "find" | "detail" | "activity" | "list">;
+  agentOf: (agentId: string) => { name: string } | undefined;
+}
+
 /** What the tools need: the board's rules, the runner's, and a name for an agent. */
-export interface TaskToolDeps {
-  board: Pick<TaskBoard, "find" | "detail" | "activity" | "update" | "comment">;
+export interface TaskToolDeps extends TaskReadingDeps {
+  board: Pick<
+    TaskBoard,
+    | "find"
+    | "detail"
+    | "activity"
+    | "list"
+    | "update"
+    | "comment"
+    | "whereTheyWork"
+  >;
   runner: Pick<
     TaskRunner,
     "workingRunOf" | "requireGoing" | "submit" | "answer"
   >;
   agentOf: (agentId: string) => { name: string } | undefined;
-  /** Where a proposal goes: the conversation's timeline (`drafts.ts`). */
-  drafts: Pick<TaskDrafts, "propose">;
+  /**
+   * Where a proposal goes: the conversation's timeline, as a draft the user confirms or, when the
+   * settings say so, the task itself (`proposals.ts`).
+   */
+  proposals: Pick<TaskProposals, "write" | "direct">;
   /** The questions an executor asks the user, and the rules of who is waiting (`questions.ts`). */
   questions: Pick<TaskQuestions, "ask" | "cancelPendingOf">;
   /**
@@ -79,9 +108,9 @@ export interface TaskToolDeps {
   agentNamed: (name: string) => { id: string; name: string } | undefined;
   /**
    * Whether the agent a proposal hands its work to can do it where the work would be, as the board
-   * asks when the user confirms the draft (`tasks/index.ts`): a member of the group, on the machine
-   * of every project the work is in. Asked before the row is written, so the user is never asked to
-   * confirm what cannot be made; what the board would refuse then, this throws now, in its words.
+   * asks when the user confirms the draft (`tasks/index.ts`): on the machine of every project the
+   * work is in. Asked before the row is written, so the user is never asked to confirm what cannot
+   * be made; what the board would refuse then, this throws now, in its words.
    */
   assigneeFits: (taskId: string, agentId: string, subtask: boolean) => void;
 }
@@ -114,7 +143,7 @@ const refLine = (task: TaskRefView): string =>
   `#${task.number} [${task.status}] ${task.title}`;
 
 /** The tools that read the board, and the words they share. */
-function reading(deps: TaskToolDeps) {
+function reading(deps: TaskReadingDeps) {
   const { board } = deps;
   /** Who, in words: an agent by its name, the user and the system as themselves. */
   const whoIs = (by: TaskActor): string =>
@@ -260,8 +289,11 @@ const schema = (
   ...(closed ? { additionalProperties: false } : {}),
 });
 
-/** The tool that reads one task in full: the executor's and a mentioned agent's alike. */
-function readingTool(deps: TaskToolDeps): HostTool {
+/**
+ * The tool that reads one task in full: the executor's, a mentioned agent's and a chat's alike
+ * (`conversation-tools.ts` reads the same, so a model reads a task the same way wherever it asks).
+ */
+export function readingTool(deps: TaskReadingDeps): HostTool {
   const { board } = deps;
   const { taskOf, nameOf, archived, line, entry } = reading(deps);
   const get: HostTool = {
@@ -435,35 +467,21 @@ function runTools(
     return conversationId;
   };
 
-  /**
-   * The body a draft shows, in eta's three parts: what it is for, what the work already knows, and
-   * what makes it done. A reader who knows nothing else decides from these, so the goal and the
-   * acceptance are not optional.
-   */
-  const described = (input: Readonly<Record<string, unknown>>): string => {
-    const goal = stringOf(input, "goal")?.trim() ?? "";
-    const decided = stringOf(input, "decided")?.trim() ?? "";
-    const acceptance = stringOf(input, "acceptance")?.trim() ?? "";
-    if (goal === "") throw new Error("a draft needs a goal");
-    if (acceptance === "")
-      throw new Error("a draft needs to say how the work will be judged done");
-    return [
-      "**Goal**",
-      "",
-      goal,
-      "",
-      ...(decided === "" ? [] : ["**Already decided**", "", decided, ""]),
-      "**Done when**",
-      "",
-      acceptance,
-    ].join("\n");
-  };
+  /** The body a draft shows, as both proposers write it (`proposals.ts`). */
+  const described = (input: Readonly<Record<string, unknown>>): string =>
+    proposedDescription({
+      goal: stringOf(input, "goal"),
+      decided: stringOf(input, "decided"),
+      acceptance: stringOf(input, "acceptance"),
+    });
 
   /**
    * A tool that proposes work: `draft_task` for work that leaves this task, `create_subtask` for
-   * work that this task then waits on. Neither makes a task — the user confirms the draft, and the
-   * board makes it as theirs, in the proposer's name (`tasks/index.ts`, `drafts.ts`). The row it
-   * writes is a write like the others': only a run that is going leaves one (`requireGoing`).
+   * work that this task then waits on. What it leaves is a draft the user confirms, and the board
+   * then makes the task as theirs in the proposer's name (`tasks/index.ts`, `drafts.ts`); with
+   * `tasks.createTasksDirectly` on, the user has said to skip that step, and the task is made at
+   * once (`proposals.ts`). The row it writes is a write like the others': only a run that is
+   * going leaves one (`requireGoing`).
    */
   const proposal = (subtask: boolean): HostTool => ({
     name: subtask ? "create_subtask" : "draft_task",
@@ -472,12 +490,15 @@ function runTools(
         `task then waits on. It is a draft on the conversation's timeline, for the user to ` +
         `confirm; once they do, this task stops running its own work and takes its status from ` +
         `its subtasks. Write the goal and the acceptance for a reader who knows nothing else. ` +
+        `When the user has turned drafts off in the settings, it is the subtask itself at once. ` +
         `${ARCHIVED_RULE}`
       : `Work that leaves this task and comes back to the board: a change to make, a build or a ` +
         `run to do, anything the user should accept as a result. It is a draft on the ` +
-        `conversation's timeline, for the user to confirm, edit or discard. Hand it to another ` +
-        `agent with \`assignee\`. What stays here: reading, looking things up, explaining. Write ` +
-        `the goal and the acceptance for a reader who knows nothing else. ${ARCHIVED_RULE}`,
+        `conversation's timeline, for the user to confirm, edit or discard, unless the user has ` +
+        `turned drafts off in the settings, and then it is the task itself at once. Hand it to ` +
+        `another agent with \`assignee\`. What stays here: reading, looking things up, ` +
+        `explaining. Write the goal and the acceptance for a reader who knows nothing else. ` +
+        `${ARCHIVED_RULE}`,
     inputSchema: schema(
       {
         title: {
@@ -498,9 +519,9 @@ function runTools(
           type: "string",
           description:
             "The agent to do it, by name or id; absent is you. It has to be able to work where " +
-            "the task would: an agent that exists, in a group a member of it, and on the machine " +
-            "of each of its projects. What the user's own task would be refused for is refused " +
-            "here, before anything is drafted",
+            "the task would: an agent that exists, and on the machine of each of its projects. " +
+            "Any agent will do, not only the ones in this chat. What the user's own task would " +
+            "be refused for is refused here, before anything is drafted",
         },
         workspace: {
           type: "string",
@@ -516,6 +537,11 @@ function runTools(
           type: "string",
           description:
             "The branch, commit or `#N` of another task the worktree starts at; absent is the project checkout's HEAD",
+        },
+        allow_duplicate: {
+          type: "boolean",
+          description:
+            "Only when this really is another task of the same name: without it a task already open with this title, in this project and under this parent, is refused and named",
         },
       },
       ["title", "goal", "acceptance"],
@@ -541,6 +567,16 @@ function runTools(
         if (status !== "todo" && status !== "backlog")
           throw new Error(`status is todo or backlog, not ${status}`);
         const base = stringOf(input, "base")?.trim();
+        // Two tasks for one piece of work, in one project and under one parent, are one too
+        // many: the one already open is named, unless the caller says it meant another.
+        const conversationId = askIn();
+        requireNoDuplicate({
+          board,
+          title,
+          parentId: subtask ? who.taskId : null,
+          conversationId,
+          allowDuplicate: input.allow_duplicate === true,
+        });
         const data: TaskDraftData = {
           title,
           description: described(input),
@@ -550,16 +586,20 @@ function runTools(
           ...(base === undefined || base === "" ? {} : { base }),
           ...(subtask ? { parentId: who.taskId } : {}),
         };
-        deps.drafts.propose({
-          conversationId: askIn(),
+        // A draft for the user, or, with the setting on, the task itself (`proposals.ts`).
+        const written = deps.proposals.write({
+          conversationId,
           agentId: who.agentId,
           data,
         });
-        return `Drafted "${title}" for the user to confirm${
-          assignee === undefined ? "" : `, for ${assignee.name}`
-        }.${subtask ? ` It is a subtask of #${taskOf(who.taskId).number}.` : ""}${
-          archived?.after() ?? ""
-        }`;
+        return (
+          proposalSaid({
+            written,
+            title,
+            executor: assignee?.name ?? nameOf(who.agentId),
+            ...(subtask ? { subtaskOf: taskOf(who.taskId) } : {}),
+          }) + (archived?.after() ?? "")
+        );
       } catch (error) {
         return failure(error);
       }
