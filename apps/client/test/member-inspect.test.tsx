@@ -20,8 +20,9 @@ for (const [width, height] of [
     name: string,
   ) => {
     if (phone) {
+      // The steward's name also sits in the phone header, so the sheet row is addressed by id.
       await app.press("label:Conversation info");
-      await app.press(`text:${name} >> nth=1`);
+      await app.press(`id:info-member-${name.toLowerCase()}`);
     } else {
       // The members, and their Inspect, are on the panel's Context tab.
       await app.press("label:Context");

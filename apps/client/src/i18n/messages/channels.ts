@@ -40,6 +40,17 @@ export const channelsMessages = {
   ],
   channelsEnabled: ["On", "开启"],
   channelsRemove: ["Remove", "移除"],
+  channelsRemoveTitle: ["Remove {{name}}?", "移除「{{name}}」？"],
+  channelsRemoveBody: [
+    "It stops hearing that platform. Messages already in the group stay.",
+    "它不再接收那个平台的消息。已经进群的消息会留下。",
+  ],
+  channelsEdit: ["Edit", "编辑"],
+  channelsEditTitle: ["Edit account", "编辑账号"],
+  channelsTokenKeep: [
+    "Leave blank to keep the current one",
+    "留空则继续用现在的",
+  ],
   channelsDropped: ["{{count}} dropped", "丢掉了 {{count}} 条"],
   channelsStatusConnecting: ["Connecting", "正在连接"],
   channelsStatusConnected: ["Connected", "已连接"],

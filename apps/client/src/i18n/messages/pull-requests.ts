@@ -18,9 +18,6 @@ export const pullRequestsMessages = {
     "This host does not track open pull requests",
     "这台主机不跟踪开启的 PR",
   ],
-  openPullRequestsLastScan: [
-    "Last scan {{time}}",
-    "上次扫描 {{time}}",
-  ],
+  openPullRequestsLastScan: ["Last scan {{time}}", "上次扫描 {{time}}"],
   openPullRequestsOpen: ["Open on GitHub", "在 GitHub 打开"],
 };

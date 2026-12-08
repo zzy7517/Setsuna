@@ -354,6 +354,7 @@ function MemberRow(props: {
   };
   return (
     <InfoRow
+      testID={`info-member-${props.member.agentId}`}
       height={rowHeight.twoLine}
       title={host.agent(props.member.agentId)?.name ?? uiText("agent")}
       titleVariant="body"
@@ -390,10 +391,12 @@ function InfoRow(props: {
   indent?: number;
   /** In place of the chevron. */
   trailing?: JSX.Element | undefined;
+  testID?: string;
 }) {
   const c = colors();
   return (
     <View
+      testID={props.testID}
       role="button"
       accessibilityLabel={props.title}
       onPress={() => props.onPress?.()}

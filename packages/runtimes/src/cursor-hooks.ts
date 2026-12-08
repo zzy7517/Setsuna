@@ -105,7 +105,10 @@ interface HookRequest {
 
 interface PendingSteer {
   text: string;
-  done: { resolve: (error: Error | undefined) => void; promise: Promise<Error | undefined> };
+  done: {
+    resolve: (error: Error | undefined) => void;
+    promise: Promise<Error | undefined>;
+  };
   claimed: boolean;
   toolUseId: string;
   aborted: boolean;
@@ -128,7 +131,9 @@ export interface CursorHookSession {
  * Whether this Cursor build forwards hook additional_context in `--print`.
  * Unknown or unparseable versions are treated as too old.
  */
-export function cursorVersionSupportsSteer(version: string | undefined): boolean {
+export function cursorVersionSupportsSteer(
+  version: string | undefined,
+): boolean {
   if (version === undefined || version.trim() === "") return false;
   const found = parseCursorVersion(version);
   const floor = parseCursorVersion(CURSOR_STEER_MIN_VERSION);
@@ -199,7 +204,9 @@ export async function startCursorHookSession(
 /** Pull hookAdditionalContexts content strings from a tool_call envelope. */
 export function hookContextsOf(toolCall: unknown): string[] {
   const root =
-    toolCall !== null && typeof toolCall === "object" && !Array.isArray(toolCall)
+    toolCall !== null &&
+    typeof toolCall === "object" &&
+    !Array.isArray(toolCall)
       ? (toolCall as Record<string, unknown>)
       : undefined;
   if (root === undefined) return [];
@@ -293,7 +300,9 @@ class LiveHooks implements CursorHookSession {
 
   beginTurn(sessionId: string): void {
     if (this.#closed) return;
-    this.#settleAll(new Error("cursor turn ended before guidance was delivered"));
+    this.#settleAll(
+      new Error("cursor turn ended before guidance was delivered"),
+    );
     this.#ended = false;
     this.#active = false;
     this.#sessionId = "";
@@ -499,9 +508,7 @@ function hooksFileData(command: string): Buffer {
 }
 
 function hookShellCommand(argv: string[]): string {
-  return argv
-    .map((arg) => `'${arg.replaceAll("'", `'\\''`)}'`)
-    .join(" ");
+  return argv.map((arg) => `'${arg.replaceAll("'", `'\\''`)}'`).join(" ");
 }
 
 function parseHookRequest(raw: string): HookRequest {
@@ -511,7 +518,8 @@ function parseHookRequest(raw: string): HookRequest {
   }
   const record = parsed as Record<string, unknown>;
   return {
-    event: typeof record.hook_event_name === "string" ? record.hook_event_name : "",
+    event:
+      typeof record.hook_event_name === "string" ? record.hook_event_name : "",
     conversationId:
       typeof record.conversation_id === "string" ? record.conversation_id : "",
     toolUseId: typeof record.tool_use_id === "string" ? record.tool_use_id : "",
@@ -522,7 +530,10 @@ function parseHookRequest(raw: string): HookRequest {
   };
 }
 
-function bearerOk(header: string | string[] | undefined, token: string): boolean {
+function bearerOk(
+  header: string | string[] | undefined,
+  token: string,
+): boolean {
   const value = Array.isArray(header) ? header[0] : header;
   if (value === undefined) return false;
   const want = Buffer.from(`Bearer ${token}`);
@@ -544,9 +555,7 @@ function buffersEqual(a: Buffer, b: Buffer): boolean {
   return a.length === b.length && a.equals(b);
 }
 
-function parseCursorVersion(
-  raw: string,
-): [number, number, number] | undefined {
+function parseCursorVersion(raw: string): [number, number, number] | undefined {
   const match = /v?(\d+)\.(\d+)\.(\d+)/.exec(raw.trim());
   if (match === null) return undefined;
   return [Number(match[1]), Number(match[2]), Number(match[3])];

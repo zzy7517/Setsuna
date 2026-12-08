@@ -168,6 +168,7 @@ describe("migrations", () => {
       "0015-open-pull-requests",
       "0016-description-attachments",
       "0017-one-agent",
+      "0018-channels",
     ]);
     // The group works in the one project its own column names, the first of its rows.
     expect(
@@ -242,7 +243,10 @@ describe("migrations", () => {
     join.run("c2", "ada", 1);
     join.run("c2", "bob", 5);
 
-    expect(applyMigrations(db, all)).toEqual(["0017-one-agent"]);
+    expect(applyMigrations(db, all)).toEqual([
+      "0017-one-agent",
+      "0018-channels",
+    ]);
     expect(
       db
         .prepare(
@@ -287,6 +291,7 @@ describe("migrations", () => {
       "0015-open-pull-requests",
       "0016-description-attachments",
       "0017-one-agent",
+      "0018-channels",
     ]);
     // The per-machine limit on runs is gone: `machine` no longer carries its column.
     expect(

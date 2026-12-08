@@ -210,12 +210,19 @@ describe("a reply that could not run", () => {
         text: "hold on",
       });
       await world.settled(conversation.id, sent.replies[0]!.id, "working");
+      const adaSession = await world.session(conversation.id, ada.id);
       const swapped = await world.call<ConversationResults["setSteward"]>(
         "conversations",
         "setSteward",
         { conversationId: conversation.id, agentId: bob.id },
       );
       expect(swapped.conversation.stewardId).toBe(bob.id);
+      expect(
+        world.host.store.get<{ retired: number }>(
+          "SELECT retired FROM session WHERE id = ?",
+          adaSession,
+        )?.retired,
+      ).toBe(1);
       expect(
         swapped.conversation.participants.map((member) => member.agentId),
       ).toEqual([bob.id]);

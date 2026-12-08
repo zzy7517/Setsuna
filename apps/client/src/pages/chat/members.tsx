@@ -34,6 +34,7 @@ import {
   control,
   icon,
   opacity,
+  radius,
   shadow,
   space,
   weight,
@@ -167,14 +168,22 @@ export function StewardMenu(props: {
             gap: space[4],
             paddingHorizontal: space[8],
             borderWidth: 1,
+            borderRadius: radius.md,
             borderColor: open() ? c().strong : c().border,
+            flexShrink: 1,
+            minWidth: 0,
             cursor: "pointer",
           }}
         >
           <If when={activeSteward()}>
             <AgentFace id={activeSteward()} size={avatar.sm} />
           </If>
-          <Label variant="small" tone={tone()}>
+          <Label
+            variant="small"
+            tone={tone()}
+            lines={1}
+            style={{ flexShrink: 1 }}
+          >
             {host.agent(activeSteward())?.name ?? uiText("steward2")}
           </Label>
           <Icon name="down" size={icon.sm} tone={tone()} />
@@ -471,7 +480,7 @@ export function InviteAgents(props: {
             borderWidth: 1,
             borderColor: c().strong,
             backgroundColor: c().canvas,
-            boxShadow: shadow.popover,
+            boxShadow: shadow().popover,
           }}
         >
           {content()}

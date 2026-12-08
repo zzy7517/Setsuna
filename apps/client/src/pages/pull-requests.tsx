@@ -19,7 +19,7 @@ import {
   SmoothScroll,
 } from "../components";
 import { EmptyState } from "../components/empty-state";
-import { space } from "../components/tokens";
+import { control, space } from "../components/tokens";
 import { formatLocale, uiText, useText } from "../i18n";
 import { useFeatures } from "../services/features";
 import { follow, useHost } from "../services/host";
@@ -103,7 +103,7 @@ export function PullRequests(props: { layout: Layout; phone?: boolean }) {
                 ? uiText("openPullRequestsScanning")
                 : uiText("openPullRequestsScan")
             }
-            size={props.phone ? 28 : undefined}
+            size={props.phone ? control.md : undefined}
             style={
               props.phone
                 ? { paddingHorizontal: space[12], gap: space[4] }

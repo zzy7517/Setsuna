@@ -5,6 +5,7 @@ import type {
 } from "@eta/client-contracts";
 import type { Layout } from "../../src/components";
 import { mount, signal, Storage, Text, View, windowSize } from "nsh";
+import { Button } from "../../src/components";
 import { PanelTask } from "../../src/pages/chat/panel-task";
 import { TaskDetail } from "../../src/pages/tasks/task-detail";
 import { createHost, Host } from "../../src/services/host";
@@ -128,6 +129,7 @@ function Fixture(props: {
   const host = createHost();
   const sent = signal<string[]>([]);
   const task = taskIn(props.state);
+  const taskId = signal("t2");
   host.state.update((state) => ({
     ...state,
     status: "open",
@@ -247,12 +249,72 @@ function Fixture(props: {
       }, 50);
     return { task, activity: entry };
   }) as typeof host.call;
+  function endRun() {
+    host.state.update((state) => {
+      const current = state.targets["tasks.t2"]!;
+      const detail = current.sections.task as BoardTaskDetail;
+      return {
+        ...state,
+        targets: {
+          ...state.targets,
+          "tasks.t2": {
+            ...current,
+            sections: {
+              ...current.sections,
+              task: {
+                ...detail,
+                runStatus: null,
+                runs: detail.runs.map((item) => ({
+                  ...item,
+                  status: "completed" as const,
+                  finishedAt: start + 60_000,
+                })),
+              },
+            },
+          },
+        },
+      };
+    });
+  }
+  function openOther() {
+    const other = {
+      ...taskIn("running"),
+      id: "t3",
+      number: 3,
+      title: "Build the other API",
+    };
+    host.state.update((state) => {
+      const board = state.targets.tasks;
+      const list =
+        (board?.sections.list as BoardTaskDetail[] | undefined) ?? [];
+      return {
+        ...state,
+        targets: {
+          ...state.targets,
+          tasks: board
+            ? {
+                ...board,
+                sections: { ...board.sections, list: [...list, other] },
+              }
+            : board,
+          "tasks.t3": {
+            version: 1,
+            revisions: {},
+            sections: { task: other, activity: [] },
+          },
+        },
+      };
+    });
+    taskId.set("t3");
+  }
   const noop = () => {};
   const layout = () => layoutOf(windowSize().width);
   return (
     <Host.Provider value={host}>
       <View style={{ flex: 1 }}>
         <Text>{`Sent: ${sent().join(", ")}`}</Text>
+        <Button label="End the run" onPress={endRun} />
+        <Button label="Open the other task" onPress={openOther} />
         <If
           when={props.surface === "page"}
           else={
@@ -265,7 +327,7 @@ function Fixture(props: {
               }}
             >
               <PanelTask
-                id="t2"
+                id={taskId()}
                 layout={layout()}
                 onClose={noop}
                 onTask={noop}
@@ -274,7 +336,12 @@ function Fixture(props: {
             </View>
           }
         >
-          <TaskDetail id="t2" layout={layout()} onClose={noop} onTask={noop} />
+          <TaskDetail
+            id={taskId()}
+            layout={layout()}
+            onClose={noop}
+            onTask={noop}
+          />
         </If>
       </View>
     </Host.Provider>

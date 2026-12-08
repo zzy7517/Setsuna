@@ -1,10 +1,77 @@
 import type { MemberView, MessageView } from "@eta/client-contracts";
-import { mount, signal, Text, View, windowSize } from "nsh";
+import { computed, mount, signal, Text, View, windowSize } from "nsh";
 import { Button } from "../src/components";
 import { NotificationHost } from "../src/components/notifications";
 import { Composer } from "../src/pages/chat/composer";
-import { resumeComposerOutbox } from "../src/pages/chat/composer-draft";
-import { createHost, Host } from "../src/services/host";
+import {
+  openComposerDraft,
+  resumeComposerOutbox,
+  retryOutgoing,
+} from "../src/pages/chat/composer-draft";
+import { Message } from "../src/pages/chat/message";
+import { deliveries, outgoingRow } from "../src/pages/chat/outbox";
+import { createHost, Host, useHost } from "../src/services/host";
+
+/**
+ * Steer sends land in the transcript, not the queue above the box. A failure's Retry, Edit and
+ * Discard live on that row (`DeliveryLine`), the same path `Conversation` uses.
+ */
+function SteerTranscript(props: {
+  id: string;
+  phone: boolean;
+  members: MemberView[];
+}) {
+  const host = useHost();
+  const origin = host.address()!.origin;
+  const store = openComposerDraft(origin, props.id);
+  const rows = computed(() =>
+    deliveries({
+      outgoing: store.value().outgoing,
+      landed: store.landed(),
+      shown: new Set<string>(),
+    }).filter((entry) => !entry.waitsFor.length),
+  );
+  const actions = (id: string) => ({
+    onRetry: () => retryOutgoing(store, host, origin, props.id, id),
+    onEdit: () => {
+      const message = store.value().outgoing.find((item) => item.id === id);
+      if (message) store.editing.set(message);
+    },
+    onDiscard: () =>
+      store.edit({
+        outgoing: store.value().outgoing.filter((item) => item.id !== id),
+      }),
+  });
+  return (
+    <View testID="conversation-messages">
+      <Each of={rows()} key={(entry) => entry.message.id}>
+        {(entry) => (
+          <Message
+            item={outgoingRow(props.id, entry().message)}
+            additions={[]}
+            canInsert={false}
+            onInsert={() => {}}
+            delivery={
+              entry().landed
+                ? undefined
+                : {
+                    failure: entry().failure,
+                    ...actions(entry().message.id),
+                  }
+            }
+            phone={props.phone}
+            members={props.members}
+            onArtifact={() => {}}
+            onWidgetDraft={() => {}}
+            onTask={() => {}}
+            onReadDraft={() => {}}
+            registerAction={() => () => {}}
+          />
+        )}
+      </Each>
+    </View>
+  );
+}
 
 function Fixture() {
   const host = createHost();
@@ -100,7 +167,9 @@ function Fixture() {
             args.attachments,
           ])}`,
         );
-        return { message: {} };
+        // A taken send has `data`. Without it the client reads `data.held` and treats the
+        // send as a failure, which is not what the host does.
+        return { message: { id: args.clientId, data: {} } };
       }
       if (action === "recall") {
         held.set([]);
@@ -152,24 +221,34 @@ function Fixture() {
           }
         />
         <Each of={[group()]}>
-          {(id) => (
-            <Composer
-              id={id()}
-              name={id()}
-              members={members.map((member) =>
-                member.status === "working"
-                  ? { ...member, activeReplyId: `${id()}-${member.agentId}` }
-                  : member,
-              )}
-              group
-              phone={windowSize().width < 600}
-              tablet={windowSize().width === 640}
-              writing
-              projectId="project"
-              held={held()}
-              quote={quote()}
-            />
-          )}
+          {(id) => {
+            const chatMembers = members.map((member) =>
+              member.status === "working"
+                ? { ...member, activeReplyId: `${id()}-${member.agentId}` }
+                : member,
+            );
+            return (
+              <View style={{ flex: 1 }}>
+                <SteerTranscript
+                  id={id()}
+                  phone={windowSize().width < 600}
+                  members={chatMembers}
+                />
+                <Composer
+                  id={id()}
+                  name={id()}
+                  members={chatMembers}
+                  group
+                  phone={windowSize().width < 600}
+                  tablet={windowSize().width === 640}
+                  writing
+                  projectId="project"
+                  held={held()}
+                  quote={quote()}
+                />
+              </View>
+            );
+          }}
         </Each>
         <Text>{result()}</Text>
         <Text>{resultBlocks()}</Text>

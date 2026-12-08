@@ -97,7 +97,7 @@ export function ActionMenu(props: {
           ? {}
           : { borderRadius: radius.lg, overflow: "hidden" as const }),
         backgroundColor: c().canvas,
-        boxShadow: props.lifted ? shadow.popover : undefined,
+        boxShadow: props.lifted ? shadow().popover : undefined,
       }}
       sheetHeader={
         <If when={props.sheetTitle}>

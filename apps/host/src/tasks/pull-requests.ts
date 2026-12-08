@@ -21,6 +21,7 @@ import type {
   PullRequestsScanResult,
   PullRequestsScanTaskResult,
 } from "@eta/client-contracts";
+import { gitEnv } from "@yuki/reposcan";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { ProjectRecord } from "../projects";
@@ -62,7 +63,8 @@ export const pullRequestId = (repo: string, number: number): string =>
 export function normalizePrState(raw: unknown): OpenPullRequestState | null {
   if (typeof raw !== "string") return null;
   const upper = raw.trim().toUpperCase();
-  if (upper === "OPEN" || upper === "MERGED" || upper === "CLOSED") return upper;
+  if (upper === "OPEN" || upper === "MERGED" || upper === "CLOSED")
+    return upper;
   return null;
 }
 
@@ -220,8 +222,7 @@ export function pruneClosedPullRequests(
   now: number,
 ): OpenPullRequestView[] {
   return rows.filter(
-    (one) =>
-      one.state === "OPEN" || now - one.checkedAt < CLOSED_KEEP_MS,
+    (one) => one.state === "OPEN" || now - one.checkedAt < CLOSED_KEEP_MS,
   );
 }
 
@@ -246,18 +247,22 @@ export interface CommandResult {
 export type CommandRunner = (
   command: string,
   args: readonly string[],
-  options?: { cwd?: string; timeoutMs?: number },
+  options?: { cwd?: string; timeoutMs?: number; env?: NodeJS.ProcessEnv },
 ) => Promise<CommandResult>;
 
 /** Environment `gh` and git run in: the host's own, so a launcher-set proxy reaches GitHub. */
 const commandEnv = (): NodeJS.ProcessEnv => ({ ...process.env });
 
-const nodeCommandRunner: CommandRunner = async (command, args, options = {}) => {
+const nodeCommandRunner: CommandRunner = async (
+  command,
+  args,
+  options = {},
+) => {
   try {
     const result = await run(command, [...args], {
       cwd: options.cwd,
       timeout: options.timeoutMs ?? ASK_MS,
-      env: commandEnv(),
+      env: options.env ?? commandEnv(),
       encoding: "utf8",
       maxBuffer: 4 * 1024 * 1024,
     });
@@ -449,13 +454,53 @@ export class OpenPullRequests {
 
   #upsert(found: readonly DiscoveredPullRequest[]): number {
     const now = this.#now();
-    const { next, discovered } = collectOpenPullRequests(
-      this.#all(),
-      found,
-      now,
-    );
-    if (discovered > 0 || found.length > 0) this.#writeAll(next);
+    const known = new Set(this.#all().map((one) => one.id));
+    let discovered = 0;
+    for (const one of found) {
+      if (one.state !== "OPEN") continue;
+      const id = pullRequestId(one.repo, one.number);
+      const fresh = !known.has(id);
+      // One row. A refresh updating some other PR, or a scan that just inserted one, is not rewritten.
+      this.#deps.store.run(
+        `INSERT INTO open_pull_request
+           (id, repo, number, title, body, url, state, discovered_at, checked_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           title = excluded.title,
+           body = excluded.body,
+           url = excluded.url,
+           state = 'OPEN',
+           checked_at = excluded.checked_at`,
+        id,
+        one.repo,
+        one.number,
+        one.title,
+        one.body,
+        one.url,
+        now,
+        now,
+      );
+      if (fresh) {
+        known.add(id);
+        discovered += 1;
+      }
+    }
     return discovered;
+  }
+
+  /** One tracked row, brought up to date. A scan that found a new PR while this ran is left in place. */
+  #update(one: OpenPullRequestView): void {
+    this.#deps.store.run(
+      `UPDATE open_pull_request
+          SET title = ?, body = ?, url = ?, state = ?, checked_at = ?
+        WHERE id = ?`,
+      one.title,
+      one.body,
+      one.url,
+      one.state,
+      one.checkedAt,
+      one.id,
+    );
   }
 
   #prune(): void {
@@ -472,9 +517,7 @@ export class OpenPullRequests {
     path: string;
     branch: string | null;
   }[] {
-    const projects = new Map(
-      this.#deps.projects().map((one) => [one.id, one]),
-    );
+    const projects = new Map(this.#deps.projects().map((one) => [one.id, one]));
     const out: { path: string; branch: string | null }[] = [];
     const seen = new Set<string>();
     for (const task of this.#deps.tasks()) {
@@ -512,9 +555,8 @@ export class OpenPullRequests {
     path: string,
     branch: string | null,
   ): Promise<DiscoveredPullRequest[]> {
-    const remote = await this.#run("git", ["remote", "get-url", "origin"], {
-      cwd: path,
-    });
+    const git = { cwd: path, env: gitEnv(process.env) };
+    const remote = await this.#run("git", ["remote", "get-url", "origin"], git);
     if (remote.missing === true) {
       this.#warn(`[pullRequests] git is not on PATH; skipped ${path}`);
       return [];
@@ -537,7 +579,7 @@ export class OpenPullRequests {
       const named = await this.#run(
         "git",
         ["rev-parse", "--abbrev-ref", "HEAD"],
-        { cwd: path },
+        git,
       );
       if (named.code === 0) {
         const name = named.stdout.trim();
@@ -577,22 +619,17 @@ export class OpenPullRequests {
     const open = this.#all().filter((one) => one.state === "OPEN");
     if (open.length === 0) return 0;
     const now = this.#now();
-    const next = this.#all().map((one) => ({ ...one }));
-    const byId = new Map(next.map((one) => [one.id, one]));
     let refreshed = 0;
     for (const one of open) {
-      const viewed = await this.#run(
-        "gh",
-        [
-          "pr",
-          "view",
-          String(one.number),
-          "--repo",
-          one.repo,
-          "--json",
-          "state,title,body,url",
-        ],
-      );
+      const viewed = await this.#run("gh", [
+        "pr",
+        "view",
+        String(one.number),
+        "--repo",
+        one.repo,
+        "--json",
+        "state,title,body,url",
+      ]);
       if (viewed.missing === true) {
         this.#warn(`[pullRequests] gh is not on PATH; refresh stopped`);
         break;
@@ -608,13 +645,9 @@ export class OpenPullRequests {
         this.#warn(`[pullRequests] gh pr view ${one.id} returned bad JSON`);
         continue;
       }
-      const held = byId.get(one.id);
-      if (held === undefined) continue;
-      const updated = applyPullRequestStatus(held, status, now);
-      byId.set(one.id, updated);
+      this.#update(applyPullRequestStatus(one, status, now));
       refreshed += 1;
     }
-    this.#writeAll([...byId.values()]);
     return refreshed;
   }
 }

@@ -3,10 +3,7 @@ import type { TaskDetailState } from "./task-detail-state";
 import { View } from "nsh";
 import { colors, grow, Icon, Label, row, SmoothScroll } from "../../components";
 import { useAgentMentions } from "../../services/agent-mentions";
-import {
-  chatText,
-  shownMentions,
-} from "../../components/eta-editor";
+import { chatText, shownMentions } from "../../components/eta-editor";
 import { propertyHeight } from "../../components/rail-section";
 import { control, icon, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";

@@ -542,7 +542,7 @@ function ComposerBody(
           borderColor: editor.focused() ? c().ink : c().border,
           borderRadius: radius.lg,
           backgroundColor: c().canvas,
-          boxShadow: shadow.card,
+          boxShadow: shadow().card,
           opacity: offline() ? opacity.disabled : 1,
           pointerEvents: offline() ? "none" : undefined,
         }}

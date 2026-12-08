@@ -81,7 +81,7 @@ function HostErrorAlert(props: {
         borderLeftWidth: border.thick,
         borderColor: c().border,
         borderLeftColor: c().red,
-        boxShadow: shadow.float,
+        boxShadow: shadow().float,
         pointerEvents: "auto",
       }}
     >

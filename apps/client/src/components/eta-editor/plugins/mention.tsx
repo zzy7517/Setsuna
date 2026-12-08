@@ -321,7 +321,7 @@ function SuggestionList(props: {
           borderWidth: 1,
           borderColor: c().strong,
           backgroundColor: c().canvas,
-          boxShadow: wide() ? undefined : shadow.popover,
+          boxShadow: wide() ? undefined : shadow().popover,
         }}
       >
         <Caption

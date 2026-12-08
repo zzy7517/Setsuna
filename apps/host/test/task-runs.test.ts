@@ -986,7 +986,7 @@ describe("a task's run", () => {
         body: "Start from the new brief.",
         delivery: "restart",
       });
-      expect(await runIs(world, made.id, "interrupted")).toMatchObject({
+      expect(await runIs(world, made.id, "interrupted", 0)).toMatchObject({
         id: run.id,
       });
       const second = await runIs(world, made.id, "completed", 1);

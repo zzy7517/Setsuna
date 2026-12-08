@@ -228,13 +228,13 @@ export function AddProjectMenu(props: {
 
   const surfaceInsets = screenInsets();
   const bottomInset = () => Math.max(safeArea().bottom, surfaceInsets().bottom);
-  const popupStyle = {
+  const popupStyle = () => ({
     borderWidth: 1,
     borderColor: c().strong,
     backgroundColor: c().canvas,
-    boxShadow: shadow.popover,
+    boxShadow: shadow().popover,
     ...rise().style,
-  };
+  });
   const trigger = () => (
     <Button
       label={uiText("addProject")}
@@ -259,7 +259,7 @@ export function AddProjectMenu(props: {
             margin={8}
             open={open()}
             onOpenChange={(event) => show(event.open)}
-            popupStyle={{ width: menuWidth, ...popupStyle }}
+            popupStyle={{ width: menuWidth, ...popupStyle() }}
             popupStartingStyle={rise().starting}
             popupEndingStyle={rise().ending}
             trigger={trigger()}

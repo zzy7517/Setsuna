@@ -5,7 +5,7 @@ const fixture = "./fixtures/new-task-scope.tsx";
 const created = (app: Awaited<ReturnType<typeof open>>) =>
   app.texts().find((text) => text.startsWith("Calls: tasks.create")) ?? "";
 
-test("picking a group narrows executor choices to its members and updates default", async () => {
+test("picking a group keeps every agent on this machine as an executor", async () => {
   const app = await open(fixture, {
     platform: "macos",
     width: 1280,
@@ -18,10 +18,11 @@ test("picking a group narrows executor choices to its members and updates defaul
   await app.waitFor("label:Design");
   await app.press("label:Design");
 
-  await app.waitFor("label:Executor >> text:Lin");
+  // The bot's member does not take the list or the default. Anyone on the machine stays.
+  expect(app.shows("label:Executor >> text:Ada")).toBe(true);
   await app.press("label:Executor");
   await app.waitFor("label:Lin");
-  expect(app.shows("label:Ada")).toBe(false);
+  expect(app.shows("label:Ada")).toBe(true);
   await app.press("label:Lin");
 
   await app.type("label:Title", "Review color tokens");
@@ -32,7 +33,7 @@ test("picking a group narrows executor choices to its members and updates defaul
   expect(args.tasks[0].assignee).toBe("lin");
 });
 
-test("picking a parent task narrows executor choices to its group members and updates default", async () => {
+test("picking a parent task keeps every agent on this machine as an executor", async () => {
   const app = await open(fixture, {
     platform: "macos",
     width: 1280,
@@ -45,10 +46,10 @@ test("picking a parent task narrows executor choices to its group members and up
   await app.waitFor("text:#7 Design pass");
   await app.press("text:#7 Design pass");
 
-  await app.waitFor("label:Executor >> text:Lin");
+  expect(app.shows("label:Executor >> text:Ada")).toBe(true);
   await app.press("label:Executor");
   await app.waitFor("label:Lin");
-  expect(app.shows("label:Ada")).toBe(false);
+  expect(app.shows("label:Ada")).toBe(true);
   await app.press("label:Lin");
 
   await app.type("label:Title", "Subtask for design");

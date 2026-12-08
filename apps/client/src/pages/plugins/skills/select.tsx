@@ -41,7 +41,7 @@ export function SkillSelect(props: {
         borderWidth: 1,
         borderColor: c().strong,
         backgroundColor: c().canvas,
-        boxShadow: shadow.popover,
+        boxShadow: shadow().popover,
       }}
       itemStyle={{ minHeight: control.md, paddingHorizontal: 0 }}
       renderItem={(entry) => {
