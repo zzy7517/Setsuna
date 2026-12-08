@@ -500,8 +500,8 @@ export function ConversationTimeline(props: {
           <View
             style={{
               position: "absolute",
-              top: 10,
-              right: 10,
+              top: space[8],
+              right: space[8],
               flexDirection: "row",
               gap: space[2],
             }}
@@ -518,7 +518,12 @@ export function ConversationTimeline(props: {
                     <Each of={entries()} key={(entry) => entry.message.id}>
                       {(entry, index) => (
                         <Button
-                          label={`${author() === "user" ? "Prompt" : "Reply"} ${index() + 1}`}
+                          label={uiText(
+                            author() === "user"
+                              ? "timelineJumpPrompt"
+                              : "timelineJumpReply",
+                            { n: index() + 1 },
+                          )}
                           size={control.sm}
                           iconOnly
                           selected={firstVisibleId() === entry().message.id}

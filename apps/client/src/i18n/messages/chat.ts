@@ -413,6 +413,8 @@ export const chatMessages = {
     "{{name}} 在等你回答：{{prompt}}",
   ],
   jumpToQuestion: ["Jump to question", "跳到提问"],
+  timelineJumpPrompt: ["Prompt {{n}}", "提问 {{n}}"],
+  timelineJumpReply: ["Reply {{n}}", "回复 {{n}}"],
   backToLatest: ["Back to the latest", "回到最新"],
   paletteTitle: ["Command palette", "命令面板"],
   paletteSearch: ["Search or run a command", "搜索或运行命令"],
