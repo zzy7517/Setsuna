@@ -1305,6 +1305,8 @@ export const CONVERSATION_ACTIONS = [
   "setSteward",
   "send",
   "rewind",
+  "retract",
+  "resetContext",
   "stop",
   "read",
   "history",
@@ -1426,6 +1428,18 @@ export interface ConversationArgs {
   attachment: { conversationId: string; attachmentId: string };
   /** One reply (`messageId`), or every reply in flight in the conversation. */
   stop: { conversationId: string; messageId?: string };
+  /**
+   * Retract a tail user message whose reply was stopped before producing any text, thinking, or
+   * tool steps, returning it for the composer (and unclaiming its attachments). Pass
+   * `keepMessage: true` to drop only the empty stopped reply row while keeping the user message.
+   */
+  retract: {
+    conversationId: string;
+    messageId: string;
+    keepMessage?: boolean;
+  };
+  /** Start every member over with a clean session, adding a `context_cleared` timeline divider. */
+  resetContext: { conversationId: string };
   /** Moves the user's read mark forward to `seq` (never back, never past the newest row). */
   read: { conversationId: string; seq: number };
   /** The page of rows before `beforeSeq` (the newest when omitted), oldest first. */
@@ -1492,6 +1506,8 @@ export interface ConversationResults {
   setSteward: { conversation: ConversationSummary };
   send: SendResult;
   rewind: SendResult;
+  retract: { retracted: boolean; message?: MessageView };
+  resetContext: { cleared: number };
   recall: { conversationId: string; recalled: boolean };
   stop: { stopped: MessageView[] };
   read: { conversation: ConversationSummary };

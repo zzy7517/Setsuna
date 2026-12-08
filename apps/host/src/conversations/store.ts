@@ -551,6 +551,15 @@ export class Conversations {
     );
   }
 
+  /** Pull every member's mark back to at most `seq` (when tail rows are retracted). */
+  capSeen(conversationId: string, seq: number): void {
+    this.#store.run(
+      "UPDATE participant SET last_seq = MIN(last_seq, ?) WHERE conversation_id = ?",
+      Math.max(0, seq),
+      conversationId,
+    );
+  }
+
   /** Move the user's read mark forward to `seq` (never back, never past the newest row). */
   markRead(conversationId: string, seq: number): void {
     this.#store.run(
@@ -795,6 +804,17 @@ export class Timeline {
       text,
       this.#now(),
       id,
+    );
+  }
+
+  /** The largest `seq` strictly before `beforeSeq` in a conversation, or 0 when none exists. */
+  previousSeq(conversationId: string, beforeSeq: number): number {
+    return (
+      this.#store.value<number>(
+        "SELECT COALESCE(MAX(seq), 0) FROM message WHERE conversation_id = ? AND seq < ?",
+        conversationId,
+        beforeSeq,
+      ) ?? 0
     );
   }
 

@@ -995,6 +995,14 @@ export function registerProduct(deps: ProductDeps): Product {
         args.optionalString("messageId"),
       ),
     })),
+    // Retract a tail user message whose reply was stopped before producing any output.
+    op(wire, "conversations", "retract", (args) =>
+      engine.retract({
+        conversationId: args.string("conversationId"),
+        messageId: args.string("messageId"),
+        keepMessage: args.optionalBoolean("keepMessage"),
+      }),
+    ),
     // Every member starts over with an empty context: a new session on its runtime at its next wake.
     op(wire, "conversations", "resetContext", async (args) => ({
       cleared: await engine.resetContext(args.string("conversationId")),

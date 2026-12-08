@@ -159,6 +159,30 @@ export interface EngineDeps {
     | undefined;
 }
 
+/** Whether a stopped reply produced no text, thinking, tool calls, or process steps. */
+function isEmptyStoppedReply(row: MessageRecord): boolean {
+  if (
+    row.author !== "agent" ||
+    row.kind !== "message" ||
+    row.status !== "stopped"
+  )
+    return false;
+  if (row.text.trim() !== "" || row.thinking.trim() !== "") return false;
+  if (Array.isArray(row.data.activity) && row.data.activity.length > 0)
+    return false;
+  if (
+    Array.isArray(row.data.process) &&
+    row.data.process.some(
+      (step) =>
+        typeof step === "object" &&
+        step !== null &&
+        (step as { type?: unknown }).type !== "steer",
+    )
+  )
+    return false;
+  return true;
+}
+
 /** Statuses a reply has left for good. */
 const ENDED: ReadonlySet<MessageStatus> = new Set([
   "done",
@@ -477,8 +501,74 @@ export class Engine {
         "a reply is still running here; stop it before clearing the context",
       );
     const cleared = await this.#sessions.clearConversation(conversation.id);
+    this.#store.transaction(() => {
+      const marker = this.#timeline.system(
+        conversation.id,
+        "Context cleared. New session.",
+        { event: "context_cleared" },
+      );
+      // Advance every participant's read mark past the divider so the next fresh session starts
+      // clean without replaying rows before the divider (while keeping timeline history intact).
+      this.#conversations.resetSeen(conversation.id, marker.seq);
+    });
     this.#changed([conversation.id]);
     return cleared.length;
+  }
+
+  /**
+   * Retract a tail user message whose reply was stopped before producing any output (no text,
+   * thinking, tool calls, or non-steer steps). Drops the empty stopped reply and (unless
+   * `keepMessage` is set) the user message itself, unclaiming its attachments so it can be edited
+   * and re-sent from the composer. Returns `{ retracted: false }` if anything produced output or
+   * newer rows followed.
+   */
+  retract(input: {
+    conversationId: string;
+    messageId: string;
+    keepMessage?: boolean | undefined;
+  }): { retracted: boolean; message?: MessageView } {
+    const conversation = this.#conversations.require(input.conversationId);
+    const lane = `${conversation.id}\u0000`;
+    if (
+      this.#timeline.active(conversation.id).length > 0 ||
+      [...this.#chains.keys()].some((key) => key.startsWith(lane))
+    )
+      return { retracted: false };
+    const message = this.#timeline.get(input.messageId);
+    if (
+      message === undefined ||
+      message.conversationId !== conversation.id ||
+      message.author !== "user" ||
+      message.kind !== "message" ||
+      message.data.channel !== undefined
+    )
+      return { retracted: false };
+    const tail = this.#timeline.after(conversation.id, message.seq);
+    if (
+      tail.length === 0 ||
+      !tail.every(
+        (row) => row.replyToId === message.id && isEmptyStoppedReply(row),
+      )
+    )
+      return { retracted: false };
+    this.#store.transaction(() => {
+      if (input.keepMessage === true) {
+        this.#timeline.deleteAfter(conversation.id, message.seq);
+        this.#conversations.capSeen(conversation.id, message.seq);
+        return;
+      }
+      const prevSeq = this.#timeline.previousSeq(conversation.id, message.seq);
+      this.#timeline.deleteAfter(conversation.id, prevSeq);
+      this.#conversations.capSeen(conversation.id, prevSeq);
+      this.#attachments.unclaim(
+        { kind: "conversation", id: conversation.id },
+        filesOfRow(message).map((file) => file.id),
+      );
+    });
+    this.#changed([conversation.id]);
+    return input.keepMessage === true
+      ? { retracted: true }
+      : { retracted: true, message };
   }
 
   /**

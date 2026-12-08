@@ -15,6 +15,7 @@ export type SystemNotice =
   | { kind: "stewardCleared"; from: string }
   | { kind: "stewardLeft"; from: string }
   | { kind: "wakeBudget"; budget: number }
+  | { kind: "contextCleared" }
   | { kind: "createdByCaptain" }
   | { kind: "routineReport"; name: string; title: string | null }
   | { kind: "text"; text: string };
@@ -43,6 +44,7 @@ export function systemNoticeOf(
   }
   if (event === "wake_budget" && typeof budget === "number")
     return { kind: "wakeBudget", budget };
+  if (event === "context_cleared") return { kind: "contextCleared" };
   if (event === "captain_created") return { kind: "createdByCaptain" };
   if (event === "routine_report" && typeof routineName === "string")
     return {

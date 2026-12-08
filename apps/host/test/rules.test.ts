@@ -901,6 +901,69 @@ describe("what a woken agent is told", () => {
     // The trigger itself is shown with the briefing, so it is seen.
     expect(first.seen).toBe(200);
   });
+
+  it("stops replaying at a context_cleared divider even in a fresh session starting at seq 0", () => {
+    const oldUser = row({ id: "u1", seq: 1, text: "old secret" });
+    const oldReply = row({
+      id: "r1",
+      seq: 2,
+      author: "agent",
+      agentId: "ada",
+      text: "old answer",
+    });
+    const divider = row({
+      id: "sys1",
+      seq: 3,
+      kind: "system",
+      author: "system",
+      text: "Context cleared. New session.",
+      data: { event: "context_cleared" },
+    });
+    const freshTrigger = row({ id: "u2", seq: 4, text: "fresh start" });
+
+    // Trigger right after context_cleared: no replay preamble at all.
+    const clean = briefing({
+      conversation: "room",
+      me: "ada",
+      lastSeq: 0,
+      rows: [oldUser, oldReply, divider, freshTrigger],
+      trigger: freshTrigger,
+      nameOf,
+      agentName,
+      freshSession: true,
+    });
+    expect(clean.text).toBe(
+      "[conversation: room]\nthe user says:\nfresh start",
+    );
+    expect(clean.seen).toBe(4);
+
+    // Another turn after context_cleared: replays only rows after the divider.
+    const postReply = row({
+      id: "r2",
+      seq: 5,
+      author: "agent",
+      agentId: "ada",
+      text: "fresh answer",
+    });
+    const followUp = row({ id: "u3", seq: 6, text: "follow up" });
+    const partial = briefing({
+      conversation: "room",
+      me: "bob",
+      lastSeq: 0,
+      rows: [oldUser, oldReply, divider, freshTrigger, postReply, followUp],
+      trigger: followUp,
+      nameOf,
+      agentName,
+      freshSession: true,
+    });
+    expect(partial.text).toContain("The conversation so far:");
+    expect(partial.text).toContain("fresh start");
+    expect(partial.text).toContain("fresh answer");
+    expect(partial.text).not.toContain("old secret");
+    expect(partial.text).not.toContain("old answer");
+    expect(partial.text).not.toContain("Context cleared");
+    expect(partial.seen).toBe(6);
+  });
 });
 
 describe("the rules of making a conversation", () => {

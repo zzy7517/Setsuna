@@ -80,10 +80,30 @@ export function briefing(input: {
   const fresh = input.freshSession === true;
   const earlier: string[] = [];
   let seen = input.lastSeq;
+  // A `context_cleared` system row marks a hard context boundary: nothing at or before it is
+  // replayed into a session (even after a steward switch or rewind whose `lastSeq` started at 0).
+  let startIndex = 0;
+  for (let i = 0; i < input.rows.length; i++) {
+    const row = input.rows[i]!;
+    if (
+      row.kind === "system" &&
+      row.data.event === "context_cleared" &&
+      row.seq < input.trigger.seq
+    ) {
+      startIndex = i + 1;
+      seen = Math.max(seen, row.seq);
+    }
+  }
+  const activeRows =
+    startIndex === 0 ? input.rows : input.rows.slice(startIndex);
   // A reply still being written is not readable yet, and the mark must not move past it, or its
   // text would never be shown once it lands. Everything after it is shown now and shown again.
   let blocked = false;
-  for (const row of input.rows) {
+  for (const row of activeRows) {
+    if (row.kind === "system" && row.data.event === "context_cleared") {
+      if (!blocked) seen = Math.max(seen, row.seq);
+      continue;
+    }
     const own = row.author === "agent" && row.agentId === input.me;
     // A task's result is written in its executor's name, and the chat's own session never ran it:
     // the main agent's runs report here, so that row is news even when the name on it is its own.
@@ -102,7 +122,7 @@ export function briefing(input: {
       // answered right now reads as one nobody took up. Not for another agent answering the same
       // message as this one: that is not an earlier message.
       if (row.replyToId === input.trigger.id) continue;
-      const to = input.rows.find((other) => other.id === row.replyToId);
+      const to = activeRows.find((other) => other.id === row.replyToId);
       earlier.push(
         `- ${input.nameOf(row)} is still writing a reply${
           to === undefined
@@ -117,7 +137,7 @@ export function briefing(input: {
     // that said nothing but carried a file did say something, and is passed on as one.
     const carried = filesOfRow(row).length;
     if (row.text.trim() === "" && carried === 0) continue;
-    const to = addressee(row, input);
+    const to = addressee(row, { ...input, rows: activeRows });
     earlier.push(
       `- ${who(row, input, fresh, report)}: ${clip(row.text)}${
         carried === 0

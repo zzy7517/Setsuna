@@ -712,13 +712,24 @@ describe("a conversation", () => {
       await expect(
         world.call("sessions", "resync", { session: first }),
       ).rejects.toThrow(/no session is/);
-      // What was said in the conversation is still there.
-      expect(world.timeline(conversation.id).map((row) => row.text)).toEqual([
+      // What was said in the conversation is still there, followed by a context_cleared divider,
+      // and the member's lastSeq advances to the divider so the next session starts clean.
+      const afterClear = world.timeline(conversation.id);
+      expect(afterClear.map((row) => row.text)).toEqual([
         "hello",
         "Working done.",
+        "Context cleared. New session.",
       ]);
+      const divider = afterClear[2]!;
+      expect(divider).toMatchObject({
+        kind: "system",
+        author: "system",
+        data: { event: "context_cleared" },
+      });
+      expect(world.members(conversation.id)[0]?.lastSeq).toBe(divider.seq);
 
-      // The next wake opens a new session, told only what was said after the clearing.
+      // The next wake opens a new session, told only what was said after the clearing, with no
+      // fresh-session replay of earlier messages.
       const again = await world.send({
         conversationId: conversation.id,
         text: "again",
@@ -729,9 +740,12 @@ describe("a conversation", () => {
       const briefing = world
         .transcript(second)
         .find((entry) => entry.message.role === "user");
-      expect(
-        String((briefing?.message as { content?: unknown }).content),
-      ).not.toContain("hello");
+      const promptText = String(
+        (briefing?.message as { content?: unknown }).content,
+      );
+      expect(promptText).toContain("again");
+      expect(promptText).not.toContain("hello");
+      expect(promptText).not.toContain("The conversation so far:");
       expect(
         world.transcript(second).map((entry) => entry.message.role),
       ).toEqual(["user", "assistant"]);
@@ -1391,6 +1405,136 @@ describe("reading back", () => {
       expect(told[1]).toContain("The conversation so far:");
       expect(told[1]).toContain("First topic with Ada");
       expect(told[1]).toContain("Continue with Bob");
+
+      // After clearing context, switching back to Ada starts clean without pre-clear history.
+      await world.call("conversations", "resetContext", {
+        conversationId: conversation.id,
+      });
+      await world.call("conversations", "setSteward", {
+        conversationId: conversation.id,
+        agentId: ada.id,
+      });
+      const third = await world.send({
+        conversationId: conversation.id,
+        text: "Brand new chapter",
+      });
+      await world.settled(conversation.id, third.replies[0]!.id, "done");
+      expect(told[2]).toContain("Brand new chapter");
+      expect(told[2]).not.toContain("First topic with Ada");
+      expect(told[2]).not.toContain("Continue with Bob");
+      expect(told[2]).not.toContain("The conversation so far:");
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("retracts an empty stopped turn back for editing and unclaims its attachments, while keeping non-empty stops", async () => {
+    let speakBeforeAbort = false;
+    const world = await World.start({
+      runtimes: registryOf(
+        runtimeOf("claude", async (turn) => {
+          if (speakBeforeAbort) turn.say("partial output");
+          await new Promise<void>((resolve) =>
+            turn.signal.addEventListener("abort", () => resolve()),
+          );
+        }),
+      ),
+    });
+    try {
+      const { conversation } = await world.chat();
+      // Attach a file so we verify unclaim allows re-sending it after retraction.
+      const uploaded = await world.call<ConversationResults["attach"]>(
+        "conversations",
+        "attach",
+        {
+          conversationId: conversation.id,
+          uploadId: "att-1",
+          name: "note.txt",
+          contentType: "text/plain",
+          index: 0,
+          last: true,
+          data: Buffer.from("hello").toString("base64"),
+        },
+      );
+      expect(uploaded.attachment?.id).toBe("att-1");
+
+      const first = await world.send({
+        conversationId: conversation.id,
+        text: "typo message",
+        attachments: ["att-1"],
+      });
+      await world.settled(conversation.id, first.replies[0]!.id, "working");
+      await world.call("conversations", "stop", {
+        conversationId: conversation.id,
+        messageId: first.replies[0]!.id,
+      });
+      await world.settled(conversation.id, first.replies[0]!.id, "stopped");
+
+      const retracted = await world.call<ConversationResults["retract"]>(
+        "conversations",
+        "retract",
+        {
+          conversationId: conversation.id,
+          messageId: first.message.id,
+        },
+      );
+      expect(retracted.retracted).toBe(true);
+      expect(retracted.message?.text).toBe("typo message");
+      expect(world.timeline(conversation.id)).toEqual([]);
+
+      // Re-sending with the same unclaimed attachment succeeds; with keepMessage: true only the
+      // empty stopped reply is removed.
+      const second = await world.send({
+        conversationId: conversation.id,
+        text: "fixed message",
+        attachments: ["att-1"],
+      });
+      await world.settled(conversation.id, second.replies[0]!.id, "working");
+      await world.call("conversations", "stop", {
+        conversationId: conversation.id,
+        messageId: second.replies[0]!.id,
+      });
+      await world.settled(conversation.id, second.replies[0]!.id, "stopped");
+      const kept = await world.call<ConversationResults["retract"]>(
+        "conversations",
+        "retract",
+        {
+          conversationId: conversation.id,
+          messageId: second.message.id,
+          keepMessage: true,
+        },
+      );
+      expect(kept).toEqual({ retracted: true });
+      expect(world.timeline(conversation.id).map((row) => row.text)).toEqual([
+        "fixed message",
+      ]);
+
+      // A reply that already emitted partial text is never retracted.
+      speakBeforeAbort = true;
+      const third = await world.send({
+        conversationId: conversation.id,
+        text: "keep partial",
+      });
+      await world.settled(conversation.id, third.replies[0]!.id, "working");
+      await world.call("conversations", "stop", {
+        conversationId: conversation.id,
+        messageId: third.replies[0]!.id,
+      });
+      await world.settled(conversation.id, third.replies[0]!.id, "stopped");
+      const notRetracted = await world.call<ConversationResults["retract"]>(
+        "conversations",
+        "retract",
+        {
+          conversationId: conversation.id,
+          messageId: third.message.id,
+        },
+      );
+      expect(notRetracted).toEqual({ retracted: false });
+      expect(world.timeline(conversation.id).map((row) => row.text)).toEqual([
+        "fixed message",
+        "keep partial",
+        "partial output",
+      ]);
     } finally {
       await world.stop();
     }

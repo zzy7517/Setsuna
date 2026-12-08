@@ -353,6 +353,22 @@ export class Attachments {
   }
 
   /**
+   * Put a retracted message's files back into draft state (`sent = 0`) so the sender can edit and
+   * re-send them without uploading again. Call inside the write that removes the message.
+   */
+  unclaim(owner: AttachmentOwner, ids: readonly string[]): void {
+    const wanted = [...new Set(ids)];
+    if (wanted.length === 0) return;
+    this.#store.transaction(() => {
+      for (const id of wanted) {
+        const row = this.#row(id);
+        if (row === undefined || !this.#mine(row, owner)) continue;
+        this.#store.run("UPDATE attachment SET sent = 0 WHERE id = ?", id);
+      }
+    });
+  }
+
+  /**
    * The files a task's description keeps: new ones are claimed, ones it already named stay.
    * Ids it no longer names stay claimed on the task until the task goes (a description edit does
    * not delete bytes). Call inside the write that records the description.
