@@ -927,6 +927,54 @@ describe("a conversation", () => {
     }
   });
 
+  it("never frames a mid-turn steer as a fresh session even when last_seq was reset to 0", async () => {
+    const steered: string[] = [];
+    let inTurn = false;
+    const gate = gated();
+    const world = await World.start({
+      runtimes: registryOf(
+        runtimeOf("claude", async (turn) => {
+          inTurn = true;
+          await gate.turn(turn);
+          steered.push(...turn.steered);
+        }),
+      ),
+    });
+    try {
+      const { conversation, agent } = await world.chat();
+      const first = await world.send({
+        conversationId: conversation.id,
+        text: "start working",
+      });
+      await until(
+        () =>
+          inTurn &&
+          world.row(conversation.id, first.replies[0]!.id)?.status ===
+            "working",
+        "the first reply working",
+      );
+      // Simulate `#replace` resetting last_seq to 0 while the turn is running.
+      world.host.store.run(
+        "UPDATE participant SET last_seq = 0 WHERE conversation_id = ? AND agent_id = ?",
+        conversation.id,
+        agent.id,
+      );
+      await world.send({
+        conversationId: conversation.id,
+        text: "also check edge cases",
+        mode: "steer",
+      });
+      gate.release();
+      await world.settled(conversation.id, first.replies[0]!.id, "done");
+      expect(steered).toHaveLength(1);
+      expect(steered[0]).toContain("also check edge cases");
+      expect(steered[0]).not.toContain("The conversation so far:");
+      expect(steered[0]).not.toContain("holds none of the conversation below");
+    } finally {
+      await world.stop();
+    }
+  });
+
   it("queues a message behind the reply in flight, in the order they came", async () => {
     const inputs: string[] = [];
     const gate = gated();

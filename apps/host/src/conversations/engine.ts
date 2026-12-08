@@ -405,6 +405,9 @@ export class Engine {
       participant,
       message,
       agent,
+      // A steer joins a session that is already running; never frame it as a fresh session even if
+      // `lastSeq` was reset to 0 mid-turn (for example after `#replace`).
+      true,
     );
     if (!(await running.steer(participant.sessionId, told.text)))
       throw new Error("the runtime would not take the words");
@@ -942,6 +945,7 @@ export class Engine {
     },
     trigger: MessageRecord,
     me: AgentSnapshot,
+    joining = false,
   ): Promise<Briefing & { images: readonly InputImage[] }> {
     // Placed before `briefing` is called: `filesOf` stays synchronous, and a push onto another
     // machine is the only thing here that waits.
@@ -984,8 +988,10 @@ export class Engine {
         // A member holding no session is about to open one; one whose mark is back at the start
         // had its side rebuilt (`retireAgent`, `#replace`, a clearing, a rewind). Either way the
         // session that answers has none of the conversation in it, so it is told all of it again.
+        // A steer (`joining`) lands in a live turn and never carries the fresh-session preamble.
         freshSession:
-          participant.sessionId === null || participant.lastSeq === 0,
+          !joining &&
+          (participant.sessionId === null || participant.lastSeq === 0),
       }),
       // The images of the message that woke it: they go with this turn's first prompt.
       images: handed.get(trigger.id)?.images ?? [],
