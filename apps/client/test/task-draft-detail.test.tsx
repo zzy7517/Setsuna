@@ -19,7 +19,7 @@ for (const width of [1440, 834, 390]) {
       // The description shows formatted in its editor.
       expect(app.texts()).toContain("Keep the order.");
       const text = app.texts().join(" ");
-      for (const part of ["Ada (proposer)", "starts when ready"])
+      for (const part of ["For Ada", "Executor", "starts when ready"])
         expect(text).toContain(part);
       for (const field of ["Dependencies", "Base", "Parent task"])
         expect(app.texts()).not.toContain(field);
@@ -46,7 +46,7 @@ test("confirming takes the form's own button and sends what was edited", async (
   await app.press("label:Create");
   await app.waitFor("text:Calls: 1");
   expect(app.texts()).toContain(
-    'tasks.confirmDraft {"conversationId":"group","messageId":"draft-1","edits":{"title":"Legacy title (edited)","description":"## Scope\\n\\nKeep the order.\\n\\n## Acceptance criteria\\n\\nRead the last item.","status":"backlog"}}',
+    'tasks.confirmDraft {"conversationId":"group","messageId":"draft-1","edits":{"title":"Legacy title (edited)","description":"## Scope\\n\\nKeep the order.\\n\\n## Acceptance criteria\\n\\nRead the last item.","status":"backlog","assignee":"Ada","workspace":"local"}}',
   );
 });
 
@@ -107,13 +107,7 @@ test("an empty title cannot be confirmed", async () => {
   await app.press("label:Edit and confirm");
   expect(app.value("label:Title")).toBe("");
   expect(app.enabled("label:Confirm and start")).toBe(false);
-  for (const field of [
-    "Execution details",
-    "Workspace",
-    "Executor",
-    "Dependencies",
-    "Parent task",
-  ])
+  for (const field of ["Execution details", "Dependencies", "Parent task"])
     expect(app.texts()).not.toContain(field);
 });
 
@@ -136,6 +130,49 @@ test("shows the relationships already in the draft", async () => {
   ])
     expect(text).toContain(part);
   expect(app.shows("label:Create")).toBe(true);
+});
+
+test("the folded card names who the draft is for, and the form hands it to another agent", async () => {
+  const app = await open("./fixtures/draft-conversation.tsx", {
+    urlScheme: "eta://fixture/pick",
+    locale: "en-US",
+  });
+  // Before the form is opened, the line says whose work it is: not the proposer's.
+  expect(app.texts()).toContain("For Lin");
+  await app.press("label:Edit and confirm");
+  await app.waitFor("label:Executor >> text:Lin");
+  await app.press("label:Executor");
+  await app.waitFor("label:Ada");
+  // Who can run where the task would: the agent on the project's machine, and eta's own. The one
+  // pinned to another machine is not offered.
+  expect(app.shows("label:Ada")).toBe(true);
+  expect(app.shows("label:Bo")).toBe(false);
+  await app.press("label:Ada");
+  await app.press("label:Project directory");
+  await app.press("label:Confirm and start");
+  await app.waitFor("text:Calls: 1");
+  const sent = app
+    .texts()
+    .find((text) => text.startsWith("tasks.confirmDraft"))!;
+  expect(sent).toContain('"assignee":"Ada"');
+  expect(sent).toContain('"workspace":"local"');
+});
+
+test("a draft for another agent keeps that agent, and its workspace, when it is confirmed", async () => {
+  const app = await open("./fixtures/draft-conversation.tsx", {
+    urlScheme: "eta://fixture/pick",
+    locale: "en-US",
+  });
+  await app.press("label:Edit and confirm");
+  await app.waitFor("label:Confirm and start");
+  expect(app.shows("label:Executor >> text:Lin")).toBe(true);
+  await app.press("label:Confirm and start");
+  await app.waitFor("text:Calls: 1");
+  const sent = app
+    .texts()
+    .find((text) => text.startsWith("tasks.confirmDraft"))!;
+  expect(sent).toContain('"assignee":"Lin"');
+  expect(sent).toContain('"workspace":"worktree"');
 });
 
 test("discarding sends the draft's id and asks nothing first", async () => {
@@ -225,12 +262,11 @@ for (const width of [1440, 390]) {
     await app.waitFor("label:Confirm and start");
     const texts = app.texts();
     const at = (text: string) => texts.indexOf(text);
-    // Under one label, every project in the group's order, before the line of the workspace. The
-    // task is made in each of them, so the first alone would say less than the host will do.
+    // Under one label, every project in the group's order, in the execution details. The task is
+    // made in each of them, so the first alone would say less than the host will do.
     expect(at("Projects")).toBeGreaterThanOrEqual(0);
     expect(at("Projects")).toBeLessThan(at("Notes"));
     expect(at("Notes")).toBeLessThan(at("Site"));
-    expect(at("Site")).toBeLessThan(at("Workspace"));
     expect(texts).not.toContain("Project");
     // What is sent is what was sent for the first alone.
     await app.press("label:Confirm and start");

@@ -576,6 +576,21 @@ export function Message(props: {
     const note = item().data.captainNote;
     return typeof note === "string" ? note.trim() : "";
   };
+  /**
+   * Who a draft hands the work to, as a reader reads it: the agent the draft names, or the one
+   * that proposed it when it names none. The folded line says it, so a draft for another agent is
+   * not read as one the proposer will do itself.
+   */
+  const draftAssignee = () => {
+    const named = item().data.assignee;
+    const id =
+      typeof named === "string" && named !== "" ? named : item().agentId;
+    if (id === null || id === "") return "";
+    const name = host.state().missing.agents
+      ? id
+      : (host.agent(id)?.name ?? id);
+    return uiText("draftFor", { name });
+  };
   const card = () => isTaskCard() || item().kind === "task_draft";
   // A draft is one folded line from the moment it exists; a card, which is here because the reader
   // confirmed it, is open. Either way the reader's own choice stands, through a reload.
@@ -609,6 +624,9 @@ export function Message(props: {
         style={{ flex: 1, minWidth: props.phone ? draftTitleWidth : 0 }}
       >
         {draftTitle(item())}
+      </Label>
+      <Label variant="caption" tone="muted" lines={1} style={{ flexShrink: 0 }}>
+        {draftAssignee()}
       </Label>
       <If
         when={!discarded() && host.can("tasks.confirmDraft")}
