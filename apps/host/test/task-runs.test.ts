@@ -1177,8 +1177,10 @@ describe("what a run reports back to the chat", () => {
 
   it("is told to the chat's own session, though the run was in a session of its own", async () => {
     const ada = model(async (turn, tools) => {
-      // A conversation's session is opened without the host's tools; a run's has them.
-      if (tools === undefined) turn.say("Here, and ready.");
+      // A conversation's session has chat tools (no `finish_task`); a task run's session has `finish_task`.
+      const isTaskRun =
+        tools !== undefined && (await tools.names()).includes("finish_task");
+      if (!isTaskRun) turn.say("Here, and ready.");
       else await finishes("Added hello.txt.")(turn, tools);
     });
     const { world, agent, conversation, task } = await yard({
@@ -1222,7 +1224,9 @@ describe("what a run reports back to the chat", () => {
   it("retires a run's session when the run is over, and the chat is told its history again", async () => {
     const held = latch();
     const ada = model(async (turn, tools) => {
-      if (tools === undefined) {
+      const isTaskRun =
+        tools !== undefined && (await tools.names()).includes("finish_task");
+      if (!isTaskRun) {
         turn.say("Here, and ready.");
         return;
       }
