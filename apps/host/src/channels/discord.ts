@@ -61,7 +61,7 @@ async function connect(
 ): Promise<{ close(): void }> {
   const gateway = await platformFetch(
     `${API}/gateway`,
-    { headers: { authorization: `Bot ${token}` } },
+    { headers: { authorization: `Bot ${token}` }, signal },
     token,
   );
   const url = (gateway as { url?: unknown }).url;
@@ -130,7 +130,9 @@ async function connect(
         return;
       }
       if (frame.op === 0) onFrame(frame);
-      if (frame.op === 9) fail(new ChannelAuthError());
+      // Invalid Session is transient: reconnect. A refused token is close code 4004.
+      if (frame.op === 9)
+        fail(new ChannelError("Discord's session was invalidated"));
     });
   });
 }

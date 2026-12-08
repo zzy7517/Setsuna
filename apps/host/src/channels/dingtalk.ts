@@ -56,6 +56,7 @@ async function connect(
     {
       method: "POST",
       headers: { "content-type": "application/json" },
+      signal,
       body: JSON.stringify({
         clientId: channel.appKey,
         clientSecret: channel.token,

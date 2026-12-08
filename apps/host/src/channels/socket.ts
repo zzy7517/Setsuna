@@ -57,15 +57,25 @@ export function pushSession(
               cursor: cursor || from || "",
             });
           return new Promise((resolve, reject) => {
-            waiter = (messages) =>
+            // The session's signal lives as long as the channel. A listener left on it after
+            // this wait ends piles up across polls (`MaxListenersExceededWarning`).
+            const listen = new AbortController();
+            const stop = () => listen.abort();
+            waiter = (messages) => {
+              stop();
               resolve({ messages, cursor: cursor || from || "" });
-            failWaiter = reject;
+            };
+            failWaiter = (error) => {
+              stop();
+              reject(error);
+            };
             signal.addEventListener(
               "abort",
               () => die(new DOMException("aborted", "AbortError")),
-              { once: true },
+              { signal: listen.signal },
             );
-            if (failed !== undefined) die(failed);
+            if (signal.aborted) die(new DOMException("aborted", "AbortError"));
+            else if (failed !== undefined) die(failed);
           });
         },
         close() {

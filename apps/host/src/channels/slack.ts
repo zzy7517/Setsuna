@@ -4,7 +4,12 @@
  */
 import type { ChannelRecord } from "./store";
 import { platformFetch } from "./http";
-import { ChannelError, outboundText, slackInbound } from "./parse";
+import {
+  ChannelAuthError,
+  ChannelError,
+  outboundText,
+  slackInbound,
+} from "./parse";
 import { pushSession } from "./socket";
 import type { ChannelSession } from "./telegram";
 
@@ -24,17 +29,42 @@ export async function sendSlack(
   replyTo: string,
   text: string,
 ): Promise<void> {
-  await platformFetch(
-    "https://slack.com/api/chat.postMessage",
-    {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${channel.token}`,
-        "content-type": "application/json",
+  refuseSlack(
+    await platformFetch(
+      "https://slack.com/api/chat.postMessage",
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${channel.token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ channel: replyTo, text: outboundText(text) }),
       },
-      body: JSON.stringify({ channel: replyTo, text: outboundText(text) }),
-    },
-    channel.token,
+      channel.token,
+    ),
+  );
+}
+
+/**
+ * Slack answers HTTP 200 with `{ ok: false, error }` when the call failed. A bad token stops
+ * the channel; anything else is a failure the loop can retry.
+ */
+function refuseSlack(body: unknown): void {
+  const read = body as { ok?: unknown; error?: unknown } | null;
+  if (read?.ok !== false) return;
+  const error = typeof read.error === "string" ? read.error : "";
+  if (
+    error === "invalid_auth" ||
+    error === "not_authed" ||
+    error === "token_revoked" ||
+    error === "account_inactive" ||
+    error === "token_expired"
+  )
+    throw new ChannelAuthError();
+  throw new ChannelError(
+    error === ""
+      ? "Slack refused the call"
+      : `Slack refused the call: ${error}`,
   );
 }
 
@@ -51,9 +81,11 @@ async function connect(
     {
       method: "POST",
       headers: { authorization: `Bearer ${channel.appKey}` },
+      signal,
     },
     channel.appKey,
   );
+  refuseSlack(opened);
   const url = (opened as { ok?: unknown; url?: unknown }).url;
   if ((opened as { ok?: unknown }).ok !== true || typeof url !== "string")
     throw new ChannelError("Slack did not open a socket");
