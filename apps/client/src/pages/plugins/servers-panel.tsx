@@ -284,16 +284,23 @@ function LoginButton(props: {
   );
 }
 
+/** Singular and plural copy, named outright so a sweep cannot treat the keys as unused. */
+const countLabels = {
+  countTool: { one: "countTool1", many: "countTools" },
+  countResource: { one: "countResource1", many: "countResources" },
+  countPrompt: { one: "countPrompt1", many: "countPrompts" },
+} as const;
+
 /** "1 tool", "3 tools", "–" when the server did not say; the singular is its own string. */
 const counted = (
-  key: "countTool" | "countResource" | "countPrompt",
+  key: keyof typeof countLabels,
   n: number | null | undefined,
 ): string =>
   n == null
     ? "–"
-    : n === 1
-      ? uiText(`${key}1` as never, { n: "1" })
-      : uiText(`${key}s` as never, { n: String(n) });
+    : uiText(n === 1 ? countLabels[key].one : countLabels[key].many, {
+        n: String(n),
+      });
 
 /** How tall a folded list of tools grows before it scrolls, and the servers dialog's body. */
 const listHeight = 420;

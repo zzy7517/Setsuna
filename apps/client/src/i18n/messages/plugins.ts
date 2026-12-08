@@ -195,6 +195,12 @@ export const pluginsMessages = {
   showFewerItems: ["Show fewer", "收起"],
   toolExpand: ["Show more", "展开"],
   toolCollapse: ["Show less", "收起"],
+  countTools: ["{{n}} tools", "{{n}} 个工具"],
+  countTool1: ["{{n}} tool", "{{n}} 个工具"],
+  countResources: ["{{n}} resources", "{{n}} 个资源"],
+  countResource1: ["{{n}} resource", "{{n}} 个资源"],
+  countPrompts: ["{{n}} prompts", "{{n}} 个提示"],
+  countPrompt1: ["{{n}} prompt", "{{n}} 个提示"],
   hostNeedsUpdate: [
     "This host is too old for request headers. Update the host to set them.",
     "这台主机的版本过旧，不支持请求头。请先更新主机。",
