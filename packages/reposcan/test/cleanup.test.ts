@@ -259,6 +259,58 @@ describe("what a worktree holds", () => {
       atRisk: { count: 1, samplePaths: [".env"] },
     });
   });
+
+  it("recognizes squash-merged and rebased branches as landed, even after main moves on", async () => {
+    const dir = scratch();
+    const { project, work } = projectWithWorktree(dir);
+    const runner = runnerOf("host");
+
+    // Two commits on the task branch.
+    writeFileSync(join(work, "feature.txt"), "part 1\n");
+    git(work, "add", ".");
+    git(work, "commit", "--quiet", "-m", "Part 1");
+    writeFileSync(join(work, "feature.txt"), "part 1\npart 2\n");
+    git(work, "commit", "--quiet", "-am", "Part 2");
+
+    expect(
+      await inspectWorktree(runner, { path: work, projectPath: project }),
+    ).toMatchObject({ ahead: 2 });
+
+    // Squash-merge the two commits into main (new commit SHA, not an ancestor of main).
+    git(project, "merge", "--quiet", "--squash", "yuki/task-1");
+    git(project, "commit", "--quiet", "-m", "Squash task 1");
+    expect(
+      await inspectWorktree(runner, { path: work, projectPath: project }),
+    ).toMatchObject({ ahead: 0 });
+
+    // A later commit on main edits the exact same file: still proved landed via squash patch-id.
+    writeFileSync(join(project, "feature.txt"), "part 1\npart 2\npolish\n");
+    git(project, "commit", "--quiet", "-am", "Polish on main");
+    expect(
+      await inspectWorktree(runner, { path: work, projectPath: project }),
+    ).toMatchObject({ ahead: 0 });
+
+    // New unmerged work on the task branch immediately reads as ahead again.
+    writeFileSync(join(work, "extra.txt"), "unmerged\n");
+    git(work, "add", ".");
+    git(work, "commit", "--quiet", "-m", "Unmerged follow-up");
+    expect(
+      await inspectWorktree(runner, { path: work, projectPath: project }),
+    ).toMatchObject({ ahead: 3 });
+
+    // A second branch with one commit that is rebased/cherry-picked onto main also reads as landed.
+    const work2 = join(dir, "worktrees", "p1", "task-2");
+    git(project, "worktree", "add", "--quiet", "-b", "yuki/task-2", work2);
+    writeFileSync(join(work2, "rebased.txt"), "hello\n");
+    git(work2, "add", ".");
+    git(work2, "commit", "--quiet", "-m", "Single commit");
+    git(project, "cherry-pick", "--quiet", "yuki/task-2");
+    writeFileSync(join(project, "rebased.txt"), "hello\nupdated later\n");
+    git(project, "commit", "--quiet", "-am", "Update rebased file");
+    expect(
+      await inspectWorktree(runner, { path: work2, projectPath: project }),
+    ).toMatchObject({ ahead: 0 });
+  });
 });
 
 describe("the ignored files a removal would lose", () => {
@@ -267,6 +319,12 @@ describe("the ignored files a removal would lose", () => {
     const { project, work } = projectWithWorktree(dir);
     // The checkout's own .env is copied by hand and changed; a local config is new; what a fresh
     // checkout makes again is all over.
+    writeFileSync(
+      join(project, ".gitignore"),
+      "node_modules/\n.env\n.env.*\n.nsh/\n.tools/\n",
+    );
+    git(project, "commit", "--quiet", "-am", "Ignore tool caches");
+    git(work, "merge", "--quiet", "--no-edit", "main");
     writeFileSync(join(work, ".env"), "TOKEN=changed-in-the-worktree\n");
     writeFileSync(join(work, ".env.local"), "TOKEN=local\n");
     mkdirSync(join(work, "node_modules", "left-pad"), { recursive: true });
@@ -276,6 +334,15 @@ describe("the ignored files a removal would lose", () => {
     });
     mkdirSync(join(work, "dist", "assets"), { recursive: true });
     writeFileSync(join(work, "dist", "assets", "app.js"), "");
+    mkdirSync(join(work, "apps", "client", ".nsh", "test"), {
+      recursive: true,
+    });
+    writeFileSync(
+      join(work, "apps", "client", ".nsh", "test", "a.test.tsx.run.js"),
+      "bundle",
+    );
+    mkdirSync(join(work, ".tools", "nsh-home"), { recursive: true });
+    writeFileSync(join(work, ".tools", "nsh-home", "cache"), "cache");
     writeFileSync(join(work, "npm-debug.log"), "");
     writeFileSync(join(work, ".DS_Store"), "");
     const atRisk = (
@@ -452,6 +519,31 @@ describe("taking a worktree away", () => {
         ...input,
         deleteBranch: true,
         base: "yuki/task-2",
+      }),
+    ).toEqual({ result: "removed", branch: "deleted" });
+    expect(branchesOf(project)).toEqual([]);
+  });
+
+  it("deletes a squash-merged branch when asked, and keeps it when unmerged", async () => {
+    const dir = scratch();
+    const { project, work } = projectWithWorktree(dir);
+    const runner = runnerOf("host");
+    writeFileSync(join(work, "s1.txt"), "one\n");
+    git(work, "add", ".");
+    git(work, "commit", "--quiet", "-m", "One");
+    writeFileSync(join(work, "s2.txt"), "two\n");
+    git(work, "add", ".");
+    git(work, "commit", "--quiet", "-m", "Two");
+
+    git(project, "merge", "--quiet", "--squash", "yuki/task-1");
+    git(project, "commit", "--quiet", "-m", "Squash task 1");
+
+    expect(
+      await takeAwayWorktree(runner, {
+        projectPath: project,
+        path: work,
+        branch: "yuki/task-1",
+        deleteBranch: true,
       }),
     ).toEqual({ result: "removed", branch: "deleted" });
     expect(branchesOf(project)).toEqual([]);

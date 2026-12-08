@@ -12,11 +12,12 @@
  * with it is said first. Three things are read that `git status` alone does not say:
  *
  * - **Whether its work has landed.** `ahead` is the commits on its HEAD that its base has not: the
- *   base a task named, else the project checkout's HEAD. None is every commit of it in the base,
- *   so the branch may go with the worktree (`deleteBranch`: git's own safe delete, `-d`, which
- *   refuses a branch that is not merged and one another worktree is on). orca proves that a squash
- *   merge landed too, by comparing trees; that is left out, so a squash-merged branch reads as not
- *   landed, and stays.
+ *   base a task named, else the project checkout's HEAD. When `rev-list` still counts commits, a
+ *   rebase or squash merge is checked too (`git cherry`, `git merge-tree --write-tree`, and a
+ *   synthetic squash patch-id check via `commit-tree` + `cherry`), so a squash-merged PR reads as
+ *   `0` even after later commits on the base touch the same files. When `deleteBranch` is asked,
+ *   git's safe delete (`-d`) runs for ancestry merges, and a branch proved landed via squash/rebase
+ *   goes with `-D` only after confirming no other worktree has it checked out.
  * - **What is not committed**, by kind: staged, unstaged and untracked. The worktree of a task
  *   that is finished goes when there is none (`removed`), and is `kept` when there is, unless the
  *   caller says to discard it (`discardChanges`: git is asked with `--force`; a locked worktree is
@@ -252,7 +253,8 @@ async function baseThere(
 
 /**
  * The commits on HEAD that its base has not (`baseThere`), or null when there is none to measure
- * against, or git did not say.
+ * against, or git did not say. Returns `0` when every commit is an ancestor of the base or when
+ * the branch's work is proved to have landed via rebase or squash merge.
  */
 async function aheadOf(
   runner: GitRunner,
@@ -268,14 +270,136 @@ async function aheadOf(
     "could not read the worktree's base (rev-parse --verify)",
   );
   if (commit === null || commit.trim() === "") return null;
+  const baseCommit = commit.trim();
   const count = await ask(
-    ["rev-list", "--count", `${commit.trim()}..HEAD`],
+    ["rev-list", "--count", `${baseCommit}..HEAD`],
     input.path,
     "could not read the worktree's base (rev-list --count)",
   );
-  return count !== null && /^\d+$/.test(count.trim())
-    ? Number(count.trim())
-    : null;
+  if (count === null || !/^\d+$/.test(count.trim())) return null;
+  const n = Number(count.trim());
+  if (n === 0) return 0;
+  return (await landedInBase(runner, input.path, baseCommit, "HEAD")) ? 0 : n;
+}
+
+/**
+ * Prove that `headRef`'s changes have already landed in `baseCommit` via rebase or squash merge.
+ * Conservative: returns `true` only on an exact patch-id or 3-way merge-tree proof, and `false` on
+ * any error, doubt, or empty-only branch.
+ */
+async function landedInBase(
+  runner: GitRunner,
+  cwd: string,
+  baseCommit: string,
+  headRef: string,
+): Promise<boolean> {
+  const cherryAllLanded = (stdout: string): boolean => {
+    const lines = stdout
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "");
+    return lines.length > 0 && lines.every((line) => line.startsWith("-"));
+  };
+
+  // 1. Rebased commits and single-commit squash merges: read-only patch-id comparison.
+  const cherry = await runner.ask(
+    ["cherry", baseCommit, headRef],
+    cwd,
+    "could not check rebased commits (cherry)",
+  );
+  if (cherry.ok && cherryAllLanded(cherry.stdout)) return true;
+
+  // 2. Common ancestor and trees for multi-commit squash proofs.
+  const mb = await runner.ask(
+    ["merge-base", baseCommit, headRef],
+    cwd,
+    "could not read merge-base",
+  );
+  if (!mb.ok || mb.stdout.trim() === "") return false;
+  const mergeBase = mb.stdout.trim();
+
+  const [headTree, baseTree, mergeBaseTree] = await Promise.all([
+    runner.ask(
+      ["rev-parse", "--verify", "--quiet", `${headRef}^{tree}`],
+      cwd,
+      "could not read branch tree",
+    ),
+    runner.ask(
+      ["rev-parse", "--verify", "--quiet", `${baseCommit}^{tree}`],
+      cwd,
+      "could not read base tree",
+    ),
+    runner.ask(
+      ["rev-parse", "--verify", "--quiet", `${mergeBase}^{tree}`],
+      cwd,
+      "could not read merge-base tree",
+    ),
+  ]);
+  if (
+    !headTree.ok ||
+    !baseTree.ok ||
+    !mergeBaseTree.ok ||
+    headTree.stdout.trim() === "" ||
+    baseTree.stdout.trim() === "" ||
+    mergeBaseTree.stdout.trim() === ""
+  )
+    return false;
+  // Empty-only branch (no net tree change from merge-base): leave it to ancestry, not a squash proof.
+  if (headTree.stdout.trim() === mergeBaseTree.stdout.trim()) return false;
+
+  // 3. 3-way merge-tree proof: catches multi-commit squash merges (including with conflict tweaks)
+  //    when merging `headRef` into `baseCommit` produces `baseCommit`'s exact tree.
+  const merged = await runner.ask(
+    ["merge-tree", "--write-tree", "--no-messages", baseCommit, headRef],
+    cwd,
+    "could not simulate merge (merge-tree)",
+  );
+  if (merged.ok) {
+    const first = merged.stdout.split("\n")[0]?.trim() ?? "";
+    if (first === baseTree.stdout.trim()) return true;
+  }
+
+  // 4. Synthetic squash commit + `git cherry`: catches multi-commit squash merges even after
+  //    subsequent commits on `baseCommit` edited the exact same lines.
+  const synthetic = await runner.ask(
+    [
+      "-c",
+      "user.name=yuki",
+      "-c",
+      "user.email=yuki@invalid",
+      "commit-tree",
+      headTree.stdout.trim(),
+      "-p",
+      mergeBase,
+      "-m",
+      "_",
+    ],
+    cwd,
+    "could not build squash tree for check (commit-tree)",
+  );
+  if (!synthetic.ok || synthetic.stdout.trim() === "") return false;
+  const squashed = await runner.ask(
+    ["cherry", baseCommit, synthetic.stdout.trim()],
+    cwd,
+    "could not check squash patch-id (cherry)",
+  );
+  return squashed.ok && cherryAllLanded(squashed.stdout);
+}
+
+/** Whether any live worktree currently has `branch` checked out. Conservative: true on git failure. */
+async function branchCheckedOutElsewhere(
+  runner: GitRunner,
+  cwd: string,
+  branch: string,
+): Promise<boolean> {
+  const listed = await runner.ask(
+    ["worktree", "list", "--porcelain"],
+    cwd,
+    "could not list worktrees (worktree list --porcelain)",
+  );
+  if (!listed.ok) return true;
+  const needle = `branch refs/heads/${branch}`;
+  return listed.stdout.split("\n").some((line) => line.trim() === needle);
 }
 
 /**
@@ -341,6 +465,8 @@ const REGENERABLE: ReadonlySet<string> = new Set([
   ".turbo",
   ".parcel-cache",
   ".cache",
+  ".nsh",
+  ".tools",
   "target",
   ".gradle",
   ".dart_tool",
@@ -671,16 +797,31 @@ export async function takeAwayWorktree(
           at,
           "could not read the worktree's base (rev-parse --verify)",
         );
+  const baseCommit = commit?.ok === true ? commit.stdout.trim() : "";
   const ahead =
-    commit?.ok === true
+    baseCommit !== ""
       ? await runner.ask(
-          ["rev-list", "--count", `${commit.stdout.trim()}..${branch}`],
+          ["rev-list", "--count", `${baseCommit}..${branch}`],
           at,
           "could not read the worktree's base (rev-list --count)",
         )
       : undefined;
-  if (ahead?.ok !== true || ahead.stdout.trim() !== "0")
-    return { result: "removed", branch: "kept" };
+  if (ahead?.ok !== true) return { result: "removed", branch: "kept" };
+  const byAncestry = ahead.stdout.trim() === "0";
+  if (!byAncestry) {
+    const landed = await landedInBase(runner, at, baseCommit, branch);
+    if (!landed) return { result: "removed", branch: "kept" };
+    if (await branchCheckedOutElsewhere(runner, at, branch))
+      return { result: "removed", branch: "kept" };
+    const deleted = await runner.ask(
+      ["branch", "-D", "--", branch],
+      at,
+      "could not delete the worktree's branch",
+    );
+    return deleted.ok
+      ? { result: "removed", branch: "deleted" }
+      : { result: "removed", branch: "kept" };
+  }
   // Not merged by git's own measure, or another worktree's: kept, and no failure of the removal.
   const deleted = await runner.ask(
     ["branch", "-d", "--", branch],
