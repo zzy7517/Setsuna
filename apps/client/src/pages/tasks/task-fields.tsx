@@ -267,6 +267,11 @@ function CommentBox(props: {
   const c = colors();
   const type = textFaces();
   const chosen = signal<CommentDelivery>("steer");
+  // Another task opens on steer. Reading `id` is what notices the switch.
+  effect(() => {
+    props.state.id;
+    chosen.set("steer");
+  });
   const running = () =>
     props.state
       .task()
@@ -275,7 +280,8 @@ function CommentBox(props: {
     useCommentEditor(
       props.state,
       props.origin,
-      () => (running() ? chosen() : "steer"),
+      // "Leave it here" stays even if the run ends as the comment goes out.
+      () => (chosen() === "record" || running() ? chosen() : "steer"),
       () => chosen.set("steer"),
     );
   // In the conversation panel (compact): small text and a 28px foot; on a task's page the regular

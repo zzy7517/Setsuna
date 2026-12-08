@@ -63,7 +63,15 @@ export function PanelTask(props: {
 }) {
   const c = colors();
   const host = useHost();
-  const state = createTaskDetailState({ ...props, docked: true });
+  const state = createTaskDetailState({
+    get id() {
+      return props.id;
+    },
+    get layout() {
+      return props.layout;
+    },
+    docked: true,
+  });
   const { task, activity, log } = state;
   const fullGoal = signal(false);
   const now = runClock(() => (task()?.runs ?? []).some(activeTaskRun));

@@ -353,7 +353,9 @@ export function createTaskDetailState(props: {
     });
   }
   return {
-    id: props.id,
+    get id() {
+      return props.id;
+    },
     activity,
     task,
     missing,

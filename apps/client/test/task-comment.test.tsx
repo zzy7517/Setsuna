@@ -119,6 +119,32 @@ test("a running task can hold a comment until the turn ends", async () => {
   );
 });
 
+test("leave-it-here stays leave-it-here when the run ends as the comment is sent", async () => {
+  const app = await openOn("page", 1440, "running");
+  await app.press("label:Leave it here");
+  await app.press("label:End the run");
+  await app.type("label:Comment", "kept");
+  await app.press("label:Send comment");
+  await app.waitUntil(() =>
+    app.texts().includes("Sent: tasks.comment t2 kept delivery=record"),
+  );
+});
+
+test("opening another task starts the delivery choice over at steer", async () => {
+  const app = await openOn("page", 1440, "running");
+  await app.press("label:Leave it here");
+  await app.press("label:Open the other task");
+  await app.waitFor("text:Build the other API");
+  await app.type("label:Comment", "fresh");
+  await app.press("label:Send comment");
+  await app.waitUntil(() =>
+    app.texts().includes("Sent: tasks.comment t3 fresh"),
+  );
+  expect(app.texts().some((text) => text.includes("delivery=record"))).toBe(
+    false,
+  );
+});
+
 test("a task that is not running sends a comment straight in", async () => {
   const app = await openOn("page", 1440, "in_review");
   expect(
