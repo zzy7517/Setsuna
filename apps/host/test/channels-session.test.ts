@@ -62,7 +62,7 @@ describe("a pushing session's poll", () => {
       controller.signal,
     );
     for (let n = 0; n < 20; n++) {
-      const pending = session.poll("");
+      const pending = session.poll("", controller.signal);
       emit(message(String(n)));
       await pending;
     }
@@ -77,7 +77,7 @@ describe("a pushing session's poll", () => {
       () => undefined,
       controller.signal,
     );
-    const pending = session.poll("");
+    const pending = session.poll("", controller.signal);
     controller.abort();
     await expect(pending).rejects.toMatchObject({ name: "AbortError" });
     expect(getEventListeners(controller.signal, "abort")).toEqual([]);
@@ -161,7 +161,7 @@ describe("Discord's gateway", () => {
     });
     const session = await openDiscord(channel("discord"), controller.signal);
     sockets[0]!.deliver({ op: 9, d: false });
-    await expect(session.poll("")).rejects.toMatchObject({
+    await expect(session.poll("", controller.signal)).rejects.toMatchObject({
       name: "ChannelError",
       message: "Discord's session was invalidated",
     });
