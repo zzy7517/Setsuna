@@ -419,21 +419,59 @@ export class Conversations {
     });
   }
 
-  /** Who a message that names nobody goes to: a member, or nobody. */
+  /**
+   * Who a message that names nobody goes to: a member, or nobody.
+   * A bot has one seat. Naming an agent who is not in it replaces the one
+   * who is, when `swap` can say who that agent is and which project this is.
+   * Without `swap`, someone who is not a member is still refused.
+   */
   setSteward(
     conversationId: string,
     agentId: string | null,
+    swap?: {
+      agentOf: (id: string) => AgentSnapshot | undefined;
+      project: ProjectRecord;
+    },
   ): ConversationRecord {
     const conversation = this.require(conversationId);
     if (
       agentId !== null &&
       this.participant(conversationId, agentId) === undefined
-    )
-      throw new Refusal(
-        "steward_not_member",
-        "the steward has to be a member",
-        { agentId },
-      );
+    ) {
+      if (swap === undefined)
+        throw new Refusal(
+          "steward_not_member",
+          "the steward has to be a member",
+          { agentId },
+        );
+      if (swap.agentOf(agentId) === undefined)
+        throw new Refusal("unknown_agent", `no agent is ${agentId}`, {
+          id: agentId,
+        });
+      if (
+        swap.project.kind === "agent_home" &&
+        agentId !== swap.project.ownerAgentId
+      )
+        throw new Refusal(
+          "not_your_home",
+          "only the agent whose directory this is can be in a conversation here",
+        );
+      const now = this.#now();
+      this.#store.transaction(() => {
+        this.#store.run(
+          "DELETE FROM participant WHERE conversation_id = ?",
+          conversation.id,
+        );
+        this.#insertMember(conversation.id, agentId, now);
+        this.#store.run(
+          "UPDATE conversation SET steward_id = ?, updated_at = ? WHERE id = ?",
+          agentId,
+          now,
+          conversation.id,
+        );
+      });
+      return this.require(conversationId);
+    }
     this.#store.run(
       "UPDATE conversation SET steward_id = ?, updated_at = ? WHERE id = ?",
       agentId,

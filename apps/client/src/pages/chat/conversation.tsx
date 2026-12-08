@@ -570,7 +570,7 @@ export function Conversation(props: {
                 )}
               </Label>
             </If>
-            <If when={!phone() && group()}>
+            <If when={group()}>
               <StewardMenu
                 conversationId={props.id}
                 members={members()}

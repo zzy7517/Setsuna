@@ -77,6 +77,12 @@ function Fixture(props: {
             list: [
               { id: "ada", name: "Ada" },
               { id: "ben", name: "Ben" },
+              { id: "cara", name: "Cara" },
+              ...Array.from({ length: 28 }, (_, index) => ({
+                id: `agent-${index}`,
+                name: `Agent ${String(index).padStart(2, "0")}`,
+              })),
+              { id: "zed", name: "Zed" },
             ],
           },
         },

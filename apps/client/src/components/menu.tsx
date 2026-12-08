@@ -181,12 +181,20 @@ export function MenuFrame(props: {
   onOpenChange?: (open: boolean) => void;
   /** What the menu says while it has no options to choose (one muted line): pass it only then. */
   empty?: string;
+  /**
+   * The list can be longer than the room under the trigger. Draw the popup
+   * ourselves and scroll it: NSH's `Menu` does not.
+   */
+  scroll?: boolean;
   children?: JSX.Element;
 }) {
   const c = colors();
   const layout = Screen();
   const sheet = () => menuPresentation(layout()) === "sheet";
-  const engine = () => menuEngine(menuPresentation(layout()));
+  const engine = () => {
+    const drawn = menuEngine(menuPresentation(layout()));
+    return props.scroll && drawn === "menu" ? "popover" : drawn;
+  };
   const own = signal(false);
   const opened = () => !props.disabled && (props.open ?? own());
   const change = (next: boolean) => {
@@ -322,7 +330,7 @@ export function MenuFrame(props: {
         <SmoothScroll
           role="menu"
           style={{ maxHeight: room(), flexShrink: 1 }}
-          scrollbar={false}
+          scrollbar={props.scroll === true}
         >
           {contentBody(false)}
         </SmoothScroll>
@@ -349,7 +357,11 @@ export function MenuFrame(props: {
           popupStyle={{ ...sheetStyle(), maxHeight: sheetMaxHeight }}
           backdropStyle={{ backgroundColor: c().sheetScrim }}
         >
-          <SmoothScroll role="menu" style={{ flexShrink: 1 }} scrollbar={false}>
+          <SmoothScroll
+            role="menu"
+            style={{ flexShrink: 1 }}
+            scrollbar={props.scroll === true}
+          >
             {contentBody(false)}
           </SmoothScroll>
         </Sheet>

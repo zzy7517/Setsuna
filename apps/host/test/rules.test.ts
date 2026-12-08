@@ -973,6 +973,15 @@ describe("the rules of making a conversation", () => {
           }),
         ),
       ).toBe("not_your_home");
+      expect(
+        codeOf(() =>
+          world.conversations.setSteward(chat.id, bob.id, {
+            ...deps,
+            project: home,
+          }),
+        ),
+      ).toBe("not_your_home");
+      expect(world.conversations.require(chat.id).stewardId).toBe(ada.id);
     } finally {
       world.clean();
     }
@@ -1008,10 +1017,28 @@ describe("the rules of making a conversation", () => {
         "one_agent",
       );
       expect(world.conversations.remove(room.id, bob.id)).toBe(false);
+      // Without a lookup, someone who is not in the seat is still refused.
       expect(
         codeOf(() => world.conversations.setSteward(room.id, bob.id)),
       ).toBe("steward_not_member");
-      expect(world.conversations.require(room.id).stewardId).toBe(ada.id);
+      // With one, naming Bob replaces Ada. The seat stays one agent.
+      expect(
+        world.conversations.setSteward(room.id, bob.id, deps).stewardId,
+      ).toBe(bob.id);
+      expect(
+        world.conversations
+          .participants(room.id)
+          .map((member) => member.agentId),
+      ).toEqual([bob.id]);
+      expect(world.conversations.setSteward(room.id, null).stewardId).toBe(
+        null,
+      );
+      expect(
+        world.conversations
+          .participants(room.id)
+          .map((member) => member.agentId),
+      ).toEqual([bob.id]);
+      world.conversations.setSteward(room.id, bob.id, deps);
       world.conversations.update(room.id, {
         name: " Plans ",
         goal: "ship it",

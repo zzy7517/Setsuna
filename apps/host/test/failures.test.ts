@@ -5,7 +5,11 @@
 import type { CredentialProblem, FailureClass, Runtime } from "@botiverse/oar";
 import { SessionNotFoundError } from "@botiverse/oar";
 import type { ScriptedTurn } from "@botiverse/oar/testing";
-import type { AgentResults, SendResult } from "@eta/client-contracts";
+import type {
+  AgentResults,
+  ConversationResults,
+  SendResult,
+} from "@eta/client-contracts";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -172,7 +176,7 @@ describe("a reply that could not run", () => {
     }
   });
 
-  it("keeps its one agent: a second one is refused, and so is taking the one out", async () => {
+  it("keeps one agent: a second seat is refused, and naming another agent takes the seat", async () => {
     const world = await World.start({
       runtimes: registryOf(runtimeOf("claude", WAITING)),
     });
@@ -201,17 +205,28 @@ describe("a reply that could not run", () => {
           .find((one) => one.id === conversation.id)
           ?.participants.map((member) => member.agentId),
       ).toEqual([ada.id]);
+      const sent = await world.send({
+        conversationId: conversation.id,
+        text: "hold on",
+      });
+      await world.settled(conversation.id, sent.replies[0]!.id, "working");
+      const swapped = await world.call<ConversationResults["setSteward"]>(
+        "conversations",
+        "setSteward",
+        { conversationId: conversation.id, agentId: bob.id },
+      );
+      expect(swapped.conversation.stewardId).toBe(bob.id);
+      expect(
+        swapped.conversation.participants.map((member) => member.agentId),
+      ).toEqual([bob.id]);
+      await world.settled(conversation.id, sent.replies[0]!.id, "stopped");
       await refused(
-        world.call("conversations", "setSteward", {
+        world.call("conversations", "remove", {
           conversationId: conversation.id,
           agentId: bob.id,
         }),
-        "steward_not_member",
+        "one_agent",
       );
-      expect(
-        world.conversations().find((one) => one.id === conversation.id)
-          ?.stewardId,
-      ).toBe(ada.id);
     } finally {
       await world.stop();
     }

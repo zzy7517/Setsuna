@@ -620,11 +620,50 @@ export class Engine {
 
   /** Take a member out of a conversation: what it has in flight there is stopped first. */
   async part(conversationId: string, agentId: string): Promise<boolean> {
+    await this.#halt(conversationId, agentId);
+    return this.#conversations.remove(conversationId, agentId);
+  }
+
+  /**
+   * Name the steward. On a bot the seat is one agent, so naming someone else
+   * stops what the current agent is saying and puts the new one in that seat.
+   * Clearing the steward leaves the agent in place.
+   */
+  async appoint(
+    conversationId: string,
+    agentId: string | null,
+  ): Promise<ConversationRecord> {
+    const conversation = this.#conversations.require(conversationId);
+    const project = this.#projects.require(conversation.projectId);
+    if (
+      agentId !== null &&
+      this.#conversations.participant(conversationId, agentId) === undefined
+    ) {
+      const next = agentId;
+      if (this.#agents.get(next) === undefined)
+        throw new Refusal("unknown_agent", `no agent is ${next}`, {
+          id: next,
+        });
+      if (project.kind === "agent_home" && next !== project.ownerAgentId)
+        throw new Refusal(
+          "not_your_home",
+          "only the agent whose directory this is can be in a conversation here",
+        );
+      for (const member of this.#conversations.participants(conversationId))
+        await this.#halt(conversationId, member.agentId);
+    }
+    return this.#conversations.setSteward(conversationId, agentId, {
+      agentOf: (id) => this.#agents.get(id),
+      project,
+    });
+  }
+
+  /** Stop an agent's reply in flight and wait until that lane has ended. */
+  async #halt(conversationId: string, agentId: string): Promise<void> {
     const key = laneKey(conversationId, agentId);
     for (const row of this.#timeline.active(conversationId))
       if (row.agentId === agentId) this.#stopRow(row);
     await (this.#chains.get(key) ?? Promise.resolve());
-    return this.#conversations.remove(conversationId, agentId);
   }
 
   async #execute(replyId: string): Promise<void> {
