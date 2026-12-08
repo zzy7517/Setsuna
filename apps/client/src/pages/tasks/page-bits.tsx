@@ -23,7 +23,7 @@ export function cardStyle(): ViewStyle {
     borderColor: c().border,
     borderRadius: radius.lg,
     backgroundColor: c().canvas,
-    boxShadow: shadow.card,
+    boxShadow: shadow().card,
   };
 }
 

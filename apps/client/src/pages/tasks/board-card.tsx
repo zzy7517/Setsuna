@@ -144,7 +144,7 @@ export function BoardCard(props: {
             borderRadius: radius.lg,
             borderColor: stacked() ? c().strong : c().border,
             backgroundColor: c().canvas,
-            boxShadow: shadow.card,
+            boxShadow: shadow().card,
             cursor: props.draggable ? "grab" : "pointer",
             opacity: props.drag.active() === props.task.id ? opacity.muted : 1,
           }}

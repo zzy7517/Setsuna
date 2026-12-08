@@ -305,6 +305,7 @@ function CommentBox(props: {
         style={{
           borderWidth: framed() ? 1 : 0,
           borderColor: framed() && editor.focused() ? c().ink : c().strong,
+          ...(framed() ? { borderRadius: radius.lg } : {}),
           backgroundColor: framed() ? c().canvas : undefined,
           flexShrink: 0,
         }}
@@ -322,21 +323,25 @@ function CommentBox(props: {
             <DeliveryChoice
               label={uiText("commentDeliverySteer")}
               selected={chosen() === "steer"}
+              phone={props.phone}
               onPress={() => chosen.set("steer")}
             />
             <DeliveryChoice
               label={uiText("commentDeliveryQueue")}
               selected={chosen() === "queue"}
+              phone={props.phone}
               onPress={() => chosen.set("queue")}
             />
             <DeliveryChoice
               label={uiText("commentDeliveryRestart")}
               selected={chosen() === "restart"}
+              phone={props.phone}
               onPress={() => chosen.set("restart")}
             />
             <DeliveryChoice
               label={uiText("commentDeliveryRecord")}
               selected={chosen() === "record"}
+              phone={props.phone}
               onPress={() => chosen.set("record")}
             />
           </View>
@@ -405,22 +410,37 @@ function CommentBox(props: {
   );
 }
 
-/** One way a comment can reach a run that is going. The chosen one reads as ink. */
+/** One way a comment can reach a run that is going: a chip, chosen with a line and a fill. */
 function DeliveryChoice(props: {
   label: string;
   selected: boolean;
+  phone: boolean;
   onPress: () => void;
 }) {
+  const c = colors();
   return (
     <View
       role="button"
       accessibilityLabel={props.label}
+      accessibilityState={{ selected: props.selected }}
       onPress={props.onPress}
-      hoverStyle={{ opacity: opacity.muted }}
-      style={{ cursor: "pointer" }}
+      hoverStyle={{ backgroundColor: c().selected }}
+      focusVisibleStyle={focusRing(c())}
+      style={{
+        height: props.phone ? control.touch : control.md,
+        paddingHorizontal: space[12],
+        borderRadius: radius.pill,
+        borderWidth: 1,
+        borderColor: props.selected ? c().ink : c().border,
+        backgroundColor: props.selected ? c().selected : "transparent",
+        alignItems: "center",
+        justifyContent: "center",
+        cursor: "pointer",
+      }}
     >
       <Label
         variant="caption"
+        lines={1}
         tone={props.selected ? undefined : "muted"}
         weight={props.selected ? weight.medium : weight.regular}
       >

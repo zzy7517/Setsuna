@@ -63,7 +63,7 @@ export function GroupMenu(props: {
           borderWidth: 1,
           borderColor: c().strong,
           backgroundColor: c().canvas,
-          boxShadow: shadow.popover,
+          boxShadow: shadow().popover,
         }}
         sheetHeader={
           <View

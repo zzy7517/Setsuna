@@ -1,4 +1,5 @@
 import type { TextVariant } from "./theme";
+import { colorScheme } from "nsh";
 
 // The design's numbers, said once (#356, the plan in "NSH 客户端设计值盘点与收敛方案" v3).
 // Every length is 1, 2 or a multiple of 4. Colours are the palette's (theme.ts `light` / `dark`),
@@ -70,13 +71,15 @@ export const opacity = { disabled: 0.45, muted: 0.7 } as const;
  * component (1, 2, 3) is that component's own. */
 export const layer = { sticky: 10, modal: 100, toast: 1000 } as const;
 
-/** A shadow, as a `boxShadow` value (already the list the view takes): `popover` for menus and
- * popovers, `float` for what floats over content (a toast, a floating button), `card` for what
- * rests on the page (a board's card, a task page's card, the composer's box) — a hairline, so a
- * white card reads as one above a white page.
- * Each one is two layers, a short contact and a longer wash, the way a thing sits on paper.
- * The colours are today's, the same in both themes. */
-export const shadow = {
+type ShadowLayer = { x: number; y: number; blur: number; color: string };
+type ShadowSet = {
+  card: ShadowLayer[];
+  popover: ShadowLayer[];
+  float: ShadowLayer[];
+};
+
+/** Light paper: a hair of slate, so a white card reads above a white page. */
+const shadowLight: ShadowSet = {
   card: [
     { x: 0, y: 1, blur: 1, color: "#0f172a08" },
     { x: 0, y: 1, blur: 2, color: "#0f172a0a" },
@@ -90,6 +93,33 @@ export const shadow = {
     { x: 0, y: 4, blur: 16, color: "#0a0a0a14" },
   ],
 };
+
+/** Dark ground (`#111113`): a light edge plus a deeper black, so the lift is still a lift. */
+const shadowDark: ShadowSet = {
+  card: [
+    { x: 0, y: 1, blur: 0, color: "#ffffff1f" },
+    { x: 0, y: 4, blur: 12, color: "#00000099" },
+  ],
+  popover: [
+    { x: 0, y: 1, blur: 0, color: "#ffffff29" },
+    { x: 0, y: 12, blur: 32, color: "#000000cc" },
+  ],
+  float: [
+    { x: 0, y: 1, blur: 0, color: "#ffffff24" },
+    { x: 0, y: 8, blur: 24, color: "#000000cc" },
+  ],
+};
+
+/**
+ * A shadow, as a `boxShadow` value (already the list the view takes): `popover` for menus and
+ * popovers, `float` for what floats over content (a toast, a floating button), `card` for what
+ * rests on the page (a board's card, a task page's card, the composer's box).
+ * Each one is two layers. Light and dark are different: a slate hair on white, a light edge and
+ * a black wash on the dark ground. Read it in the view, so a theme change redraws it.
+ */
+export function shadow(): ShadowSet {
+  return colorScheme() === "dark" ? shadowDark : shadowLight;
+}
 
 /** The keyboard focus ring (its colour is the palette's `ring`): `ring` 2px outside the view,
  * `ringInset` 1px inside, for a row against an edge that would cut a ring outside it off. */

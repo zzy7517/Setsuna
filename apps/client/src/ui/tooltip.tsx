@@ -49,7 +49,7 @@ export function Tooltip(props: {
         borderColor: c().strong,
         borderRadius: radius.lg,
         backgroundColor: c().canvas,
-        boxShadow: shadow.popover,
+        boxShadow: shadow().popover,
         ...props.style,
       }}
     >

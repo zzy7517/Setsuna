@@ -841,7 +841,7 @@ export function Conversation(props: {
                     borderWidth: 1,
                     borderColor: c().border,
                     backgroundColor: c().canvas,
-                    boxShadow: shadow.float,
+                    boxShadow: shadow().float,
                     cursor: "pointer",
                   }}
                 >

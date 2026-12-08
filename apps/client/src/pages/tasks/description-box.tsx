@@ -15,7 +15,7 @@ import {
   mention,
   submitKeys,
 } from "../../components/eta-editor";
-import { icon, opacity, space } from "../../components/tokens";
+import { icon, opacity, radius, space } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
 import { rememberPicture } from "../../services/pictures";
@@ -268,6 +268,7 @@ export function DescriptionBox(props: {
         height: height(),
         borderWidth: 1,
         borderColor: editor.focused() ? c().ink : c().strong,
+        borderRadius: radius.lg,
         backgroundColor: c().canvas,
         flexShrink: 0,
         ...props.style,
