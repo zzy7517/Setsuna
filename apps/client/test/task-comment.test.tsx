@@ -110,7 +110,9 @@ test("the line under the box says what ⏎ and ⇧⏎ do", async () => {
 
 test("a running task can hold a comment until the turn ends", async () => {
   const app = await openOn("page", 1440, "running");
-  await app.waitFor("label:Into the current turn");
+  await app.waitFor("label:Comment delivery");
+  expect(app.texts()).toContain("Into the current turn");
+  await app.press("label:Comment delivery");
   await app.press("label:After this turn");
   await app.type("label:Comment", "later");
   await app.press("label:Send comment");
@@ -121,6 +123,7 @@ test("a running task can hold a comment until the turn ends", async () => {
 
 test("leave-it-here stays leave-it-here when the run ends as the comment is sent", async () => {
   const app = await openOn("page", 1440, "running");
+  await app.press("label:Comment delivery");
   await app.press("label:Leave it here");
   await app.press("label:End the run");
   await app.type("label:Comment", "kept");
@@ -132,6 +135,7 @@ test("leave-it-here stays leave-it-here when the run ends as the comment is sent
 
 test("opening another task starts the delivery choice over at steer", async () => {
   const app = await openOn("page", 1440, "running");
+  await app.press("label:Comment delivery");
   await app.press("label:Leave it here");
   await app.press("label:Open the other task");
   await app.waitFor("text:Build the other API");

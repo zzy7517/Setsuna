@@ -419,10 +419,24 @@ export const tasksMessages = {
     "日志只读。请在任务中回复，给 {{executor}} 补充指令",
   ],
   commentKeysHint: ["⏎ send · ⇧⏎ new line", "⏎ 发送 · ⇧⏎ 换行"],
-  commentDeliverySteer: ["Into the current turn", "插话到当前这一轮"],
-  commentDeliveryQueue: ["After this turn", "本轮结束后再开始"],
-  commentDeliveryRestart: ["Stop and start over", "停掉并从头开始"],
-  commentDeliveryRecord: ["Leave it here", "只留下，不开始"],
+  commentDeliveryLabel: ["Comment delivery", "发送方式"],
+  commentDeliveryRunning: ["{{executor}} running", "{{executor}} 运行中"],
+  commentDeliverySteer: ["Into the current turn", "插话到当前运行"],
+  commentDeliverySteerHint: [
+    "{{executor}} reads it after this step and continues. Text only.",
+    "{{executor}} 会在当前步骤结束后读到，继续原任务。仅支持文字。",
+  ],
+  commentDeliveryQueue: ["After this turn", "本轮结束后开始"],
+  commentDeliveryQueueHint: [
+    "Lets the current run finish, then starts a new turn.",
+    "不打断当前运行，结束后作为新一轮处理。",
+  ],
+  commentDeliveryRestart: ["Stop and start over", "停止并重新开始"],
+  commentDeliveryRestartHint: [
+    "Stops the current run and starts over with this comment.",
+    "立即停止当前运行，按这条消息从头开始。",
+  ],
+  commentDeliveryRecord: ["Leave it here", "本次不会开始"],
   commentFiles: ["Files of the comment", "评论附带的文件"],
   commentImagesUnseen: [
     "{{names}} got the pictures as files only: the model doesn't take images.",
