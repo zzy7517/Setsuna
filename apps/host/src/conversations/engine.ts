@@ -21,6 +21,7 @@
  *   agents a `mention` tool; a runtime reached through oar has its own tools and none of this
  *   host's, so the name in the text is the mention. The same wake budget caps it.
  */
+import { mentionedMembers } from "@eta/client-contracts/composer-target";
 import { routeMessage } from "@eta/client-contracts/routing";
 import type { InputImage } from "@botiverse/oar";
 import type {
@@ -540,11 +541,23 @@ export class Engine {
     this.#store.transaction(() => {
       this.#timeline.deleteAfter(conversation.id, message.seq);
       if (text !== message.text) this.#timeline.setText(message.id, text);
+      const members = this.#conversations
+        .participants(conversation.id)
+        .map((one) => one.agentId);
+      // The old row's mentions named the previous wording. A new wording names who it names.
+      const mentions =
+        text === message.text
+          ? message.mentions
+          : mentionedMembers(
+              text,
+              members.map((id) => ({
+                id,
+                name: this.#agents.get(id)?.name ?? id,
+              })),
+            );
       const routing = routeMessage(conversation.kind, {
-        members: this.#conversations
-          .participants(conversation.id)
-          .map((one) => one.agentId),
-        mentions: message.mentions,
+        members,
+        mentions,
         steward: conversation.stewardId,
       });
       const planned = routing.targets.map((agentId) => ({ agentId }));
@@ -635,10 +648,10 @@ export class Engine {
   ): Promise<ConversationRecord> {
     const conversation = this.#conversations.require(conversationId);
     const project = this.#projects.require(conversation.projectId);
-    if (
+    const replacing =
       agentId !== null &&
-      this.#conversations.participant(conversationId, agentId) === undefined
-    ) {
+      this.#conversations.participant(conversationId, agentId) === undefined;
+    if (replacing && agentId !== null) {
       const next = agentId;
       if (this.#agents.get(next) === undefined)
         throw new Refusal("unknown_agent", `no agent is ${next}`, {
@@ -652,10 +665,13 @@ export class Engine {
       for (const member of this.#conversations.participants(conversationId))
         await this.#halt(conversationId, member.agentId);
     }
-    return this.#conversations.setSteward(conversationId, agentId, {
+    this.#conversations.setSteward(conversationId, agentId, {
       agentOf: (id) => this.#agents.get(id),
       project,
     });
+    // The agent who left still holds a session. Drop it so the new one starts clean.
+    if (replacing) await this.#sessions.clearConversation(conversationId);
+    return this.#conversations.require(conversationId);
   }
 
   /** Stop an agent's reply in flight and wait until that lane has ended. */

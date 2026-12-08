@@ -760,6 +760,7 @@ describe("a conversation", () => {
       const first = await world.send({
         conversationId: conversation.id,
         text: "first prompt",
+        mentions: [agent.id],
       });
       await world.settled(conversation.id, first.replies[0]!.id, "done");
       const second = await world.send({
@@ -785,6 +786,7 @@ describe("a conversation", () => {
         },
       );
       expect(rewound.message.text).toBe("edited first");
+      expect(rewound.message.mentions).toEqual([]);
       expect(rewound.replies).toHaveLength(1);
       await world.settled(conversation.id, rewound.replies[0]!.id, "done");
       expect(world.timeline(conversation.id).map((row) => row.text)).toEqual([
