@@ -9,7 +9,7 @@ import type {
   ConversationSummary,
 } from "@eta/client-contracts";
 import { CHANNEL_PLATFORMS } from "@eta/client-contracts";
-import { signal, View } from "nsh";
+import { signal, View, windowSize } from "nsh";
 import {
   Button,
   Field,
@@ -26,6 +26,8 @@ import { uiText } from "../../../i18n";
 import { problemDetail } from "../../../services/problem-text";
 import { follow, useHost } from "../../../services/host";
 import {
+  ConfirmDialog,
+  dialogWidth,
   Empty,
   LayoutSelect,
   Modal,
@@ -59,6 +61,8 @@ export function ChannelsSettings(props: {
   const host = useHost();
   follow(() => (host.can("channels.add") ? "channels" : undefined));
   const adding = signal(false);
+  const editing = signal<ChannelView | undefined>();
+  const removing = signal<ChannelView | undefined>();
   const channels = () => host.list<ChannelView>("channels");
   const groups = () =>
     host
@@ -73,18 +77,22 @@ export function ChannelsSettings(props: {
       />
       <SmoothScroll style={grow}>
         <View style={{ paddingBottom: space[24] }}>
-          <SettingGroup title={uiText("channels")}>
-            <SettingCell>
-              <Label tone="muted" style={{ padding: space[16] }}>
-                {uiText("channelsHint")}
-              </Label>
-            </SettingCell>
-          </SettingGroup>
+          <Label
+            variant="small"
+            tone="muted"
+            style={{
+              paddingHorizontal: space[16],
+              paddingTop: space[12],
+              paddingBottom: space[4],
+            }}
+          >
+            {uiText("channelsHint")}
+          </Label>
           <If
             when={channels().length === 0}
             else={
               <SettingGroup>
-                <Each of={channels()}>
+                <Each of={channels()} key={(item) => item.id}>
                   {(item) => (
                     <SettingCell>
                       <ChannelRow
@@ -99,15 +107,8 @@ export function ChannelsSettings(props: {
                               showToast({ title: problemDetail(error) }),
                             )
                         }
-                        onRemove={() =>
-                          void host
-                            .call("channels", "remove", {
-                              channelId: item().id,
-                            })
-                            .catch((error: unknown) =>
-                              showToast({ title: problemDetail(error) }),
-                            )
-                        }
+                        onEdit={() => editing.set(item())}
+                        onRemove={() => removing.set(item())}
                       />
                     </SettingCell>
                   )}
@@ -141,6 +142,37 @@ export function ChannelsSettings(props: {
           onClose={() => adding.set(false)}
         />
       </If>
+      <If when={editing()}>
+        {(item) => (
+          <ChannelForm
+            phone={props.phone}
+            groups={groups()}
+            existing={item()}
+            onClose={() => editing.set(undefined)}
+          />
+        )}
+      </If>
+      <If when={removing()}>
+        {(item) => (
+          <ConfirmDialog
+            title={uiText("channelsRemoveTitle", { name: item().name })}
+            description={uiText("channelsRemoveBody")}
+            confirmLabel={uiText("channelsRemove")}
+            tone="danger"
+            phone={props.phone}
+            onConfirm={() => {
+              const id = item().id;
+              removing.set(undefined);
+              void host
+                .call("channels", "remove", { channelId: id })
+                .catch((error: unknown) =>
+                  showToast({ title: problemDetail(error) }),
+                );
+            }}
+            onClose={() => removing.set(undefined)}
+          />
+        )}
+      </If>
     </View>
   );
 }
@@ -148,35 +180,40 @@ export function ChannelsSettings(props: {
 function ChannelRow(props: {
   item: ChannelView;
   onEnabled: (enabled: boolean) => void;
+  onEdit: () => void;
   onRemove: () => void;
 }) {
-  const item = props.item;
   return (
     <View style={{ padding: space[16], gap: space[8] }}>
       <View style={row}>
         <Label weight={weight.medium} style={{ flex: 1 }} lines={1}>
-          {item.name}
+          {props.item.name}
         </Label>
-        <Label tone="muted">{uiText(platformLabel[item.platform])}</Label>
+        <Label tone="muted">{uiText(platformLabel[props.item.platform])}</Label>
       </View>
       <Label
         tone={
-          item.status === "error" || item.status === "needs_reauth"
+          props.item.status === "error" || props.item.status === "needs_reauth"
             ? "warning"
             : "muted"
         }
       >
-        {uiText(statusLabel[item.status])}
-        {item.lastError ? ` · ${item.lastError}` : ""}
-        {item.droppedCount > 0
-          ? ` · ${uiText("channelsDropped", { count: item.droppedCount })}`
+        {uiText(statusLabel[props.item.status])}
+        {props.item.lastError ? ` · ${props.item.lastError}` : ""}
+        {props.item.droppedCount > 0
+          ? ` · ${uiText("channelsDropped", { count: props.item.droppedCount })}`
           : ""}
       </Label>
       <View style={{ ...row, gap: space[12] }}>
         <ToggleSwitch
-          checked={item.enabled}
+          checked={props.item.enabled}
           label={uiText("channelsEnabled")}
           onChange={props.onEnabled}
+        />
+        <Button
+          label={uiText("channelsEdit")}
+          tone="plain"
+          onPress={props.onEdit}
         />
         <Button
           label={uiText("channelsRemove")}
@@ -191,37 +228,62 @@ function ChannelRow(props: {
 function ChannelForm(props: {
   phone: boolean;
   groups: ConversationSummary[];
+  /** Set when the form changes an account. The platform stays; a blank token keeps the saved one. */
+  existing?: ChannelView;
   onClose: () => void;
 }) {
   const host = useHost();
-  const platform = signal<ChannelPlatform>("telegram");
-  const name = signal("");
+  const existing = props.existing;
+  const platform = signal<ChannelPlatform>(existing?.platform ?? "telegram");
+  const name = signal(existing?.name ?? "");
   const token = signal("");
   const appKey = signal("");
-  const conversationId = signal(props.groups[0]?.id ?? "");
-  const senders = signal("");
-  const mirror = signal(true);
-  const enabled = signal(true);
+  const conversationId = signal(
+    existing?.conversationId ?? props.groups[0]?.id ?? "",
+  );
+  const senders = signal(existing?.allowedSenders.join(", ") ?? "");
+  const mirror = signal(existing?.mirror ?? true);
+  const enabled = signal(existing?.enabled ?? true);
   const saving = signal(false);
   const needsKey = () => platform() === "dingtalk" || platform() === "slack";
+  const formHeight = () =>
+    Math.min(dialogWidth.lg, windowSize().height - space[64] * 2);
+
+  const senderIds = () =>
+    senders()
+      .split(/[,\n]/)
+      .map((item) => item.trim())
+      .filter((item) => item !== "");
 
   async function save() {
     if (saving()) return;
     saving.set(true);
     try {
-      await host.call<ChannelResults["add"]>("channels", "add", {
-        platform: platform(),
-        name: name().trim(),
-        conversationId: conversationId(),
-        token: token().trim(),
-        ...(needsKey() ? { appKey: appKey().trim() } : {}),
-        allowedSenders: senders()
-          .split(/[,\n]/)
-          .map((item) => item.trim())
-          .filter((item) => item !== ""),
-        mirror: mirror(),
-        enabled: enabled(),
-      });
+      const nextToken = token().trim();
+      const nextKey = appKey().trim();
+      if (existing) {
+        await host.call<ChannelResults["update"]>("channels", "update", {
+          channelId: existing.id,
+          name: name().trim(),
+          conversationId: conversationId(),
+          ...(nextToken ? { token: nextToken } : {}),
+          ...(needsKey() && nextKey ? { appKey: nextKey } : {}),
+          allowedSenders: senderIds(),
+          mirror: mirror(),
+          enabled: enabled(),
+        });
+      } else {
+        await host.call<ChannelResults["add"]>("channels", "add", {
+          platform: platform(),
+          name: name().trim(),
+          conversationId: conversationId(),
+          token: nextToken,
+          ...(needsKey() ? { appKey: nextKey } : {}),
+          allowedSenders: senderIds(),
+          mirror: mirror(),
+          enabled: enabled(),
+        });
+      }
       props.onClose();
     } catch (error) {
       showToast({ title: problemDetail(error) });
@@ -232,91 +294,106 @@ function ChannelForm(props: {
 
   return (
     <Modal
-      title={uiText("channelsAdd")}
+      title={uiText(existing ? "channelsEditTitle" : "channelsAdd")}
       phone={props.phone}
       onClose={props.onClose}
     >
-      <View style={{ gap: space[12], padding: space[16] }}>
-        <SettingRow name={uiText("channelsPlatform")} wide>
-          <LayoutSelect
-            accessibilityLabel={uiText("channelsPlatform")}
-            value={platform()}
-            items={CHANNEL_PLATFORMS.map((id) => ({
-              value: id,
-              title: uiText(platformLabel[id]),
-            }))}
-            onChange={(event) => platform.set(event.value as ChannelPlatform)}
-            style={settingFieldStyle()}
-          />
-        </SettingRow>
-        <Field
-          label={uiText("channelsName")}
-          value={name()}
-          onChange={(value) => name.set(value)}
-        />
-        <Field
-          label={uiText("channelsToken")}
-          value={token()}
-          masked
-          placeholder={uiText("channelsTokenHint")}
-          onChange={(value) => token.set(value)}
-        />
-        <If when={needsKey()}>
+      <SmoothScroll style={{ maxHeight: formHeight() }}>
+        <View style={{ gap: space[12], padding: space[16] }}>
+          <SettingRow name={uiText("channelsPlatform")} wide>
+            <If
+              when={existing}
+              else={
+                <LayoutSelect
+                  accessibilityLabel={uiText("channelsPlatform")}
+                  value={platform()}
+                  items={CHANNEL_PLATFORMS.map((id) => ({
+                    value: id,
+                    title: uiText(platformLabel[id]),
+                  }))}
+                  onChange={(event) =>
+                    platform.set(event.value as ChannelPlatform)
+                  }
+                  style={settingFieldStyle()}
+                />
+              }
+            >
+              <Label>{uiText(platformLabel[platform()])}</Label>
+            </If>
+          </SettingRow>
           <Field
-            label={uiText("channelsAppKey")}
-            value={appKey()}
+            label={uiText("channelsName")}
+            value={name()}
+            onChange={(value) => name.set(value)}
+          />
+          <Field
+            label={uiText("channelsToken")}
+            value={token()}
+            masked
             placeholder={uiText(
-              platform() === "dingtalk"
-                ? "channelsAppKeyDing"
-                : "channelsAppKeySlack",
+              existing ? "channelsTokenKeep" : "channelsTokenHint",
             )}
-            onChange={(value) => appKey.set(value)}
+            onChange={(value) => token.set(value)}
           />
-        </If>
-        <SettingRow name={uiText("channelsGroup")} wide>
-          <LayoutSelect
-            accessibilityLabel={uiText("channelsGroup")}
-            value={conversationId()}
-            items={props.groups.map((group) => ({
-              value: group.id,
-              title: group.name,
-            }))}
-            onChange={(event) => {
-              if (event.value !== null) conversationId.set(event.value);
-            }}
-            style={settingFieldStyle()}
+          <If when={needsKey()}>
+            <Field
+              label={uiText("channelsAppKey")}
+              value={appKey()}
+              placeholder={uiText(
+                existing
+                  ? "channelsTokenKeep"
+                  : platform() === "dingtalk"
+                    ? "channelsAppKeyDing"
+                    : "channelsAppKeySlack",
+              )}
+              onChange={(value) => appKey.set(value)}
+            />
+          </If>
+          <SettingRow name={uiText("channelsGroup")} wide>
+            <LayoutSelect
+              accessibilityLabel={uiText("channelsGroup")}
+              value={conversationId()}
+              items={props.groups.map((group) => ({
+                value: group.id,
+                title: group.name,
+              }))}
+              onChange={(event) => {
+                if (event.value !== null) conversationId.set(event.value);
+              }}
+              style={settingFieldStyle()}
+            />
+          </SettingRow>
+          <Field
+            label={uiText("channelsSenders")}
+            value={senders()}
+            placeholder={uiText("channelsSendersHint")}
+            onChange={(value) => senders.set(value)}
           />
-        </SettingRow>
-        <Field
-          label={uiText("channelsSenders")}
-          value={senders()}
-          placeholder={uiText("channelsSendersHint")}
-          onChange={(value) => senders.set(value)}
-        />
-        <SettingRow
-          name={uiText("channelsMirror")}
-          hint={uiText("channelsMirrorHint")}
-        >
-          <ToggleSwitch
-            checked={mirror()}
-            label={uiText("channelsMirror")}
-            onChange={(value) => mirror.set(value)}
+          <SettingRow
+            name={uiText("channelsMirror")}
+            hint={uiText("channelsMirrorHint")}
+          >
+            <ToggleSwitch
+              checked={mirror()}
+              label={uiText("channelsMirror")}
+              onChange={(value) => mirror.set(value)}
+            />
+          </SettingRow>
+          <SettingRow name={uiText("channelsEnabled")}>
+            <ToggleSwitch
+              checked={enabled()}
+              label={uiText("channelsEnabled")}
+              onChange={(value) => enabled.set(value)}
+            />
+          </SettingRow>
+          <Button
+            label={uiText("channelsSave")}
+            tone="primary"
+            busy={saving()}
+            onPress={() => void save()}
           />
-        </SettingRow>
-        <SettingRow name={uiText("channelsEnabled")}>
-          <ToggleSwitch
-            checked={enabled()}
-            label={uiText("channelsEnabled")}
-            onChange={(value) => enabled.set(value)}
-          />
-        </SettingRow>
-        <Button
-          label={uiText("channelsSave")}
-          tone="primary"
-          busy={saving()}
-          onPress={() => void save()}
-        />
-      </View>
+        </View>
+      </SmoothScroll>
     </Modal>
   );
 }
