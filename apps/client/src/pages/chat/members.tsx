@@ -50,7 +50,8 @@ import { useLoadState } from "../../services/load-status";
 /** The steward menu's rows: a sheet's on phones, a list row elsewhere (a touch screen's are
  * `touchRow`). */
 const menuRowHeight = { sheet: 52, desktop: 32 } as const;
-const menuWidth = 172;
+/** A face, a name, and the check: wider than an action menu so the name is readable. */
+const menuWidth = 240;
 
 /** Invite agents: its title bar off phones, an agent's row, the phone sheet and its footer. */
 const inviteHeaderHeight = 40;
@@ -143,6 +144,7 @@ export function StewardMenu(props: {
   const tone = () => (hovered() || open() ? "ink" : "muted");
   return (
     <MenuFrame
+      scroll
       onOpenChange={open.set}
       popupStyle={{
         width: menuWidth,
@@ -189,7 +191,7 @@ export function StewardMenu(props: {
             onSelect={() => choose(id())}
           >
             <AgentFace id={id()} size={avatar.sm} />
-            <Label variant="caption" style={{ flex: 1 }}>
+            <Label variant="caption" lines={1} style={{ flex: 1, minWidth: 0 }}>
               {host.agent(id())?.name ?? uiText("agent")}
             </Label>
             <If when={id() === activeSteward()}>

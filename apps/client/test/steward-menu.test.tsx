@@ -90,6 +90,27 @@ test("steward picker stays visible when opened with no steward chosen", async ()
   );
 });
 
+test("steward picker scrolls to an agent the window cannot show at once", async () => {
+  const app = await open(fixture, {
+    platform: "macos",
+    width: 1280,
+    height: 800,
+    locale: "en-US",
+    colorScheme: "light",
+  });
+  await app.waitFor("label:Steward");
+  await app.press("label:Steward");
+  await app.waitFor("role:menu");
+  const menu = app.layout("role:menu");
+  const zed = app.layout("label:Zed");
+  expect(menu).toBeTruthy();
+  expect(zed).toBeTruthy();
+  expect(zed!.y).toBeGreaterThan(menu!.y + menu!.height);
+  await app.scroll("role:menu", 100000);
+  await app.press("label:Zed");
+  await app.waitFor("label:Steward >> text:Zed");
+});
+
 test("steward picker can hand the seat to an agent who is not in the chat", async () => {
   const app = await open(fixture, {
     platform: "macos",
