@@ -1155,6 +1155,134 @@ describe("a task's run", () => {
   });
 });
 
+/* ---------------------------------------------------------------- what a run reports to the chat */
+
+describe("what a run reports back to the chat", () => {
+  /** Whether the session's row says it was retired: what a client does not follow any more. */
+  const retired = (world: World, sessionId: string): boolean => {
+    const row = world.host.store.get<{ retired: number }>(
+      "SELECT retired FROM session WHERE id = ?",
+      sessionId,
+    );
+    return row === undefined || Number(row.retired) === 1;
+  };
+
+  /** The session a member of the chat holds now, as the host kept it. */
+  const sideOf = (world: World, conversationId: string, agentId: string) =>
+    world.host.store.value<string | null>(
+      "SELECT session_id FROM participant WHERE conversation_id = ? AND agent_id = ?",
+      conversationId,
+      agentId,
+    ) ?? null;
+
+  it("is told to the chat's own session, though the run was in a session of its own", async () => {
+    const ada = model(async (turn, tools) => {
+      // A conversation's session is opened without the host's tools; a run's has them.
+      if (tools === undefined) turn.say("Here, and ready.");
+      else await finishes("Added hello.txt.")(turn, tools);
+    });
+    const { world, agent, conversation, task } = await yard({
+      runtimes: [claude(ada.turn)],
+    });
+    try {
+      // The chat first, so its member holds a session that has already read something.
+      const spoke = await world.send({
+        conversationId: conversation.id,
+        text: "say hello when you can",
+      });
+      await world.settled(conversation.id, spoke.replies[0]!.id, "done");
+
+      const made = await task({ title: "Greet", description: "Say hello." });
+      await page(world, made.id);
+      await runIs(world, made.id, "completed");
+      expect(
+        world
+          .timeline(conversation.id)
+          .find((row) => row.data.event === "task_result"),
+      ).toMatchObject({
+        author: "agent",
+        agentId: agent.id,
+        text: "#1 Greet\n\nAdded hello.txt.",
+      });
+
+      // The chat's session never ran the task: the report is news even in its own agent's name.
+      const asked = await world.send({
+        conversationId: conversation.id,
+        text: "how did the task go?",
+      });
+      await world.settled(conversation.id, asked.replies[0]!.id, "done");
+      expect(ada.told.at(-1)!.input).toContain(
+        "- you (Ada, task result): #1 Greet\n\nAdded hello.txt.",
+      );
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("retires a run's session when the run is over, and the chat is told its history again", async () => {
+    const held = latch();
+    const ada = model(async (turn, tools) => {
+      if (tools === undefined) {
+        turn.say("Here, and ready.");
+        return;
+      }
+      turn.say("Working.");
+      await waitFor(turn, held.wait);
+      await finishes("Added hello.txt.")(turn, tools);
+    });
+    const { world, agent, conversation, task } = await yard({
+      runtimes: [claude(ada.turn)],
+    });
+    try {
+      const spoke = await world.send({
+        conversationId: conversation.id,
+        text: "say hello when you can",
+      });
+      await world.settled(conversation.id, spoke.replies[0]!.id, "done");
+      const chat = sideOf(world, conversation.id, agent.id);
+      expect(chat).not.toBe(null);
+
+      const made = await task({ title: "Greet", description: "Say hello." });
+      await page(world, made.id);
+      const run = await runIs(world, made.id, "running");
+      await turnUnderWay(world, run.sessionId!);
+
+      // The agent is put on another runtime while its run holds a session. The settings' op
+      // refuses that while an agent works, so the change is made where it would be: what the run
+      // is in is left to the run, and what the chat held is given up now.
+      world.host.product.sessions.retireAgent(agent.id);
+      expect(retired(world, chat!)).toBe(true);
+      expect(retired(world, run.sessionId!)).toBe(false);
+
+      held.open();
+      await runIs(world, made.id, "completed");
+      await until(
+        () => retired(world, run.sessionId!),
+        "the run's session to be retired",
+      );
+
+      // The chat's next turn is told the conversation again, its own answer and the report among it.
+      const asked = await world.send({
+        conversationId: conversation.id,
+        text: "how did the task go?",
+      });
+      await world.settled(conversation.id, asked.replies[0]!.id, "done");
+      const after = sideOf(world, conversation.id, agent.id);
+      expect(after).not.toBe(null);
+      expect(after).not.toBe(chat);
+      const told = ada.told.at(-1)!.input;
+      expect(told).toContain("The conversation so far:");
+      expect(told).toContain("say hello when you can");
+      expect(told).toContain("- you (Ada): Here, and ready.");
+      expect(told).toContain("- you (Ada, task result): #1 Greet");
+      expect(told).toContain("how did the task go?");
+    } finally {
+      held.open();
+      await world.stop();
+    }
+  });
+});
+
 /* ---------------------------------------------------------------- what a run does not change */
 
 describe("what a run does not change", () => {

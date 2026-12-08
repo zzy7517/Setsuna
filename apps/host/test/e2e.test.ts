@@ -803,6 +803,178 @@ describe("a conversation", () => {
     }
   });
 
+  it("rewinds to a message after its own reply, and the new session is told that reply", async () => {
+    const inputs: string[] = [];
+    const world = await World.start({
+      runtimes: registryOf(
+        runtimeOf("claude", (turn) => {
+          inputs.push(turn.input);
+          turn.say("Working done.");
+        }),
+      ),
+    });
+    try {
+      const { agent, conversation } = await world.chat();
+      const first = await world.send({
+        conversationId: conversation.id,
+        text: "first prompt",
+      });
+      await world.settled(conversation.id, first.replies[0]!.id, "done");
+      const second = await world.send({
+        conversationId: conversation.id,
+        text: "second prompt",
+      });
+      await world.settled(conversation.id, second.replies[0]!.id, "done");
+      const before = await world.session(conversation.id, agent.id);
+
+      // Rewound to a message the agent had already answered once: its reply is kept, and the new
+      // session is told it, or the conversation reads as the user talking to itself.
+      const rewound = await world.call<ConversationResults["send"]>(
+        "conversations",
+        "rewind",
+        {
+          conversationId: conversation.id,
+          messageId: second.message.id,
+          text: "second prompt, again",
+        },
+      );
+      await world.settled(conversation.id, rewound.replies[0]!.id, "done");
+      expect(world.timeline(conversation.id).map((row) => row.text)).toEqual([
+        "first prompt",
+        "Working done.",
+        "second prompt, again",
+        "Working done.",
+      ]);
+      const after = await world.session(conversation.id, agent.id);
+      expect(after).not.toBe(before);
+      const told = inputs.at(-1)!;
+      expect(told).toContain("first prompt");
+      expect(told).toContain("- you (Ada): Working done.");
+      expect(told).toContain("The conversation so far:");
+      expect(told).toContain("second prompt, again");
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("is told the conversation again when the agent is put on another runtime", async () => {
+    const told: { runtime: string; input: string }[] = [];
+    const world = await World.start({
+      runtimes: registryOf(
+        runtimeOf("claude", (turn) => {
+          told.push({ runtime: "claude", input: turn.input });
+          turn.say("Answered on Claude.");
+        }),
+        runtimeOf("cursor", (turn) => {
+          told.push({ runtime: "cursor", input: turn.input });
+          turn.say("Answered on Cursor.");
+        }),
+      ),
+    });
+    try {
+      const agent = await world.agent("Ada", "cursor");
+      const project = await world.project(world.dataDir);
+      const conversation = await world.conversation(project.project.id, [
+        agent.id,
+      ]);
+      const one = await world.send({
+        conversationId: conversation.id,
+        text: "what is this project?",
+      });
+      await world.settled(conversation.id, one.replies[0]!.id, "done");
+      const two = await world.send({
+        conversationId: conversation.id,
+        text: "and where are its tests?",
+      });
+      await world.settled(conversation.id, two.replies[0]!.id, "done");
+      const before = await world.session(conversation.id, agent.id);
+      expect(told.map((turn) => turn.runtime)).toEqual(["cursor", "cursor"]);
+
+      // Settings puts the same agent on another CLI: what it held starts over on it, and what it
+      // has been shown goes back to the start, so its next session is told the conversation again.
+      await world.call("agents", "update", {
+        agentId: agent.id,
+        runtime: "claude",
+      });
+      expect(
+        world.host.store.get<{ session_id: string | null; last_seq: number }>(
+          "SELECT session_id, last_seq FROM participant WHERE conversation_id = ? AND agent_id = ?",
+          conversation.id,
+          agent.id,
+        ),
+      ).toEqual({ session_id: null, last_seq: 0 });
+      await expect(
+        world.call("sessions", "resync", { session: before }),
+      ).rejects.toThrow(/no session is/);
+
+      const three = await world.send({
+        conversationId: conversation.id,
+        text: "carry on from there",
+      });
+      await world.settled(conversation.id, three.replies[0]!.id, "done");
+      const after = await world.session(conversation.id, agent.id);
+      expect(after).not.toBe(before);
+      // The new CLI's first turn: the conversation it never saw, its own answers among it.
+      const first = told.at(-1)!;
+      expect(first.runtime).toBe("claude");
+      expect(first.input).toContain("what is this project?");
+      expect(first.input).toContain("and where are its tests?");
+      expect(first.input).toContain("- you (Ada): Answered on Cursor.");
+      expect(first.input).toContain("The conversation so far:");
+      expect(first.input).toContain("carry on from there");
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("never frames a mid-turn steer as a fresh session even when last_seq was reset to 0", async () => {
+    const steered: string[] = [];
+    let inTurn = false;
+    const gate = gated();
+    const world = await World.start({
+      runtimes: registryOf(
+        runtimeOf("claude", async (turn) => {
+          inTurn = true;
+          await gate.turn(turn);
+          steered.push(...turn.steered);
+        }),
+      ),
+    });
+    try {
+      const { conversation, agent } = await world.chat();
+      const first = await world.send({
+        conversationId: conversation.id,
+        text: "start working",
+      });
+      await until(
+        () =>
+          inTurn &&
+          world.row(conversation.id, first.replies[0]!.id)?.status ===
+            "working",
+        "the first reply working",
+      );
+      // Simulate `#replace` resetting last_seq to 0 while the turn is running.
+      world.host.store.run(
+        "UPDATE participant SET last_seq = 0 WHERE conversation_id = ? AND agent_id = ?",
+        conversation.id,
+        agent.id,
+      );
+      await world.send({
+        conversationId: conversation.id,
+        text: "also check edge cases",
+        mode: "steer",
+      });
+      gate.release();
+      await world.settled(conversation.id, first.replies[0]!.id, "done");
+      expect(steered).toHaveLength(1);
+      expect(steered[0]).toContain("also check edge cases");
+      expect(steered[0]).not.toContain("The conversation so far:");
+      expect(steered[0]).not.toContain("holds none of the conversation below");
+    } finally {
+      await world.stop();
+    }
+  });
+
   it("queues a message behind the reply in flight, in the order they came", async () => {
     const inputs: string[] = [];
     const gate = gated();
