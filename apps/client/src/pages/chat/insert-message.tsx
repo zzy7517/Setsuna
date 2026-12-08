@@ -68,20 +68,8 @@ export function indexInserts(messages: MessageView[]) {
   };
   const additions = new Map<string, MessageView[]>();
   const foldedTo = new Map<string, string>();
-  const rows = messages.filter((message) => {
-    // Written for the agent that drafted the task to read: not shown.
-    if (message.data.event === "task_draft_decided") return false;
-    const target = resolveFoldTarget(message);
-    if (target !== undefined) {
-      foldedTo.set(message.id, target);
-      const list = additions.get(target) ?? [];
-      list.push(message);
-      additions.set(target, list);
-      return false;
-    }
-    return true;
-  });
-  const visibleRows = new Set(rows.map((item) => item.id));
+  const visibleRows = new Set<string>();
+  const lastAgentReply = new Map<string, MessageView>();
   const resolveReplyAnchor = (message: MessageView): string => {
     const trigger = message.replyToId ? byId.get(message.replyToId) : undefined;
     const root = message.rootMessageId
@@ -117,6 +105,55 @@ export function indexInserts(messages: MessageView[]) {
     }
     return message.id;
   };
+  const resolveJoinedTarget = (message: MessageView): string | undefined => {
+    if (message.author !== "user") return undefined;
+    const joined = Array.isArray(message.data.joined)
+      ? message.data.joined.filter(
+          (id): id is string => typeof id === "string" && id.length > 0,
+        )
+      : [];
+    if (joined.length === 0) return undefined;
+    const woke = Array.isArray(message.data.woke)
+      ? message.data.woke.filter(
+          (id): id is string => typeof id === "string" && id.length > 0,
+        )
+      : [];
+    if (woke.length > 0) return undefined;
+    let latest: MessageView | undefined;
+    for (const agentId of joined) {
+      const reply = lastAgentReply.get(agentId);
+      if (
+        reply !== undefined &&
+        (latest === undefined || reply.seq > latest.seq)
+      )
+        latest = reply;
+    }
+    if (latest === undefined) return undefined;
+    const anchor = resolveReplyAnchor(latest);
+    return anchor !== message.id && anchors.has(anchor) ? anchor : undefined;
+  };
+  const rows: MessageView[] = [];
+  for (const message of messages) {
+    // Written for the agent that drafted the task to read: not shown.
+    if (message.data.event === "task_draft_decided") continue;
+    const target = resolveFoldTarget(message) ?? resolveJoinedTarget(message);
+    if (target !== undefined) {
+      foldedTo.set(message.id, target);
+      const list = additions.get(target) ?? [];
+      list.push(message);
+      additions.set(target, list);
+      continue;
+    }
+    rows.push(message);
+    visibleRows.add(message.id);
+    if (
+      message.author === "agent" &&
+      message.kind === "message" &&
+      message.agentId
+    ) {
+      lastAgentReply.set(message.agentId, message);
+    }
+  }
   const recipients = new Map<string, string[]>();
   for (const message of rows) {
     if (

@@ -229,3 +229,85 @@ test("partial-join chained insert resolves recipients and additions to the root 
   expect(additions.get("u1")?.map((r) => r.id)).toEqual(["u2"]);
   expect(recipients.get("u1")).toEqual(["Ada"]);
 });
+
+test("main-composer steer (joined without woke) folds into the joined reply's anchor", () => {
+  const u1 = msg("u1", { seq: 1, text: "fix pr38" });
+  const r1 = msg("r1", {
+    seq: 2,
+    author: "agent",
+    agentId: "Ada",
+    status: "working",
+    replyToId: "u1",
+    rootMessageId: "u1",
+  });
+  const u2 = msg("u2", {
+    seq: 3,
+    text: "are you editing this worktree directly?",
+    data: { woke: [], joined: ["Ada"] },
+  });
+  const u3 = msg("u3", {
+    seq: 4,
+    text: "also run tests",
+    data: { woke: [], joined: ["Ada"] },
+  });
+
+  const live = indexInserts([u1, r1, u2, u3]);
+  expect(live.rows.map((r) => r.id)).toEqual(["u1", "r1"]);
+  expect(live.additions.get("u1")?.map((r) => r.id)).toEqual(["u2", "u3"]);
+  expect(live.recipients.get("u1")).toEqual(["Ada"]);
+
+  const finished = indexInserts([{ ...u1 }, { ...r1, status: "done" }, u2, u3]);
+  expect(finished.rows.map((r) => r.id)).toEqual(["u1", "r1"]);
+  expect(finished.additions.get("u1")?.map((r) => r.id)).toEqual(["u2", "u3"]);
+});
+
+test("main-composer message that both joins one agent and wakes another stays visible", () => {
+  const u1 = msg("u1", { seq: 1, text: "start" });
+  const r1 = msg("r1", {
+    seq: 2,
+    author: "agent",
+    agentId: "Ada",
+    status: "working",
+    replyToId: "u1",
+    rootMessageId: "u1",
+  });
+  const u2 = msg("u2", {
+    seq: 3,
+    text: "@Bob take a look too",
+    data: { woke: ["Bob"], joined: ["Ada"] },
+  });
+  const r2 = msg("r2", {
+    seq: 4,
+    author: "agent",
+    agentId: "Bob",
+    status: "working",
+    replyToId: "u2",
+    rootMessageId: "u2",
+  });
+
+  const { rows, additions } = indexInserts([u1, r1, u2, r2]);
+  expect(rows.map((r) => r.id)).toEqual(["u1", "r1", "u2", "r2"]);
+  expect(additions.size).toBe(0);
+});
+
+test("main-composer steer into an unsolicited reply folds onto the reply, and stays visible if the reply is not loaded", () => {
+  const r1 = msg("r1", {
+    seq: 1,
+    author: "agent",
+    agentId: "Ada",
+    status: "working",
+  });
+  const u1 = msg("u1", {
+    seq: 2,
+    text: "hold on",
+    data: { woke: [], joined: ["Ada"] },
+  });
+
+  const withReply = indexInserts([r1, u1]);
+  expect(withReply.rows.map((r) => r.id)).toEqual(["r1"]);
+  expect(withReply.additions.get("r1")?.map((r) => r.id)).toEqual(["u1"]);
+
+  const withoutReply = indexInserts([u1]);
+  expect(withoutReply.rows.map((r) => r.id)).toEqual(["u1"]);
+  expect(withoutReply.additions.size).toBe(0);
+});
