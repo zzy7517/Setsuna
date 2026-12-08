@@ -776,6 +776,100 @@ describe("what a woken agent is told", () => {
     expect(told.seen).toBe(2);
   });
 
+  it("a task's result in its own name is news, though its own talk is not", () => {
+    const trigger = row({ id: "u4", seq: 4, text: "how did the task go?" });
+    const told = briefing({
+      conversation: "room",
+      me: "ada",
+      lastSeq: 1,
+      rows: [
+        row({
+          id: "a2",
+          seq: 2,
+          author: "agent",
+          agentId: "ada",
+          text: "mine, not news",
+        }),
+        // A run reported in the chat in the agent's own name: the chat's session never ran it,
+        // so it is told, and says whose it is so it is not taken for something it just said.
+        row({
+          id: "a3",
+          seq: 3,
+          author: "agent",
+          agentId: "ada",
+          text: "#1 Greet\n\nAdded hello.txt.",
+          data: { event: "task_result", taskId: "t1" },
+        }),
+        trigger,
+      ],
+      trigger,
+      nameOf,
+      agentName,
+    });
+    expect(told.text).not.toContain("mine, not news");
+    expect(told.text).toContain(
+      "- you (Ada, task result): #1 Greet\n\nAdded hello.txt.",
+    );
+    expect(told.seen).toBe(4);
+  });
+
+  it("tells a new session the conversation again, its own replies among them", () => {
+    const trigger = row({ id: "u3", seq: 3, text: "and now?" });
+    const rows = [
+      row({ id: "u1", seq: 1, text: "add a login", data: { woke: ["ada"] } }),
+      row({
+        id: "a2",
+        seq: 2,
+        author: "agent",
+        agentId: "ada",
+        text: "Done, login added.",
+        replyToId: "u1",
+      }),
+      trigger,
+    ];
+    const told = briefing({
+      conversation: "room",
+      me: "ada",
+      lastSeq: 0,
+      rows,
+      trigger,
+      nameOf,
+      agentName,
+      freshSession: true,
+    });
+    const [head, said, ...rest] = told.text.split("\n");
+    expect(head).toBe("[conversation: room]");
+    // Why the conversation is told back at all: this session said none of it.
+    expect(said).toContain("holds none of the conversation below");
+    expect(rest.slice(0, 3)).toEqual([
+      "The conversation so far:",
+      "- the user: add a login (to Ada — you; you replied)",
+      "- you (Ada): Done, login added.",
+    ]);
+    expect(rest.slice(3)).toEqual([
+      "(The above is background: handled already, or not for you. Answer only the message below, unless it asks you to take up something above.)",
+      "",
+      "the user says:",
+      "and now?",
+    ]);
+    // The trigger is not told twice, and the mark moves past everything shown.
+    expect(told.text.match(/and now\?/g)).toHaveLength(1);
+    expect(told.seen).toBe(3);
+
+    // A session with nothing behind it is told nothing of a replay.
+    const only = briefing({
+      conversation: "room",
+      me: "ada",
+      lastSeq: 0,
+      rows: [trigger],
+      trigger,
+      nameOf,
+      agentName,
+      freshSession: true,
+    });
+    expect(only.text).toBe("[conversation: room]\nthe user says:\nand now?");
+  });
+
   it("a long backlog is cut to its newest part, and nothing earlier means no background at all", () => {
     const trigger = row({ id: "t", seq: 200, text: "go" });
     const rows = Array.from({ length: 150 }, (_, at) =>

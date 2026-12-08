@@ -935,7 +935,11 @@ export class Engine {
    */
   async #briefingFor(
     conversation: ConversationRecord,
-    participant: { agentId: string; lastSeq: number },
+    participant: {
+      agentId: string;
+      lastSeq: number;
+      sessionId: string | null;
+    },
     trigger: MessageRecord,
     me: AgentSnapshot,
   ): Promise<Briefing & { images: readonly InputImage[] }> {
@@ -977,6 +981,11 @@ export class Engine {
           this.#agents.get(agentId)?.name ?? "another agent",
         // Its own machine's paths, or the ones pushed onto another (`Attachments.tell`).
         filesOf: (message) => handed.get(message.id)?.lines ?? [],
+        // A member holding no session is about to open one; one whose mark is back at the start
+        // had its side rebuilt (`retireAgent`, `#replace`, a clearing, a rewind). Either way the
+        // session that answers has none of the conversation in it, so it is told all of it again.
+        freshSession:
+          participant.sessionId === null || participant.lastSeq === 0,
       }),
       // The images of the message that woke it: they go with this turn's first prompt.
       images: handed.get(trigger.id)?.images ?? [],

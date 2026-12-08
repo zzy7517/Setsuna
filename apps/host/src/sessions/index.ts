@@ -1507,9 +1507,11 @@ export class Sessions {
         agentId,
         ...ids,
       );
-      // The next wake makes a session on the new runtime and points the member at it.
+      // The next wake makes a session on the new runtime and points the member at it. Its mark
+      // goes back to the start with it: the new runtime's session was told nothing of what was
+      // said here, so the member is shown the conversation again, its own replies among it.
       this.#store.run(
-        "UPDATE participant SET session_id = NULL WHERE agent_id = ?",
+        "UPDATE participant SET session_id = NULL, last_seq = 0 WHERE agent_id = ?",
         agentId,
       );
     });
@@ -1620,11 +1622,25 @@ export class Sessions {
 
   /** Retire a session `retireAgent` left to a run: the row says so, clients stop following it, and what is open for it is let go. */
   #retire(live: Live): void {
-    this.#store.run(
-      "UPDATE session SET retired = 1, updated_at = ? WHERE id = ?",
-      this.#now(),
-      live.record.id,
-    );
+    const { conversationId, agentId } = live.record;
+    this.#store.transaction(() => {
+      this.#store.run(
+        "UPDATE session SET retired = 1, updated_at = ? WHERE id = ?",
+        this.#now(),
+        live.record.id,
+      );
+      // A run's session is its task's, not a conversation's; one that was a member's side after
+      // all takes its mark back to the start as `retireAgent` does for the sides it retires
+      // itself, so the member is told the conversation again. Only while the member still points
+      // here: a session it was moved on to since is not this one's to undo.
+      if (conversationId !== null)
+        this.#store.run(
+          "UPDATE participant SET session_id = NULL, last_seq = 0 WHERE conversation_id = ? AND agent_id = ? AND session_id = ?",
+          conversationId,
+          agentId,
+          live.record.id,
+        );
+    });
     this.#hide(live.record.id);
     this.#changed(live.record.id);
     void this.#letGo(live);
@@ -2064,9 +2080,11 @@ export class Sessions {
         record.id,
       );
       this.#insert(next);
+      // The member keeps the new session, and its mark goes back to the start: this one was told
+      // nothing of what was said before it, so its next wake is shown the conversation again.
       if (record.conversationId !== null)
         this.#store.run(
-          "UPDATE participant SET session_id = ? WHERE conversation_id = ? AND agent_id = ?",
+          "UPDATE participant SET session_id = ?, last_seq = 0 WHERE conversation_id = ? AND agent_id = ?",
           next.id,
           record.conversationId,
           record.agentId,

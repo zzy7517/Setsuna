@@ -39,6 +39,13 @@ const IN_FLIGHT = new Set([
 const BACKGROUND =
   "(The above is background: handled already, or not for you. Answer only the message below, unless it asks you to take up something above.)";
 
+/**
+ * Said when the session is a new one: the agent reads the conversation without having said any of
+ * it, and its own lines below are what it said in a session it no longer has.
+ */
+const FRESH =
+  "(This answer runs in a session that holds none of the conversation below: it is a new one — the runtime changed, the context was cleared, the conversation was rewound, or you were woken in a conversation that had already begun. What follows is the recent conversation, replayed for you; what went on inside any earlier session, such as the tool calls it made, is not part of it. A line of yours below is what you said then, not something said to you now.)";
+
 export interface Briefing {
   text: string;
   /** How far the agent has now been shown: the member's new `lastSeq`. */
@@ -63,14 +70,28 @@ export function briefing(input: {
    * cannot. Its own machine's answer, so this stays a pure function of what it is given.
    */
   filesOf?: (message: MessageView) => readonly string[];
+  /**
+   * The session this is told in holds none of the conversation's earlier turns: a member woken for
+   * the first time, or one whose side was rebuilt under it (the runtime changed, the context was
+   * cleared, the conversation was rewound). Its own earlier replies are then news to it too.
+   */
+  freshSession?: boolean;
 }): Briefing {
+  const fresh = input.freshSession === true;
   const earlier: string[] = [];
   let seen = input.lastSeq;
   // A reply still being written is not readable yet, and the mark must not move past it, or its
   // text would never be shown once it lands. Everything after it is shown now and shown again.
   let blocked = false;
   for (const row of input.rows) {
-    const mine = row.author === "agent" && row.agentId === input.me;
+    const own = row.author === "agent" && row.agentId === input.me;
+    // A task's result is written in its executor's name, and the chat's own session never ran it:
+    // the main agent's runs report here, so that row is news even when the name on it is its own.
+    const report = row.data.event === "task_result";
+    // Its own row is what it said in this session already — unless this is a new session, in which
+    // it said nothing yet, or the row is a run's report. A reply of its own still in flight is this
+    // very reply, or one queued behind it: never its past.
+    const mine = own && (IN_FLIGHT.has(row.status) || (!report && !fresh));
     if (row.id === input.trigger.id || mine) {
       if (!blocked) seen = Math.max(seen, row.seq);
       continue;
@@ -98,7 +119,7 @@ export function briefing(input: {
     if (row.text.trim() === "" && carried === 0) continue;
     const to = addressee(row, input);
     earlier.push(
-      `- ${input.nameOf(row)}: ${clip(row.text)}${
+      `- ${who(row, input, fresh, report)}: ${clip(row.text)}${
         carried === 0
           ? ""
           : `${row.text.trim() === "" ? "" : " "}(with ${carried} file${carried === 1 ? "" : "s"})`
@@ -110,8 +131,11 @@ export function briefing(input: {
   const lines = omitted > 0 ? earlier.slice(omitted) : earlier;
   const parts = [`[conversation: ${input.conversation}]`];
   if (lines.length > 0) {
+    if (fresh) parts.push(FRESH);
     parts.push(
-      "Since you last looked:",
+      // Told back its own words, an agent reads them as something said to it unless the header
+      // says otherwise; in a session it never spoke in, it has not looked at any of this.
+      fresh ? "The conversation so far:" : "Since you last looked:",
       ...(omitted > 0 ? [`(${omitted} earlier messages left out)`] : []),
       ...lines,
       BACKGROUND,
@@ -130,6 +154,27 @@ export function briefing(input: {
       ...carried,
     );
   return { text: parts.join("\n"), seen };
+}
+
+/**
+ * Who a row reads as. An agent's own earlier reply, replayed into a session that never said it,
+ * says both that it is its own and whose it is; a task's result says what it is, since a run in
+ * the agent's name is not something the chat's session said.
+ */
+function who(
+  row: MessageView,
+  input: {
+    me: string;
+    nameOf: (message: MessageView) => string;
+  },
+  fresh: boolean,
+  report: boolean,
+): string {
+  const own = row.author === "agent" && row.agentId === input.me;
+  const name = input.nameOf(row);
+  if (own && (fresh || report))
+    return `you (${name}${report ? ", task result" : ""})`;
+  return report ? `${name} (task result)` : name;
 }
 
 /**
