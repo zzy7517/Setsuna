@@ -123,8 +123,8 @@ export function StewardMenu(props: {
     };
     for (const member of props.members) add(member.agentId);
     for (const agent of host.people()) {
-      if (project?.kind === "agent_home" && project.ownerAgentId !== agent.id)
-        continue;
+      // In a general (`agent_home`) chat, switching steward migrates the conversation to the
+      // incoming agent's own `agent_home`, so all available agents are eligible.
       if (!agentAllowedOnMachine(agent, machineId)) continue;
       add(agent.id);
     }

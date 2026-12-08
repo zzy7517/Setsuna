@@ -75,6 +75,15 @@ function Fixture() {
       workspace: "worktree",
       status: "todo",
     };
+  if (scenario === "eta://fixture/cross-project")
+    sample.data = {
+      title: "Train model",
+      description: "## Scope\n\nRun training on GPU.",
+      assignee: "Bo",
+      projectId: "gpu-repo",
+      workspace: "worktree",
+      status: "todo",
+    };
   if (scenario === "eta://fixture/discarded")
     sample.data = { ...sample.data, discarded: true };
   if (scenario === "eta://fixture/empty") {
@@ -84,7 +93,11 @@ function Fixture() {
   }
   // The agents, the project and the chat the draft is in, for the form's pickers: one agent on
   // this project's machine, one on another, and one of eta's own that runs anywhere.
-  if (scenario === "eta://fixture/pick") {
+  if (
+    scenario === "eta://fixture/pick" ||
+    scenario === "eta://fixture/cross-project"
+  ) {
+    const cross = scenario === "eta://fixture/cross-project";
     host.state.update((state) => ({
       ...state,
       targets: {
@@ -124,10 +137,23 @@ function Fixture() {
           sections: {
             list: [
               {
+                id: "home-ada",
+                name: "Ada",
+                kind: "agent_home",
+                ownerAgentId: "Ada",
+                machineId: "here",
+              },
+              {
                 id: "notes",
                 name: "Notes",
                 kind: "project",
                 machineId: "here",
+              },
+              {
+                id: "gpu-repo",
+                name: "GPU Repo",
+                kind: "project",
+                machineId: "far",
               },
             ],
           },
@@ -139,8 +165,8 @@ function Fixture() {
             list: [
               {
                 id: "group",
-                projectId: "notes",
-                projectIds: ["notes"],
+                projectId: cross ? "home-ada" : "notes",
+                projectIds: [cross ? "home-ada" : "notes"],
                 kind: "group",
                 name: "Group",
                 archived: false,

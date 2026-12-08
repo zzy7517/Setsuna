@@ -293,3 +293,29 @@ test("a group of one project has it named as it always was", async () => {
   expect(texts).not.toContain("Projects");
   expect(texts).toContain("Notes");
 });
+
+test("a cross-project draft shows its target project, filters executors to that project's machine, and sends projectId", async () => {
+  const app = await open("./fixtures/draft-conversation.tsx", {
+    urlScheme: "eta://fixture/cross-project",
+    locale: "en-US",
+  });
+  // Target project name appears on the folded card.
+  expect(app.texts()).toContain("GPU Repo");
+  await app.press("label:Edit and confirm");
+  await app.waitFor("label:Executor >> text:Bo");
+  expect(app.texts()).toContain("Project");
+  expect(app.texts()).toContain("GPU Repo");
+  // Executor picker filters to the target project's machine ("far"): Bo and Ada (eta), not Lin ("here").
+  await app.press("label:Executor");
+  await app.waitFor("label:Ada");
+  expect(app.shows("label:Bo")).toBe(true);
+  expect(app.shows("label:Lin")).toBe(false);
+  await app.press("label:Bo");
+  await app.press("label:Confirm and start");
+  await app.waitFor("text:Calls: 1");
+  const sent = app
+    .texts()
+    .find((text) => text.startsWith("tasks.confirmDraft"))!;
+  expect(sent).toContain('"projectId":"gpu-repo"');
+  expect(sent).toContain('"assignee":"Bo"');
+});

@@ -40,6 +40,14 @@ export function ConversationMembers(props: {
   const load = useLoadState({ targets: () => ["agents"] });
   const c = colors();
   const machines = () => host.list<MachineView>("machines");
+  const primaryId = () => machines().find((one) => one.kind === "primary")?.id;
+  const agentMeta = (agent: AgentView) => {
+    const rt = runtimeName(agent.runtime || "eta");
+    if (props.projects.length > 0 || !agent.machineId) return rt;
+    if (agent.machineId === primaryId()) return rt;
+    const hostMachine = machines().find((one) => one.id === agent.machineId);
+    return hostMachine ? `${rt} · ${hostMachine.name}` : rt;
+  };
   return (
     <>
       <View
@@ -49,8 +57,9 @@ export function ConversationMembers(props: {
           gap: space[4],
         }}
       >
-        <Each of={props.projects} key={(one) => one.path}>
-          {(one, index) => (
+        <If
+          when={props.projects.length > 0}
+          else={
             <View
               style={{
                 ...row,
@@ -58,19 +67,36 @@ export function ConversationMembers(props: {
                 height: props.phone ? space[24] : undefined,
               }}
             >
-              <Icon name="folder" size={icon.md} />
-              <Label variant="small" lines={1}>
-                {`${one().name} · ${one().path}`}
+              <Icon name="chat" size={icon.md} tone="muted" />
+              <Label variant="small" tone="muted" lines={1}>
+                {uiText("ngGeneralChat")}
               </Label>
-              {/* The machine is the one they are all on: said once, on the last line. */}
-              <If when={index() === props.projects.length - 1}>
-                <Label variant="caption" tone="muted">
-                  {props.machineName}
-                </Label>
-              </If>
             </View>
-          )}
-        </Each>
+          }
+        >
+          <Each of={props.projects} key={(one) => one.path}>
+            {(one, index) => (
+              <View
+                style={{
+                  ...row,
+                  gap: space[8],
+                  height: props.phone ? space[24] : undefined,
+                }}
+              >
+                <Icon name="folder" size={icon.md} />
+                <Label variant="small" lines={1}>
+                  {`${one().name} · ${one().path}`}
+                </Label>
+                {/* The machine is the one they are all on: said once, on the last line. */}
+                <If when={index() === props.projects.length - 1}>
+                  <Label variant="caption" tone="muted">
+                    {props.machineName}
+                  </Label>
+                </If>
+              </View>
+            )}
+          </Each>
+        </If>
       </View>
       <View
         style={{
@@ -154,7 +180,7 @@ export function ConversationMembers(props: {
                   {agent().name}
                 </Label>
                 <Label variant="caption" tone="muted">
-                  {note() ?? runtimeName(agent().runtime || "eta")}
+                  {note() ?? agentMeta(agent())}
                 </Label>
               </CheckControl>
             </View>
@@ -172,7 +198,9 @@ export function ConversationMembers(props: {
             retrying: load.retrying(),
           }}
           empty={{
-            title: uiText("ngNoAgents", { name: props.machineName }),
+            title: props.machineName
+              ? uiText("ngNoAgents", { name: props.machineName })
+              : uiText("ngNoAgentsAny"),
             // The creator opens by itself on coming to a machine with no agent; cancelled, it is
             // opened from here.
             actions: [

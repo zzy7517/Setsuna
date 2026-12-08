@@ -591,6 +591,12 @@ export function Message(props: {
       : (host.agent(id)?.name ?? id);
     return uiText("draftFor", { name });
   };
+  /** The target project name on a cross-project or general-chat draft, when explicitly named. */
+  const draftProject = () => {
+    const id = item().data.projectId;
+    if (typeof id !== "string" || id === "") return "";
+    return host.projects().find((entry) => entry.id === id)?.name ?? id;
+  };
   const card = () => isTaskCard() || item().kind === "task_draft";
   // A draft is one folded line from the moment it exists; a card, which is here because the reader
   // confirmed it, is open. Either way the reader's own choice stands, through a reload.
@@ -625,6 +631,16 @@ export function Message(props: {
       >
         {draftTitle(item())}
       </Label>
+      <If when={draftProject()}>
+        <Label
+          variant="caption"
+          tone="muted"
+          lines={1}
+          style={{ flexShrink: 1, minWidth: 0 }}
+        >
+          {draftProject()}
+        </Label>
+      </If>
       <If when={draftAssignee()}>
         <Label
           variant="caption"

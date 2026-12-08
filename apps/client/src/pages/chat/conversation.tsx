@@ -751,7 +751,9 @@ export function Conversation(props: {
                 projectNames={
                   host.state().missing.projects
                     ? undefined
-                    : projects().map((one) => one.name)
+                    : projects()
+                        .filter((one) => one.kind !== "agent_home")
+                        .map((one) => one.name)
                 }
                 accessible={
                   !host.state().missing[target()] && Boolean(summary())
@@ -857,7 +859,9 @@ export function Conversation(props: {
               members={members()}
               steward={stewardId()}
               group={group()}
-              projectId={project()?.id}
+              projectId={
+                project()?.kind === "agent_home" ? undefined : project()?.id
+              }
               blocked={
                 (info()?.archived ?? summary()?.archived)
                   ? "archived"
@@ -947,7 +951,9 @@ export function Conversation(props: {
               <PhoneConversationInfo
                 id={props.id}
                 name={title()}
-                projects={projects().map((one) => one.display ?? one.path)}
+                projects={projects()
+                  .filter((one) => one.kind !== "agent_home")
+                  .map((one) => one.display ?? one.path)}
                 members={members()}
                 onClose={closeDrawer}
                 onInspect={member.set}

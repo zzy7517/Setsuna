@@ -173,7 +173,8 @@ export function NewGroup(props: {
   };
   const agents = () => {
     const one = project();
-    if (!one) return [];
+    // Without a bound project (general chat), any available agent can run the bot in its own home.
+    if (!one) return host.people();
     return agentsOnMachine(host.agents(), one.machineId, primaryId());
   };
   /** The agent picked; the first one is, until the person chooses. */
@@ -217,9 +218,9 @@ export function NewGroup(props: {
     }
     props.onClose();
   }
-  /** On to the members: the projects ticked are the group's. */
+  /** On to the members: the projects ticked are the group's, or none for a general chat. */
   function next() {
-    if (picked().length === 0 || saving()) return;
+    if (saving()) return;
     askedForAgent.set(false);
     memberIds.set(undefined);
     failure.set(undefined);
@@ -228,7 +229,7 @@ export function NewGroup(props: {
   async function start() {
     const all = picked();
     const one = all[0];
-    if (!one || members().length === 0 || saving()) return;
+    if (members().length === 0 || saving()) return;
     saving.set(true);
     failure.set(undefined);
     try {
@@ -236,9 +237,13 @@ export function NewGroup(props: {
         "conversations",
         "create",
         {
-          projectId: one.id,
-          // The first is the one an older host reads; all of them are the group's.
-          projectIds: all.map((each) => each.id),
+          ...(one
+            ? {
+                projectId: one.id,
+                // The first is the one an older host reads; all of them are the group's.
+                projectIds: all.map((each) => each.id),
+              }
+            : {}),
           ...(name().trim() ? { name: name().trim() } : {}),
           agentIds: members().slice(0, 1),
           stewardId: members()[0],
@@ -432,29 +437,32 @@ export function NewGroup(props: {
       </View>
     </View>
   );
-  const membersStep = () => (
-    <If when={project()}>
-      {(one) => (
-        <ConversationMembers
-          agents={agents()}
-          machineId={one().machineId}
-          projects={picked().map((each) => ({
-            name: each.name,
-            path: each.display,
-          }))}
-          machineName={machineName(
-            one().machineId === primaryId() ? undefined : one().machineId,
-          )}
-          name={name()}
-          onName={name.set}
-          phone={phone()}
-          agentIds={members()}
-          onPickAgent={pickAgent}
-          onNewAgent={() => addingAgent.set(true)}
-        />
-      )}
-    </If>
-  );
+  const membersStep = () => {
+    const one = project();
+    return (
+      <ConversationMembers
+        agents={agents()}
+        machineId={one?.machineId}
+        projects={picked().map((each) => ({
+          name: each.name,
+          path: each.display,
+        }))}
+        machineName={
+          one
+            ? machineName(
+                one.machineId === primaryId() ? undefined : one.machineId,
+              )
+            : ""
+        }
+        name={name()}
+        onName={name.set}
+        phone={phone()}
+        agentIds={members()}
+        onPickAgent={pickAgent}
+        onNewAgent={() => addingAgent.set(true)}
+      />
+    );
+  };
   return (
     <>
       <Modal
@@ -589,11 +597,14 @@ export function NewGroup(props: {
           <View style={grow} />
           <If when={step() === "project"}>
             <Button
-              label={uiText("ngNextMembers")}
+              label={
+                picked().length > 0
+                  ? uiText("ngNextMembers")
+                  : uiText("ngSkipProject")
+              }
               tone="primary"
               size={phone() ? control.touch : control.sm}
-              // A group works in a project at least.
-              disabled={picked().length === 0}
+              disabled={saving()}
               onPress={next}
             />
           </If>

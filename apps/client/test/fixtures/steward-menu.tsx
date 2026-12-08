@@ -42,19 +42,22 @@ function Fixture(props: {
   initialSteward: string | null;
   paletteId: PaletteId;
   failSteward: boolean;
+  agentHome: boolean;
 }) {
   const host = createHost();
   const steward = signal<string | null>(props.initialSteward);
   const calls = signal<string[]>([]);
+  const projectId = props.agentHome ? "home-ada" : "project";
+  const activeMembers: MemberView[] = props.agentHome ? [members[0]!] : members;
 
   const summary = (): ConversationSummary => ({
     id: "group",
-    projectId: "project",
+    projectId,
     kind: "group",
     name: "Website redesign",
     archived: false,
     stewardId: steward(),
-    participants: members,
+    participants: activeMembers,
     lastSeq: 2,
     readSeq: 2,
     unread: 0,
@@ -70,14 +73,51 @@ function Fixture(props: {
       status: "open",
       targets: {
         ...state.targets,
+        projects: {
+          version: 1,
+          revisions: {},
+          sections: {
+            list: props.agentHome
+              ? [
+                  {
+                    id: "home-ada",
+                    machineId: "m-local",
+                    path: "/home/user/.yuki/agents/ada",
+                    display: "~/.yuki/agents/ada",
+                    name: "Ada",
+                    kind: "agent_home",
+                    ownerAgentId: "ada",
+                    archived: false,
+                    createdAt: 0,
+                    updatedAt: 0,
+                  },
+                ]
+              : [],
+          },
+        },
         agents: {
           version: 1,
           revisions: {},
           sections: {
             list: [
-              { id: "ada", name: "Ada" },
-              { id: "ben", name: "Ben" },
-              { id: "cara", name: "Cara" },
+              {
+                id: "ada",
+                name: "Ada",
+                runtime: "claude",
+                machineId: "m-local",
+              },
+              {
+                id: "ben",
+                name: "Ben",
+                runtime: "claude",
+                machineId: "m-local",
+              },
+              {
+                id: "cara",
+                name: "Cara",
+                runtime: "claude",
+                machineId: "m-far",
+              },
               ...Array.from({ length: 28 }, (_, index) => ({
                 id: `agent-${index}`,
                 name: `Agent ${String(index).padStart(2, "0")}`,
@@ -97,7 +137,7 @@ function Fixture(props: {
           sections: {
             info: {
               id: "group",
-              projectId: "project",
+              projectId,
               kind: "group",
               name: "Website redesign",
               stewardId: steward(),
@@ -105,7 +145,7 @@ function Fixture(props: {
               createdAt: 0,
               updatedAt: 0,
             },
-            members,
+            members: activeMembers,
             timeline: {
               messages: [
                 message(1, "user", "Check the header chip hover."),
@@ -166,14 +206,17 @@ async function main() {
     params.get("palette") ?? (await Storage.getItem("palette"));
   const rawFail =
     params.get("failSteward") ?? (await Storage.getItem("failSteward"));
+  const rawHome = params.get("home") ?? (await Storage.getItem("home"));
   const initialSteward = rawSteward === "none" ? null : (rawSteward ?? "ada");
   const paletteId = (rawPalette as PaletteId | null) ?? "default";
   const failSteward = rawFail === "true";
+  const agentHome = rawHome === "true";
   mount(() => (
     <Fixture
       initialSteward={initialSteward}
       paletteId={paletteId}
       failSteward={failSteward}
+      agentHome={agentHome}
     />
   ));
 }

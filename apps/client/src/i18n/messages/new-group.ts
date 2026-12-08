@@ -13,9 +13,15 @@ export const newGroupMessages = {
     "{{project}} 是第一个：会话从那里起步。",
   ],
   ngNothingPicked: [
-    "Tick a project to go on. Tick more than one, and the order is where each one stands",
-    "勾选一个项目才能继续。勾多个时，先后就是它们的顺序",
+    "Optional: skip for a general chat, or tick one or more projects",
+    "可选：不选项目直接跳过建自由聊天，或勾选一个或多个项目",
   ],
+  ngSkipProject: ["Skip, general chat", "跳过，自由聊天"],
+  ngGeneralChat: [
+    "General chat · No project bound",
+    "自由聊天 · 不绑定代码项目",
+  ],
+  ngNoAgentsAny: ["No agents yet", "还没有智能体"],
   ngTicked: ["{{count}} ticked", "已选 {{count}} 个"],
   ngFilter: ["Filter projects", "筛选项目"],
   ngFilterPlaceholder: ["Type to filter…", "输入以筛选…"],

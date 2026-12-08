@@ -119,10 +119,17 @@ export function TaskDraftDetail(props: {
   const workspace = signal<TaskWorkspaceMode>(data().workspace ?? "worktree");
   /** The machines the draft's projects are on: who can run the task has to run on every one of them. */
   const projectMachineIds = () => {
+    const projects = host.projects();
+    const explicit = data().projectId;
+    if (typeof explicit === "string" && explicit !== "") {
+      const target = projects.find(
+        (entry) => entry.id === explicit && entry.kind !== "agent_home",
+      );
+      return target?.machineId ? [target.machineId] : [];
+    }
     const conversation = host.conversation(props.message.conversationId);
     if (conversation === undefined) return [];
     const ids = conversation.projectIds ?? [conversation.projectId];
-    const projects = host.projects();
     const machines = new Set<string>();
     for (const id of ids) {
       const project = projects.find(
@@ -208,6 +215,7 @@ export function TaskDraftDetail(props: {
             // they were not touched.
             ...(assignee() === "" ? {} : { assignee: assignee() }),
             workspace: workspace(),
+            ...(data().projectId ? { projectId: data().projectId } : {}),
           },
         },
       );
@@ -241,12 +249,21 @@ export function TaskDraftDetail(props: {
     });
     if (open) props.onClose();
   }
-  /** A row of a project the group is bound to: the first carries the label, the rest lie under it. */
-  const projects = () =>
-    (props.projectNames ?? []).map((name, at) => ({
+  /** A row of a project the task targets: explicit cross-project target when set, else the group's. */
+  const projects = () => {
+    const explicit = data().projectId;
+    const names =
+      typeof explicit === "string" && explicit !== ""
+        ? [
+            host.projects().find((entry) => entry.id === explicit)?.name ??
+              explicit,
+          ]
+        : (props.projectNames ?? []);
+    return names.map((name, at) => ({
       name,
       labelled: at === 0,
     }));
+  };
   /** What a draft cannot change here: the branch its worktree starts at, and the projects. */
   const execution = () =>
     [{ label: uiText("draftBase"), value: data().base }].filter(

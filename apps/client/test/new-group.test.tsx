@@ -53,8 +53,8 @@ test("a group is made in a project: this computer's projects are the first step,
   );
   expect(app.shows("label:Alpha")).toBe(true);
   expect(app.texts()).toContain("~/projects/alpha");
-  // Nothing ticked is no group: the next step waits for one.
-  expect(app.enabled("label:Next: pick the agent")).toBe(false);
+  // Nothing ticked offers skipping into a general chat; ticking a project switches to next.
+  expect(app.enabled("label:Skip, general chat")).toBe(true);
   // Added already is no bar: a group is made in it all the same.
   await app.press("label:Alpha");
   expect(app.enabled("label:Next: pick the agent")).toBe(true);
@@ -372,6 +372,42 @@ test("on a phone the two steps are a sheet, with a finger's rows", async () => {
   expect(app.shows("label:LabClaude")).toBe(false);
   await app.press("label:Back");
   await app.waitFor("text:Add project…");
+});
+
+for (const width of [1440, 390]) {
+  test(`can skip project selection to create a general bot chat with any agent at ${width}px`, async () => {
+    const app = await start({ width });
+    expect(app.enabled("label:Skip, general chat")).toBe(true);
+    await app.press("label:Skip, general chat");
+    await app.waitFor("label:Ada");
+    // In a general chat, agents from every machine are offered (each runs in its own agent_home).
+    expect(app.texts()).toContain("General chat · No project bound");
+    expect(app.shows("label:LabClaude")).toBe(true);
+    await app.press("label:LabClaude");
+    await app.type("label:Bot name", "Free chat");
+    await app.press("label:Start");
+    await app.waitUntil(() => count(app, "conversations.create") === 1);
+    expect(args(app, "conversations.create")).toEqual({
+      name: "Free chat",
+      agentIds: ["a-lab"],
+      stewardId: "a-lab",
+    });
+    await app.waitUntil(() => opened(app) === "c-1");
+  });
+}
+
+test("can skip project selection in Chinese", async () => {
+  const app = await start({ locale: "zh-CN" });
+  expect(app.enabled("label:跳过，自由聊天")).toBe(true);
+  await app.press("label:跳过，自由聊天");
+  await app.waitFor("label:Ada");
+  expect(app.texts()).toContain("自由聊天 · 不绑定代码项目");
+  await app.press("label:开始");
+  await app.waitUntil(() => count(app, "conversations.create") === 1);
+  expect(args(app, "conversations.create")).toEqual({
+    agentIds: ["a-ada"],
+    stewardId: "a-ada",
+  });
 });
 
 test("through the error bar's path too: the built-in runtime on an SSH host, said by its name", async () => {

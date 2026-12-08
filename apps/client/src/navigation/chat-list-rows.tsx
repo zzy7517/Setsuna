@@ -14,6 +14,7 @@ import { AgentFace } from "../components/agent-face";
 import { touchScreen } from "../components/menu";
 import { StatusDot } from "../components/status-dot";
 import { avatar, control, opacity, space, weight } from "../components/tokens";
+import { uiText } from "../i18n";
 import { relativeTime, useHost } from "../services/host";
 import { RailEntry } from "./rail-controls";
 
@@ -192,7 +193,9 @@ export function GroupRow(props: {
           </If>
         </View>
         <Label variant="caption" tone="muted" lines={1}>
-          {project()?.display ?? ""}
+          {project()?.kind === "agent_home"
+            ? uiText("generalChatSubtitle")
+            : (project()?.display ?? "")}
         </Label>
       </If>
     </View>

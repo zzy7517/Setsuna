@@ -670,7 +670,7 @@ export function placesFakeHost(variant: string) {
         });
       const made: ConversationSummary = {
         id: `c-${conversations().length + 1}`,
-        projectId: input.projectId,
+        projectId: input.projectId ?? `home-${input.agentIds?.[0] ?? "agent"}`,
         kind: "group",
         name: input.name || "A group",
         archived: false,

@@ -142,3 +142,20 @@ test("steward picker rolls back and offers retry when setSteward fails", async (
   expect(app.shows("id:toast")).toBe(true);
   expect(app.shows("label:Steward >> text:Ada")).toBe(true);
 });
+
+test("steward picker lists and switches to other agents in a general (agent_home) chat", async () => {
+  const app = await open(fixture, {
+    platform: "macos",
+    width: 1280,
+    height: 800,
+    locale: "en-US",
+    colorScheme: "light",
+    storage: { home: "true" },
+  });
+  await app.waitFor("label:Steward");
+  await app.press("label:Steward");
+  await app.waitFor("label:Ben");
+  expect(app.shows("label:Cara")).toBe(true);
+  await app.press("label:Cara");
+  await app.waitFor("label:Steward >> text:Cara");
+});

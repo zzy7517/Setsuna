@@ -48,4 +48,5 @@ export const conversationsMessages = {
   groupArchiveFailed: ["Could not archive the bot", "没能归档这个 bot"],
   groupRestoredToast: ["Restored “{{name}}”", "已恢复「{{name}}」"],
   groupRestoreFailed: ["Could not restore the bot", "没能恢复这个 bot"],
+  generalChatSubtitle: ["General chat", "自由聊天"],
 } as const;
