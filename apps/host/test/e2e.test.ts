@@ -1120,7 +1120,7 @@ describe("a conversation", () => {
     }
   });
 
-  it("does not wake an agent a reply names when that agent is not the bot's", async () => {
+  it("does not wake an agent a reply names when that agent is not in the chat", async () => {
     const ada = runtimeOf("claude", (turn) => {
       if (turn.input.includes("the user says:\nstart"))
         turn.say("@Bob: please look into this.\nI asked Bob.");
@@ -1144,7 +1144,7 @@ describe("a conversation", () => {
       expect(sent.message.mentions).toEqual([first.id]);
       await world.settled(conversation.id, sent.replies[0]!.id, "done");
 
-      // Naming someone who is not this bot's agent does not pull them into the chat.
+      // Naming someone who is not this chat's does not pull them into it.
       expect(
         world
           .timeline(conversation.id)
@@ -1153,27 +1153,153 @@ describe("a conversation", () => {
       const adas = world.row(conversation.id, sent.replies[0]!.id)!;
       expect(adas.mentions).toEqual([]);
 
-      // Naming nobody still goes to the bot's one agent, steward or not: it is the only reader.
+      // Naming nobody still goes to the bot's one agent: it is the only reader.
       const plain = await world.send({
         conversationId: conversation.id,
         text: "plain",
       });
       expect(plain.replies.map((row) => row.agentId)).toEqual([first.id]);
       await world.settled(conversation.id, plain.replies[0]!.id, "done");
-      const noSteward = await world.call<ConversationResults["setSteward"]>(
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("a chat of several: a name wakes only who it names, and no steward answers nobody", async () => {
+    const world = await World.start({
+      runtimes: registryOf(
+        runtimeOf("claude", (turn) => {
+          turn.say("Here.");
+        }),
+      ),
+    });
+    try {
+      const ada = await world.agent("Ada");
+      const bob = await world.agent("Bob");
+      const { project } = await world.project();
+      const conversation = await world.conversation(project.id, [ada.id]);
+      const stewardOf = () =>
+        world.conversations().find((one) => one.id === conversation.id)
+          ?.stewardId;
+      // The member a bot had keeps the seat when a second one joins.
+      await world.call<ConversationResults["invite"]>(
         "conversations",
-        "setSteward",
+        "invite",
         {
           conversationId: conversation.id,
-          agentId: null,
+          agentId: bob.id,
         },
       );
-      expect(noSteward.conversation.stewardId).toBeNull();
-      const anyone = await world.send({
+      expect(stewardOf()).toBe(ada.id);
+
+      // @Bob wakes Bob alone, and keeps who was named on the row.
+      const named = await world.send({
         conversationId: conversation.id,
-        text: "anyone",
+        text: "@Bob, look at this",
+        mentions: [bob.id],
       });
-      expect(anyone.replies.map((row) => row.agentId)).toEqual([first.id]);
+      expect(named.replies.map((row) => row.agentId)).toEqual([bob.id]);
+      expect(named.message.mentions).toEqual([bob.id]);
+      await world.settled(conversation.id, named.replies[0]!.id, "done");
+      expect(
+        world.timeline(conversation.id).some((row) => row.agentId === ada.id),
+      ).toBe(false);
+
+      // Naming nobody goes to the steward, until it is not the steward any more.
+      const plain = await world.send({
+        conversationId: conversation.id,
+        text: "unnamed",
+      });
+      expect(plain.replies.map((row) => row.agentId)).toEqual([ada.id]);
+      await world.settled(conversation.id, plain.replies[0]!.id, "done");
+      await world.call<ConversationResults["setSteward"]>(
+        "conversations",
+        "setSteward",
+        { conversationId: conversation.id, agentId: null },
+      );
+      expect(stewardOf()).toBeNull();
+      const after = await world.send({
+        conversationId: conversation.id,
+        text: "and now?",
+      });
+      expect(after.replies).toEqual([]);
+      expect(after.nobody).toBe(true);
+
+      // Named still works with no steward at all.
+      const toAda = await world.send({
+        conversationId: conversation.id,
+        text: "@Ada, then?",
+        mentions: [ada.id],
+      });
+      expect(toAda.replies.map((row) => row.agentId)).toEqual([ada.id]);
+      await world.settled(conversation.id, toAda.replies[0]!.id, "done");
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("a member invited later is told the chat so far, in a session of its own", async () => {
+    const told: { by: string; input: string }[] = [];
+    const world = await World.start({
+      runtimes: registryOf(
+        runtimeOf("claude", (turn) => {
+          const by = turn.input.includes("what do you think") ? "Bob" : "Ada";
+          told.push({ by, input: turn.input });
+          turn.say(by === "Bob" ? "Bob's view." : "Ada's view.");
+        }),
+      ),
+    });
+    try {
+      const ada = await world.agent("Ada");
+      const bob = await world.agent("Bob");
+      const { project } = await world.project();
+      const conversation = await world.conversation(project.id, [ada.id]);
+      const first = await world.send({
+        conversationId: conversation.id,
+        text: "hello",
+      });
+      await world.settled(conversation.id, first.replies[0]!.id, "done");
+      await world.call<ConversationResults["invite"]>(
+        "conversations",
+        "invite",
+        {
+          conversationId: conversation.id,
+          agentId: bob.id,
+        },
+      );
+
+      const named = await world.send({
+        conversationId: conversation.id,
+        text: "@Bob, what do you think?",
+        mentions: [bob.id],
+      });
+      expect(named.replies.map((row) => row.agentId)).toEqual([bob.id]);
+      await world.settled(conversation.id, named.replies[0]!.id, "done");
+
+      // Its own session, under its own name: the two members' sides are apart.
+      const adaSession = await world.session(conversation.id, ada.id);
+      const bobSession = await world.session(conversation.id, bob.id);
+      expect(bobSession).not.toBe(adaSession);
+      // Its first wake holds none of the chat, so it is replayed: what was said, and by whom.
+      const first4Bob = told.find((turn) => turn.by === "Bob")!;
+      expect(first4Bob.input).toContain("The conversation so far:");
+      expect(first4Bob.input).toContain("- the user: hello");
+      expect(first4Bob.input).toContain("- Ada: Ada's view.");
+      expect(first4Bob.input).toContain("what do you think?");
+      // Both members stand at the end of what they have been shown, up to their own reply's row.
+      const marks = world.host.store.all<{
+        agent_id: string;
+        last_seq: number;
+      }>(
+        "SELECT agent_id, last_seq FROM participant WHERE conversation_id = ? ORDER BY invited_at, rowid",
+        conversation.id,
+      );
+      expect(
+        marks.map((mark) => [mark.agent_id, Number(mark.last_seq)]),
+      ).toEqual([
+        [ada.id, 2],
+        [bob.id, 4],
+      ]);
     } finally {
       await world.stop();
     }

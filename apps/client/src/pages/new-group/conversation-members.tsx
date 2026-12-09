@@ -1,10 +1,25 @@
 import type { AgentView, MachineView } from "@eta/client-contracts";
 import { View } from "nsh";
-import { colors, Field, grow, Icon, Label, row } from "../../components";
+import {
+  Button,
+  colors,
+  Field,
+  grow,
+  Icon,
+  Label,
+  row,
+} from "../../components";
 import { AgentFace } from "../../components/agent-face";
 import { CheckControl } from "../../components/check-control";
 import { EmptyState } from "../../components/empty-state";
-import { avatar, control, icon, opacity, space } from "../../components/tokens";
+import {
+  avatar,
+  control,
+  icon,
+  opacity,
+  space,
+  weight,
+} from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { onlyOnMachineNote } from "../../services/agent-machine";
 import { runtimeName } from "../../services/machine-refusal";
@@ -14,25 +29,32 @@ import { useLoadState } from "../../services/load-status";
 /** A member row: a finger's row on phones, a list row elsewhere. */
 const memberRowHeight = { phone: 52, desktop: 36 } as const;
 
+/** The steward's slot at the end of a row, kept when unticked so the columns line up. */
+const stewardColumnWidth = 104;
+
 /**
- * The agent a new bot runs on: the agents of the machine its projects are on, one of them picked.
- * The projects come first, a line each, so it is plain where the bot works and which one of them
- * its session starts in. Where the machine has no agent, the way to make one is here.
+ * The members of a new chat (after orca's member picker): the agents of the machine the chat's
+ * projects are on, and no other, each ticked or not; the steward is chosen on a ticked row. One
+ * member is a bot, whose agent answers; several are a group, which may have a steward or none.
+ * The projects come first, a line each, so it is plain where the chat works and which one of them
+ * the members' sessions start in. Where the machine has no agent, the way to make one is here.
  */
 export function ConversationMembers(props: {
-  /** The agents that can run this bot: those on its projects' machine. */
+  /** The agents that can work in this chat: those on its projects' machine. */
   agents: AgentView[];
   /** The projects' machine, as places name it. */
   machineId: string | undefined;
-  /** What the bot works in, in its order: each project's name, and where it is. */
+  /** What the chat works in, in its order: each project's name, and where it is. */
   projects: readonly { name: string; path: string }[];
   machineName: string;
-  /** The bot's name, typed here; empty lets the host name it. */
+  /** The chat's name, typed here; empty lets the host name it. */
   name: string;
   onName: (name: string) => void;
   phone: boolean;
   agentIds: string[];
-  onPickAgent: (id: string) => void;
+  stewardId: string | null | undefined;
+  onToggleAgent: (id: string) => void;
+  onSteward: (id: string | null) => void;
   /** Make an agent on that machine: offered where there is none to pick. */
   onNewAgent: () => void;
 }) {
@@ -112,6 +134,7 @@ export function ConversationMembers(props: {
           const disabled = () => note() !== undefined;
           const checked = () =>
             !disabled() && props.agentIds.includes(agent().id);
+          const steward = () => !disabled() && props.stewardId === agent().id;
           return (
             <View
               style={{
@@ -132,7 +155,7 @@ export function ConversationMembers(props: {
                 checked={checked()}
                 disabled={disabled()}
                 onChange={() => {
-                  if (!disabled()) props.onPickAgent(agent().id);
+                  if (!disabled()) props.onToggleAgent(agent().id);
                 }}
                 hoverStyle={{ backgroundColor: c().selected }}
                 size={icon.md}
@@ -157,6 +180,31 @@ export function ConversationMembers(props: {
                   {note() ?? runtimeName(agent().runtime || "eta")}
                 </Label>
               </CheckControl>
+              {/* The steward is chosen on its own row; pressed again, the
+                  chat has none. Unticked rows keep the slot so the columns
+                  line up. */}
+              <View
+                style={{
+                  ...row,
+                  justifyContent: "flex-end",
+                  width: stewardColumnWidth,
+                  flexShrink: 0,
+                }}
+              >
+                <If when={checked()}>
+                  <Button
+                    label={uiText(steward() ? "steward2" : "makeSteward")}
+                    tone={steward() ? "primary" : "ghost"}
+                    selected={steward()}
+                    labelWeight={weight.regular}
+                    size={props.phone ? control.touch : control.sm}
+                    style={{ paddingHorizontal: space[12] }}
+                    onPress={() =>
+                      props.onSteward(steward() ? null : agent().id)
+                    }
+                  />
+                </If>
+              </View>
             </View>
           );
         }}

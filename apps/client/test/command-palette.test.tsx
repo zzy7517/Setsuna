@@ -21,10 +21,10 @@ test("with nothing typed, the palette lists the commands", async () => {
   expect(app.accessibility("id:palette-row:1")?.selected).toBe(false);
 });
 
-test("a query narrows the list to the groups and tasks it names", async () => {
+test("a query narrows the list to the chats and tasks it names", async () => {
   const app = await palette();
   await app.type(search, "garden");
-  expect(app.shows("text:BOTS")).toBe(true);
+  expect(app.shows("text:CHATS")).toBe(true);
   expect(app.shows("text:TASKS")).toBe(true);
   expect(app.shows("text:Garden")).toBe(true);
   expect(app.shows("text:Sort the garden")).toBe(true);

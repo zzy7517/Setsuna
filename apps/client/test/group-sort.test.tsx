@@ -33,7 +33,7 @@ function reads(app: App, names: string[]): boolean {
 }
 
 async function sortBy(app: App, order: string) {
-  await app.press("label:Sort bots");
+  await app.press("label:Sort chats");
   await app.press(`label:${order}`);
 }
 
@@ -129,14 +129,14 @@ test("on a phone the sort control stands at the right of the heading, and opens 
   // from that edge. As a sheet a menu is two nodes (its trigger, and the sheet while closed):
   // set beside the caption in the heading's row, they would share the space out between them.
   const list = app.layout("label:Launch")!;
-  const control = app.layout("label:Sort bots")!;
+  const control = app.layout("label:Sort chats")!;
   expect(control.width).toBe(space[24]);
   expect(
     Math.abs(list.x + list.width - space[8] - (control.x + control.width)),
   ).toBeLessThanOrEqual(1);
 
-  await app.press("label:Sort bots");
-  expect(app.shows("text:Sort bots")).toBe(true);
+  await app.press("label:Sort chats");
+  expect(app.shows("text:Sort chats")).toBe(true);
   await app.press("label:Manual");
   expect(app.storage()[modeKey]).toBe("manual");
   // A finger drags nothing: it scrolls, or holds a row for its menu.

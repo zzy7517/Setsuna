@@ -4,14 +4,25 @@ import type {
   MessageView,
 } from "@eta/client-contracts";
 import type { PaletteId } from "../../src/components/palettes";
-import { colorScheme, mount, signal, Storage, UrlScheme, View } from "nsh";
+import {
+  colorScheme,
+  mount,
+  signal,
+  Storage,
+  UrlScheme,
+  View,
+  windowSize,
+} from "nsh";
 import { Palette, palette } from "../../src/components";
 import { NotificationHost } from "../../src/components/notifications";
 import { Conversation } from "../../src/pages/chat/conversation";
 import { createHost, Host } from "../../src/services/host";
 
-const members: MemberView[] = [
+const oneMember: MemberView[] = [
   { agentId: "ada", sessionId: null, lastSeq: 0, status: "idle" },
+];
+const twoMembers: MemberView[] = [
+  ...oneMember,
   { agentId: "ben", sessionId: null, lastSeq: 0, status: "idle" },
 ];
 
@@ -42,8 +53,11 @@ function Fixture(props: {
   initialSteward: string | null;
   paletteId: PaletteId;
   failSteward: boolean;
+  /** A bot (one member) rather than a chat of several; "?members=one" or Storage "members". */
+  oneMember: boolean;
 }) {
   const host = createHost();
+  const members = props.oneMember ? oneMember : twoMembers;
   const steward = signal<string | null>(props.initialSteward);
   const calls = signal<string[]>([]);
 
@@ -142,7 +156,9 @@ function Fixture(props: {
         <View style={{ flex: 1, backgroundColor: c().canvas }}>
           <Conversation
             id="group"
-            layout="desktop"
+            // A phone's own bar and sheet where the window is one: the picker is drawn the same
+            // way on every layout.
+            layout={windowSize().width < 600 ? "phone" : "desktop"}
             onTask={noop}
             onRelatedTask={noop}
             onAccessLost={noop}
@@ -166,6 +182,8 @@ async function main() {
     params.get("palette") ?? (await Storage.getItem("palette"));
   const rawFail =
     params.get("failSteward") ?? (await Storage.getItem("failSteward"));
+  const rawMembers =
+    params.get("members") ?? (await Storage.getItem("members"));
   const initialSteward = rawSteward === "none" ? null : (rawSteward ?? "ada");
   const paletteId = (rawPalette as PaletteId | null) ?? "default";
   const failSteward = rawFail === "true";
@@ -174,6 +192,7 @@ async function main() {
       initialSteward={initialSteward}
       paletteId={paletteId}
       failSteward={failSteward}
+      oneMember={rawMembers === "one"}
     />
   ));
 }

@@ -984,15 +984,28 @@ describe("the rules of making a conversation", () => {
           ),
         ),
       ).toBe("steward_not_member");
-      // A bot is one agent. Two names, even with one repeated, are refused.
+      // A chat of several: every member in, and a steward of none of them unless one is named.
+      const group = world.conversations.create(
+        { projectIds: [code.id], agentIds: [ada.id, bob.id, ada.id] },
+        { ...deps, projects: [code] },
+      );
+      expect(group).toMatchObject({ kind: "group", stewardId: null });
       expect(
-        codeOf(() =>
-          world.conversations.create(
-            { projectIds: [code.id], agentIds: [ada.id, bob.id, ada.id] },
-            { ...deps, projects: [code] },
-          ),
-        ),
-      ).toBe("one_agent");
+        world.conversations
+          .participants(group.id)
+          .map((member) => member.agentId),
+      ).toEqual([ada.id, bob.id]);
+      // Named, it is one of them.
+      expect(
+        world.conversations.create(
+          {
+            projectIds: [code.id],
+            agentIds: [ada.id, bob.id],
+            stewardId: bob.id,
+          },
+          { ...deps, projects: [code] },
+        ).stewardId,
+      ).toBe(bob.id);
       // Left out, the steward is that agent, and the name is the project's.
       const room = world.conversations.create(
         { projectIds: [code.id], agentIds: [ada.id] },
@@ -1036,7 +1049,7 @@ describe("the rules of making a conversation", () => {
       const bob = world.agents.create({ name: "Bob", runtime: "codex" });
       const home = world.projects.require(ada.homeProjectId);
       const deps = { agentOf: world.agentOf };
-      // Nobody else's sessions run in an agent's home.
+      // Nobody else's sessions run in an agent's home, alone or with company.
       expect(
         codeOf(() =>
           world.conversations.create(
@@ -1044,7 +1057,7 @@ describe("the rules of making a conversation", () => {
             { ...deps, projects: [home] },
           ),
         ),
-      ).toBe("one_agent");
+      ).toBe("not_your_home");
       expect(
         codeOf(() =>
           world.conversations.create(
@@ -1081,7 +1094,72 @@ describe("the rules of making a conversation", () => {
     }
   });
 
-  it("a bot keeps its one agent, and still renames", () => {
+  it("an invite makes a bot a chat of several, which keeps its last member and changes hands", () => {
+    const world = records();
+    try {
+      const ada = world.agents.create({ name: "Ada", runtime: "claude" });
+      const bob = world.agents.create({ name: "Bob", runtime: "codex" });
+      const cara = world.agents.create({ name: "Cara", runtime: "claude" });
+      const { record: code } = world.projects.ensure({
+        machineId: ada.machineId!,
+        path: join(world.home, "code"),
+        name: "code",
+      });
+      const deps = { agentOf: world.agentOf, project: code };
+      const room = world.conversations.create(
+        { projectIds: [code.id], agentIds: [ada.id] },
+        { ...deps, projects: [code] },
+      );
+      const members = () =>
+        world.conversations
+          .participants(room.id)
+          .map((member) => member.agentId);
+      // A second member joins, and one already in is left as it is.
+      expect(
+        world.conversations
+          .invite(room.id, [bob.id, ada.id], deps)
+          .map((member) => member.agentId),
+      ).toEqual([ada.id, bob.id]);
+      expect(
+        codeOf(() =>
+          world.conversations.invite(room.id, [cara.id, "nope"], deps),
+        ),
+      ).toBe("unknown_agent");
+      // Naming one of them is the whole change: every member stays.
+      expect(
+        world.conversations.setSteward(room.id, bob.id, deps).stewardId,
+      ).toBe(bob.id);
+      expect(members()).toEqual([ada.id, bob.id]);
+      // None at all is a chat of several's to choose.
+      expect(
+        world.conversations.setSteward(room.id, null).stewardId,
+      ).toBeNull();
+      expect(members()).toEqual([ada.id, bob.id]);
+      // Someone who is not in it is not its steward, lookup or none.
+      expect(
+        codeOf(() => world.conversations.setSteward(room.id, cara.id, deps)),
+      ).toBe("steward_not_member");
+      expect(
+        codeOf(() => world.conversations.setSteward(room.id, cara.id)),
+      ).toBe("steward_not_member");
+      // Members go one by one; the last one stays, and one who was never in is not there.
+      expect(world.conversations.remove(room.id, ada.id)).toBe(true);
+      expect(world.conversations.remove(room.id, cara.id)).toBe(false);
+      expect(codeOf(() => world.conversations.remove(room.id, bob.id))).toBe(
+        "one_agent",
+      );
+      expect(members()).toEqual([bob.id]);
+      // A seat its member held and lost is nobody's; the member answers all the same.
+      expect(world.conversations.require(room.id).stewardId).toBeNull();
+      expect(
+        world.conversations.setSteward(room.id, null).stewardId,
+      ).toBeNull();
+    } finally {
+      world.clean();
+    }
+  });
+
+  it("a bot has one agent, which it swaps, and never sits with no one to answer", () => {
     const world = records();
     try {
       const ada = world.agents.create({ name: "Ada", runtime: "claude" });
@@ -1096,16 +1174,10 @@ describe("the rules of making a conversation", () => {
         { projectIds: [code.id], agentIds: [ada.id] },
         { ...deps, projects: [code] },
       );
-      expect(
-        codeOf(() =>
-          world.conversations.invite(room.id, [bob.id, ada.id], deps),
-        ),
-      ).toBe("one_agent");
-      expect(
+      const members = () =>
         world.conversations
           .participants(room.id)
-          .map((member) => member.agentId),
-      ).toEqual([ada.id]);
+          .map((member) => member.agentId);
       // The one agent stays. Someone who was never in is simply not there.
       expect(codeOf(() => world.conversations.remove(room.id, ada.id))).toBe(
         "one_agent",
@@ -1119,20 +1191,13 @@ describe("the rules of making a conversation", () => {
       expect(
         world.conversations.setSteward(room.id, bob.id, deps).stewardId,
       ).toBe(bob.id);
-      expect(
-        world.conversations
-          .participants(room.id)
-          .map((member) => member.agentId),
-      ).toEqual([bob.id]);
-      expect(world.conversations.setSteward(room.id, null).stewardId).toBe(
-        null,
+      expect(members()).toEqual([bob.id]);
+      // A bot with no steward would have nobody to answer, so its seat is never cleared.
+      expect(codeOf(() => world.conversations.setSteward(room.id, null))).toBe(
+        "steward_required",
       );
-      expect(
-        world.conversations
-          .participants(room.id)
-          .map((member) => member.agentId),
-      ).toEqual([bob.id]);
-      world.conversations.setSteward(room.id, bob.id, deps);
+      expect(members()).toEqual([bob.id]);
+      expect(world.conversations.require(room.id).stewardId).toBe(bob.id);
       world.conversations.update(room.id, {
         name: " Plans ",
         goal: "ship it",

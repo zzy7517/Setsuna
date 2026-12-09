@@ -352,9 +352,10 @@ export function placesFakeHost(variant: string) {
       ? []
       : [agent("a-lab", "LabClaude", "claude", "m-lab")]),
     agent("a-nas", "NasCodex", "codex", "m-nas"),
-    // "agent-opencode": one more on this computer, on a runtime the row is to name by its maker's
-    // name, as the others are (Claude Code, Codex), not by its id.
-    ...(variant.includes("agent-opencode")
+    // "agent-opencode"/"opie": one more on this computer, on a runtime the row is to name by its
+    // maker's name, as the others are (Claude Code, Codex), not by its id. ("opie" leaves the
+    // agent creator shut, so the new-chat dialog can be worked.)
+    ...(variant.includes("agent-opencode") || variant.includes("opie")
       ? [agent("a-op", "Opie", "opencode", "m-studio")]
       : []),
   ];

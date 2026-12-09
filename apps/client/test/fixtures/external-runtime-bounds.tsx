@@ -480,7 +480,15 @@ function MembersHarness() {
         onName={() => {}}
         phone={false}
         agentIds={agentIds()}
-        onPickAgent={(id) => agentIds.set([id])}
+        stewardId={agentIds()[0]}
+        onToggleAgent={(id) =>
+          agentIds.set(
+            agentIds().includes(id)
+              ? agentIds().filter((one) => one !== id)
+              : [...agentIds(), id],
+          )
+        }
+        onSteward={() => {}}
         onNewAgent={() => {}}
       />
     </View>

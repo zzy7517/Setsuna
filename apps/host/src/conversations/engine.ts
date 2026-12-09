@@ -641,9 +641,10 @@ export class Engine {
   }
 
   /**
-   * Name the steward. On a bot the seat is one agent, so naming someone else
-   * stops what the current agent is saying and puts the new one in that seat.
-   * Clearing the steward leaves the agent in place.
+   * Name the steward. A chat of several picks one of its members, or none at all: only the seat
+   * changes hands, and the members go on as they are. A bot's seat is one agent, so naming
+   * someone else stops what the agent in it is saying and puts the new one in that seat; its seat
+   * is never cleared, since nobody else would answer.
    */
   async appoint(
     conversationId: string,
@@ -651,8 +652,11 @@ export class Engine {
   ): Promise<ConversationRecord> {
     const conversation = this.#conversations.require(conversationId);
     const project = this.#projects.require(conversation.projectId);
+    // A seat of one, handed to an agent who is not in it: the bot changes agent, and the session
+    // the one leaving held there goes with it.
     const replacing =
       agentId !== null &&
+      this.#conversations.participants(conversationId).length === 1 &&
       this.#conversations.participant(conversationId, agentId) === undefined;
     if (replacing && agentId !== null) {
       const next = agentId;
@@ -1013,7 +1017,7 @@ export class Engine {
       .participants(conversation.id)
       .filter((member) => member.agentId !== agent.id);
     const header = [
-      `In this conversation you are ${agent.name}. The user addresses you by that name. This chat is yours alone.`,
+      `In this conversation you are ${agent.name}. The user, and the other members, address you by that name.`,
     ];
     if (others.length > 0) {
       const first = this.#agents.get(others[0]?.agentId ?? "")?.name ?? "Name";

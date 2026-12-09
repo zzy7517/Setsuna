@@ -176,7 +176,7 @@ describe("a reply that could not run", () => {
     }
   });
 
-  it("keeps one agent: a second seat is refused, and naming another agent takes the seat", async () => {
+  it("a bot keeps its last member and its one seat, and naming another agent swaps it", async () => {
     const world = await World.start({
       runtimes: registryOf(runtimeOf("claude", WAITING)),
     });
@@ -186,18 +186,19 @@ describe("a reply that could not run", () => {
       const { project } = await world.project();
       const conversation = await world.conversation(project.id, [ada.id]);
       await refused(
-        world.call("conversations", "invite", {
-          conversationId: conversation.id,
-          agentId: bob.id,
-        }),
-        "one_agent",
-      );
-      await refused(
         world.call("conversations", "remove", {
           conversationId: conversation.id,
           agentId: ada.id,
         }),
         "one_agent",
+      );
+      // A bot with no steward would have nobody to answer.
+      await refused(
+        world.call("conversations", "setSteward", {
+          conversationId: conversation.id,
+          agentId: null,
+        }),
+        "steward_required",
       );
       expect(
         world
@@ -234,6 +235,77 @@ describe("a reply that could not run", () => {
         }),
         "one_agent",
       );
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it("a chat of several takes a member in, and a steward who answers nobody when there is none", async () => {
+    const world = await World.start({
+      runtimes: registryOf(runtimeOf("claude", WAITING)),
+    });
+    try {
+      const ada = await world.agent("Ada");
+      const bob = await world.agent("Bob");
+      const { project } = await world.project();
+      const conversation = await world.conversation(project.id, [ada.id]);
+      const sent = await world.send({
+        conversationId: conversation.id,
+        text: "hold on",
+      });
+      await world.settled(conversation.id, sent.replies[0]!.id, "working");
+      const adaSession = await world.session(conversation.id, ada.id);
+      // A second member joins under the reply in flight: it goes on, in the chat it was in.
+      const invited = await world.call<ConversationResults["invite"]>(
+        "conversations",
+        "invite",
+        { conversationId: conversation.id, agentId: bob.id },
+      );
+      expect(
+        invited.conversation.participants.map((member) => member.agentId),
+      ).toEqual([ada.id, bob.id]);
+      // The seat changes hands, and nobody is stopped or rebuilt for it.
+      const moved = await world.call<ConversationResults["setSteward"]>(
+        "conversations",
+        "setSteward",
+        { conversationId: conversation.id, agentId: bob.id },
+      );
+      expect(moved.conversation.stewardId).toBe(bob.id);
+      expect(world.row(conversation.id, sent.replies[0]!.id)?.status).toBe(
+        "working",
+      );
+      expect(
+        world.host.store.get<{ retired: number }>(
+          "SELECT retired FROM session WHERE id = ?",
+          adaSession,
+        )?.retired,
+      ).toBe(0);
+      // Named, the member it names answers.
+      const toBob = await world.send({
+        conversationId: conversation.id,
+        text: "bob?",
+        mentions: [bob.id],
+      });
+      expect(toBob.replies.map((row) => row.agentId)).toEqual([bob.id]);
+      await world.settled(conversation.id, toBob.replies[0]!.id, "working");
+      // The seat cleared: a message that names nobody wakes nobody, and says so.
+      await world.call<ConversationResults["setSteward"]>(
+        "conversations",
+        "setSteward",
+        { conversationId: conversation.id, agentId: null },
+      );
+      await world.call("conversations", "stop", {
+        conversationId: conversation.id,
+      });
+      await world.settled(conversation.id, sent.replies[0]!.id, "stopped");
+      await world.settled(conversation.id, toBob.replies[0]!.id, "stopped");
+      const anyone = await world.send({
+        conversationId: conversation.id,
+        text: "anyone?",
+      });
+      expect(anyone.replies).toEqual([]);
+      expect(anyone.joined).toEqual([]);
+      expect(anyone.nobody).toBe(true);
     } finally {
       await world.stop();
     }

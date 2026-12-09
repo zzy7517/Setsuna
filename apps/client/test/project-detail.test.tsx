@@ -345,7 +345,7 @@ test("on a host that makes groups, the page has a Groups tab: this project's gro
     storage: { talks: "yes" },
   });
   await opened(app);
-  await app.press("label:Bots");
+  await app.press("label:Chats");
   await app.waitFor("label:Planners");
   // The one that changed last first; another project's group is not here.
   expect(app.texts().indexOf("Planners")).toBeLessThan(
@@ -362,7 +362,7 @@ test("on a host that makes groups, the page has a Groups tab: this project's gro
   await app.waitUntil(() =>
     app.texts().some((text) => text.startsWith("Opened group: c-planners")),
   );
-  await app.press("label:New bot");
+  await app.press("label:New chat");
   await app.waitUntil(() =>
     app.texts().some((text) => text.includes("New group in: p-notes")),
   );
@@ -385,12 +385,12 @@ test("a task and a group that work in two projects are on each project's page", 
   await app.press("label:Tasks");
   await app.waitFor("text:Both of them");
   // The group of both is listed under each of them.
-  await app.press("label:Bots");
+  await app.press("label:Chats");
   await app.waitFor("label:Both");
   await app.press("label:Back");
   await app.waitFor("text:Notes");
   await opened(app);
-  await app.press("label:Bots");
+  await app.press("label:Chats");
   await app.waitFor("label:Both");
 });
 
@@ -401,7 +401,7 @@ test("on a host without the op, the page has no Groups tab", async () => {
     locale: "en-US",
   });
   await opened(app);
-  expect(app.shows("label:Bots")).toBe(false);
+  expect(app.shows("label:Chats")).toBe(false);
 });
 
 test("on a host that runs tasks on its SSH hosts too, a remote project's page has New open, and its description is read by its agents", async () => {
@@ -418,7 +418,7 @@ test("on a host that runs tasks on its SSH hosts too, a remote project's page ha
       .texts()
       .some((text) =>
         text.startsWith(
-          "This project is on the SSH host lab: its bots run there",
+          "This project is on the SSH host lab: its chats run there",
         ),
       ),
   ).toBe(true);
