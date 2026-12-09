@@ -89,6 +89,7 @@ function Fixture(props: { mode: string; showRefs: boolean }) {
       stewardId: null,
       participants: [
         { agentId: "ada", sessionId: null, lastSeq: 0, status: "idle" },
+        { agentId: "bo", sessionId: null, lastSeq: 0, status: "idle" },
       ],
       lastSeq: 3,
       readSeq: 1,
