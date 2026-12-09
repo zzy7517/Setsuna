@@ -13,10 +13,10 @@ import { createHost, Host } from "../../src/services/host";
 import { answerArchives, list } from "./group-sort-groups";
 
 // The sidebar's groups with something said of each: one waits for an answer (a question in the
-// inbox), one for a check (a task in review), one has a member at work, three are quiet, and one
-// is archived. Storage `layout` is `phone` for the phone's list, else the desktop sidebar's.
-// Storage `selected` is the group that is open (none by default), `unread` the groups with
-// unread rows (comma-separated ids).
+// inbox), one for a check (a task in review), two have a member at work, three are quiet, and
+// one is archived. Waiting and a check no longer take a heading of their own. Storage `layout`
+// is `phone` for the phone's list, else the desktop sidebar's. Storage `selected` is the group
+// that is open (none by default), `unread` the groups with unread rows (comma-separated ids).
 
 const now = 1_700_000_000_000;
 const minutes = (count: number) => now - count * 60_000;
@@ -89,6 +89,13 @@ const conversations: ConversationSummary[] = [
   group("checking", "Checking", {
     lastMessageAt: minutes(2),
     updatedAt: minutes(2),
+  }),
+  group("sketch", "Sketch", {
+    participants: [
+      { agentId: "ada", sessionId: "s-ada", lastSeq: 1, status: "queued" },
+    ],
+    lastMessageAt: minutes(0),
+    updatedAt: minutes(0),
   }),
   group("busy", "Busy", {
     participants: [

@@ -14,9 +14,10 @@ import {
   shownWhenFolded,
 } from "../src/navigation/group-sections";
 
-// The sidebar's groups under their sections: those that wait for the user, those with a member
-// at work, and the rest in the chosen order. What puts a group where is what the host already
-// says: the inbox, the tasks, Captain's operations, and each member's status.
+// The sidebar's groups: those with a member at work (or a task still running) under working,
+// and everyone else in one list in the chosen order. A question or a task to check does not
+// lift a group. What the host already says is the inbox, the tasks, Captain's operations, and
+// each member's status.
 
 const now = 1_700_000_000_000;
 
@@ -120,14 +121,19 @@ const names = (groups: ConversationSummary[]) => groups.map((one) => one.name);
 const none = new Map();
 const mode = ["recent", "az", "manual"] as const;
 
-test("a group goes under what it needs: an answer, a member at work, or the rest", () => {
-  const asking = group("asking", "Asking", { lastMessageAt: now - 90_000 });
+test("a member at work stands under working; a question does not lift the rest", () => {
+  const asking = group("asking", "Asking", {
+    lastMessageAt: now - 90_000,
+    updatedAt: now - 90_000,
+  });
   const running = group("running", "Running", {
     participants: [member("ada", "working")],
+    lastMessageAt: now - 30_000,
+    updatedAt: now - 30_000,
   });
   const quiet = group("quiet", "Quiet");
   const attention = groupAttention(
-    [question("q1", "asking", now - 90_000)],
+    [question("q1", "asking", now + 60_000)],
     [],
   );
   const sections = sectionGroups(
@@ -136,14 +142,9 @@ test("a group goes under what it needs: an answer, a member at work, or the rest
     [],
     attention,
   );
-  expect(sections.map((section) => section.id)).toEqual([
-    "waiting",
-    "working",
-    "other",
-  ]);
-  expect(names(sections[0].groups)).toEqual(["Asking"]);
-  expect(names(sections[1].groups)).toEqual(["Running"]);
-  expect(names(sections[2].groups)).toEqual(["Quiet"]);
+  expect(names(sections.working)).toEqual(["Running"]);
+  // Quiet spoke last. Asking's question is newer than that word, and still does not lead.
+  expect(names(sections.rest)).toEqual(["Quiet", "Asking"]);
 });
 
 test("what waits for the user is read from the inbox, the tasks and Captain's operations", () => {
@@ -203,14 +204,19 @@ test("what waits for the user is read from the inbox, the tasks and Captain's op
   expect(attention.has("f")).toBe(false);
 });
 
-test("in the waiting section a question comes before a task to check, the newest first", () => {
-  const asked = group("asked", "Asked");
-  const askedLater = group("asked-later", "Asked later");
-  const review = group("review", "Review");
-  const reviewLater = group("review-later", "Review later");
+test("a question and a task to check stay in the list, in the chosen order", () => {
+  const said = (ago: number) => ({
+    lastMessageAt: now - ago,
+    updatedAt: now - ago,
+  });
+  const asked = group("asked", "Asked", said(50_000));
+  const askedLater = group("asked-later", "Asked later", said(10_000));
+  const review = group("review", "Review", said(40_000));
+  const reviewLater = group("review-later", "Review later", said(20_000));
   const attention = groupAttention(
     [
-      question("q1", "asked", now - 50_000),
+      // Newest question sits on the group that spoke longest ago.
+      question("q1", "asked", now),
       question("q2", "asked-later", now - 10_000),
     ],
     [
@@ -227,39 +233,41 @@ test("in the waiting section a question comes before a task to check, the newest
     [],
     attention,
   );
-  expect(names(sections[0].groups)).toEqual([
+  expect(names(sections.working)).toEqual([]);
+  expect(names(sections.rest)).toEqual([
     "Asked later",
-    "Asked",
     "Review later",
     "Review",
+    "Asked",
   ]);
-  expect(names(sections[1].groups)).toEqual([]);
-  expect(names(sections[2].groups)).toEqual([]);
 });
 
-test("a group that waits for the user is under waiting while another member works", () => {
+test("a member at work puts the group under working even while another waits", () => {
   const both = group("both", "Both", {
     participants: [member("ada", "working"), member("bo", "waiting_for_input")],
   });
   const sections = sectionGroups([both], "recent", [], none);
-  expect(names(sections[0].groups)).toEqual(["Both"]);
-  expect(names(sections[1].groups)).toEqual([]);
+  expect(names(sections.working)).toEqual(["Both"]);
+  expect(names(sections.rest)).toEqual([]);
 });
 
-test("a member waiting for the user puts its group under waiting without the inbox", () => {
-  const waiting = group("waiting", "Waiting", {
+test("a member waiting for the user stays in the list, and does not lead it", () => {
+  const waiting = group("alpha", "Alpha", {
     participants: [member("ada", "waiting_for_input")],
     lastMessageAt: now - 60_000,
+    updatedAt: now - 60_000,
   });
-  const asked = group("asked", "Asked");
-  // The one with a question from the inbox is newer than the one whose word is older.
+  const asked = group("zebra", "Zebra");
+  // The question is older than Alpha's last word. Recent order still follows the last word,
+  // which puts Zebra first, not the name and not the wait.
   const sections = sectionGroups(
     [waiting, asked],
     "recent",
     [],
-    groupAttention([question("q1", "asked", now)], []),
+    groupAttention([question("q1", "zebra", now - 120_000)], []),
   );
-  expect(names(sections[0].groups)).toEqual(["Asked", "Waiting"]);
+  expect(names(sections.working)).toEqual([]);
+  expect(names(sections.rest)).toEqual(["Zebra", "Alpha"]);
 });
 
 test("in the working section the one that last said something is first", () => {
@@ -291,18 +299,40 @@ test("in the working section the one that last said something is first", () => {
     [],
     attention,
   );
-  expect(names(sections[1].groups)).toEqual(["Newer", "By run", "Older"]);
+  expect(names(sections.working)).toEqual(["Newer", "By run", "Older"]);
+  // The sort mode does not rearrange who is at work.
+  expect(
+    names(sectionGroups([older, byRun, newer], "az", [], attention).working),
+  ).toEqual(["Newer", "By run", "Older"]);
   // A stopping reply is still at work; an idle member is not.
   const stopping = group("stopping", "Stopping", {
     participants: [member("ada", "stopping"), member("bo", "idle")],
   });
   const idle = group("idle", "Idle", { participants: [member("ada", "idle")] });
   const next = sectionGroups([stopping, idle], "recent", [], none);
-  expect(names(next[1].groups)).toEqual(["Stopping"]);
-  expect(names(next[2].groups)).toEqual(["Idle"]);
+  expect(names(next.working)).toEqual(["Stopping"]);
+  expect(names(next.rest)).toEqual(["Idle"]);
 });
 
-test("the other section reads in the chosen order", () => {
+test("a task still running keeps the group under working, ahead of one that only waits", () => {
+  const running = group("running", "Running", { lastMessageAt: now - 80_000 });
+  const asking = group("asking", "Asking");
+  const attention = groupAttention(
+    [question("q1", "running", now), question("q2", "asking", now)],
+    [
+      task("t1", "running", {
+        status: "in_progress",
+        runStatus: "running",
+        runStartedAt: now - 5_000,
+      }),
+    ],
+  );
+  const sections = sectionGroups([asking, running], "recent", [], attention);
+  expect(names(sections.working)).toEqual(["Running"]);
+  expect(names(sections.rest)).toEqual(["Asking"]);
+});
+
+test("the untitled list reads in the chosen order", () => {
   const said = (minutesAgo: number) => ({
     lastMessageAt: now - minutesAgo * 60_000,
     updatedAt: now - minutesAgo * 60_000,
@@ -311,19 +341,31 @@ test("the other section reads in the chosen order", () => {
   const pricing = group("pricing", "Pricing page", said(1));
   const docs = group("docs", "docs", said(2));
   const groups = [launch, pricing, docs];
-  expect(names(sectionGroups(groups, "recent", [], none)[2].groups)).toEqual([
+  expect(names(sectionGroups(groups, "recent", [], none).rest)).toEqual([
     "Launch",
     "Pricing page",
     "docs",
   ]);
-  expect(names(sectionGroups(groups, "az", [], none)[2].groups)).toEqual([
+  expect(names(sectionGroups(groups, "az", [], none).rest)).toEqual([
     "docs",
     "Launch",
     "Pricing page",
   ]);
   expect(
-    names(sectionGroups(groups, "manual", ["docs", "launch"], none)[2].groups),
+    names(sectionGroups(groups, "manual", ["docs", "launch"], none).rest),
   ).toEqual(["docs", "Launch", "Pricing page"]);
+  // A working group keeps the place its id has in the arrangement, and is not in the list.
+  const busy = group("busy", "Busy", {
+    participants: [member("ada", "working")],
+  });
+  const held = sectionGroups(
+    [busy, launch, docs],
+    "manual",
+    ["docs", "busy", "launch"],
+    none,
+  );
+  expect(names(held.working)).toEqual(["Busy"]);
+  expect(names(held.rest)).toEqual(["docs", "Launch"]);
 });
 
 test("a member's status is read apart: a reply waiting for the user is open, not at work", () => {
@@ -353,15 +395,11 @@ test("a folded section shows what is unread and the group that is open", () => {
   expect(shownWhenFolded(unread, "other")).toBe(true);
 });
 
-test("every mode gives the same sections for a group nothing is said of", () => {
+test("every mode leaves a quiet group in the list, and not under working", () => {
   const alone = group("alone", "Alone");
   for (const sort of mode) {
     const sections = sectionGroups([alone], sort, ["alone"], none);
-    expect(sections.map((section) => section.id)).toEqual([
-      "waiting",
-      "working",
-      "other",
-    ]);
-    expect(names(sections[2].groups)).toEqual(["Alone"]);
+    expect(names(sections.working)).toEqual([]);
+    expect(names(sections.rest)).toEqual(["Alone"]);
   }
 });

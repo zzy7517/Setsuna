@@ -10,20 +10,22 @@ import { activityOf, arrangeGroups, compareGroupNames } from "./group-sort";
 import type { GroupSortMode } from "./group-sort";
 
 /**
- * The sections the sidebar lists groups under, the one that most needs the user first: groups
- * that wait for an answer, groups with a member at work, and the rest (the archived ones fold at
- * the bottom, outside these). A pure function of what the host already says, like `./group-sort`,
- * so the rules can be read and tested without a device.
+ * How the sidebar lists live groups: those with someone at work under one heading, and every
+ * other live group in a single list under none (the archived ones fold at the bottom, outside
+ * this). A pure function of what the host already says, like `./group-sort`, so the rules can
+ * be read and tested without a device.
+ *
+ * A question, a task to check, or a member in `waiting_for_input` does not place a group. It
+ * stays in that list, in the order the sort says.
  */
-export const groupSectionIds = ["waiting", "working", "other"] as const;
-export type GroupSectionId = (typeof groupSectionIds)[number];
 
-/** The sections the list can fold: the three above, and the archived groups at its foot. */
-export type GroupSectionName = GroupSectionId | "archived";
+/** The headings the list can fold: the working groups, and the archived ones at its foot. */
+export type GroupSectionName = "working" | "archived";
 
 /**
  * What the host says of one group, by what waits for the user there and what runs. Each is a
- * count and the moment of the newest, which orders the section.
+ * count and the moment of the newest. `runs` places the group under working; asks and reviews
+ * are counted the same way and do not place it.
  */
 export interface GroupAttention {
   /** Questions waiting for an answer: an agent's `ask_user`, an approval, a Captain proposal. */
@@ -106,74 +108,60 @@ export function groupAttention(
   return map;
 }
 
-export interface GroupSection {
-  id: GroupSectionId;
-  groups: ConversationSummary[];
+/** The live groups as the sidebar draws them: a working heading, then one untitled list. */
+export interface SectionedGroups {
+  /** A member is replying, or a task of the group is still running. Newest activity first. */
+  working: ConversationSummary[];
+  /** Every other live group, in the order `mode` says. Drawn under no heading. */
+  rest: ConversationSummary[];
 }
 
-/** A group placed in a section, with what orders it there: its tier in the section (a question
- * over a task to check), and the moment of the newest thing that put it there. */
+/** A group under "working", ordered by the moment that put it there. */
 interface Placed {
   group: ConversationSummary;
-  tier: number;
   at: number;
 }
 
-const byRank = (a: Placed, b: Placed) =>
-  b.tier - a.tier ||
+const byActivity = (a: Placed, b: Placed) =>
   b.at - a.at ||
   compareGroupNames(a.group.name, b.group.name) ||
   a.group.id.localeCompare(b.group.id);
 
 /**
- * The groups under their sections. Those that wait for the user come first, a group with a
- * question before one with a task to check, and within each the newest first (as the inbox
- * lists its questions); then those with a member at work, the one that last said something first;
- * the rest read in the order `mode` says. A group that waits for the user is there even while
- * another of its members works: the answer is what it needs.
+ * The live groups as the sidebar draws them. A group with a member at work (`queued`, `working`,
+ * `stopping`), or with a task run still going, stands under "working", the one that last did
+ * something first. That order is the activity itself: the sort mode does not rearrange it, and
+ * a drag does not either.
  *
- * A member whose reply waits for the user (`waiting_for_input`) puts its group under "waiting"
- * even when the inbox is not followed (a host without it); its newest word orders it.
+ * Everyone else is one list under no heading, in the order `mode` says: a question waiting, a
+ * task to check, a member in `waiting_for_input`, or nothing said at all. Waiting for an answer
+ * does not lift a group above that list.
  */
 export function sectionGroups(
   groups: readonly ConversationSummary[],
   mode: GroupSortMode,
   order: readonly string[],
   attention: GroupAttentionMap,
-): GroupSection[] {
-  const waiting: Placed[] = [];
+): SectionedGroups {
   const working: Placed[] = [];
-  const other: ConversationSummary[] = [];
+  const rest: ConversationSummary[] = [];
   for (const group of groups) {
     const said = attention.get(group.id);
-    const asks =
-      said?.asks ??
-      (group.participants.some(
-        (member) => member.status === "waiting_for_input",
-      )
-        ? { count: 1, newest: activityOf(group) }
-        : undefined);
-    if (asks) waiting.push({ group, tier: 2, at: asks.newest });
-    else if (said?.reviews)
-      waiting.push({ group, tier: 1, at: said.reviews.newest });
-    else if (
+    if (
       group.participants.some((member) => memberWorking(member.status)) ||
       said?.runs
     )
       working.push({
         group,
-        tier: 0,
         at: Math.max(activityOf(group), said?.runs?.newest ?? 0),
       });
-    else other.push(group);
+    else rest.push(group);
   }
-  waiting.sort(byRank);
-  working.sort(byRank);
-  return [
-    { id: "waiting", groups: waiting.map((place) => place.group) },
-    { id: "working", groups: working.map((place) => place.group) },
-    { id: "other", groups: arrangeGroups(other, mode, order) },
-  ];
+  working.sort(byActivity);
+  return {
+    working: working.map((place) => place.group),
+    rest: arrangeGroups(rest, mode, order),
+  };
 }
 
 /**
