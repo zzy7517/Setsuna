@@ -874,6 +874,56 @@ describe("vibeRuntime", () => {
     );
   });
 
+  it("keeps model and effort off session/resume and writes them once the session is open", async () => {
+    const { bin, log } = fake(APP_SERVER, "vibe-app-server");
+    const install = await found(bin);
+    const cwd = workdir();
+    await withPath(bin, async () => {
+      const started = await vibeRuntime.session(install, {
+        cwd,
+        model: "devstral",
+        effort: "low",
+      });
+      await started.dispose();
+      const resumed = await vibeRuntime.session(install, {
+        cwd,
+        resume: "saved-session",
+        model: "devstral",
+        effort: "low",
+      });
+      expect(resumed.id).toBe("saved-session");
+      await resumed.dispose();
+    });
+    expect(asked(log, "session/start")[0]?.params).toMatchObject({
+      sessionOnly: true,
+      model: "devstral",
+      reasoningEffort: "low",
+    });
+    const resume = asked(log, "session/resume")[0]?.params as Record<
+      string,
+      unknown
+    >;
+    expect(resume.sessionId).toBe("saved-session");
+    expect(resume.agentConfig).toMatchObject({ cwd });
+    expect(resume).not.toHaveProperty("sessionOnly");
+    expect(resume).not.toHaveProperty("model");
+    expect(resume).not.toHaveProperty("reasoningEffort");
+    expect(asked(log, "config/model/write").map((row) => row.params)).toEqual([
+      {
+        sessionId: "sess-app-1",
+        modelAlias: "devstral",
+        reasoningEffort: "low",
+        sessionOnly: true,
+      },
+      {
+        sessionId: "saved-session",
+        modelAlias: "devstral",
+        reasoningEffort: "low",
+        sessionOnly: true,
+      },
+    ]);
+  });
+
   it("prefers vibe-app-server and steers a running turn with turn/steer", async () => {
     const { bin, log } = fake(APP_SERVER, "vibe-app-server");
     const install = await found(bin);

@@ -330,8 +330,9 @@ async function openAppServerSession(
     if (id === undefined) {
       throw new Error(`${APP_SERVER} opened no session`);
     }
-    // Model / effort are set on start/resume; refuse values only after we see them
-    // refused by the server (openFailure / UnsupportedOptionError from a later write).
+    // session/start carries model and effort. session/resume cannot: Vibe forbids
+    // those fields and rejects the open. Both paths then write them here, which is
+    // also where a refused value becomes UnsupportedOptionError.
     if (options.model !== undefined && options.model !== "") {
       await setAppServerModel(agent, id, options);
     } else if (options.effort !== undefined) {
@@ -372,7 +373,14 @@ function appServerOpenParams(
     ...(options.nativePermissions === "inherit" ? {} : { autoApprove: true }),
     mcpServers: (options.mcpServers ?? []).map(mcpEntryOfAppServer),
   };
-  const base: Record<string, unknown> = {
+  // session/resume accepts agentConfig and sessionId only. model, reasoningEffort,
+  // and sessionOnly belong to session/start; sending them on resume is an invalid
+  // request and the session never opens. A resumed session gets them afterwards
+  // from config/model/write, which is also session-only.
+  if (resume !== undefined) {
+    return { agentConfig, sessionId: resume };
+  }
+  return {
     agentConfig,
     // Do not rewrite the user's default model when the host picks one for this session.
     sessionOnly: true,
@@ -383,10 +391,6 @@ function appServerOpenParams(
       ? { reasoningEffort: options.effort }
       : {}),
   };
-  if (resume !== undefined) {
-    return { ...base, sessionId: resume };
-  }
-  return base;
 }
 
 async function setAppServerModel(
@@ -394,8 +398,8 @@ async function setAppServerModel(
   sessionId: string,
   options: SessionOptions,
 ): Promise<void> {
-  // session/start already carried model/effort; a refused value surfaces as open error.
-  // A late write covers resume paths that ignore those fields on the open params.
+  // Resume cannot carry model or effort, so this write is how a resumed session
+  // gets them. Start already sent them; a value the server refuses surfaces here.
   if (options.model === undefined && options.effort === undefined) return;
   try {
     await agent.request(
