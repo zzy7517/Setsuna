@@ -72,6 +72,7 @@ import { cardOpen, setCardOpen } from "./card-folds";
 import { DeliveryLine } from "./composer-delivery";
 import { activeReply } from "./member-status";
 import { messageTime } from "./message-time";
+import { processSegments } from "./process-segments";
 import { ProcessStep, ProcessWindow } from "./process-step";
 import { createReveal, hiddenUntilRevealed } from "./reveal";
 import { MemberRun } from "./run/member-run";
@@ -273,11 +274,24 @@ function InsertedBlock(props: {
 }
 
 /**
- * What a finished reply did on its way, as one gray line: each call as its verb and its object
- * ("Read config.json · Ran pnpm test"), folded. Opened, it is every step of the turn, as the log
- * draws them, and the way to the whole run.
+ * What a finished reply did on its way, one gray line per thinking process: an insert starts
+ * another. Each call is its verb and its object ("Read config.json · Ran pnpm test"), folded.
+ * Opened, it is that process's steps, and the way to the whole run.
  */
 function TurnSteps(props: { steps: RunBlock[]; onViewMore: () => void }) {
+  const segments = () => processSegments(props.steps, false);
+  return (
+    <View style={{ gap: replyBlockGap, alignSelf: "stretch" }}>
+      <Each of={segments()} key={(segment) => segment.id}>
+        {(segment) => (
+          <TurnSegment steps={segment().steps} onViewMore={props.onViewMore} />
+        )}
+      </Each>
+    </View>
+  );
+}
+
+function TurnSegment(props: { steps: RunBlock[]; onViewMore: () => void }) {
   const c = colors();
   const line = () => callsLine(props.steps);
   return (
@@ -325,6 +339,94 @@ function TurnSteps(props: { steps: RunBlock[]; onViewMore: () => void }) {
   );
 }
 
+/**
+ * One thinking process of a reply at work. The latest keeps Stop and reserves its window; one an
+ * insert left behind starts closed, and opens to the steps it already took.
+ */
+function ProcessCard(props: {
+  steps: RunBlock[];
+  open: () => boolean;
+  onOpenChange: (open: boolean) => void;
+  live: () => boolean;
+  /** What the header says before the first step, on the process still at work. */
+  status: () => string;
+  stopBusy: () => boolean;
+  stopDisabled: () => boolean;
+  onStop: () => void;
+}) {
+  const c = colors();
+  const count = () => props.steps.length;
+  const title = () =>
+    count() === 1
+      ? uiText("processOneStep")
+      : count()
+        ? uiText("processSteps", { length: count() })
+        : props.status();
+  return (
+    <View
+      testID={props.live() ? "process-window" : "process-earlier"}
+      style={{
+        borderWidth: 1,
+        borderColor: c().border,
+        borderRadius: radius.lg,
+        backgroundColor: c().surface,
+        overflow: "hidden",
+      }}
+    >
+      <Disclosure.Root open={props.open} onOpenChange={props.onOpenChange}>
+        <View
+          style={{
+            ...row,
+            alignItems: "stretch",
+            height: space[24],
+            paddingLeft: space[12],
+            justifyContent: "space-between",
+            borderBottomWidth: props.open() ? 1 : 0,
+            borderColor: c().border,
+          }}
+        >
+          <Disclosure.Trigger
+            label={uiText("thinkingProcess")}
+            style={{ paddingRight: space[8], flex: 1, minWidth: 0 }}
+          >
+            <Label variant="caption" tone="muted" lines={1}>
+              {title()}
+            </Label>
+          </Disclosure.Trigger>
+          <If when={props.live()}>
+            <Button
+              label={uiText("stop")}
+              tone="ghost"
+              size={control.sm}
+              labelVariant="caption"
+              labelWeight={weight.strong}
+              focusRingKind="inset"
+              style={{
+                alignSelf: "stretch",
+                height: "auto",
+                paddingHorizontal: space[8],
+                borderWidth: 0,
+                borderLeftWidth: 1,
+                borderColor: c().border,
+              }}
+              disabled={props.stopDisabled()}
+              busy={props.stopBusy()}
+              onPress={props.onStop}
+            />
+          </If>
+        </View>
+        <Disclosure.Content>
+          <ProcessWindow height={processWindowHeight}>
+            <Each of={props.steps} key={(step) => step.id}>
+              {(step) => <ProcessStep value={step()} />}
+            </Each>
+          </ProcessWindow>
+        </Disclosure.Content>
+      </Disclosure.Root>
+    </View>
+  );
+}
+
 export function Message(props: {
   item: MessageView;
   additions: MessageView[];
@@ -369,8 +471,11 @@ export function Message(props: {
   const c = colors();
   /** The reply's whole run is open in the run panel. */
   const process = signal(false);
-  /** The live process window above the streaming answer can be collapsed by the reader. */
-  const processCollapsed = signal(false);
+  /**
+   * Which thinking process the reader opened or closed. One they have not touched follows the
+   * default: the latest is open, and a process an insert left behind starts closed.
+   */
+  const processOpen = signal<Record<string, boolean>>({});
   /** Downward-only minimum height reservation while the answer streams so height never jumps up. */
   const minAnswerHeight = signal(0);
   const item = () => props.item;
@@ -394,7 +499,7 @@ export function Message(props: {
     const id = item().id;
     if (id !== previousId) {
       process.set(false);
-      processCollapsed.set(false);
+      processOpen.set({});
       minAnswerHeight.set(0);
     }
     previousId = id;
@@ -444,9 +549,18 @@ export function Message(props: {
   };
   const processSteps = () =>
     streamingBlock() ? steps().slice(0, -1) : steps();
-  /** The steps a count says: a trace of an insert is not one. */
+  /** An insert ends the thinking process underway and starts another. */
+  const segments = () => processSegments(processSteps(), active());
+  /** Steps across every thinking process; an insert is the boundary, not a step. */
   const stepCount = () =>
     processSteps().filter((step) => step.type !== "steer").length;
+  /** What the process still at work says before its first step. */
+  const liveStatus = () =>
+    item().status === "queued"
+      ? uiText("queued")
+      : item().status === "stopping"
+        ? uiText("stopping")
+        : uiText("working");
   /** The answer text: streams live as it arrives, or shows the final saved reply text. */
   const answer = () => {
     if (item().status === "failed") return undefined;
@@ -553,6 +667,19 @@ export function Message(props: {
   };
   /** Stop was pressed and the host has not said the reply is stopping yet. */
   const stopping = signal(false);
+  function stopRun() {
+    stopping.set(true);
+    void host
+      .action(() =>
+        host.call("conversations", "stop", {
+          conversationId: item().conversationId,
+          messageId: item().id,
+        }),
+      )
+      .then((result) => {
+        if (result === undefined) stopping.set(false);
+      });
+  }
   async function discard() {
     if (busy()) return;
     busy.set(true);
@@ -1078,90 +1205,33 @@ export function Message(props: {
             </If>
           }
         >
-          {/* Collapsible live steps window above the streaming answer, preserving per-member Stop.
-           * The 176px body is reserved from the start (unless collapsed) so the first step does
-           * not jump the streaming answer or composer below it. */}
-          <View
-            testID="process-window"
-            style={{
-              borderWidth: 1,
-              borderColor: c().border,
-              borderRadius: radius.lg,
-              backgroundColor: c().surface,
-              overflow: "hidden",
-            }}
-          >
-            <Disclosure.Root
-              open={() => !processCollapsed()}
-              onOpenChange={(next) => processCollapsed.set(!next)}
-            >
-              <View
-                style={{
-                  ...row,
-                  alignItems: "stretch",
-                  height: space[24],
-                  paddingLeft: space[12],
-                  justifyContent: "space-between",
-                  borderBottomWidth: !processCollapsed() ? 1 : 0,
-                  borderColor: c().border,
-                }}
-              >
-                <Disclosure.Trigger
-                  label={uiText("thinkingProcess")}
-                  style={{ paddingRight: space[8], flex: 1, minWidth: 0 }}
-                >
-                  <Label variant="caption" tone="muted" lines={1}>
-                    {stepCount()
-                      ? stepCount() === 1
-                        ? uiText("processOneStep")
-                        : uiText("processSteps", { length: stepCount() })
-                      : item().status === "queued"
-                        ? uiText("queued")
-                        : item().status === "stopping"
-                          ? uiText("stopping")
-                          : uiText("working")}
-                  </Label>
-                </Disclosure.Trigger>
-                <Button
-                  label={uiText("stop")}
-                  tone="ghost"
-                  size={control.sm}
-                  labelVariant="caption"
-                  labelWeight={weight.strong}
-                  focusRingKind="inset"
-                  style={{
-                    alignSelf: "stretch",
-                    height: "auto",
-                    paddingHorizontal: space[8],
-                    borderWidth: 0,
-                    borderLeftWidth: 1,
-                    borderColor: c().border,
-                  }}
-                  disabled={item().status === "stopping"}
-                  busy={stopping() && item().status !== "stopping"}
-                  onPress={() => {
-                    stopping.set(true);
-                    void host
-                      .action(() =>
-                        host.call("conversations", "stop", {
-                          conversationId: item().conversationId,
-                          messageId: item().id,
-                        }),
-                      )
-                      .then((result) => {
-                        if (result === undefined) stopping.set(false);
-                      });
-                  }}
-                />
-              </View>
-              <Disclosure.Content>
-                <ProcessWindow height={processWindowHeight}>
-                  <Each of={processSteps()} key={(step) => step.id}>
-                    {(step) => <ProcessStep value={step()} />}
-                  </Each>
-                </ProcessWindow>
-              </Disclosure.Content>
-            </Disclosure.Root>
+          {/* An insert starts a new thinking process. The latest stays open and keeps Stop; its
+           * 176px body is reserved from the start (unless the reader closes it) so the first
+           * step does not jump the streaming answer. A process the insert left behind starts
+           * closed. */}
+          <View style={{ gap: replyBlockGap }}>
+            <Each of={segments()} key={(segment) => segment.id}>
+              {(segment, index) => {
+                const last = () => index() === segments().length - 1;
+                return (
+                  <ProcessCard
+                    steps={segment().steps}
+                    open={() => processOpen()[segment().id] ?? last()}
+                    onOpenChange={(next) =>
+                      processOpen.set({
+                        ...processOpen(),
+                        [segment().id]: next,
+                      })
+                    }
+                    live={() => last()}
+                    status={liveStatus}
+                    stopBusy={() => stopping() && item().status !== "stopping"}
+                    stopDisabled={() => item().status === "stopping"}
+                    onStop={stopRun}
+                  />
+                );
+              }}
+            </Each>
           </View>
           {/* The whole run, in the panel a task run is read in. Before the
            * first step there is nothing more to see: kept, so the first step

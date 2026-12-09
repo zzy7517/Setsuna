@@ -153,13 +153,31 @@ test("Copy and Retry actions work on completed and failed replies", async () => 
   expect(app.texts()).toContain("Retried: 2");
 });
 
-test("an insert leaves a trace in the window", async () => {
+test("an insert starts a new thinking process", async () => {
   const app = await open("./fixtures/live-reply.tsx", {
     width: 1440,
     height: 900,
   });
-  expect(app.shows("— Received your insert —")).toBe(true);
+  await app.press("Insert arrived");
+  // The process underway folds, and what follows the insert is its own process.
+  expect(app.shows("— Received your insert —")).toBe(false);
   expect(app.shows("Also check the key.")).toBe(false);
+  expect(app.shows("Process · 3 steps")).toBe(true);
+  expect(app.shows("Process · 2 steps")).toBe(true);
+  expect(app.shows("id:process-earlier")).toBe(true);
+  expect(app.shows("id:process-window")).toBe(true);
+  expect(app.enabled("Stop")).toBe(true);
+  // The new process is the one open: its call, not the steps from before the insert.
+  expect(app.texts().some((text) => text.includes(".env"))).toBe(true);
+  expect(app.shows(note)).toBe(false);
+  expect(app.texts().some((text) => text.includes("config.json"))).toBe(false);
+  expect(app.shows("Check the key next.")).toBe(false);
+
+  // The process the insert left behind opens to the steps it already took.
+  await app.press("id:process-earlier >> label:Thinking process");
+  expect(app.shows(note)).toBe(true);
+  expect(app.texts().some((text) => text.includes("config.json"))).toBe(true);
+  expect(app.enabled("Stop")).toBe(true);
 });
 
 test("a reply without tools streams directly in reply-answer with Stop header", async () => {
@@ -253,11 +271,12 @@ for (const [width, height] of [
   });
 }
 
-test("an insert leaves a trace in the window, and is not lost in the panel", async () => {
+test("an insert is not lost in the panel", async () => {
   const app = await open("./fixtures/live-reply.tsx", {
     width: 1440,
     height: 900,
   });
+  await app.press("Insert arrived");
   await app.press("label:View more");
   // The run panel draws what the user inserted as it was written.
   expect(app.shows("Also check the key.")).toBe(true);

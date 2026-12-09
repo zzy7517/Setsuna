@@ -259,8 +259,6 @@ export const chatMessages = {
   processNote: ["Note", "说明"],
   processViewMore: ["View more", "查看全部"],
   processOf: ["{{name}} process", "{{name}} 的过程"],
-  // design-value: dashes drawn as a rule round a label, not a dash in prose
-  insertReceived: ["— Received your insert —", "— 收到你插入的消息 —"],
   replyStopped: ["Stopped", "已停止"],
   proposalFromCaptain: ["Proposal from Captain", "Captain 提议"],
   questionFrom: [
