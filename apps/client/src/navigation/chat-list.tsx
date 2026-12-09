@@ -64,9 +64,7 @@ const headingHeight = space[32];
 const newGroupButtonRightInset = -(control.sm - icon.sm) / 2;
 
 const sectionLabels: Record<GroupSectionName, Parameters<typeof uiText>[0]> = {
-  waiting: "groupSectionWaiting",
   working: "groupSectionWorking",
-  other: "groupSectionOther",
   archived: "groupSectionArchived",
 };
 
@@ -153,8 +151,8 @@ export function ChatList(
       groupsOrder(),
     );
   };
-  /** The live groups under their sections, most needing the user first. */
-  const sections = () =>
+  /** The live groups: who is at work, then everyone else in the sort's order. */
+  const placed = () =>
     sectionGroups(
       live(),
       groupsSortMode(),
@@ -165,6 +163,9 @@ export function ChatList(
         host.list<CaptainOperationView>("captain", "operations"),
       ),
     );
+  const working = () => placed().working;
+  /** The live groups that are not at work, under no heading. */
+  const rest = () => placed().rest;
   /** The archived groups, the foot of the list, in the order the live ones read. */
   const archived = () =>
     arrangeGroups(
@@ -175,28 +176,23 @@ export function ChatList(
       groupsOrder(),
     );
   const searchingNow = () => !!query().trim();
-  /** Every row the list draws in its order: the sections', or the search's few. */
-  const listed = () =>
-    searchingNow()
-      ? matches()
-      : sections().flatMap((section) => section.groups);
+  /** Every row the list draws in its order: working, then the rest, or the search's few. */
+  const listed = () => (searchingNow() ? matches() : [...working(), ...rest()]);
   /**
    * Dragging arranges the list, so only manual mode hears it (a sorted list has no place to take),
    * and only a pointer that can hold a row does: a finger on a row scrolls, or holds it for its
-   * menu. The first two sections order themselves, so only "other" takes a drag, and a search's
+   * menu. Working rows order themselves, so only the untitled list takes a drag, and a search's
    * few rows are not the list's places either.
    */
   const draggable = () =>
     groupsSortMode() === "manual" && canHover && !searchingNow();
-  const other = () =>
-    sections().find((section) => section.id === "other")?.groups ?? [];
   const drag = groupRowsDrag(
-    () => (searchingNow() ? [] : other().map((group) => group.id)),
+    () => (searchingNow() ? [] : rest().map((group) => group.id)),
     (id, to) =>
       setGroupsOrder(
         arrangeAfterDrop(
           groupsOrder(),
-          other().map((group) => group.id),
+          rest().map((group) => group.id),
           id,
           to,
         ),
@@ -291,32 +287,32 @@ export function ChatList(
       </GroupRow>
     );
   };
-  /** The sections, each a heading and its rows; a folded one keeps only what is unread and the
-   * open group (`shownWhenFolded`). Then the archived groups, folded at the foot unless opened. */
+  /** Working under its heading (a folded one keeps only what is unread and the open group,
+   * `shownWhenFolded`), then the other live groups under no heading. The archived groups fold
+   * at the foot unless opened. */
   const sectionsView = () => (
     <>
-      <Each of={sections()}>
-        {(section) => (
-          <If when={section().groups.length}>
-            <SectionHeading
-              section={section().id}
-              count={section().groups.length}
-              layout={props.layout}
-            />
-            <Each
-              of={
-                sectionFolded(section().id)
-                  ? section().groups.filter((group) =>
-                      shownWhenFolded(group, props.selected),
-                    )
-                  : section().groups
-              }
-              key={(group) => group.id}
-            >
-              {(group) => rowOf(group, section().id === "other")}
-            </Each>
-          </If>
-        )}
+      <If when={working().length}>
+        <SectionHeading
+          section="working"
+          count={working().length}
+          layout={props.layout}
+        />
+        <Each
+          of={
+            sectionFolded("working")
+              ? working().filter((group) =>
+                  shownWhenFolded(group, props.selected),
+                )
+              : working()
+          }
+          key={(group) => group.id}
+        >
+          {(group) => rowOf(group, false)}
+        </Each>
+      </If>
+      <Each of={rest()} key={(group) => group.id}>
+        {(group) => rowOf(group, true)}
       </Each>
       <If when={archived().length}>
         <SectionHeading
@@ -482,9 +478,9 @@ export function ChatList(
               <View>{sortMenu()}</View>
             </View>
           </If>
-          {/* A search's few rows by name; a rail (the folded sidebar) every group in the sections'
-              order under no heading; else the sections, and when nothing is live, the empty state
-              under them (the archived may still be there). */}
+          {/* A search's few rows by name; a rail (the folded sidebar) every group in order under
+              no heading; else working, the untitled list, and when nothing is live, the empty
+              state under them (the archived may still be there). */}
           <If when={searchingNow()}>
             <Each of={matches()} key={(group) => group.id}>
               {(group) => rowOf(group, false)}

@@ -2,19 +2,17 @@ import { signal, Storage } from "nsh";
 import type { GroupSectionName } from "./group-sections";
 
 /**
- * Which of the sidebar's sections are folded, kept on this device like the sort is
+ * Which of the sidebar's headings are folded, kept on this device like the sort is
  * (`./group-sort-preference`). The archived one starts folded: it is the foot of the list, not
- * its front; the others start open. A folded section still shows what is unread and the group
+ * its front; working starts open. A folded heading still shows what is unread and the group
  * that is open (`shownWhenFolded`), so folding hides the quiet rows only.
+ *
+ * A stored `waiting` or `other` is not read. Those headings are gone, and the list under
+ * working has none of its own to fold.
  */
 const key = "eta.groups-folded.v1";
 
-const names: readonly GroupSectionName[] = [
-  "waiting",
-  "working",
-  "other",
-  "archived",
-];
+const names: readonly GroupSectionName[] = ["working", "archived"];
 
 const folded = signal<Readonly<Record<string, boolean>>>({});
 
