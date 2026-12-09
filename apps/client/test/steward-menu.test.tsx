@@ -91,12 +91,14 @@ test("steward picker stays visible when opened with no steward chosen", async ()
 });
 
 test("steward picker scrolls to an agent the window cannot show at once", async () => {
+  // A bot's one seat may go to any agent the machine allows: here, more than the window shows.
   const app = await open(fixture, {
     platform: "macos",
     width: 1280,
     height: 800,
     locale: "en-US",
     colorScheme: "light",
+    storage: { members: "one" },
   });
   await app.waitFor("label:Steward");
   await app.press("label:Steward");
@@ -111,13 +113,14 @@ test("steward picker scrolls to an agent the window cannot show at once", async 
   await app.waitFor("label:Steward >> text:Zed");
 });
 
-test("steward picker can hand the seat to an agent who is not in the chat", async () => {
+test("a bot's seat can be handed to an agent who is not in it", async () => {
   const app = await open(fixture, {
     platform: "macos",
     width: 1280,
     height: 800,
     locale: "en-US",
     colorScheme: "light",
+    storage: { members: "one" },
   });
   await app.waitFor("label:Steward");
   await app.press("label:Steward");
@@ -158,4 +161,68 @@ test("steward picker lists and switches to other agents in a general (agent_home
   expect(app.shows("label:Cara")).toBe(true);
   await app.press("label:Cara");
   await app.waitFor("label:Steward >> text:Cara");
+});
+
+test("a chat of several lists its members as the seat, and none at all", async () => {
+  const app = await open(fixture, {
+    platform: "macos",
+    width: 1280,
+    height: 800,
+    locale: "en-US",
+    colorScheme: "light",
+  });
+  await app.waitFor("label:Steward");
+  await app.press("label:Steward");
+  await app.waitFor("label:No steward");
+  // The members, and the seat that is nobody's: an agent outside the chat is not offered.
+  expect(app.shows("label:Ada")).toBe(true);
+  expect(app.shows("label:Ben")).toBe(true);
+  expect(app.shows("label:Cara")).toBe(false);
+  expect(app.shows("label:Zed")).toBe(false);
+});
+
+test("a bot offers every agent its machine allows, and no empty seat", async () => {
+  const app = await open(fixture, {
+    platform: "macos",
+    width: 1280,
+    height: 800,
+    locale: "en-US",
+    colorScheme: "light",
+    storage: { members: "one" },
+  });
+  await app.waitFor("label:Steward");
+  await app.press("label:Steward");
+  await app.waitFor("label:Cara");
+  // Its one agent answers, so its seat is never nobody's.
+  expect(app.shows("label:No steward")).toBe(false);
+  await app.press("label:Cara");
+  await app.waitFor("label:Steward >> text:Cara");
+});
+
+test("on a phone the picker is a sheet whose rows a finger can hit", async () => {
+  const app = await open(fixture, {
+    platform: "ios",
+    width: 390,
+    height: 844,
+    locale: "en-US",
+    colorScheme: "light",
+  });
+  await app.waitFor("label:Steward");
+  // The chat's bar keeps its face and name inside a phone's width.
+  const trigger = app.layout("label:Steward")!;
+  expect(trigger.x).toBeGreaterThanOrEqual(0);
+  expect(trigger.x + trigger.width).toBeLessThanOrEqual(390);
+  await app.press("label:Steward");
+  await app.waitFor("label:No steward");
+  // The sheet is the window's, and every row in it is a finger's.
+  const menu = app.layout("role:menu")!;
+  expect(menu.x).toBeGreaterThanOrEqual(0);
+  expect(menu.x + menu.width).toBeLessThanOrEqual(390);
+  for (const name of ["Ada", "Ben", "No steward"]) {
+    const row = app.layout(`role:menu >> label:${name}`)!;
+    expect(row).toBeTruthy();
+    expect(row.height).toBeGreaterThanOrEqual(44);
+    expect(row.x).toBeGreaterThanOrEqual(0);
+    expect(row.x + row.width).toBeLessThanOrEqual(390);
+  }
 });

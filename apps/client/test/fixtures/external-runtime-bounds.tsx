@@ -474,13 +474,22 @@ function MembersHarness() {
       <ConversationMembers
         agents={agentsOnMachine(agents, dir().machineId, "m-primary")}
         machineId={dir().machineId}
+        several
         projects={[{ name: dir().name, path: dir().display }]}
         machineName={dir().machineId === "m-primary" ? "studio" : "gpu-box"}
         name=""
         onName={() => {}}
         phone={false}
         agentIds={agentIds()}
-        onPickAgent={(id) => agentIds.set([id])}
+        stewardId={agentIds()[0]}
+        onToggleAgent={(id) =>
+          agentIds.set(
+            agentIds().includes(id)
+              ? agentIds().filter((one) => one !== id)
+              : [...agentIds(), id],
+          )
+        }
+        onSteward={() => {}}
         onNewAgent={() => {}}
       />
     </View>

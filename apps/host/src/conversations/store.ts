@@ -135,7 +135,10 @@ export interface NewConversation {
   /** Every project it works in, the first one first; at least one. */
   projectIds: readonly string[];
   agentIds: readonly string[];
-  /** One of `agentIds`, or null for none; left out, the first of them. */
+  /**
+   * Who a message that names nobody goes to: one of `agentIds`, or null for none. Left out, a
+   * conversation of one has its only member answer, and one of several has no steward.
+   */
   stewardId?: string | null | undefined;
   name?: string | undefined;
 }
@@ -231,25 +234,22 @@ export class Conversations {
         "no_members",
         "a conversation needs at least one member",
       );
-    // A bot is one chat with one agent. The chat's name is the bot's; this agent is who it runs on.
-    if (known.length !== 1)
-      throw new Refusal("one_agent", "a bot has one agent", {
-        count: known.length,
-      });
     // An agent's own directory is its own: nobody else's sessions run there.
-    if (project.kind === "agent_home" && known[0] !== project.ownerAgentId)
+    if (
+      project.kind === "agent_home" &&
+      known.some((id) => id !== project.ownerAgentId)
+    )
       throw new Refusal(
         "not_your_home",
         "only the agent whose directory this is can be in a conversation here",
       );
-    // Messages that name nobody go to this agent. A bot does not sit with no one to answer.
-    const stewardId = known[0] ?? null;
-    if (
-      input.stewardId !== undefined &&
-      input.stewardId !== null &&
-      input.stewardId !== stewardId
-    )
+    // Messages that name nobody go to the steward. One member is a bot, and its agent answers
+    // whether a steward was named or not: a bot does not sit with no one to answer. Several may
+    // name one of them, or none at all.
+    const named = input.stewardId ?? null;
+    if (named !== null && !known.includes(named))
       throw new Refusal("steward_not_member", "the steward has to be a member");
+    const stewardId = known.length === 1 ? (known[0] ?? null) : named;
     const given = input.name?.trim();
     // A conversation nobody named takes the project's name: a second one in the same project is a
     // second row with the same name.
@@ -380,8 +380,6 @@ export class Conversations {
     const joining = known.filter(
       (id) => !present.some((member) => member.agentId === id),
     );
-    if (present.length + joining.length > 1)
-      throw new Refusal("one_agent", "a bot has one agent");
     const now = this.#now();
     this.#store.transaction(() => {
       for (const agentId of joining)
@@ -395,12 +393,12 @@ export class Conversations {
     return this.participants(conversationId);
   }
 
-  /** Take a member out. False when it was not in. The bot's one agent stays. */
+  /** Take a member out. False when it was not in. The last member stays: a chat is never empty. */
   remove(conversationId: string, agentId: string): boolean {
     const conversation = this.require(conversationId);
     const present = this.participants(conversationId);
     if (present.length === 1 && present[0]?.agentId === agentId)
-      throw new Refusal("one_agent", "a bot keeps its one agent");
+      throw new Refusal("one_agent", "a chat keeps its last member");
     const now = this.#now();
     return this.#store.transaction(() => {
       const { changes } = this.#store.run(
@@ -421,9 +419,12 @@ export class Conversations {
 
   /**
    * Who a message that names nobody goes to: a member, or nobody.
-   * A bot has one seat. Naming an agent who is not in it replaces the one
-   * who is, when `swap` can say who that agent is and which project this is.
-   * Without `swap`, someone who is not a member is still refused.
+   *
+   * A chat of several names one of its members, or none at all: the seat changes hands, and
+   * someone who is not a member is refused. A bot has one seat, and clearing it would leave
+   * nobody to answer, so naming nobody is refused there. Naming an agent who is not in a bot's
+   * seat replaces the one who is, when `swap` can say who that agent is and which project this
+   * is; without `swap`, someone who is not a member is still refused.
    */
   setSteward(
     conversationId: string,
@@ -440,10 +441,32 @@ export class Conversations {
     },
   ): ConversationRecord {
     const conversation = this.require(conversationId);
-    if (
-      agentId !== null &&
-      this.participant(conversationId, agentId) === undefined
-    ) {
+    const members = this.participants(conversationId);
+    if (members.length > 1) {
+      if (agentId !== null && !members.some((one) => one.agentId === agentId))
+        throw new Refusal(
+          "steward_not_member",
+          "the steward has to be a member",
+          { agentId },
+        );
+      this.#store.run(
+        "UPDATE conversation SET steward_id = ?, updated_at = ? WHERE id = ?",
+        agentId,
+        this.#now(),
+        conversation.id,
+      );
+      return this.require(conversationId);
+    }
+    // A bot: one agent answers, so its seat is never cleared. One already empty (its steward
+    // left) stays as it is, and its member answers all the same.
+    if (agentId === null) {
+      if (conversation.stewardId === null) return conversation;
+      throw new Refusal(
+        "steward_required",
+        "a bot answers as its one agent; there is nobody else to name",
+      );
+    }
+    if (this.participant(conversationId, agentId) === undefined) {
       if (swap === undefined)
         throw new Refusal(
           "steward_not_member",

@@ -59,12 +59,17 @@ interface ProjectRow {
 }
 
 /**
- * New bot: it works in one project or several, ticked first, on the host picked above the list
- * (this computer, or an SSH host, as a project is added on); one not there yet is added on the
- * spot, and ticked. The order they are ticked in is their order: the first is where its session
- * starts. Then the bot's name and the one agent it runs on, which is an agent of the machine
- * those projects are on, and no other. Where that machine has no agent yet, the agent creator
- * opens at once, as a project is added on the spot: on the machine, and picked once it is made.
+ * New chat (after orca's new-conversation flow turned around): it works in one project or several,
+ * ticked first, on the host picked above the list (this computer, or an SSH host, as a project is
+ * added on); one not there yet is added on the spot, and ticked. The order they are ticked in is
+ * their order: the first is where the members' sessions start. Then the chat's name and its
+ * members, which are the agents of the machine those projects are on (all of them on one machine),
+ * and no other: one member is a bot, several are a group, and one of them may be its steward.
+ * Where that machine has no agent yet, the agent creator opens at once, as a project is added on
+ * the spot: on the machine, and ticked once it is made.
+ *
+ * With no project ticked, the chat is a general one: it lives in its one agent's own directory,
+ * any machine's agent may be that one, and no steward is chosen, since its agent answers.
  */
 export function NewGroup(props: {
   layout: Layout;
@@ -81,7 +86,7 @@ export function NewGroup(props: {
   const step = signal<"project" | "members">(
     props.projectId === undefined ? "project" : "members",
   );
-  /** The projects ticked, by id, in the order they were ticked: the first is the group's own. */
+  /** The projects ticked, by id, in the order they were ticked: the first is the chat's own. */
   const pickedIds = signal<string[]>(
     props.projectId === undefined ? [] : [props.projectId],
   );
@@ -116,7 +121,7 @@ export function NewGroup(props: {
   const failure = signal<string | undefined>(undefined);
   /** The machine the failure was about, when it is one not connected. */
   const failureMachine = signal("");
-  /** The bot's name; none means the host names it. */
+  /** The chat's name; none means the host names it. */
   const name = signal("");
 
   const primaryId = () =>
@@ -133,7 +138,7 @@ export function NewGroup(props: {
     const machine = choice()?.machineId ?? primaryId();
     return (one.machineId || primaryId()) === machine;
   };
-  /** The projects a group can be made in: the user's own, not put away, on the host chosen. */
+  /** The projects a chat can be made in: the user's own, not put away, on the host chosen. */
   const rows = (): ProjectRow[] =>
     host
       .projects()
@@ -160,7 +165,7 @@ export function NewGroup(props: {
       .map((one) => one.name)
       .join(", ");
   /**
-   * Ticking a project adds it last, so the order ticked in is the order the group keeps; ticking
+   * Ticking a project adds it last, so the order ticked in is the order the chat keeps; ticking
    * it again takes it out.
    */
   const tick = (id: string) => {
@@ -177,13 +182,31 @@ export function NewGroup(props: {
     if (!one) return host.people();
     return agentsOnMachine(host.agents(), one.machineId, primaryId());
   };
-  /** The agent picked; the first one is, until the person chooses. */
+  /**
+   * Whether the chat may hold several members, one of them its steward or none. One that works in
+   * a project may. A general chat lives in its one agent's own directory, which is nobody else's,
+   * so it is a bot: one member is picked, and no steward is chosen.
+   */
+  const several = () => project() !== undefined;
+  /** The members ticked; the first agent is, until the person chooses. */
   const memberIds = signal<string[] | undefined>(undefined);
   const members = () =>
     memberIds() ??
     agents()
       .slice(0, 1)
       .map((one) => one.id);
+  const steward = signal<string | null | undefined>(undefined);
+  const currentSteward = (): string | null => {
+    const now = members();
+    const chosen = steward();
+    // A chat of several may have no steward at all.
+    if (now.length > 1 && chosen === null) return null;
+    if (chosen !== null && chosen !== undefined && now.includes(chosen))
+      return chosen;
+    // One member is a bot, and its agent answers whether a steward was named or not: the host
+    // reads it so, whatever is sent.
+    return now[0] ?? null;
+  };
   effect(() => {
     // Come to the members of a machine with no agent, and the agents being all here: the creator
     // opens at once. Once for an arrival: cancelled, it stays shut until asked for from the list.
@@ -193,8 +216,20 @@ export function NewGroup(props: {
     addingAgent.set(true);
   });
 
-  const pickAgent = (id: string) => {
-    memberIds.set([id]);
+  const toggleAgent = (id: string) => {
+    // A general chat has the one member, wherever its agent runs.
+    if (!several()) {
+      memberIds.set([id]);
+      steward.set(undefined);
+      return;
+    }
+    const now = members();
+    const next = now.includes(id)
+      ? now.filter((member) => member !== id)
+      : [...now, id];
+    memberIds.set(next);
+    if (!next.length || (steward() === id && !next.includes(id)))
+      steward.set(undefined);
   };
 
   // A filter waits for the typing to rest.
@@ -218,11 +253,12 @@ export function NewGroup(props: {
     }
     props.onClose();
   }
-  /** On to the members: the projects ticked are the group's, or none for a general chat. */
+  /** On to the members: the projects ticked are the chat's, or none for a general chat. */
   function next() {
     if (saving()) return;
     askedForAgent.set(false);
     memberIds.set(undefined);
+    steward.set(undefined);
     failure.set(undefined);
     step.set("members");
   }
@@ -240,13 +276,13 @@ export function NewGroup(props: {
           ...(one
             ? {
                 projectId: one.id,
-                // The first is the one an older host reads; all of them are the group's.
+                // The first is the one an older host reads; all of them are the chat's.
                 projectIds: all.map((each) => each.id),
               }
             : {}),
           ...(name().trim() ? { name: name().trim() } : {}),
-          agentIds: members().slice(0, 1),
-          stewardId: members()[0],
+          agentIds: members(),
+          stewardId: currentSteward(),
         },
       );
       props.onClose();
@@ -305,9 +341,10 @@ export function NewGroup(props: {
           value={value()}
           onChange={(machine) => {
             value.set(machine);
-            // A group's projects are all on one machine, so another host is another set of them.
+            // A chat's projects are all on one machine, so another host is another set of them.
             pickedIds.set([]);
             memberIds.set(undefined);
+            steward.set(undefined);
             failure.set(undefined);
             filter.set("");
             shownFilter.set("");
@@ -443,6 +480,7 @@ export function NewGroup(props: {
       <ConversationMembers
         agents={agents()}
         machineId={one?.machineId}
+        several={one !== undefined}
         projects={picked().map((each) => ({
           name: each.name,
           path: each.display,
@@ -458,7 +496,9 @@ export function NewGroup(props: {
         onName={name.set}
         phone={phone()}
         agentIds={members()}
-        onPickAgent={pickAgent}
+        stewardId={currentSteward()}
+        onToggleAgent={toggleAgent}
+        onSteward={steward.set}
         onNewAgent={() => addingAgent.set(true)}
       />
     );
@@ -502,7 +542,7 @@ export function NewGroup(props: {
             <Label variant="small" weight={weight.strong}>
               {step() === "project"
                 ? uiText("ngProjectStep")
-                : uiText("ngAgentStep")}
+                : uiText("ngMemberStep")}
             </Label>
           </View>
           <Label variant="small" tone="muted">
@@ -630,7 +670,7 @@ export function NewGroup(props: {
           onClose={() => adding.set(false)}
           onAdded={(id) => {
             adding.set(false);
-            // Ticked at once, and the list stays: a group may work in more than one.
+            // Ticked at once, and the list stays: a chat may work in more than one.
             if (!ticked(id)) tick(id);
           }}
         />
@@ -639,15 +679,15 @@ export function NewGroup(props: {
         <AgentEditor
           phone={phone()}
           tablet={props.layout === "tablet"}
-          // On the machine the group's projects are on: an agent elsewhere cannot work in it.
+          // On the machine the chat's projects are on: an agent elsewhere cannot work in it.
           machineId={project()?.machineId || undefined}
           onClose={() => addingAgent.set(false)}
           onModelServices={props.onModelServices ?? (() => undefined)}
           onCreated={(agent) => {
             addingAgent.set(false);
-            // Ticked for the group, where it is on the machine after all; it was made to be.
+            // Ticked for the chat, where it is on the machine after all; it was made to be.
             if (agents().some((one) => one.id === agent.id))
-              memberIds.set([agent.id]);
+              memberIds.set([...new Set([...members(), agent.id])]);
           }}
         />
       </If>

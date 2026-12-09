@@ -1,5 +1,13 @@
 import type { MemberView, MessageView } from "@eta/client-contracts";
-import { computed, mount, signal, Text, View, windowSize } from "nsh";
+import {
+  computed,
+  mount,
+  signal,
+  Text,
+  UrlScheme,
+  View,
+  windowSize,
+} from "nsh";
 import { Button } from "../src/components";
 import { NotificationHost } from "../src/components/notifications";
 import { Composer } from "../src/pages/chat/composer";
@@ -188,7 +196,10 @@ function Fixture() {
   const members: MemberView[] = [
     { agentId: "Ada", sessionId: null, lastSeq: 0, status: "working" },
   ];
-  if (windowSize().width === 640)
+  // "?two-members": other agents in the chat, so the composer's recipient bar is drawn at any
+  // width. At 640 a tablet's row is drawn with four.
+  const twoMembers = UrlScheme.url()?.includes("two-members") === true;
+  if (windowSize().width === 640 || twoMembers)
     for (const id of ["Bo", "Captain", "Cyrus", "Dana"])
       members.push({
         agentId: id,
