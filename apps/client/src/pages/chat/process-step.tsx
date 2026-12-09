@@ -38,34 +38,17 @@ export function ProcessStep(props: { value: RunBlock }) {
     <If
       when={tool()}
       else={
-        <If
-          when={props.value.type === "steer"}
-          else={
-            <TextStep
-              id={props.value.id}
-              kind={props.value.type === "thinking" ? "thinking" : "note"}
-              text={
-                props.value.type === "thinking" || props.value.type === "text"
-                  ? props.value.text
-                  : ""
-              }
-            />
-          }
-        >
-          {/* Where the run took words inserted into it: a trace, not the words again. */}
-          <View
-            style={{
-              paddingVertical: space[4],
-              paddingHorizontal: space[12],
-              borderBottomWidth: 1,
-              borderColor: c().border,
-              alignItems: "center",
-            }}
-          >
-            <Label variant="caption" tone="faint">
-              {uiText("insertReceived")}
-            </Label>
-          </View>
+        // An insert starts the next thinking process; it is not a step of this one.
+        <If when={props.value.type !== "steer"}>
+          <TextStep
+            id={props.value.id}
+            kind={props.value.type === "thinking" ? "thinking" : "note"}
+            text={
+              props.value.type === "thinking" || props.value.type === "text"
+                ? props.value.text
+                : ""
+            }
+          />
         </If>
       }
     >

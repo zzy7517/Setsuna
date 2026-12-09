@@ -31,8 +31,8 @@ function row(seq: number, message: Record<string, unknown>): ViewMessageRow {
   };
 }
 
-/** The session at work: the briefing, a thought, words, a call, an insert, words. */
-const working = [
+/** The run's opening: the briefing, a thought, words and a call. */
+const opened = [
   row(1, { role: "user", content: "Why does the model return 401?" }),
   row(2, {
     role: "assistant",
@@ -53,8 +53,40 @@ const working = [
     content: [{ type: "text", text: "baseUrl: https://example.invalid" }],
     isError: false,
   }),
+];
+
+/** The session at work, through to its answer, with nothing inserted. */
+const working = [
+  ...opened,
+  row(4, { role: "assistant", content: [{ type: "text", text: answer }] }),
+];
+
+/**
+ * The same run after an insert: the steps before it are one process, and what the run does
+ * next — a thought, a call, then the answer — is another.
+ */
+const steered = [
+  ...opened,
   row(4, { role: "user", content: "Also check the key." }),
-  row(5, { role: "assistant", content: [{ type: "text", text: answer }] }),
+  row(5, {
+    role: "assistant",
+    content: [
+      { type: "thinking", thinking: "Check the key next." },
+      {
+        type: "toolCall",
+        id: "t2",
+        name: "read",
+        arguments: { path: ".env" },
+      },
+    ],
+  }),
+  row(6, {
+    role: "toolResult",
+    toolCallId: "t2",
+    content: [{ type: "text", text: "KEY=present" }],
+    isError: false,
+  }),
+  row(7, { role: "assistant", content: [{ type: "text", text: answer }] }),
 ];
 
 /**
@@ -209,6 +241,7 @@ function Fixture() {
   const ending = signal<Ending>("working");
   const sessionMode = signal<
     | "working"
+    | "steered"
     | "runningTool"
     | "plain"
     | "waiting"
@@ -229,6 +262,8 @@ function Fixture() {
   const reloaded = signal(false);
   const baseRows = () => {
     switch (sessionMode()) {
+      case "steered":
+        return steered;
       case "runningTool":
         return runningTool;
       case "plain":
@@ -382,6 +417,19 @@ function Fixture() {
             label="Write without tools"
             onPress={() => {
               sessionMode.set("plain");
+              host.state.update((state) => ({
+                ...state,
+                targets: {
+                  ...state.targets,
+                  "sessions.s-ada": sessionTarget(),
+                },
+              }));
+            }}
+          />
+          <Button
+            label="Insert arrived"
+            onPress={() => {
+              sessionMode.set("steered");
               host.state.update((state) => ({
                 ...state,
                 targets: {
