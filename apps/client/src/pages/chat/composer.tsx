@@ -596,7 +596,8 @@ function ComposerBody(
         phone={props.phone}
         onPullBack={prepend}
       />
-      <If when={props.group}>
+      {/* A bot has one agent: there is no one to choose, and no one to share with. */}
+      <If when={props.members.length > 1}>
         <ComposerRecipients
           conversationId={props.id}
           phone={props.phone}

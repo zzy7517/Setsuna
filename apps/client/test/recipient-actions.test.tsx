@@ -5,6 +5,8 @@ test("choosing a busy member, pulling back a queued message and stopping their r
     platform: "macos",
     width: 1440,
     height: 900,
+    // More than one member: a bot's composer has the transcript alone, and no one to choose.
+    urlScheme: "eta://fixture/two-members",
   });
   await app.press("Queue one");
   const stop = "Stop Ada";

@@ -81,7 +81,7 @@ export const commonMessages = {
   noTasksYet: ["No tasks yet", "还没有任务"],
   noMembersYet: ["No members yet", "还没有成员"],
   noOpenTasks: ["No open tasks", "没有进行中的任务"],
-  noTasksInThisGroupYet: ["No tasks for this bot yet", "这个 bot 还没有任务"],
+  noTasksInThisGroupYet: ["No tasks in this chat yet", "这个聊天还没有任务"],
   viewAll: ["View all", "查看全部"],
   tasksViewAll: ["View all tasks", "查看全部任务"],
   on: ["On", "启用"],
@@ -189,12 +189,12 @@ export const commonMessages = {
     "那个智能体在另一台机器上运行，不在这个项目所在的机器上。",
   ],
   refusalProjectOnAnotherMachine: [
-    "{{project}} is on another machine than the bot's first project: a bot's projects are all to be on one machine.",
-    "{{project}} 和这个 bot 的第一个项目不在同一台机器上：一个 bot 的项目都要在同一台机器上。",
+    "{{project}} is on another machine than the chat's first project: a chat's projects are all to be on one machine.",
+    "{{project}} 和这个聊天的第一个项目不在同一台机器上：一个聊天的项目都要在同一台机器上。",
   ],
   refusalProjectElsewhere: [
-    "A project of this bot is on another machine than its first: a bot's projects are all to be on one machine.",
-    "这个 bot 里有一个项目和第一个不在同一台机器上：一个 bot 的项目都要在同一台机器上。",
+    "A project of this chat is on another machine than its first: a chat's projects are all to be on one machine.",
+    "这个聊天里有一个项目和第一个不在同一台机器上：一个聊天的项目都要在同一台机器上。",
   ],
   refusalMachineOffline: [
     "{{machine}} isn't connected. Try again once it is.",

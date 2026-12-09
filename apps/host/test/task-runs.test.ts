@@ -150,6 +150,15 @@ function model(...acts: Act[]): { turn: Turn; told: Told[] } {
   return { turn, told };
 }
 
+/**
+ * Whether a session was opened with a run's tools (`finish_task`), not a chat's: a chat's turn is
+ * served the tools it dispatches work through (`conversation-tools.ts`), and holds no `finish_task`.
+ */
+async function servesRun(tools: Tools | undefined): Promise<boolean> {
+  if (tools === undefined) return false;
+  return (await tools.names()).includes("finish_task");
+}
+
 /** The tools of a task's session; a turn that has none was opened wrong. */
 function served(tools: Tools | undefined): Tools {
   if (tools === undefined)
@@ -1177,10 +1186,9 @@ describe("what a run reports back to the chat", () => {
 
   it("is told to the chat's own session, though the run was in a session of its own", async () => {
     const ada = model(async (turn, tools) => {
-      // A conversation's session has chat tools (no `finish_task`); a task run's session has `finish_task`.
-      const isTaskRun =
-        tools !== undefined && (await tools.names()).includes("finish_task");
-      if (!isTaskRun) turn.say("Here, and ready.");
+      // A conversation's session is opened with the tools it dispatches work through; a run's
+      // with its task's, which are the ones that report.
+      if (!(await servesRun(tools))) turn.say("Here, and ready.");
       else await finishes("Added hello.txt.")(turn, tools);
     });
     const { world, agent, conversation, task } = await yard({
@@ -1224,9 +1232,7 @@ describe("what a run reports back to the chat", () => {
   it("retires a run's session when the run is over, and the chat is told its history again", async () => {
     const held = latch();
     const ada = model(async (turn, tools) => {
-      const isTaskRun =
-        tools !== undefined && (await tools.names()).includes("finish_task");
-      if (!isTaskRun) {
+      if (!(await servesRun(tools))) {
         turn.say("Here, and ready.");
         return;
       }

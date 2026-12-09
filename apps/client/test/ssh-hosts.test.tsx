@@ -666,7 +666,7 @@ test("Remove asks first, then forgets the host; how many projects left with it i
   await app.waitFor("text:Remove this SSH host?");
   // What comes of it is said first; a host that is not connected has no connection to close.
   expect(app.texts()).toContain(
-    "nas is forgotten. Nothing on the computer is removed, and the sessions running there go on. Its projects leave the list; the bots and tasks on them are kept, and the projects come back if you add the host again.",
+    "nas is forgotten. Nothing on the computer is removed, and the sessions running there go on. Its projects leave the list; the chats and tasks on them are kept, and the projects come back if you add the host again.",
   );
   expect(
     app

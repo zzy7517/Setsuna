@@ -41,6 +41,14 @@ export function ConversationMembers(props: {
 }) {
   const host = useHost();
   const c = colors();
+  /**
+   * Whether members can be invited. A general chat lives in its one agent's own directory, where
+   * nobody else's session runs: the host would refuse anyone, so the way in is not offered there.
+   */
+  const canInvite = () =>
+    props.group &&
+    host.projects().find((entry) => entry.id === props.info?.projectId)
+      ?.kind !== "agent_home";
   return (
     <>
       <View
@@ -54,8 +62,24 @@ export function ConversationMembers(props: {
         }}
       >
         <Label variant="small" tone="muted">
-          {uiText("oneConversationMember", { count: props.members.length })}
+          {uiText(
+            props.members.length === 1
+              ? "oneConversationMember"
+              : "conversationMembers",
+            {
+              count: props.members.length,
+            },
+          )}
         </Label>
+        <If when={canInvite()}>
+          <Button
+            label={uiText("invite2")}
+            tone="ghost"
+            labelTone="muted"
+            disabled={props.info?.archived}
+            onPress={props.onInvite}
+          />
+        </If>
       </View>
       <If when={!props.members.length}>
         <EmptyState
@@ -65,7 +89,10 @@ export function ConversationMembers(props: {
           error={null}
           empty={{
             title: uiText("noMembersYet"),
-            actions: undefined,
+            actions:
+              canInvite() && !props.info?.archived
+                ? [{ label: uiText("invite2"), onPress: props.onInvite }]
+                : undefined,
           }}
           style={{ paddingHorizontal: space[12], paddingVertical: space[12] }}
         />

@@ -102,10 +102,12 @@ export function StewardMenu(props: {
         });
       });
   }
-  // The one seat can be handed to any agent this bot's machine allows, not
-  // only whoever sits in it now. Current members stay first, so the person
-  // already here is the first choice.
+  // A chat of several picks a steward among the members it has, or none at all. A bot's one seat
+  // can be handed to any agent this chat's machine allows, not only whoever sits in it now;
+  // current members stay first, so the person already here is the first choice.
+  const plural = () => props.members.length > 1;
   const choices = () => {
+    if (plural()) return props.members.map((member) => member.agentId);
     const conversation = host
       .conversations()
       .find((entry) => entry.id === props.conversationId);
@@ -210,20 +212,23 @@ export function StewardMenu(props: {
         )}
       </Each>
       <MenuRule style={{ height: 1, backgroundColor: c().border }} />
-      <MenuRow
-        role="menuitemradio"
-        checked={!activeSteward()}
-        label={uiText("noSteward")}
-        style={itemStyle()}
-        onSelect={() => choose(null)}
-      >
-        <Label variant="caption" style={{ flex: 1 }}>
-          {uiText("noSteward")}
-        </Label>
-        <If when={!activeSteward()}>
-          <Icon name="check" size={icon.sm} />
-        </If>
-      </MenuRow>
+      {/* A bot has one agent, and clearing its seat would leave nobody to answer. */}
+      <If when={plural()}>
+        <MenuRow
+          role="menuitemradio"
+          checked={!activeSteward()}
+          label={uiText("noSteward")}
+          style={itemStyle()}
+          onSelect={() => choose(null)}
+        >
+          <Label variant="caption" style={{ flex: 1 }}>
+            {uiText("noSteward")}
+          </Label>
+          <If when={!activeSteward()}>
+            <Icon name="check" size={icon.sm} />
+          </If>
+        </MenuRow>
+      </If>
     </MenuFrame>
   );
 }
