@@ -542,7 +542,7 @@ export const tasksMessages = {
   taskCancelledCount: ["Cancelled {{count}}", "已取消 {{count}}"],
   tasksSortBy: ["Sort tasks", "任务排序方式"],
   tasksSorting: ["{{name}}", "{{name}}"],
-  tasksSortNeedsYou: ["Needs you first", "待处理优先"],
+  tasksSortNeedsYou: ["Needs you first", "需要你优先"],
   tasksSortUpdated: ["Recently updated", "最近更新"],
   subtasksShow: ["Show subtasks of {{title}}", "展开 {{title}} 的子任务"],
   subtasksHide: ["Hide subtasks of {{title}}", "收起 {{title}} 的子任务"],

@@ -90,7 +90,7 @@ export const commonMessages = {
   showPanel: ["Show panel", "展开面板"],
   sidebarLabel: ["Chats and tasks", "会话与任务"],
   parentDirectory: ["Parent directory", "上级目录"],
-  pending: ["Pending", "待处理"],
+  pending: ["Inbox", "收件箱"],
   plugins: ["Plugins", "插件"],
   previous: ["Previous", "上一张"],
   project: ["Project: {{value1}}", "项目：{{value1}}"],

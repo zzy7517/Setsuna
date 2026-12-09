@@ -319,6 +319,10 @@ describe("the tools of a chat session", () => {
       "get_task",
       "draft_task",
       "comment_task",
+      "list_inbox",
+      "inbox_unread",
+      "mark_inbox_read",
+      "archive_inbox",
     ]);
     // The executor's tools speak for a run of a task; a chat has none.
     for (const name of [

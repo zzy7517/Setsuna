@@ -36,13 +36,18 @@ import type {
   TaskDraftData,
   TaskWorkspaceMode,
 } from "@eta/client-contracts";
-import { COMMENT_DELIVERIES, TASK_STATUSES } from "@eta/client-contracts";
+import {
+  COMMENT_DELIVERIES,
+  INBOX_ITEM_KINDS,
+  TASK_STATUSES,
+} from "@eta/client-contracts";
 import { serveMcpTools } from "@botiverse/oar";
 import type { HostTool, HostToolResult, ServedMcpTools } from "@botiverse/oar";
 import type { Agents } from "../agents";
 import type { Conversations } from "../conversations/store";
 import type { ProjectRecord } from "../projects";
 import type { TaskBoard } from "./board";
+import type { InboxKind, TaskInbox } from "./inbox";
 import { ARCHIVED_RULE, archivedNote, archivedSaid } from "./archived";
 import { resolveAssignee } from "./assignee";
 import type { TaskProposals } from "./proposals";
@@ -82,6 +87,8 @@ export interface ConversationToolDeps {
   agentOf: (agentId: string) => { name: string } | undefined;
   /** The drafts and the tasks a proposal makes (`proposals.ts`), with the setting it reads. */
   proposals: Pick<TaskProposals, "write" | "direct">;
+  /** The person's inbox. Absent in a test that does not build one; the tools then say so. */
+  inbox?: TaskInbox;
   /** Whether an agent runs where this work would go (the parent's projects, an explicit target project, or this chat's): throws the board's own refusal when it does not. */
   assigneeFits: (
     conversationId: string,
@@ -110,6 +117,9 @@ const INSTRUCTIONS = [
   "Tell the user what the tool's answer says: a draft waits for them to confirm, and a task that " +
     "was created has a number, an assignee and a status. Never say that work has started when only " +
     "a draft was written.",
+  "The inbox (list_inbox, inbox_unread, mark_inbox_read, archive_inbox) is the person's. Read or " +
+    "change it only when they ask, and tell them what you changed. Listing it does not mark " +
+    "anything read. There is no way to delete a row.",
 ].join("\n\n");
 
 /** A failure the model can act on, from anything the board refused. */
@@ -702,6 +712,157 @@ export function conversationTools(
     },
   };
 
+  const inboxOf = (): TaskInbox => {
+    if (deps.inbox === undefined) throw new Error("This host has no inbox.");
+    return deps.inbox;
+  };
+
+  const listInbox: HostTool = {
+    name: "list_inbox",
+    description:
+      "The person's inbox: one row per task, newest first. Read it only when they ask. " +
+      "Listing does not mark anything read. view is open (the default), unread, archived or " +
+      "snoozed. kind, when given, is one of question, draft, review, blocked, failed, comment, created.",
+    inputSchema: schema({
+      view: {
+        type: "string",
+        enum: ["open", "unread", "archived", "snoozed"],
+        description: "Which rows. open is the default.",
+      },
+      kind: {
+        type: "string",
+        enum: [...INBOX_ITEM_KINDS],
+        description: "Only rows of this kind.",
+      },
+    }),
+    handler(input) {
+      try {
+        const view = stringOf(input, "view") ?? "open";
+        if (
+          view !== "open" &&
+          view !== "unread" &&
+          view !== "archived" &&
+          view !== "snoozed"
+        )
+          throw new Error("view is open, unread, archived or snoozed");
+        const kind = stringOf(input, "kind");
+        if (
+          kind !== undefined &&
+          !(INBOX_ITEM_KINDS as readonly string[]).includes(kind)
+        )
+          throw new Error(`kind is ${INBOX_ITEM_KINDS.join(", ")}`);
+        const rows = inboxOf().list(view, kind as InboxKind | undefined);
+        if (rows.length === 0) return "The inbox has nothing like that.";
+        return rows
+          .map((row) => {
+            const name =
+              row.number == null ? row.title : `#${row.number} ${row.title}`;
+            const flags = [
+              row.unread ? "unread" : "read",
+              row.archived ? "archived" : "",
+              row.snoozeUntil ? "snoozed" : "",
+              row.woke === "due"
+                ? `snooze ended, ${row.held} update(s) while away`
+                : "",
+            ].filter((flag) => flag !== "");
+            return `- ${name} [${row.kind}, ${flags.join(", ")}] ${row.detail}`;
+          })
+          .join("\n");
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  };
+
+  const inboxUnread: HostTool = {
+    name: "inbox_unread",
+    description:
+      "How many inbox rows are unread. Snoozed rows are not counted. Read it only when the person asks.",
+    inputSchema: schema({}, [], true),
+    handler() {
+      try {
+        const count = inboxOf().unreadCount();
+        return count === 0
+          ? "The inbox has nothing unread."
+          : `The inbox has ${count} unread.`;
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  };
+
+  const markInboxRead: HostTool = {
+    name: "mark_inbox_read",
+    description:
+      "Mark inbox rows read, or unread again when unread is true. Only when the person asks, " +
+      "and tell them what changed. A snoozed row is left snoozed. There is no delete.",
+    inputSchema: schema({
+      tasks: {
+        type: "array",
+        items: { type: "string" },
+        description: "Task ids or numbers. A draft is draft:<message id>.",
+      },
+      unread: {
+        type: "boolean",
+        description:
+          "True marks them unread again. False, the default, marks them read.",
+      },
+    }),
+    handler(input) {
+      try {
+        const inbox = inboxOf();
+        const ids = stringsOf(input, "tasks").map((asked) => {
+          if (asked.startsWith("draft:")) return asked;
+          return taskOf(asked).id;
+        });
+        if (ids.length === 0) throw new Error("name the tasks to mark");
+        const changed = inbox.markRead(ids, input.unread === true);
+        if (changed.length === 0) return "Nothing in the inbox changed.";
+        const word = input.unread === true ? "unread" : "read";
+        return `Marked ${changed.length} inbox row${changed.length === 1 ? "" : "s"} ${word}.`;
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  };
+
+  const archiveInbox: HostTool = {
+    name: "archive_inbox",
+    description:
+      "Archive inbox rows, or bring archived ones back when unarchive is true. Only when the " +
+      "person asks, and tell them. Archiving ends a snooze. There is no delete.",
+    inputSchema: schema({
+      tasks: {
+        type: "array",
+        items: { type: "string" },
+        description: "Task ids or numbers. A draft is draft:<message id>.",
+      },
+      unarchive: {
+        type: "boolean",
+        description:
+          "True brings archived rows back. False, the default, archives them.",
+      },
+    }),
+    handler(input) {
+      try {
+        const inbox = inboxOf();
+        const ids = stringsOf(input, "tasks").map((asked) => {
+          if (asked.startsWith("draft:")) return asked;
+          return taskOf(asked).id;
+        });
+        if (ids.length === 0) throw new Error("name the tasks to archive");
+        const changed =
+          input.unarchive === true ? inbox.unarchive(ids) : inbox.archive(ids);
+        if (changed.length === 0) return "Nothing in the inbox changed.";
+        const word =
+          input.unarchive === true ? "back in the inbox" : "archived";
+        return `${changed.length} inbox row${changed.length === 1 ? " is" : "s are"} ${word}.`;
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  };
+
   return [
     listProjects,
     listAgents,
@@ -709,6 +870,10 @@ export function conversationTools(
     readingTool(deps),
     draftTask,
     commentTask,
+    listInbox,
+    inboxUnread,
+    markInboxRead,
+    archiveInbox,
   ];
 }
 

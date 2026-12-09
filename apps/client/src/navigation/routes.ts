@@ -20,6 +20,7 @@ export type Destination = readonly [Page, Message, IconName];
 export const sections: Destination[] = [
   ["chat", "chat", "chat"],
   ["projects", "projects", "folder"],
+  ["pending", "pending", "bell"],
   ["tasks", "tasks", "tasks"],
   ["pr", "pr", "gitBranch"],
   ["routines", "routines", "routines"],
@@ -33,13 +34,14 @@ export const sections: Destination[] = [
 export const sectionsOf = (
   features: Pick<
     Features,
-    "projects" | "tasks" | "pullRequests" | "routines" | "plugins"
+    "projects" | "pending" | "tasks" | "pullRequests" | "routines" | "plugins"
   >,
 ): Destination[] =>
   sections.filter(
     ([page]) =>
       page === "chat" ||
       (page === "projects" && features.projects()) ||
+      (page === "pending" && features.pending()) ||
       (page === "tasks" && features.tasks()) ||
       (page === "pr" && features.pullRequests()) ||
       (page === "routines" && features.routines()) ||

@@ -33,6 +33,7 @@ import { Spinner } from "../../components/spinner";
 import { control, icon, opacity, space } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
+import { draftFocus } from "../../services/inbox-trail";
 import { useLoadState } from "../../services/load-status";
 import { Message } from "./message";
 import { questionRowIndex } from "./question-row";
@@ -247,6 +248,22 @@ export function ConversationTimeline(props: {
       reading.set(undefined);
       props.onAccessLost();
     } else if (!selected()) closeDraft();
+  });
+  effect(() => {
+    const id = draftFocus();
+    if (!id) return;
+    const index = rows().findIndex((row) => row.id === id);
+    if (index < 0) return;
+    draftFocus.set(null);
+    setTimeout(
+      () =>
+        transcriptList?.scrollToIndex({
+          index,
+          viewPosition: 0.5,
+          animated: true,
+        }),
+      0,
+    );
   });
   function registerAction(id: string, focus: () => void) {
     actions.set(id, focus);

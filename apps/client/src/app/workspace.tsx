@@ -36,6 +36,7 @@ import { PhoneNavigation } from "../navigation/phone-tabs";
 import { DesktopSidebar } from "../navigation/sidebar";
 import { TabletRail } from "../navigation/tablet-rail";
 import { Attention } from "../services/attention";
+import { inboxTrail } from "../services/inbox-trail";
 import { Conversation } from "../pages/chat/conversation";
 import { ConversationEmpty } from "../pages/chat/conversation-empty";
 import { Pending } from "../pages/chat/pending";
@@ -150,6 +151,7 @@ export function Workspace(props: {
   const taskLayer = () => phone() && !ownTasks();
   const taskBackStack: string[] = [];
   function openTask(id: string) {
+    if (!id || !(inboxTrail() ?? []).includes(id)) inboxTrail.set(null);
     taskBackStack.length = 0;
     const was = task();
     task.set(id);
@@ -158,6 +160,7 @@ export function Workspace(props: {
     else if (was !== id) taskPush.swap("end");
   }
   function openRelatedTask(id: string) {
+    if (!(inboxTrail() ?? []).includes(id)) inboxTrail.set(null);
     if (id === task()) return;
     if (task()) taskBackStack.push(task());
     task.set(id);
@@ -896,7 +899,7 @@ export function Workspace(props: {
             );
           }}
         </If>
-        <Attention onOpenConversation={open} />
+        <Attention onOpenConversation={open} onOpenTask={openTask} />
         <CommandPalette
           open={palette()}
           phone={phone()}

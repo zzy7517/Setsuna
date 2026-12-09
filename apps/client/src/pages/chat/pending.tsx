@@ -1,14 +1,21 @@
 import type {
   BoardTaskStatus,
   CaptainOperationView,
+  InboxItemKind,
+  InboxItemView,
   InteractionView,
   RoutineSummary,
 } from "@eta/client-contracts";
 import type { Layout } from "../../components";
+import type { Point } from "nsh";
 import { signal, View } from "nsh";
 import {
+  ActionItem,
+  ActionMenu,
+  Button,
   Caption,
   colors,
+  Field,
   grow,
   Header,
   Icon,
@@ -21,23 +28,70 @@ import {
 import { AgentFace } from "../../components/agent-face";
 import { EmptyState } from "../../components/empty-state";
 import { ListSkeleton } from "../../components/loading-skeleton";
+import { MenuFrame } from "../../components/menu";
 import { CloseButton } from "../../components/navigation-buttons";
 import { StatusDot } from "../../components/status-dot";
-import { avatar, control, icon, space, weight } from "../../components/tokens";
+import { showToast, undoMs } from "../../components/toast";
+import {
+  avatar,
+  control,
+  icon,
+  shadow,
+  space,
+  weight,
+} from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { CaptainFace } from "../../navigation/captain";
 import { follow, relativeTime, useHost } from "../../services/host";
+import {
+  draftFocus,
+  inboxOpenUnread,
+  openFromInbox,
+  parseSnoozeTime,
+  snoozeUntil,
+} from "../../services/inbox-trail";
 import { useLoadState } from "../../services/load-status";
-import { TaskGlyph, taskNeedsAttention } from "../tasks/status";
+import { TaskGlyph } from "../tasks/status";
 import { Proposal, Question } from "./approvals";
 
 /** The question dialog, and Captain's proposal as a phone sheet. */
 const questionDialogHeight = 476;
 const proposalSheetHeight = 620;
 
-/** What waits for you: a phone's row and section heading. */
-const phoneRowHeight = 56;
+/** A row, tall enough for a finger. */
+const rowHeight = 56;
 const phoneSectionHeight = 32;
+const menuWidth = 220;
+
+const KINDS: readonly InboxItemKind[] = [
+  "question",
+  "draft",
+  "review",
+  "blocked",
+  "failed",
+  "comment",
+  "created",
+];
+
+const KIND_LABEL = {
+  question: "inboxKindQuestion",
+  draft: "inboxKindDraft",
+  review: "inboxKindReview",
+  blocked: "inboxKindBlocked",
+  failed: "inboxKindFailed",
+  comment: "inboxKindComment",
+  created: "inboxKindCreated",
+} as const;
+
+const SNOOZE = [
+  ["1h", "inboxSnooze1h"],
+  ["3h", "inboxSnooze3h"],
+  ["1d", "inboxSnooze1d"],
+  ["3d", "inboxSnooze3d"],
+  ["1w", "inboxSnooze1w"],
+] as const;
+
+type InboxCall = { ids: string[] };
 
 export function QuestionDialog(props: {
   item: InteractionView;
@@ -89,8 +143,7 @@ export function QuestionDialog(props: {
   );
 }
 
-/** The Pending page: everything that waits for the user across the host, each row opening its
- * question, proposal or task. (A conversation's own questions are answered in its panel.) */
+/** The inbox: one row per task, newest first, plus Captain's proposals and routine reports. */
 export function Pending(props: {
   layout: Layout;
   onTask?: (id: string) => void;
@@ -99,14 +152,129 @@ export function Pending(props: {
 }) {
   const host = useHost();
   const c = colors();
-  const chosenId = signal("");
-  const chosen = () => host.pending().find((entry) => entry.id === chosenId());
-  const proposalId = signal("");
   const phone = () => props.layout === "phone";
+  const view = signal<"open" | "archived" | "snoozed">("open");
+  const unreadOnly = signal(false);
+  const kind = signal<InboxItemKind | "">("");
+  const chosenId = signal("");
+  const proposalId = signal("");
+  const menu = signal<{ id: string; at: Point } | undefined>(undefined);
+  const hovered = signal("");
+  const custom = signal("");
+  const customFor = signal("");
   follow(() => "routines");
   const load = useLoadState({ targets: () => ["inbox", "tasks"] });
-  /** Nothing waits for the user: or not yet known, or it did not load. */
+  const stored = () => host.list<InboxItemView>("inbox", "items");
+  const now = () => Date.now();
+  const snoozed = (item: InboxItemView) =>
+    item.snoozeUntil !== null && item.snoozeUntil > now();
+  const rows = () => {
+    const wanted = view();
+    return stored()
+      .filter((item) => {
+        if (wanted === "archived") return item.archived;
+        if (wanted === "snoozed") return !item.archived && snoozed(item);
+        if (item.archived || snoozed(item)) return false;
+        if (unreadOnly() && !item.unread) return false;
+        if (kind() !== "" && item.kind !== kind()) return false;
+        return true;
+      })
+      .sort((a, b) => b.at - a.at);
+  };
+  const taskIds = () =>
+    rows()
+      .map((item) => item.taskId)
+      .filter((id): id is string => id !== null);
+  const operations = () =>
+    host.list<CaptainOperationView>("captain", "operations");
+  const proposals = () =>
+    view() === "open" && !unreadOnly() && kind() === ""
+      ? operations().filter(
+          (op) => op.requiresApproval && op.status === "pending",
+        )
+      : [];
+  const proposal = () => operations().find((op) => op.id === proposalId());
+  const routines = () => host.list<RoutineSummary>("routines");
+  const reports = () =>
+    view() === "open" && !unreadOnly() && kind() === ""
+      ? routines().filter((item) => item.unseenReports || item.unseenFailures)
+      : [];
+  const chosen = () => host.pending().find((entry) => entry.id === chosenId());
+  const waiting = () => inboxOpenUnread(stored());
+
+  function undo(title: string, run: () => void) {
+    showToast({
+      title,
+      duration: undoMs,
+      action: { label: uiText("undo"), onPress: run },
+    });
+  }
+  async function call(action: string, args: Record<string, unknown>) {
+    const result = await host.action(() =>
+      host.call<InboxCall>("inbox", action, args),
+    );
+    return result?.ids ?? [];
+  }
+  async function mark(ids: string[], unread: boolean) {
+    const changed = await call("markRead", { ids, unread });
+    if (changed.length === 0) return;
+    undo(uiText(unread ? "inboxUnreadToast" : "inboxReadToast"), () => {
+      void call("markRead", { ids: changed, unread: !unread });
+    });
+  }
+  async function archive(ids: string[]) {
+    const changed = await call("archive", { ids });
+    if (changed.length === 0) return;
+    undo(uiText("inboxArchivedToast"), () => {
+      void call("unarchive", { ids: changed });
+    });
+  }
+  async function snooze(ids: string[], until: number) {
+    const changed = await call("snooze", { ids, until });
+    if (changed.length === 0) return;
+    undo(uiText("inboxSnoozeToast"), () => {
+      void call("wake", { ids: changed });
+    });
+  }
+  function openRow(item: InboxItemView) {
+    if (item.unread && view() === "open" && !snoozed(item))
+      void mark([item.id], false);
+    if (item.kind === "draft" && item.conversationId) {
+      draftFocus.set(item.messageId);
+      props.onConversation?.(item.conversationId);
+      return;
+    }
+    if (item.kind === "question" && item.messageId) {
+      chosenId.set(item.messageId);
+      return;
+    }
+    if (item.taskId)
+      openFromInbox(taskIds(), item.taskId, (id) => props.onTask?.(id));
+  }
+  function titleOf(item: InboxItemView) {
+    return item.number == null ? item.title : `#${item.number} ${item.title}`;
+  }
+  function detailOf(item: InboxItemView) {
+    if (item.woke === "due")
+      return uiText("inboxSnoozeReturned", { count: item.held });
+    if (item.kind === "review" || item.kind === "blocked") {
+      const name = item.conversationId
+        ? (host.conversation(item.conversationId)?.name ?? "")
+        : "";
+      const lead = uiText(
+        item.kind === "blocked" ? "taskNeedsDecision" : "forYouToCheck2",
+      );
+      return name === "" ? lead : `${lead} · ${name}`;
+    }
+    return uiText(KIND_LABEL[item.kind]);
+  }
   function Nothing() {
+    const empty =
+      view() === "archived"
+        ? uiText("inboxEmptyArchived")
+        : view() === "snoozed"
+          ? uiText("inboxEmptySnoozed")
+          : uiText("nothingIsWaitingForYou");
     return (
       <EmptyState
         size="page"
@@ -120,311 +288,396 @@ export function Pending(props: {
           retrying: load.retrying(),
         }}
         empty={{
-          title: uiText("nothingIsWaitingForYou"),
+          title: empty,
           description: uiText("nothingIsWaitingForYouDescription"),
         }}
       />
     );
   }
-  const items = () => host.pending();
-  const operations = () =>
-    host.list<CaptainOperationView>("captain", "operations");
-  const proposals = () =>
-    operations().filter((op) => op.requiresApproval && op.status === "pending");
-  const proposal = () => operations().find((op) => op.id === proposalId());
-  const reviews = () => host.tasks().filter((item) => taskNeedsAttention(item));
-  const routines = () => host.list<RoutineSummary>("routines");
-  const reports = () =>
-    routines().filter((item) => item.unseenReports || item.unseenFailures);
-  function PendingRow(props: {
-    title: string;
-    detail: string;
-    agent?: string | null;
-    task?: BoardTaskStatus;
-    routines?: boolean;
-    strong?: boolean;
-    when?: number;
-    attention?: boolean;
-    first?: boolean;
-    onPress: () => void;
-  }) {
-    return (
-      <View
-        role="button"
-        accessibilityLabel={props.title}
-        onPress={props.onPress}
-        hoverStyle={{ backgroundColor: c().selected }}
-        style={{
-          ...row,
-          minHeight: phoneRowHeight,
-          paddingLeft: space[16],
-          paddingRight: space[12],
-          gap: space[12],
-          borderTopWidth: props.first ? 1 : 0,
-          borderBottomWidth: 1,
-          borderColor: c().border,
-          cursor: "pointer",
-        }}
-      >
-        <View
-          style={{ width: control.md, alignItems: "center", flexShrink: 0 }}
-        >
-          <If when={props.agent}>
-            <AgentFace id={props.agent} size={avatar.md} />
-          </If>
-          <If when={props.task}>
-            <TaskGlyph status={props.task!} size={icon.md} />
-          </If>
-          <If when={props.routines}>
-            <Icon name="routines" size={icon.lg} />
-          </If>
-        </View>
-        <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
-          <Label
-            weight={props.strong ? weight.strong : weight.regular}
-            lines={1}
-          >
-            {props.title}
-          </Label>
-          <Label variant="caption" tone="muted" lines={1}>
-            {props.detail}
-          </Label>
-        </View>
-        <If when={props.attention}>
-          <StatusDot color={props.routines ? c().red : c().blue} />
-        </If>
-        <If when={props.when}>
-          <Label
-            variant="caption"
-            tone="muted"
-            lines={1}
-            style={{ textAlign: "right", flexShrink: 0 }}
-          >
-            {relativeTime(props.when!)}
-          </Label>
-        </If>
-        <RowChevron />
-      </View>
-    );
-  }
-  /** A phone section's 30pt caption: the label, then its count. */
-  function PhoneSection(props: {
-    label: string;
-    count: number;
-    gap?: boolean;
-  }) {
-    return (
-      <View
-        style={{
-          ...row,
-          height: phoneSectionHeight,
-          gap: space[4],
-          paddingHorizontal: space[16],
-          marginTop: props.gap ? space[8] : 0,
-          flexShrink: 0,
-        }}
-      >
-        <Caption text={props.label} />
-        <Label variant="caption" tone="muted">
-          {props.count}
-        </Label>
-      </View>
-    );
-  }
+  const held = () => stored().find((item) => item.id === menu()?.id);
   return (
     <View style={{ ...grow, backgroundColor: c().canvas }}>
       <Header title={uiText("pending")} layout={props.layout}>
         <Label variant="caption" tone="muted">
-          {uiText("waitingForYou", {
-            value1: items().length + proposals().length + reviews().length,
-          })}
+          {uiText("waitingForYou", { value1: waiting() })}
         </Label>
-      </Header>
-      <If
-        when={phone()}
-        else={
-          <If
-            when={
-              items().length +
-                proposals().length +
-                reviews().length +
-                (props.onRoutines ? reports().length : 0) >
-              0
+        <ActionMenu
+          label={uiText("inboxViewOpen")}
+          icon="more"
+          iconSize={icon.md}
+          popupWidth={menuWidth}
+          lifted
+          triggerStyle={{ height: control.touch, minWidth: control.touch }}
+        >
+          <ActionItem
+            label={uiText("inboxUnreadOnly")}
+            checked={unreadOnly()}
+            onSelect={() => unreadOnly.set(!unreadOnly())}
+          />
+          <ActionItem
+            label={uiText("inboxViewArchived")}
+            checked={view() === "archived"}
+            onSelect={() =>
+              view.set(view() === "archived" ? "open" : "archived")
             }
-            else={<Nothing />}
-          >
-            <SmoothScroll style={grow}>
-              <View style={{ gap: space[8], padding: space[12] }}>
-                <Each of={items()} key={(entry) => entry.id}>
-                  {(entry) => <Question item={entry()} />}
-                </Each>
-                <Each of={proposals()} key={(op) => op.id}>
-                  {(op) => <Proposal operation={op()} />}
-                </Each>
-                <If when={reviews().length}>
-                  <Caption
-                    text={uiText("tasksToCheck", {
-                      length: reviews().length,
-                    })}
-                  />
-                  <Each of={reviews()} key={(item) => item.id}>
-                    {(item) => (
-                      <PendingRow
-                        title={`#${item().number} ${item().title}`}
-                        detail={
-                          item().status === "blocked"
-                            ? uiText("prerequisiteCancelledDecide")
-                            : uiText("inReviewReview")
-                        }
-                        task={item().status}
-                        onPress={() => props.onTask?.(item().id)}
-                      />
-                    )}
-                  </Each>
-                </If>
-                <If when={props.onRoutines && reports().length}>
-                  <Caption
-                    text={uiText("routines", { length: reports().length })}
-                  />
-                  <Each of={reports()} key={(routine) => routine.id}>
-                    {(routine) => (
-                      <PendingRow
-                        title={routine().name}
-                        detail={
-                          routine().unseenFailures
-                            ? uiText("failedWithCount", {
-                                unseenFailures: routine().unseenFailures,
-                              })
-                            : uiText("newReport", {
-                                unseenReports: routine().unseenReports,
-                              })
-                        }
-                        routines
-                        attention={routine().unseenFailures > 0}
-                        onPress={() => props.onRoutines?.(routine().id)}
-                      />
-                    )}
-                  </Each>
-                </If>
-              </View>
-            </SmoothScroll>
-          </If>
-        }
+          />
+          <ActionItem
+            label={uiText("inboxViewSnoozed")}
+            checked={view() === "snoozed"}
+            onSelect={() => view.set(view() === "snoozed" ? "open" : "snoozed")}
+          />
+          <ActionItem
+            label={uiText("inboxMarkAllRead")}
+            onSelect={() => {
+              void call("markAllRead", {}).then((ids) => {
+                if (ids.length)
+                  undo(uiText("inboxReadToast"), () => {
+                    void call("markRead", { ids, unread: true });
+                  });
+              });
+            }}
+          />
+          <ActionItem
+            label={uiText("inboxArchiveRead")}
+            onSelect={() => {
+              void call("archiveRead", {}).then((ids) => {
+                if (ids.length)
+                  undo(uiText("inboxArchivedToast"), () => {
+                    void call("unarchive", { ids });
+                  });
+              });
+            }}
+          />
+          <ActionItem
+            label={uiText("inboxArchiveCompleted")}
+            onSelect={() => {
+              void call("archiveCompleted", {}).then((ids) => {
+                if (ids.length)
+                  undo(uiText("inboxArchivedToast"), () => {
+                    void call("unarchive", { ids });
+                  });
+              });
+            }}
+          />
+          <ActionItem
+            label={uiText("inboxArchiveAll")}
+            onSelect={() => {
+              void call("archiveAll", {}).then((ids) => {
+                if (ids.length)
+                  undo(uiText("inboxArchivedToast"), () => {
+                    void call("unarchive", { ids });
+                  });
+              });
+            }}
+          />
+        </ActionMenu>
+      </Header>
+      <View
+        style={{
+          ...row,
+          gap: space[8],
+          paddingHorizontal: space[12],
+          paddingBottom: space[8],
+        }}
       >
-        <SmoothScroll style={grow} scrollbar={false}>
-          <If when={items().length + proposals().length}>
-            <PhoneSection
-              label={uiText("confirmationRequestCaption")}
-              count={items().length + proposals().length}
-            />
-          </If>
-          <Each of={items()} key={(entry) => entry.id}>
-            {(entry, index) => (
-              <PendingRow
-                title={entry().prompt}
-                detail={uiText("questionFrom", {
-                  value1: host.agent(entry().agentId)?.name ?? uiText("agent"),
-                  value2: entry().conversationId
-                    ? ` · ${
-                        host.conversation(entry().conversationId)?.name ??
-                        uiText("conversation")
-                      }`
-                    : "",
-                })}
-                agent={entry().agentId}
-                attention
-                first={index() === 0}
-                when={entry().createdAt}
-                onPress={() => chosenId.set(entry().id)}
+        <ActionMenu
+          label={uiText("inboxAllKinds")}
+          value={
+            kind() === ""
+              ? uiText("inboxAllKinds")
+              : uiText(KIND_LABEL[kind() as InboxItemKind])
+          }
+          popupWidth={menuWidth}
+          triggerStyle={{ height: control.touch }}
+        >
+          <ActionItem
+            label={uiText("inboxAllKinds")}
+            checked={kind() === ""}
+            onSelect={() => kind.set("")}
+          />
+          <Each of={KINDS}>
+            {(one) => (
+              <ActionItem
+                label={uiText(KIND_LABEL[one()])}
+                checked={kind() === one()}
+                onSelect={() => kind.set(one())}
               />
             )}
           </Each>
-          <Each of={proposals()} key={(item) => item.id}>
+        </ActionMenu>
+      </View>
+      <If
+        when={rows().length + proposals().length + reports().length > 0}
+        else={<Nothing />}
+      >
+        <SmoothScroll style={grow}>
+          <Each of={rows()} key={(item) => item.id}>
             {(item, index) => (
-              <PendingRow
+              <View
+                role="button"
+                accessibilityLabel={titleOf(item())}
+                onPress={() => openRow(item())}
+                onContextMenu={(event) =>
+                  menu.set({ id: item().id, at: event.position })
+                }
+                onLongPress={(event) =>
+                  menu.set({ id: item().id, at: event.position })
+                }
+                onMouseEnter={() => hovered.set(item().id)}
+                onMouseLeave={() => hovered.set("")}
+                hoverStyle={{ backgroundColor: c().selected }}
+                style={{
+                  ...row,
+                  minHeight: rowHeight,
+                  paddingLeft: space[16],
+                  paddingRight: space[12],
+                  gap: space[12],
+                  borderTopWidth: index() === 0 ? 1 : 0,
+                  borderBottomWidth: 1,
+                  borderColor: c().border,
+                  cursor: "pointer",
+                }}
+              >
+                <View
+                  style={{
+                    width: control.md,
+                    alignItems: "center",
+                    flexShrink: 0,
+                  }}
+                >
+                  <If when={item().status}>
+                    <TaskGlyph
+                      status={item().status as BoardTaskStatus}
+                      size={icon.md}
+                    />
+                  </If>
+                  <If when={!item().status && item().actorAgentId}>
+                    <AgentFace id={item().actorAgentId} size={avatar.md} />
+                  </If>
+                  <If when={!item().status && !item().actorAgentId}>
+                    <Icon name="tasks" size={icon.lg} />
+                  </If>
+                </View>
+                <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
+                  <Label
+                    weight={item().unread ? weight.strong : weight.regular}
+                    lines={1}
+                  >
+                    {titleOf(item())}
+                  </Label>
+                  <Label variant="caption" tone="muted" lines={1}>
+                    {detailOf(item())}
+                  </Label>
+                </View>
+                <If when={!phone() && hovered() === item().id}>
+                  <Button
+                    label={uiText("inboxOpen")}
+                    icon="arrowRight"
+                    iconOnly
+                    tone="ghost"
+                    size={control.touch}
+                    onPress={() => openRow(item())}
+                  />
+                  <Button
+                    label={uiText(
+                      item().unread ? "inboxMarkRead" : "inboxMarkUnread",
+                    )}
+                    icon="check"
+                    iconOnly
+                    tone="ghost"
+                    size={control.touch}
+                    onPress={() => void mark([item().id], !item().unread)}
+                  />
+                  <Button
+                    label={uiText(
+                      item().archived ? "inboxUnarchive" : "inboxArchive",
+                    )}
+                    icon="archive"
+                    iconOnly
+                    tone="ghost"
+                    size={control.touch}
+                    onPress={() =>
+                      void (item().archived
+                        ? call("unarchive", { ids: [item().id] })
+                        : archive([item().id]))
+                    }
+                  />
+                  <ActionMenu
+                    label={uiText("inboxSnooze")}
+                    icon="bell"
+                    iconSize={icon.sm}
+                    popupWidth={menuWidth}
+                    triggerStyle={{
+                      height: control.touch,
+                      minWidth: control.touch,
+                    }}
+                  >
+                    <Each of={SNOOZE}>
+                      {(choice) => (
+                        <ActionItem
+                          label={uiText(choice()[1])}
+                          onSelect={() =>
+                            void snooze([item().id], snoozeUntil(choice()[0]))
+                          }
+                        />
+                      )}
+                    </Each>
+                    <ActionItem
+                      label={uiText("inboxSnoozeCustom")}
+                      onSelect={() => customFor.set(item().id)}
+                    />
+                  </ActionMenu>
+                </If>
+                <If when={phone() || hovered() !== item().id}>
+                  <If when={item().unread}>
+                    <StatusDot color={c().blue} />
+                  </If>
+                  <Label
+                    variant="caption"
+                    tone="muted"
+                    lines={1}
+                    style={{ textAlign: "right", flexShrink: 0 }}
+                  >
+                    {relativeTime(item().at)}
+                  </Label>
+                </If>
+                <RowChevron />
+              </View>
+            )}
+          </Each>
+          <If when={proposals().length}>
+            <PhoneSection
+              label={uiText("proposalFromCaptain")}
+              count={proposals().length}
+            />
+          </If>
+          <Each of={proposals()} key={(op) => op.id}>
+            {(op) => (
+              <PlainRow
                 title={String(
-                  item().payload.title ??
-                    item().payload.name ??
-                    item().kind.replaceAll("_", " "),
+                  op().payload.title ?? op().payload.name ?? op().kind,
                 )}
                 detail={uiText("proposalFromCaptain")}
-                agent={host.captain()?.id}
-                attention
-                first={index() === 0 && !items().length}
-                when={item().createdAt}
-                onPress={() => proposalId.set(item().id)}
+                when={op().createdAt}
+                onPress={() => proposalId.set(op().id)}
               />
             )}
           </Each>
-          <If when={reviews().length}>
-            <PhoneSection
-              label={uiText("tasks2")}
-              count={reviews().length}
-              gap={items().length + proposals().length > 0}
-            />
-          </If>
-          <Each of={reviews()} key={(item) => item.id}>
-            {(item, index) => (
-              <PendingRow
-                title={`#${item().number} ${item().title}`}
-                detail={`${uiText(
-                  item().status === "blocked"
-                    ? "taskNeedsDecision"
-                    : "forYouToCheck2",
-                )}${
-                  item().conversationId
-                    ? ` · ${
-                        host.conversation(item().conversationId)?.name ??
-                        uiText("conversation")
-                      }`
-                    : ""
-                }`}
-                task={item().status}
-                attention
-                first={index() === 0}
-                when={item().updatedAt}
-                onPress={() => props.onTask?.(item().id)}
+          <Each of={reports()} key={(routine) => routine.id}>
+            {(routine) => (
+              <PlainRow
+                title={routine().name}
+                detail={
+                  routine().unseenFailures
+                    ? uiText("failedWithCount", {
+                        unseenFailures: routine().unseenFailures,
+                      })
+                    : uiText("newReport", {
+                        unseenReports: routine().unseenReports,
+                      })
+                }
+                routines
+                attention={routine().unseenFailures > 0}
+                onPress={() => props.onRoutines?.(routine().id)}
               />
             )}
           </Each>
-          <PendingRow
-            title={uiText("routines2")}
-            routines
-            strong
-            detail={uiText("routinesNewReportsFailures", {
-              length: routines().length,
-              reduce: routines().reduce(
-                (sum, item) => sum + item.unseenReports,
-                0,
-              ),
-              value3: routines().reduce(
-                (sum, item) => sum + item.unseenFailures,
-                0,
-              ),
-            })}
-            attention={routines().some((item) => item.unseenFailures > 0)}
-            first={!reviews().length}
-            onPress={() => props.onRoutines?.()}
-          />
-          <If
-            when={!items().length && !proposals().length && !reviews().length}
-          >
-            <Nothing />
-          </If>
         </SmoothScroll>
+      </If>
+      <If when={held()}>
+        {(item) => (
+          <InboxMenu
+            item={item()}
+            at={menu()!.at}
+            onClose={() => menu.set(undefined)}
+            onOpen={() => openRow(item())}
+            onRead={() => void mark([item().id], !item().unread)}
+            onArchive={() =>
+              void (item().archived
+                ? call("unarchive", { ids: [item().id] })
+                : archive([item().id]))
+            }
+            onSnooze={(choice) => void snooze([item().id], snoozeUntil(choice))}
+            onCustom={() => customFor.set(item().id)}
+            onWake={() => void call("wake", { ids: [item().id] })}
+          />
+        )}
+      </If>
+      <If when={customFor()}>
+        <Modal
+          title={uiText("inboxSnoozeCustom")}
+          phone={phone()}
+          sheet={phone()}
+          onClose={() => customFor.set("")}
+        >
+          <View style={{ padding: space[16], gap: space[12] }}>
+            <Field
+              label={uiText("inboxCustomTime")}
+              value={custom()}
+              placeholder={uiText("inboxCustomHint")}
+              onChange={custom.set}
+            />
+            <Button
+              label={uiText("inboxSnooze")}
+              tone="primary"
+              size={control.touch}
+              onPress={() => {
+                const at = parseSnoozeTime(custom());
+                const id = customFor();
+                if (at === undefined || id === "") return;
+                void snooze([id], at);
+                customFor.set("");
+                custom.set("");
+              }}
+            />
+          </View>
+        </Modal>
       </If>
       <If when={chosen()}>
         {(entry) => (
-          <QuestionDialog
-            item={entry()}
-            phone={phone()}
-            onClose={() => chosenId.set("")}
-            onConversation={
-              entry().conversationId && props.onConversation
-                ? () => props.onConversation!(entry().conversationId!)
-                : undefined
+          <If
+            when={!phone()}
+            else={
+              <QuestionDialog
+                item={entry()}
+                phone
+                onClose={() => chosenId.set("")}
+                onConversation={
+                  entry().conversationId && props.onConversation
+                    ? () => props.onConversation!(entry().conversationId!)
+                    : undefined
+                }
+                onSource={() => {
+                  const taskId = rows().find(
+                    (item) => item.messageId === entry().id,
+                  )?.taskId;
+                  if (taskId) props.onTask?.(taskId);
+                  chosenId.set("");
+                }}
+              />
             }
-          />
+          >
+            <View style={{ padding: space[12], gap: space[8] }}>
+              <Question item={entry()} />
+              <If
+                when={
+                  rows().find((item) => item.messageId === entry().id)?.taskId
+                }
+              >
+                <Button
+                  label={uiText("jumpToSource")}
+                  tone="ghost"
+                  size={control.touch}
+                  onPress={() => {
+                    const taskId = rows().find(
+                      (item) => item.messageId === entry().id,
+                    )?.taskId;
+                    if (taskId) props.onTask?.(taskId);
+                  }}
+                />
+              </If>
+            </View>
+          </If>
         )}
       </If>
       <If when={proposal()}>
@@ -458,22 +711,161 @@ export function Pending(props: {
                 onPress={() => proposalId.set("")}
               />
             </View>
-            <Proposal
-              operation={entry()}
-              sheet
-              onConversation={
-                typeof entry().payload.originConversationId === "string" &&
-                props.onConversation
-                  ? () =>
-                      props.onConversation!(
-                        entry().payload.originConversationId as string,
-                      )
-                  : undefined
-              }
-            />
+            <Proposal operation={entry()} sheet />
           </Modal>
         )}
       </If>
+    </View>
+  );
+}
+
+function PhoneSection(props: { label: string; count: number }) {
+  return (
+    <View
+      style={{
+        ...row,
+        height: phoneSectionHeight,
+        gap: space[4],
+        paddingHorizontal: space[16],
+        flexShrink: 0,
+      }}
+    >
+      <Caption text={props.label} />
+      <Label variant="caption" tone="muted">
+        {props.count}
+      </Label>
+    </View>
+  );
+}
+
+function PlainRow(props: {
+  title: string;
+  detail: string;
+  when?: number;
+  routines?: boolean;
+  attention?: boolean;
+  onPress: () => void;
+}) {
+  const c = colors();
+  return (
+    <View
+      role="button"
+      accessibilityLabel={props.title}
+      onPress={props.onPress}
+      hoverStyle={{ backgroundColor: c().selected }}
+      style={{
+        ...row,
+        minHeight: rowHeight,
+        paddingLeft: space[16],
+        paddingRight: space[12],
+        gap: space[12],
+        borderBottomWidth: 1,
+        borderColor: c().border,
+        cursor: "pointer",
+      }}
+    >
+      <Icon name={props.routines ? "routines" : "captain"} size={icon.lg} />
+      <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
+        <Label lines={1}>{props.title}</Label>
+        <Label variant="caption" tone="muted" lines={1}>
+          {props.detail}
+        </Label>
+      </View>
+      <If when={props.attention}>
+        <StatusDot color={c().red} />
+      </If>
+      <If when={props.when}>
+        <Label
+          variant="caption"
+          tone="muted"
+          lines={1}
+          style={{ flexShrink: 0 }}
+        >
+          {relativeTime(props.when!)}
+        </Label>
+      </If>
+      <RowChevron />
+    </View>
+  );
+}
+
+function InboxMenu(props: {
+  item: InboxItemView;
+  at: Point;
+  onClose: () => void;
+  onOpen: () => void;
+  onRead: () => void;
+  onArchive: () => void;
+  onSnooze: (choice: "1h" | "3h" | "1d" | "3d" | "1w") => void;
+  onCustom: () => void;
+  onWake: () => void;
+}) {
+  const c = colors();
+  const choose = (run: () => void) => () => {
+    props.onClose();
+    run();
+  };
+  return (
+    <View
+      style={{
+        position: "absolute",
+        left: props.at.x,
+        top: props.at.y,
+        width: 1,
+        height: 1,
+      }}
+    >
+      <MenuFrame
+        open
+        offset={0}
+        onOpenChange={(open) => {
+          if (!open) props.onClose();
+        }}
+        popupStyle={{
+          width: menuWidth,
+          paddingVertical: space[4],
+          borderWidth: 1,
+          borderColor: c().strong,
+          backgroundColor: c().canvas,
+          boxShadow: shadow().popover,
+        }}
+        trigger={<View style={{ width: 1, height: 1 }} />}
+      >
+        <ActionItem
+          label={uiText("inboxOpen")}
+          onSelect={choose(props.onOpen)}
+        />
+        <ActionItem
+          label={uiText(
+            props.item.unread ? "inboxMarkRead" : "inboxMarkUnread",
+          )}
+          onSelect={choose(props.onRead)}
+        />
+        <ActionItem
+          label={uiText(
+            props.item.archived ? "inboxUnarchive" : "inboxArchive",
+          )}
+          onSelect={choose(props.onArchive)}
+        />
+        <If when={props.item.snoozeUntil}>
+          <ActionItem
+            label={uiText("inboxWakeNow")}
+            onSelect={choose(props.onWake)}
+          />
+        </If>
+        <Each of={SNOOZE}>
+          {(choice) => (
+            <ActionItem
+              label={`${uiText("inboxSnooze")} ${uiText(choice()[1])}`}
+              onSelect={choose(() => props.onSnooze(choice()[0]))}
+            />
+          )}
+        </Each>
+        <ActionItem
+          label={uiText("inboxSnoozeCustom")}
+          onSelect={choose(props.onCustom)}
+        />
+      </MenuFrame>
     </View>
   );
 }

@@ -1,14 +1,18 @@
+import type { InboxItemView } from "@eta/client-contracts";
+import type { Point } from "nsh";
 import type { Navigation } from "./routes";
-import { View } from "nsh";
+import { signal, View } from "nsh";
 import { colors, focusRing, sizes } from "../components";
+import { showToast, undoMs } from "../components/toast";
 import { avatar, space } from "../components/tokens";
-import { useText } from "../i18n";
+import { uiText, useText } from "../i18n";
 import { useFeatures } from "../services/features";
 import { useHost } from "../services/host";
+import { inboxOpenUnread } from "../services/inbox-trail";
 import { chatUnreadTotal } from "../services/unread";
 import { CaptainFace } from "./captain";
 import { sectionsOf } from "./routes";
-import { NavItem } from "./sidebar";
+import { InboxReadMenu, NavItem } from "./sidebar";
 
 const captainHeight = 56;
 
@@ -21,6 +25,9 @@ export function TabletRail(props: Navigation) {
   const check = () =>
     host.tasks().filter((task) => task.status === "in_review").length;
   const chats = () => chatUnreadTotal(host.conversations());
+  const inbox = () =>
+    inboxOpenUnread(host.list<InboxItemView>("inbox", "items"));
+  const inboxMenu = signal<Point | undefined>(undefined);
   return (
     <View
       web={{ element: "nav" }}
@@ -66,9 +73,16 @@ export function TabletRail(props: Navigation) {
                 ? check()
                 : item()[0] === "chat"
                   ? chats()
-                  : 0
+                  : item()[0] === "pending"
+                    ? inbox()
+                    : 0
             }
             onPress={() => props.onNavigate(item()[0])}
+            onContextMenu={
+              item()[0] === "pending"
+                ? (event) => inboxMenu.set(event.position)
+                : undefined
+            }
           />
         )}
       </Each>
@@ -88,6 +102,37 @@ export function TabletRail(props: Navigation) {
           onPress={() => props.onNavigate("settings")}
         />
       </View>
+      <If when={inboxMenu()}>
+        {(at) => (
+          <InboxReadMenu
+            at={at()}
+            onClose={() => inboxMenu.set(undefined)}
+            onRead={() => {
+              void host
+                .action(() =>
+                  host.call<{ ids: string[] }>("inbox", "markAllRead", {}),
+                )
+                .then((result) => {
+                  const ids = result?.ids ?? [];
+                  if (ids.length === 0) return;
+                  showToast({
+                    title: uiText("inboxReadToast"),
+                    duration: undoMs,
+                    action: {
+                      label: uiText("undo"),
+                      onPress: () => {
+                        void host.call("inbox", "markRead", {
+                          ids,
+                          unread: true,
+                        });
+                      },
+                    },
+                  });
+                });
+            }}
+          />
+        )}
+      </If>
     </View>
   );
 }

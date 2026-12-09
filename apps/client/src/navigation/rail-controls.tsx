@@ -25,6 +25,7 @@ export function RailButton(props: {
   style?: ViewStyle;
   attach?: (node: ViewRef | null) => void;
   onPress: () => void;
+  onContextMenu?: (event: { position: Point }) => void;
 }) {
   const c = colors();
   return (
@@ -38,6 +39,7 @@ export function RailButton(props: {
       }}
       ref={props.attach}
       onPress={props.onPress}
+      onContextMenu={props.onContextMenu}
       hoverStyle={{ backgroundColor: c().selected }}
       focusVisibleStyle={focusRing(c())}
       style={{

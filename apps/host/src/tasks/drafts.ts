@@ -60,6 +60,29 @@ const cardDataOf = (
 
 export class TaskDrafts {
   readonly #timeline: DraftTimeline;
+  /** Told when a draft is written, confirmed or discarded, so the inbox can follow it. */
+  #heard?:
+    | ((event: {
+        messageId: string;
+        conversationId: string;
+        title: string;
+        at: number;
+        discarded: boolean;
+      }) => void)
+    | undefined;
+
+  /** One listener: the inbox. A later call replaces it. */
+  listen(
+    heard: (event: {
+      messageId: string;
+      conversationId: string;
+      title: string;
+      at: number;
+      discarded: boolean;
+    }) => void,
+  ): void {
+    this.#heard = heard;
+  }
   /**
    * Said with the conversation's id when a proposal is written: it moved, as it does when
    * anything else is said in it, and its readers are told at once (`product.ts`, `moved`).
@@ -104,6 +127,13 @@ export class TaskDrafts {
       data: data as unknown as Record<string, unknown>,
     });
     this.#moved(row.conversationId);
+    this.#heard?.({
+      messageId: row.id,
+      conversationId: row.conversationId,
+      title: data.title,
+      at: row.createdAt,
+      discarded: false,
+    });
     return row;
   }
 
@@ -172,6 +202,13 @@ export class TaskDrafts {
     const card = cardDataOf(task, data.turnMessageId);
     this.#timeline.setKind(row.id, "task_card");
     this.#timeline.setData(row.id, card);
+    this.#heard?.({
+      messageId: row.id,
+      conversationId: row.conversationId,
+      title: task.title,
+      at: row.createdAt,
+      discarded: true,
+    });
     return (
       this.#timeline.get(row.id) ?? { ...row, kind: "task_card", data: card }
     );
@@ -205,6 +242,13 @@ export class TaskDrafts {
   discarded(row: MessageView): MessageView {
     const data = { ...(row.data as Record<string, unknown>), discarded: true };
     this.#timeline.setData(row.id, data);
+    this.#heard?.({
+      messageId: row.id,
+      conversationId: row.conversationId,
+      title: row.text,
+      at: row.createdAt,
+      discarded: true,
+    });
     return this.#timeline.get(row.id) ?? { ...row, data };
   }
 }

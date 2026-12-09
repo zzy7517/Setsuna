@@ -31,7 +31,7 @@ const messages = {
   openPullRequests: ["Open PRs", "开启的 PR"],
   routines: ["Routines", "定时任务"],
   plugins: ["Plugins", "插件"],
-  pending: ["Pending", "待处理"],
+  pending: ["Inbox", "收件箱"],
   captain: ["Captain", "Captain"],
   captainNoConversation: [
     "No conversation with Captain yet",

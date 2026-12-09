@@ -1,9 +1,10 @@
-import type { ConversationSummary } from "@eta/client-contracts";
+import type { ConversationSummary, InboxItemView } from "@eta/client-contracts";
 import { cleanup, effect, lifecycle, Notifications, platform } from "nsh";
 import { currentWindow } from "nsh/desktop";
 import { uiText } from "../i18n";
-import { useHost } from "./host";
 import { playChime } from "./chime";
+import { useHost } from "./host";
+import { draftFocus, inboxOpenUnread, inboxTrail } from "./inbox-trail";
 import { NotificationPreferences } from "./notification-preferences";
 import { chatUnreadTotal, formatUnread } from "./unread";
 
@@ -65,15 +66,36 @@ function raise(id: string, title: string, body: string) {
  * person is not looking. Mounted once for the workspace. The first snapshot is history, not
  * news. A muted chat still counts, and does not banner or chime.
  */
-export function Attention(props: { onOpenConversation: (id: string) => void }) {
+const inboxAlert = new Set(["question", "failed", "review"]);
+
+export function Attention(props: {
+  onOpenConversation: (id: string) => void;
+  onOpenTask: (id: string) => void;
+}) {
   const host = useHost();
   const notes = NotificationPreferences();
   const window = currentWindow();
   try {
     cleanup(
       Notifications.on("press", ({ id }) => {
-        if (id.startsWith("chat:"))
+        if (id.startsWith("chat:")) {
           props.onOpenConversation(id.slice("chat:".length));
+          return;
+        }
+        if (!id.startsWith("inbox:")) return;
+        const item = host
+          .list<InboxItemView>("inbox", "items")
+          .find((row) => row.id === id.slice("inbox:".length));
+        if (!item) return;
+        if (item.kind === "draft" && item.conversationId) {
+          draftFocus.set(item.messageId);
+          props.onOpenConversation(item.conversationId);
+          return;
+        }
+        if (item.taskId) {
+          inboxTrail.set([item.taskId]);
+          props.onOpenTask(item.taskId);
+        }
       }),
     );
   } catch {
@@ -81,11 +103,13 @@ export function Attention(props: { onOpenConversation: (id: string) => void }) {
   }
   let origin = "";
   const seen = new Map<string, number>();
+  const seenInbox = new Map<string, string>();
   let baselined = false;
   effect(() => {
     const active = lifecycle() === "active";
     const rows = host.conversations();
-    const total = chatUnreadTotal(rows);
+    const items = host.list<InboxItemView>("inbox", "items");
+    const total = chatUnreadTotal(rows) + inboxOpenUnread(items);
     const title = attentionTitle(active, total);
     if (titled) quietly(() => window.set({ title }));
     const badgeOn = notes.badge();
@@ -95,10 +119,12 @@ export function Attention(props: { onOpenConversation: (id: string) => void }) {
     if (nextOrigin !== origin) {
       origin = nextOrigin;
       seen.clear();
+      seenInbox.clear();
       baselined = false;
     }
     if (!baselined) {
       for (const row of rows) seen.set(row.id, row.unread);
+      for (const item of items) seenInbox.set(item.id, stamp(item));
       baselined = true;
       return;
     }
@@ -106,6 +132,7 @@ export function Attention(props: { onOpenConversation: (id: string) => void }) {
     const sound = notes.sound();
     let chime = false;
     for (const row of rows) announce(row, active, system, sound);
+    for (const item of items) announceInbox(item, active, system, sound);
     if (chime) playChime();
 
     function announce(
@@ -121,6 +148,31 @@ export function Attention(props: { onOpenConversation: (id: string) => void }) {
       if (banners) raise(`chat:${row.id}`, row.name, row.preview);
       if (chimes) chime = true;
     }
+
+    function announceInbox(
+      item: InboxItemView,
+      inFront: boolean,
+      banners: boolean,
+      chimes: boolean,
+    ) {
+      const before = seenInbox.get(item.id);
+      const next = stamp(item);
+      seenInbox.set(item.id, next);
+      const waiting =
+        item.unread &&
+        !item.archived &&
+        (item.snoozeUntil === null || item.snoozeUntil <= Date.now());
+      if (!waiting || inFront || before === next) return;
+      if (!inboxAlert.has(item.kind)) return;
+      const title =
+        item.number == null ? item.title : `#${item.number} ${item.title}`;
+      if (banners) raise(`inbox:${item.id}`, title, item.detail);
+      if (chimes) chime = true;
+    }
   });
   return null;
+}
+
+function stamp(item: InboxItemView): string {
+  return `${item.unread ? 1 : 0}:${item.archived ? 1 : 0}:${item.kind}:${item.at}:${item.snoozeUntil ?? ""}`;
 }

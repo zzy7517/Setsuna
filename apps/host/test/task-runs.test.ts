@@ -2402,12 +2402,16 @@ describe("the host's tools", () => {
         served: true,
       });
       expect(chatListed).toEqual([
+        "archive_inbox",
         "comment_task",
         "draft_task",
         "get_task",
+        "inbox_unread",
         "list_agents",
+        "list_inbox",
         "list_projects",
         "list_tasks",
+        "mark_inbox_read",
       ]);
       expect(world.timeline(conversation.id).at(-1)!.text).toBe("Hello.");
     } finally {
