@@ -93,6 +93,8 @@ export function ConversationTimeline(props: {
   revealer?: (reveal: (replyId: string | null) => void) => void;
   /** The ids of the rows on screen, each time they change. */
   onVisibleRows?: (ids: ReadonlySet<string>) => void;
+  /** Whether the reader is at the end, so a new reply is on screen. */
+  onAtEnd?: (atEnd: boolean) => void;
   /** Quote what the reader selected in a reply into the composer. */
   onQuote: (conversationId: string, text: string) => void;
   /** Re-run from the user message that triggered a completed or failed reply. */
@@ -337,9 +339,10 @@ export function ConversationTimeline(props: {
           onScroll={(event) => {
             // The button was placed against the selection where it was.
             quoteSelection.dismiss();
-            fromEnd.set(
-              event.contentSize.height - event.size.height - event.offset.y,
-            );
+            const distance =
+              event.contentSize.height - event.size.height - event.offset.y;
+            fromEnd.set(distance);
+            props.onAtEnd?.(distance <= followThreshold);
             viewport.set(event.size.height);
             if (onWindows) glide.onScroll(event);
           }}

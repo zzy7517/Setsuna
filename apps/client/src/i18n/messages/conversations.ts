@@ -59,4 +59,6 @@ export const conversationsMessages = {
   groupRestoredToast: ["Restored “{{name}}”", "已恢复「{{name}}」"],
   groupRestoreFailed: ["Could not restore the chat", "没能恢复这个聊天"],
   generalChatSubtitle: ["General chat", "自由聊天"],
+  muteChat: ["Mute", "免打扰"],
+  unmuteChat: ["Unmute", "取消免打扰"],
 } as const;

@@ -35,6 +35,7 @@ import { sectionsOf } from "../navigation/routes";
 import { PhoneNavigation } from "../navigation/phone-tabs";
 import { DesktopSidebar } from "../navigation/sidebar";
 import { TabletRail } from "../navigation/tablet-rail";
+import { Attention } from "../services/attention";
 import { Conversation } from "../pages/chat/conversation";
 import { ConversationEmpty } from "../pages/chat/conversation-empty";
 import { Pending } from "../pages/chat/pending";
@@ -895,12 +896,17 @@ export function Workspace(props: {
             );
           }}
         </If>
+        <Attention onOpenConversation={open} />
         <CommandPalette
           open={palette()}
           phone={phone()}
           onClose={() => palette.set(false)}
           groups={() =>
-            host.conversations().map((one) => ({ id: one.id, name: one.name }))
+            host.conversations().map((one) => ({
+              id: one.id,
+              name: one.name,
+              unread: one.archived ? 0 : one.unread,
+            }))
           }
           tasks={() => host.tasks()}
           commands={paletteCommands}

@@ -28,6 +28,7 @@ import { uiText, useText } from "../i18n";
 import { PRODUCT } from "../product";
 import { useFeatures } from "../services/features";
 import { useHost } from "../services/host";
+import { chatUnreadTotal, formatUnread } from "../services/unread";
 import { CaptainCard, RailCaptain } from "./captain";
 import { ChatList } from "./chat-list";
 import { RailButton } from "./rail-controls";
@@ -175,7 +176,7 @@ export function NavItem(props: {
                 }
           }
         >
-          {props.count}
+          {formatUnread(props.count ?? 0)}
         </Label>
       </If>
     </View>
@@ -196,6 +197,9 @@ export function DesktopSidebar(
   const features = useFeatures();
   const check = () =>
     host.tasks().filter((task) => task.status === "in_review").length;
+  const chats = () => chatUnreadTotal(host.conversations());
+  const navCount = (page: string) =>
+    page === "tasks" ? check() : page === "chat" ? chats() : 0;
   let focusToggle = false;
   let sidebarNode: ViewRef | undefined;
   const holdsFocus = signal(false);
@@ -331,7 +335,7 @@ export function DesktopSidebar(
                   flush="bottom"
                   compact
                   selected={props.page === item()[0]}
-                  count={item()[0] === "tasks" ? check() : 0}
+                  count={navCount(item()[0])}
                   onPress={() => props.onNavigate(item()[0])}
                 />
               }
@@ -340,7 +344,7 @@ export function DesktopSidebar(
                 label={text(item()[1])}
                 icon={item()[2]}
                 selected={props.page === item()[0]}
-                count={item()[0] === "tasks" ? check() : 0}
+                count={navCount(item()[0])}
                 onPress={() => props.onNavigate(item()[0])}
               />
             </If>

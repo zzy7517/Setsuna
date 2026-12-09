@@ -39,6 +39,7 @@ import { useSourceSummaries } from "./models/source-summaries";
 import { SubscriptionDetail } from "./models/subscription-detail";
 import { SettingsNavigation } from "./navigation";
 import { NetworkSettings } from "./network";
+import { NotificationSettings } from "./notifications";
 import { sections, useSettingsOverview } from "./overview";
 import { PluginSettings } from "./plugins";
 import { RuntimeList } from "./runtimes/runtime-list";
@@ -450,6 +451,9 @@ export function Settings(
               </If>
               <If when={current() === "Archived"}>
                 <ArchiveSettings phone={phone()} />
+              </If>
+              <If when={current() === "Notifications"}>
+                <NotificationSettings />
               </If>
               <If when={current() === "Appearance"}>
                 <Appearance

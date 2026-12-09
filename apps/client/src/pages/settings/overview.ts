@@ -33,6 +33,7 @@ export const sections = [
   ["Runtimes", "cpu", "runtimes"],
   ["Network", "globe", "network"],
   ["Archived", "archive", "archived"],
+  ["Notifications", "bell", "notifications"],
   ["Appearance", "palette", "appearance"],
   ["Update", "arrowCircleUp", "update"],
 ] as const satisfies readonly (readonly [string, IconName, Message])[];
@@ -233,6 +234,8 @@ export function useSettingsOverview(theme: () => AppearanceProps["theme"]) {
               host.list<BoardTaskView>("tasks", "archived").length,
           ),
         };
+      case "Notifications":
+        return { text: "" };
       case "Appearance":
         return {
           text: text(theme()),

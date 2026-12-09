@@ -1,0 +1,87 @@
+import { context, signal, Storage } from "nsh";
+
+// Settings › Notifications, and a chat's mute, kept on this device. The host's unread counts
+// are the same on every device; whether a banner, a chime or a badge is drawn is not.
+
+const storageKey = "yuki.notifications.v1";
+
+interface Stored {
+  system?: boolean;
+  sound?: boolean;
+  badge?: boolean;
+  muted?: string[];
+}
+
+export function createNotificationPreferences() {
+  const system = signal(false);
+  const sound = signal(false);
+  // The icon badge is on until this device turns it off: it needs no prompt of its own.
+  const badge = signal(true);
+  const mutedIds = signal<readonly string[]>([]);
+  let changed = false;
+  void Storage.getItem(storageKey)
+    .then((raw) => {
+      if (changed || !raw) return;
+      const saved = JSON.parse(raw) as Stored;
+      if (typeof saved.system === "boolean") system.set(saved.system);
+      if (typeof saved.sound === "boolean") sound.set(saved.sound);
+      if (typeof saved.badge === "boolean") badge.set(saved.badge);
+      if (Array.isArray(saved.muted))
+        mutedIds.set(saved.muted.filter((id) => typeof id === "string"));
+    })
+    .catch(() => {});
+  function persist() {
+    changed = true;
+    void Storage.setItem(
+      storageKey,
+      JSON.stringify({
+        system: system(),
+        sound: sound(),
+        badge: badge(),
+        muted: mutedIds(),
+      }),
+    ).catch(() => {});
+  }
+  return {
+    system: () => system(),
+    sound: () => sound(),
+    badge: () => badge(),
+    setSystem(next: boolean) {
+      system.set(next);
+      persist();
+    },
+    setSound(next: boolean) {
+      sound.set(next);
+      persist();
+    },
+    setBadge(next: boolean) {
+      badge.set(next);
+      persist();
+    },
+    muted: (id: string) => mutedIds().includes(id),
+    setMuted(id: string, next: boolean) {
+      const current = mutedIds();
+      if (next === current.includes(id)) return;
+      mutedIds.set(
+        next ? [...current, id] : current.filter((one) => one !== id),
+      );
+      persist();
+    },
+  };
+}
+
+export type NotificationPreferencesValue = ReturnType<
+  typeof createNotificationPreferences
+>;
+
+/** This device's notification switches; quiet defaults where nothing provides them. */
+export const NotificationPreferences = context<NotificationPreferencesValue>({
+  system: () => false,
+  sound: () => false,
+  badge: () => true,
+  setSystem: () => {},
+  setSound: () => {},
+  setBadge: () => {},
+  muted: () => false,
+  setMuted: () => {},
+});

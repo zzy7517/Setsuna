@@ -5,6 +5,7 @@ import { avatar, space } from "../components/tokens";
 import { useText } from "../i18n";
 import { useFeatures } from "../services/features";
 import { useHost } from "../services/host";
+import { chatUnreadTotal } from "../services/unread";
 import { CaptainFace } from "./captain";
 import { sectionsOf } from "./routes";
 import { NavItem } from "./sidebar";
@@ -19,6 +20,7 @@ export function TabletRail(props: Navigation) {
   const features = useFeatures();
   const check = () =>
     host.tasks().filter((task) => task.status === "in_review").length;
+  const chats = () => chatUnreadTotal(host.conversations());
   return (
     <View
       web={{ element: "nav" }}
@@ -59,7 +61,13 @@ export function TabletRail(props: Navigation) {
             item={item()}
             layout="tablet"
             selected={props.page === item()[0]}
-            count={item()[0] === "tasks" ? check() : 0}
+            count={
+              item()[0] === "tasks"
+                ? check()
+                : item()[0] === "chat"
+                  ? chats()
+                  : 0
+            }
             onPress={() => props.onNavigate(item()[0])}
           />
         )}

@@ -15,7 +15,15 @@ import type { ViewRef } from "nsh";
 import type { Layout } from "../../components";
 import type { ArtifactFilters } from "./artifacts/filter";
 import type { PanelTab } from "./conversation-panel";
-import { computed, effect, signal, untracked, View, windowSize } from "nsh";
+import {
+  computed,
+  effect,
+  lifecycle,
+  signal,
+  untracked,
+  View,
+  windowSize,
+} from "nsh";
 import { desktopPanelOpen, setDesktopPanelOpen } from "../../app/desktop-panel";
 import { paneWidth } from "../../app/pane-width";
 import {
@@ -48,6 +56,7 @@ import { uiText, useText } from "../../i18n";
 import { CaptainFace } from "../../navigation/captain";
 import { RailButton } from "../../navigation/rail-controls";
 import { projectsOf } from "../../services/bindings";
+import { shouldMarkRead } from "../../services/unread";
 import { follow, useHost } from "../../services/host";
 import { useFeatures } from "../../services/features";
 import { problemText } from "../../services/problem-text";
@@ -468,26 +477,40 @@ export function Conversation(props: {
   });
   const phone = () => props.layout === "phone";
   const offline = () => phone() && host.disconnected();
+  // Read only while this chat is on screen, the window is focused, and the timeline is at its
+  // end. Opening another chat starts that judgment over.
+  const atEnd = signal(true);
+  let markedSeq = 0;
+  let markedFor = "";
   // The conversation's machine, where its agents work: said over the transcript while the link
   // to it is down, as the work there goes on all the same.
   const sshHosts = useSshHosts();
   const link = () => machineLinkOf(sshHosts(), project()?.machineId);
   const noCachedMessages = () => offline() && !messages().length;
-  let previousRead = 0;
   effect(() => {
-    const visible = timeline()?.messages.at(-1)?.seq;
+    const id = props.id;
+    if (id !== markedFor) {
+      markedFor = id;
+      markedSeq = 0;
+      atEnd.set(true);
+    }
+    const seq = timeline()?.messages.at(-1)?.seq ?? 0;
     if (
-      !visible ||
-      visible <= previousRead ||
-      !summary()?.unread ||
-      host.state().status !== "open"
+      !shouldMarkRead({
+        active: lifecycle() === "active",
+        atEnd: atEnd(),
+        connected: host.state().status === "open",
+        seq,
+        unread: summary()?.unread ?? 0,
+        markedSeq,
+      })
     )
       return;
-    previousRead = visible;
+    markedSeq = seq;
     void host
-      .call("conversations", "read", { conversationId: props.id, seq: visible })
+      .call("conversations", "read", { conversationId: id, seq })
       .catch(() => {
-        if (previousRead === visible) previousRead = 0;
+        if (markedSeq === seq) markedSeq = 0;
       });
   });
 
@@ -895,6 +918,7 @@ export function Conversation(props: {
                 revealer={(fn) => {
                   reveal = fn;
                 }}
+                onAtEnd={atEnd.set}
                 onVisibleRows={visibleRows.set}
                 onAccessLost={props.onAccessLost}
                 title={title()}
