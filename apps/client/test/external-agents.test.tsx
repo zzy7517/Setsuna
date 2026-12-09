@@ -144,9 +144,9 @@ test("removing an external agent with dependent eta agents previews them and cas
   const app = await settings(1440, 900);
   await app.press("label:Claude Code >> nth=0");
   await app.press("label:Remove");
-  await app.waitFor("text:Cody · 1 bot(s) · active");
+  await app.waitFor("text:Cody · 1 chat(s) · active");
   expect(app.texts()).toContain(
-    "Removing this external agent will also permanently delete 1 agent(s) using it and stop any active replies or task runs. Past messages in bots will be kept.",
+    "Removing this external agent will also permanently delete 1 agent(s) using it and stop any active replies or task runs. Past messages in chats will be kept.",
   );
   // Cancel keeps Claude Code in place.
   await app.press("label:Cancel");

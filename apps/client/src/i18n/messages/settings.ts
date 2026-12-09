@@ -72,8 +72,8 @@ export const settingsMessages = {
   modelReadLoading: ["Loading", "正在读取"],
   settingsNoAgents: ["No agents yet", "还没有智能体"],
   settingsNoAgentsHint: [
-    "Make one, then start a bot on it",
-    "先建一个，再建一个用它的 bot",
+    "Make one, then start a chat on it",
+    "先建一个，再建一个用它的聊天",
   ],
   newAgent: ["New agent", "新建智能体"],
   taskSettingsUnsupported: [
@@ -203,12 +203,12 @@ export const settingsMessages = {
     "正在检查依赖此运行方式的智能体…",
   ],
   acpRemoveCascadeWarning: [
-    "Removing this external agent will also permanently delete {{count}} agent(s) using it and stop any active replies or task runs. Past messages in bots will be kept.",
-    "移除此外部智能体也将永久删除正在使用它的 {{count}} 个智能体，并停止它们正在进行的回复和任务。bot 里的历史消息会保留。",
+    "Removing this external agent will also permanently delete {{count}} agent(s) using it and stop any active replies or task runs. Past messages in chats will be kept.",
+    "移除此外部智能体也将永久删除正在使用它的 {{count}} 个智能体，并停止它们正在进行的回复和任务。聊天里的历史消息会保留。",
   ],
   acpRemoveAgentInGroups: [
-    "{{name}} · {{count}} bot(s)",
-    "{{name}} · {{count}} 个 bot",
+    "{{name}} · {{count}} chat(s)",
+    "{{name}} · {{count}} 个聊天",
   ],
   acpRemoveAgentBusySuffix: [" · active", " · 运行中"],
   acpRemoveAndDeleteAgents: ["Remove and delete agents", "移除并删除智能体"],

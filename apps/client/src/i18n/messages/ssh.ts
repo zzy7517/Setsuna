@@ -146,12 +146,12 @@ export const sshMessages = {
   ],
   // The link to an SSH machine is down: its agents, groups and tasks go on all the same.
   linkReconnectingWork: [
-    "The connection to {{machine}} dropped; getting it back. Its agents, bots and tasks go on there, and show once it is back.",
-    "到 {{machine}} 的连接断了，正在重连。那边的智能体、bot 和任务照常进行，连上后就能看到。",
+    "The connection to {{machine}} dropped; getting it back. Its agents, chats and tasks go on there, and show once it is back.",
+    "到 {{machine}} 的连接断了，正在重连。那边的智能体、聊天和任务照常进行，连上后就能看到。",
   ],
   linkDownWork: [
-    "{{machine}} isn't connected. Its agents, bots and tasks go on there; they show once it is.",
-    "{{machine}} 没有连接。那边的智能体、bot 和任务照常进行，连上后才能看到。",
+    "{{machine}} isn't connected. Its agents, chats and tasks go on there; they show once it is.",
+    "{{machine}} 没有连接。那边的智能体、聊天和任务照常进行，连上后才能看到。",
   ],
   // The link to an SSH machine is down while an agent is being made or seen there.
   linkReconnectingForm: [
@@ -236,8 +236,8 @@ export const sshMessages = {
 
   /* The form, and the config's aliases that fill it */
   sshHostsHint: [
-    "Machines you reach over ssh: their folders open as projects, and agents, bots and tasks run on them.",
-    "通过 ssh 连接的机器：它的目录可以添加为项目，智能体、bot 和任务可以在上面运行。",
+    "Machines you reach over ssh: their folders open as projects, and agents, chats and tasks run on them.",
+    "通过 ssh 连接的机器：它的目录可以添加为项目，智能体、聊天和任务可以在上面运行。",
   ],
   sshTest: ["Test connection", "测试连接"],
   sshTesting: ["Testing…", "正在测试…"],
@@ -296,8 +296,8 @@ export const sshMessages = {
   /* What the host does on a removal (`SshHosts.remove`): the connection is taken down, nothing
    * is asked of the computer, no project, group or task is deleted. */
   sshRemoveDescription: [
-    "{{name}} is forgotten. Nothing on the computer is removed, and the sessions running there go on. Its projects leave the list; the bots and tasks on them are kept, and the projects come back if you add the host again.",
-    "只是忘掉 {{name}}。远端的文件不会动，上面正在跑的会话照常进行。它的项目会从列表里消失，项目上的 bot 和任务都留着；重新添加这台主机后项目会回来。",
+    "{{name}} is forgotten. Nothing on the computer is removed, and the sessions running there go on. Its projects leave the list; the chats and tasks on them are kept, and the projects come back if you add the host again.",
+    "只是忘掉 {{name}}。远端的文件不会动，上面正在跑的会话照常进行。它的项目会从列表里消失，项目上的聊天和任务都留着；重新添加这台主机后项目会回来。",
   ],
   /* Said too while the host is connected: its connection is the one thing closed here. */
   sshRemoveCloses: ["The connection to it is closed.", "并断开和它的连接。"],

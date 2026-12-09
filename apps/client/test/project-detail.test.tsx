@@ -453,7 +453,7 @@ test("while the link to the project's host is down, its page says what is there 
   });
   await opened(app, "Lab site");
   await app.waitFor(
-    "text:lab isn't connected. Its agents, bots and tasks go on there; they show once it is.",
+    "text:lab isn't connected. Its agents, chats and tasks go on there; they show once it is.",
   );
   await app.press("label:Connect");
   await app.waitUntil(() =>
