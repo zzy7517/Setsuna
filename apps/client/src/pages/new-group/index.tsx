@@ -389,9 +389,7 @@ export function NewGroup(props: {
           tone="muted"
           style={{ paddingHorizontal: space[16] }}
         >
-          {uiText(
-            groupScene() ? "ngGroupNothingPicked" : "ngNothingPicked",
-          )}
+          {uiText(groupScene() ? "ngGroupNothingPicked" : "ngNothingPicked")}
         </Label>
       </If>
       <View

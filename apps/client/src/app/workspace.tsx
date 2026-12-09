@@ -28,10 +28,7 @@ import { CommandPalette } from "../components/command-palette";
 import { useModels } from "../components/model-select";
 import { fadeIn, motion, passing, pushed } from "../components/motion";
 import { ChatList } from "../navigation/chat-list";
-import {
-  chatListTab,
-  type ChatListKind,
-} from "../navigation/chat-list-tab";
+import { chatListTab, type ChatListKind } from "../navigation/chat-list-tab";
 import { createFocusAreas, FocusAreas } from "./focus-areas";
 import { link, workspaceLocation } from "../navigation/location";
 import { sectionsOf } from "../navigation/routes";
