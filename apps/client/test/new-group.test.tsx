@@ -127,7 +127,7 @@ test("a group may work in several projects: the order ticked is the order kept, 
 
 test("a chat may take several agents, and one of them as its steward", async () => {
   // This computer has two: Ada, and Opie on the runtime named after his maker.
-  const app = await start({ urlScheme: "eta://fixture/opie" });
+  const app = await start({ urlScheme: "eta://fixture/opie?scene=group" });
   await app.press("label:Alpha");
   await app.press("label:Next: pick members");
   await app.waitFor("label:Ada");
@@ -151,7 +151,7 @@ test("a chat may take several agents, and one of them as its steward", async () 
 });
 
 test("a chat of several may be made with no steward at all", async () => {
-  const app = await start({ urlScheme: "eta://fixture/opie" });
+  const app = await start({ urlScheme: "eta://fixture/opie?scene=group" });
   await app.press("label:Alpha");
   await app.press("label:Next: pick members");
   await app.waitFor("label:Ada");
@@ -415,7 +415,10 @@ test("in Chinese", async () => {
 });
 
 test("on a phone the two steps are a sheet, with a finger's rows", async () => {
-  const app = await start({ width: 390, urlScheme: "eta://fixture/opie" });
+  const app = await start({
+    width: 390,
+    urlScheme: "eta://fixture/opie?scene=group",
+  });
   expect(app.shows("label:Add project…")).toBe(true);
   await app.press("label:Alpha");
   await app.press("label:Next: pick members");
@@ -465,6 +468,23 @@ for (const width of [1440, 390]) {
     await app.waitUntil(() => opened(app) === "c-1");
   });
 }
+
+test("a group chat needs a project and at least two members", async () => {
+  const app = await start({ urlScheme: "eta://fixture/opie?scene=group" });
+  expect(app.texts()).toContain(
+    "A group chat works in a project. Tick at least one",
+  );
+  expect(app.shows("label:Skip, general chat")).toBe(false);
+  expect(app.enabled("label:Next: pick members")).toBe(false);
+  await app.press("label:Alpha");
+  expect(app.enabled("label:Next: pick members")).toBe(true);
+  await app.press("label:Next: pick members");
+  await app.waitFor("label:Ada");
+  expect(app.texts()).toContain("Who is in this group chat? At least two");
+  expect(app.enabled("label:Start")).toBe(false);
+  await app.press("label:Opie");
+  expect(app.enabled("label:Start")).toBe(true);
+});
 
 test("can skip project selection in Chinese", async () => {
   const app = await start({ locale: "zh-CN" });

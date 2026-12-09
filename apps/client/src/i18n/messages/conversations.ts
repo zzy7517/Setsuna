@@ -26,6 +26,7 @@ export const conversationsMessages = {
   groupSectionWorking: ["Working", "工作中"],
   groupSectionArchived: ["Archived", "已归档"],
   restoreGroup: ["Restore chat", "恢复聊天"],
+  restoreGroupChat: ["Restore group chat", "恢复群聊"],
   renameGroupMenu: ["Rename…", "重命名…"],
   resetContextMenu: ["Clear context…", "清理上下文…"],
   resetContextTitle: [

@@ -28,6 +28,10 @@ import { CommandPalette } from "../components/command-palette";
 import { useModels } from "../components/model-select";
 import { fadeIn, motion, passing, pushed } from "../components/motion";
 import { ChatList } from "../navigation/chat-list";
+import {
+  chatListTab,
+  type ChatListKind,
+} from "../navigation/chat-list-tab";
 import { createFocusAreas, FocusAreas } from "./focus-areas";
 import { link, workspaceLocation } from "../navigation/location";
 import { sectionsOf } from "../navigation/routes";
@@ -186,8 +190,15 @@ export function Workspace(props: {
     mobileOpen.set(shown);
   }
   const newGroup = signal(false);
-  /** The project a group is made in from its page; nothing from the sidebar. */
+  /** Which scene the dialog opens on: a chat, or a group chat. */
+  const newGroupScene = signal<ChatListKind>("chat");
+  /** The project a chat is made in from its page; nothing from the sidebar. */
   const newGroupProject = signal<string | undefined>(undefined);
+  function beginNew(scene: ChatListKind, projectId?: string) {
+    newGroupScene.set(scene);
+    newGroupProject.set(projectId);
+    newGroup.set(true);
+  }
   /** The template gallery, open on a template id ("" for none in particular). */
   const templateGallery = signal<string | undefined>(undefined);
   // A template link (`eta://template?id=…`, `?template=…`) opens the gallery on it.
@@ -243,7 +254,13 @@ export function Workspace(props: {
       id: "new-group",
       label: text("newGroup"),
       icon: "plus",
-      run: () => newGroup.set(true),
+      run: () => beginNew("chat"),
+    });
+    out.push({
+      id: "new-group-chat",
+      label: text("newGroupChat"),
+      icon: "plus",
+      run: () => beginNew("group"),
     });
     return out;
   };
@@ -519,7 +536,7 @@ export function Workspace(props: {
               captain={page() === "captain"}
               captainProblem={captainProblem()}
               onRetryCaptain={() => void openCaptain()}
-              onCreate={() => newGroup.set(true)}
+              onCreate={() => beginNew(chatListTab())}
               onExpandList={listHidden() ? toggleList : undefined}
               attachExpandList={attachListToggle}
             />
@@ -589,7 +606,7 @@ export function Workspace(props: {
               // A group reads as current only while its conversation is open.
               selected={page() === "chat" && !settings() ? conversation() : ""}
               onConversation={open}
-              onCreate={() => newGroup.set(true)}
+              onCreate={() => beginNew(chatListTab())}
               onArchived={leaveArchived}
               onPalette={() => palette.set(true)}
               collapsed={collapsed()}
@@ -638,7 +655,7 @@ export function Workspace(props: {
                 layout={props.layout}
                 selected={conversation()}
                 onConversation={open}
-                onCreate={() => newGroup.set(true)}
+                onCreate={() => beginNew(chatListTab())}
                 onArchived={leaveArchived}
                 onPalette={() => palette.set(true)}
                 onFold={props.layout === "tablet" ? toggleList : undefined}
@@ -683,10 +700,7 @@ export function Workspace(props: {
                 layout={props.layout}
                 taskId={task()}
                 onOpenConversation={open}
-                onNewGroup={(projectId) => {
-                  newGroupProject.set(projectId);
-                  newGroup.set(true);
-                }}
+                onNewGroup={(projectId) => beginNew("chat", projectId)}
                 onOpenTask={openTask}
                 onRelatedTask={openRelatedTask}
                 onCloseTask={closeTask}
@@ -812,6 +826,7 @@ export function Workspace(props: {
         <If when={newGroup()}>
           <NewGroup
             layout={props.layout}
+            scene={newGroupScene()}
             projectId={newGroupProject()}
             onOpen={open}
             onClose={() => {

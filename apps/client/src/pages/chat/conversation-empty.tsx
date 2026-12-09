@@ -4,6 +4,7 @@ import { grow, Header } from "../../components";
 import { EmptyState } from "../../components/empty-state";
 import { control, icon, space } from "../../components/tokens";
 import { uiText, useText } from "../../i18n";
+import { chatListTab } from "../../navigation/chat-list-tab";
 import { RailButton } from "../../navigation/rail-controls";
 import { useHost } from "../../services/host";
 import { problemText } from "../../services/problem-text";
@@ -51,11 +52,20 @@ export function ConversationEmpty(props: {
             }
       }
       empty={{
-        title: uiText("noConversationSelected"),
-        description: uiText("noConversationSelectedHint"),
+        title:
+          chatListTab() === "group"
+            ? text("noGroupChatOpen")
+            : uiText("noConversationSelected"),
+        description:
+          chatListTab() === "group"
+            ? uiText("noGroupChatSelectedHint")
+            : uiText("noConversationSelectedHint"),
         actions: [
           {
-            label: uiText("newConversation"),
+            label:
+              chatListTab() === "group"
+                ? text("newGroupChat")
+                : uiText("newConversation"),
             icon: "plus",
             onPress: props.onCreate,
           },

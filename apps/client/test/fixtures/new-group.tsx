@@ -69,6 +69,7 @@ function Fixture() {
       <If when={open() !== ""}>
         <NewGroup
           layout={layout()}
+          scene={variant.includes("scene=group") ? "group" : "chat"}
           projectId={open() === "alpha" ? "p-local-alpha" : undefined}
           onClose={() => open.set("")}
           onOpen={(id) => {

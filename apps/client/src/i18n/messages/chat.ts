@@ -236,6 +236,14 @@ export const chatMessages = {
     "No chats match “{{query}}”",
     "没有找到「{{query}}」相关的聊天",
   ],
+  noGroupChatsMatch: [
+    "No group chats match “{{query}}”",
+    "没有找到「{{query}}」相关的群聊",
+  ],
+  noGroupChatSelectedHint: [
+    "Create a group chat, or pick one from the list",
+    "新建群聊，或从列表里选一个",
+  ],
   noMentionsMatch: [
     "No members or files match “{{query}}”",
     "没有匹配「{{query}}」的成员或文件",

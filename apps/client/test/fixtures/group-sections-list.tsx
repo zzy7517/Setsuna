@@ -113,6 +113,14 @@ const conversations: ConversationSummary[] = [
     updatedAt: minutes(5),
   }),
   group("docs", "Docs", { lastMessageAt: minutes(6), updatedAt: minutes(6) }),
+  group("standup", "Standup", {
+    participants: [
+      { agentId: "ada", sessionId: null, lastSeq: 0, status: "idle" },
+      { agentId: "bo", sessionId: null, lastSeq: 0, status: "idle" },
+    ],
+    lastMessageAt: minutes(8),
+    updatedAt: minutes(8),
+  }),
   group("gone", "Gone", {
     archived: true,
     lastMessageAt: minutes(7),

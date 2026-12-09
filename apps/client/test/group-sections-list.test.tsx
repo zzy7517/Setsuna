@@ -24,6 +24,10 @@ async function sidebar(
     clock: {},
     storage,
   });
+  // The tab is kept on the device. A test that opened Group chats must not leave the next one there.
+  const chats = options.locale === "zh-CN" ? "label:聊天" : "label:Chats";
+  await app.waitFor(chats);
+  await app.press(chats);
   await app.waitFor("label:Asking");
   return app;
 }
@@ -216,8 +220,8 @@ test("on a phone the list reads the same, under the list's own heading", async (
       "Docs",
     ]),
   ).toBe(true);
-  expect(top(app, "CHATS")).toBeGreaterThanOrEqual(0);
-  expect(top(app, "CHATS")).toBeLessThan(top(app, "WORKING"));
+  expect(top(app, "Chats")).toBeGreaterThanOrEqual(0);
+  expect(top(app, "Chats")).toBeLessThan(top(app, "WORKING"));
   expect(app.shows("label:Archived 1")).toBe(true);
 });
 
@@ -232,4 +236,17 @@ test("the headings say the same in Chinese", async () => {
   await app.press("label:恢复聊天");
   await app.waitFor("text:已恢复「Gone」");
   await app.waitUntil(() => reads(app, ["Docs", "Gone"]));
+});
+
+test("a group chat is on its own tab, not in the chat list", async () => {
+  const app = await sidebar();
+  expect(app.shows("label:Standup")).toBe(false);
+  expect(app.shows("label:Asking")).toBe(true);
+  await app.press("label:Group chats");
+  expect(app.shows("label:Standup")).toBe(true);
+  expect(app.shows("label:Asking")).toBe(false);
+  expect(app.shows("label:Sketch")).toBe(false);
+  await app.press("label:Chats");
+  expect(app.shows("label:Standup")).toBe(false);
+  expect(app.shows("label:Asking")).toBe(true);
 });

@@ -4,6 +4,7 @@
  */
 export const newGroupMessages = {
   ngTitle: ["New chat", "新建聊天"],
+  ngGroupTitle: ["New group chat", "新建群聊"],
   ngProjectStep: ["Projects", "项目"],
   ngMemberStep: ["Members", "成员"],
   ngPickProject: [
@@ -18,6 +19,18 @@ export const newGroupMessages = {
   ngNothingPicked: [
     "Optional: skip for a general chat, or tick one or more projects",
     "可选：不选项目直接跳过建自由聊天，或勾选一个或多个项目",
+  ],
+  ngGroupPickProject: [
+    "Pick the projects this group chat works in. The members' sessions start in the first one",
+    "选这个群聊干活的项目，可以多选。成员的会话从第一个里起步",
+  ],
+  ngGroupNothingPicked: [
+    "A group chat works in a project. Tick at least one",
+    "群聊在项目里干活，至少勾选一个",
+  ],
+  ngGroupWho: [
+    "Who is in this group chat? At least two",
+    "这个群聊里有谁？至少两位",
   ],
   ngSkipProject: ["Skip, general chat", "跳过，自由聊天"],
   ngGeneralChat: [

@@ -6,7 +6,7 @@ import type { Point, ViewRef } from "nsh";
 import type { Layout } from "../components";
 import type { GroupSortMode } from "./group-sort";
 import type { GroupSectionName } from "./group-sections";
-import { signal, View } from "nsh";
+import { effect, signal, View } from "nsh";
 import {
   ActionItem,
   ActionMenu,
@@ -29,7 +29,8 @@ import { control, icon, space } from "../components/tokens";
 import { uiText, useText } from "../i18n";
 import { useHost } from "../services/host";
 import { useLoadState } from "../services/load-status";
-import { Disclosure } from "../ui";
+import { Disclosure, Tabs } from "../ui";
+import { chatListKind, chatListTab, setChatListTab } from "./chat-list-tab";
 import { GroupRow } from "./chat-list-rows";
 import { groupRowsDrag } from "./group-drag";
 import {
@@ -67,6 +68,34 @@ const sectionLabels: Record<GroupSectionName, Parameters<typeof uiText>[0]> = {
   working: "groupSectionWorking",
   archived: "groupSectionArchived",
 };
+
+/**
+ * The two lists: chats (one member) and group chats (two or more). A tab, not a heading, so the
+ * two scenes are not one list.
+ */
+function ListTabs(props: { height: number }) {
+  const text = useText();
+  return (
+    <Tabs
+      options={[
+        { value: "chat", label: text("groups") },
+        { value: "group", label: text("groupChats") },
+      ]}
+      value={chatListTab()}
+      labelVariant="small"
+      boldActive
+      onChange={setChatListTab}
+      style={{
+        flex: 1,
+        height: props.height,
+        minWidth: 0,
+        borderBottomWidth: 0,
+        paddingHorizontal: 0,
+        gap: space[16],
+      }}
+    />
+  );
+}
 
 /**
  * A section's heading: the arrow before its name (pointing down while it is open, right while
@@ -137,11 +166,39 @@ export function ChatList(
   const named = (id: string) =>
     host.conversations().find((group) => group.id === id);
   const phone = () => props.layout === "phone";
-  /** The live groups (`kind` is `group`: Captain's own row is elsewhere). */
+  /**
+   * Opening a conversation, or its membership changing, shows the tab it belongs on. A later
+   * choice of the other tab stays: this only moves when that conversation's kind changes.
+   */
+  let followed = "";
+  effect(() => {
+    const id = props.selected;
+    if (!id) return;
+    const item = host.conversations().find((group) => group.id === id);
+    if (!item || item.kind !== "group") return;
+    const kind = chatListKind(item);
+    const mark = `${id}:${kind}`;
+    if (mark === followed) return;
+    followed = mark;
+    setChatListTab(kind);
+  });
+  /** The tab this list is: a chat is one member, a group chat is two or more. */
+  const inTab = (group: ConversationSummary) =>
+    chatListKind(group) === chatListTab();
+  const creatingGroup = () => chatListTab() === "group";
+  /** The page header's new button (phone and tablet). A chat keeps the name it had. */
+  const headerCreateLabel = () =>
+    creatingGroup() ? text("newGroupChat") : text("newConversation");
+  /** The list's own new button, and the empty state's. */
+  const listCreateLabel = () =>
+    creatingGroup() ? text("newGroupChat") : text("newGroup");
+  /** The live groups on this tab (`kind` is `group`: Captain's own row is elsewhere). */
   const live = () =>
     host
       .conversations()
-      .filter((group) => !group.archived && group.kind === "group");
+      .filter(
+        (group) => !group.archived && group.kind === "group" && inTab(group),
+      );
   /** What the search leaves of them: a few rows by name, not the list's places. */
   const matches = () => {
     const wanted = query().trim().toLowerCase();
@@ -171,7 +228,9 @@ export function ChatList(
     arrangeGroups(
       host
         .conversations()
-        .filter((group) => group.archived && group.kind === "group"),
+        .filter(
+          (group) => group.archived && group.kind === "group" && inTab(group),
+        ),
       groupsSortMode(),
       groupsOrder(),
     );
@@ -329,7 +388,11 @@ export function ChatList(
                 selected={false}
                 onPress={() => {}}
                 restore={{
-                  label: uiText("restoreGroup"),
+                  label: uiText(
+                    chatListKind(group()) === "group"
+                      ? "restoreGroupChat"
+                      : "restoreGroup",
+                  ),
                   onPress: () => restoreGroup(host, group()),
                 }}
               />
@@ -376,7 +439,7 @@ export function ChatList(
               />
             </If>
             <Button
-              label={text("newConversation")}
+              label={headerCreateLabel()}
               icon="plus"
               iconOnly
               tone={phone() ? "ghost" : "plain"}
@@ -418,8 +481,8 @@ export function ChatList(
               when={props.collapsed}
               else={
                 <>
-                  <Caption text={text("groups")} />
-                  <View style={{ ...row, gap: space[4] }}>
+                  <ListTabs height={headingHeight} />
+                  <View style={{ ...row, gap: space[4], flexShrink: 0 }}>
                     {sortMenu()}
                     <Button
                       label={uiText("paletteOpen")}
@@ -432,7 +495,7 @@ export function ChatList(
                       onPress={() => props.onPalette()}
                     />
                     <Button
-                      label={text("newGroup")}
+                      label={listCreateLabel()}
                       icon="plus"
                       iconOnly
                       tone="ghost"
@@ -450,7 +513,7 @@ export function ChatList(
               }
             >
               <RailButton
-                label={text("newGroup")}
+                label={listCreateLabel()}
                 icon="plus"
                 onPress={props.onCreate}
               />
@@ -470,7 +533,7 @@ export function ChatList(
                 justifyContent: "space-between",
               }}
             >
-              <Caption text={text("groups")} />
+              <ListTabs height={sectionHeight} />
               {/* In a view of its own. As a sheet (on a phone) the menu is two nodes, its trigger
                   and the sheet while it is closed: set beside the caption in this row, they would
                   share the row's space out between them, and the control would stand in its
@@ -492,7 +555,10 @@ export function ChatList(
                 loading={null}
                 error={null}
                 empty={{
-                  title: uiText("noGroupsMatch", { query: query() }),
+                  title: uiText(
+                    creatingGroup() ? "noGroupChatsMatch" : "noGroupsMatch",
+                    { query: query() },
+                  ),
                   actions: [
                     {
                       label: uiText("clearSearch"),
@@ -526,9 +592,11 @@ export function ChatList(
                   retrying: load.retrying(),
                 }}
                 empty={{
-                  title: text("noConversations"),
+                  title: creatingGroup()
+                    ? text("noGroupChats")
+                    : text("noConversations"),
                   actions: [
-                    { label: text("newGroup"), onPress: props.onCreate },
+                    { label: listCreateLabel(), onPress: props.onCreate },
                   ],
                 }}
                 style={{

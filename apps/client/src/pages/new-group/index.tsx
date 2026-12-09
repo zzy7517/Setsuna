@@ -4,6 +4,7 @@ import type {
   ProjectView,
 } from "@eta/client-contracts";
 import type { Layout } from "../../components";
+import type { ChatListKind } from "../../navigation/chat-list-tab";
 import { effect, keymap } from "nsh";
 import { signal, View } from "nsh";
 import {
@@ -64,15 +65,21 @@ interface ProjectRow {
  * added on); one not there yet is added on the spot, and ticked. The order they are ticked in is
  * their order: the first is where the members' sessions start. Then the chat's name and its
  * members, which are the agents of the machine those projects are on (all of them on one machine),
- * and no other: one member is a bot, several are a group, and one of them may be its steward.
- * Where that machine has no agent yet, the agent creator opens at once, as a project is added on
- * the spot: on the machine, and ticked once it is made.
+ * and no other. A chat picks one member. A group chat picks at least two, and one of them may be
+ * its steward. Where that machine has no agent yet, the agent creator opens at once, as a project
+ * is added on the spot: on the machine, and ticked once it is made.
  *
- * With no project ticked, the chat is a general one: it lives in its one agent's own directory,
- * any machine's agent may be that one, and no steward is chosen, since its agent answers.
+ * With no project ticked, a chat is a general one: it lives in its one agent's own directory,
+ * any machine's agent may be that one, and no steward is chosen, since its agent answers. A group
+ * chat cannot skip the project: it works in one.
  */
 export function NewGroup(props: {
   layout: Layout;
+  /**
+   * Which scene opened this. A chat is one member, and may be a general chat. A group chat is at
+   * least two members in a project. Absent is a chat.
+   */
+  scene?: ChatListKind;
   /** Opened from a project's page: its project is picked already. */
   projectId?: string | undefined;
   onClose: () => void;
@@ -83,6 +90,8 @@ export function NewGroup(props: {
   const host = useHost();
   const c = colors();
   const phone = () => props.layout === "phone";
+  /** A group chat is the other scene: at least two members, and a project. */
+  const groupScene = () => props.scene === "group";
   const step = signal<"project" | "members">(
     props.projectId === undefined ? "project" : "members",
   );
@@ -183,11 +192,11 @@ export function NewGroup(props: {
     return agentsOnMachine(host.agents(), one.machineId, primaryId());
   };
   /**
-   * Whether the chat may hold several members, one of them its steward or none. One that works in
-   * a project may. A general chat lives in its one agent's own directory, which is nobody else's,
-   * so it is a bot: one member is picked, and no steward is chosen.
+   * Whether several members may be picked, one of them the steward or none. Only a group chat,
+   * and only once it has a project: a chat is one member, and a general chat lives in that one
+   * agent's own directory.
    */
-  const several = () => project() !== undefined;
+  const several = () => groupScene() && project() !== undefined;
   /** The members ticked; the first agent is, until the person chooses. */
   const memberIds = signal<string[] | undefined>(undefined);
   const members = () =>
@@ -217,7 +226,7 @@ export function NewGroup(props: {
   });
 
   const toggleAgent = (id: string) => {
-    // A general chat has the one member, wherever its agent runs.
+    // A chat has the one member, wherever its agent runs.
     if (!several()) {
       memberIds.set([id]);
       steward.set(undefined);
@@ -357,7 +366,7 @@ export function NewGroup(props: {
         tone="muted"
         style={{ paddingHorizontal: space[16] }}
       >
-        {uiText("ngPickProject")}
+        {uiText(groupScene() ? "ngGroupPickProject" : "ngPickProject")}
       </Label>
       <If when={picked().length > 0}>
         <View
@@ -380,7 +389,9 @@ export function NewGroup(props: {
           tone="muted"
           style={{ paddingHorizontal: space[16] }}
         >
-          {uiText("ngNothingPicked")}
+          {uiText(
+            groupScene() ? "ngGroupNothingPicked" : "ngNothingPicked",
+          )}
         </Label>
       </If>
       <View
@@ -480,7 +491,7 @@ export function NewGroup(props: {
       <ConversationMembers
         agents={agents()}
         machineId={one?.machineId}
-        several={one !== undefined}
+        several={several()}
         projects={picked().map((each) => ({
           name: each.name,
           path: each.display,
@@ -506,7 +517,7 @@ export function NewGroup(props: {
   return (
     <>
       <Modal
-        title={uiText("ngTitle")}
+        title={uiText(groupScene() ? "ngGroupTitle" : "ngTitle")}
         phone={phone()}
         sheet={phone()}
         overPhoneNavigation={phone()}
@@ -638,13 +649,13 @@ export function NewGroup(props: {
           <If when={step() === "project"}>
             <Button
               label={
-                picked().length > 0
+                groupScene() || picked().length > 0
                   ? uiText("ngNextMembers")
                   : uiText("ngSkipProject")
               }
               tone="primary"
               size={phone() ? control.touch : control.sm}
-              disabled={saving()}
+              disabled={saving() || (groupScene() && picked().length === 0)}
               onPress={next}
             />
           </If>
@@ -654,7 +665,9 @@ export function NewGroup(props: {
               tone="primary"
               size={phone() ? control.touch : control.sm}
               disabled={
-                members().length === 0 || !host.can("conversations.create")
+                members().length === 0 ||
+                (groupScene() && members().length < 2) ||
+                !host.can("conversations.create")
               }
               busy={saving()}
               onPress={() => void start()}

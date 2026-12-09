@@ -34,10 +34,10 @@ const stewardColumnWidth = 104;
 
 /**
  * The members of a new chat (after orca's member picker): the agents of the machine the chat's
- * projects are on, and no other, each ticked or not; the steward is chosen on a ticked row. One
- * member is a bot, whose agent answers; several are a group, which may have a steward or none.
- * A general chat is a bot by necessity: it lives in its one agent's own directory, which is
- * nobody else's, so one agent is picked there and there is no steward to choose.
+ * projects are on, and no other, each ticked or not; the steward is chosen on a ticked row. A
+ * chat picks one member, whose agent answers. A group chat picks several, and may have a steward
+ * or none. A general chat is a chat by necessity: it lives in its one agent's own directory,
+ * which is nobody else's, so one agent is picked there and there is no steward to choose.
  * The projects come first, a line each, so it is plain where the chat works and which one of them
  * the members' sessions start in. Where the machine has no agent, the way to make one is here.
  */
@@ -158,7 +158,7 @@ export function ConversationMembers(props: {
           paddingBottom: space[8],
         }}
       >
-        {uiText("ngWho")}
+        {uiText(props.several ? "ngGroupWho" : "ngWho")}
       </Label>
       <Each of={props.agents} key={(agent) => agent.id}>
         {(agent, index) => {
