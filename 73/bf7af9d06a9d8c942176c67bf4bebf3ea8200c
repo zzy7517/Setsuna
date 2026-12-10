@@ -1,0 +1,23 @@
+apps/client/src/services/inbox/order.ts
+  s_c0934727eb8fea::t_a46186440261d4 1-247
+  s_c0934727eb8fea::t_4b06092598b68c 248-250
+apps/client/test/inbox-order.test.ts
+  s_c0934727eb8fea::t_7ebb784be1c5de 1-152
+  s_c0934727eb8fea::t_65f342953f04fb 153-155
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "73bf7af9d06a9d8c942176c67bf4bebf3ea8200c",
+  "prompts": {},
+  "sessions": {
+    "s_c0934727eb8fea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bdf9541f-15c1-4f5d-9615-56ce2b61eeb6",
+        "model": "unknown"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
