@@ -43,6 +43,7 @@ import {
 import { uiText } from "../../i18n";
 import { CaptainFace } from "../../navigation/captain";
 import { follow, relativeTime, useHost } from "../../services/host";
+import { emptyInboxQuery, selectRows } from "../../services/inbox/order";
 import {
   draftFocus,
   inboxOpenUnread,
@@ -169,17 +170,20 @@ export function Pending(props: {
   const snoozed = (item: InboxItemView) =>
     item.snoozeUntil !== null && item.snoozeUntil > now();
   const rows = () => {
-    const wanted = view();
-    return stored()
-      .filter((item) => {
-        if (wanted === "archived") return item.archived;
-        if (wanted === "snoozed") return !item.archived && snoozed(item);
-        if (item.archived || snoozed(item)) return false;
-        if (unreadOnly() && !item.unread) return false;
-        if (kind() !== "" && item.kind !== kind()) return false;
-        return true;
-      })
-      .sort((a, b) => b.at - a.at);
+    const picked = kind();
+    return selectRows({
+      items: stored(),
+      view: view(),
+      now: now(),
+      query: {
+        ...emptyInboxQuery(),
+        unread: view() === "open" && unreadOnly(),
+        kinds:
+          view() !== "open" || picked === ""
+            ? null
+            : { values: [picked], negate: false },
+      },
+    });
   };
   const taskIds = () =>
     rows()
@@ -244,12 +248,15 @@ export function Pending(props: {
       props.onConversation?.(item.conversationId);
       return;
     }
-    if (item.kind === "question" && item.messageId) {
-      chosenId.set(item.messageId);
+    // A task row, including a question, opens the existing task page. The
+    // question card lives at the top of that page. A question with no task
+    // still answers in place.
+    if (item.taskId) {
+      openFromInbox(taskIds(), item.taskId, (id) => props.onTask?.(id));
       return;
     }
-    if (item.taskId)
-      openFromInbox(taskIds(), item.taskId, (id) => props.onTask?.(id));
+    if (item.kind === "question" && item.messageId)
+      chosenId.set(item.messageId);
   }
   function titleOf(item: InboxItemView) {
     return item.number == null ? item.title : `#${item.number} ${item.title}`;

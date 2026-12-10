@@ -279,6 +279,24 @@ export function Workspace(props: {
     !host.conversations().some((item) => item.kind === "group");
   // Only what the host has is followed (`services/features`): a target it lacks is not asked for.
   const features = useFeatures();
+  /** An inbox row opens the task page the task list already uses. Covering the
+   * inbox with another copy of the task read as a separate page. `navigate`
+   * would clear the inbox trail before the task opens, so this sets the page
+   * itself and then opens. */
+  function openOnTaskPage(id: string) {
+    if (!id) return;
+    if (!features.tasks()) {
+      openTask(id);
+      return;
+    }
+    settings.set(undefined);
+    settingsPush.settle();
+    chatPush.settle();
+    page.set("tasks");
+    mobileOpen.set(false);
+    link("tasks");
+    openTask(id);
+  }
   const text = useText();
   follow(() => "agents");
   follow(() => "conversations");
@@ -744,7 +762,7 @@ export function Workspace(props: {
             <If when={page() === "pending"}>
               <Pending
                 layout={props.layout}
-                onTask={openTask}
+                onTask={openOnTaskPage}
                 onRoutines={showRoutine}
                 onConversation={open}
               />

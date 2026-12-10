@@ -95,6 +95,11 @@ export interface InboxItemView {
   conversationId: string | null;
   messageId: string | null;
   at: number;
+  /**
+   * When the row arrived, or when a snooze brought it back (`surfaced_at`).
+   * Newest first. Absent on a host from before this field; the client then sorts by `at`.
+   */
+  surfacedAt?: number;
 }
 
 export interface InboxSections {
