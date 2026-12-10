@@ -1,0 +1,142 @@
+apps/client/src/app/workspace.tsx
+  h_7d719833ef4700 29,141-152,601-611,614-623,629-630,633-636,639-667,669-690,693-720,722-731,733-777,779,781-845,847-920,922-925,927-938,940-943
+apps/client/src/components/context-ring.tsx
+  h_7d719833ef4700 4-14,18,33-75,80-83,97-153,155-156,175-183
+apps/client/src/components/menu.tsx
+  h_7d719833ef4700 13,419,503,505
+apps/client/src/components/motion.ts
+  h_7d719833ef4700 50-90,114,176,180-182,184-187,189-235,238,243-244,249,254-296
+apps/client/src/components/toast.tsx
+  h_7d719833ef4700 1-2,4,21-23,40-58,60-61,66-76,87-91,93-96,118,125-225
+apps/client/src/navigation/chat-list-rows.tsx
+  h_7d719833ef4700 15,19,70-74,126,166-172,210-215
+apps/client/src/navigation/chat-list-tab.ts
+  h_7d719833ef4700 2,45-46
+apps/client/src/navigation/group-actions.tsx
+  h_7d719833ef4700 249,290,337
+apps/client/src/navigation/phone-tabs.tsx
+  h_7d719833ef4700 6,80,96
+apps/client/src/navigation/sidebar.tsx
+  h_7d719833ef4700 32,38,106-110,174-181,187,192-193,195-211
+apps/client/src/pages/chat/artifacts/preview.tsx
+  h_7d719833ef4700 663
+apps/client/src/pages/chat/composer-recipients.tsx
+  h_7d719833ef4700 2,5,53,60-81
+apps/client/src/pages/chat/composer.tsx
+  h_7d719833ef4700 578
+apps/client/src/pages/chat/members.tsx
+  h_7d719833ef4700 431
+apps/client/src/pages/chat/pending.tsx
+  h_7d719833ef4700 34,44-45,221-230,241,246,310-322,364-366,375-377,386-388,457-460,462,789
+apps/client/src/pages/hosts/host-selector.tsx
+  h_7d719833ef4700 221
+apps/client/src/pages/plugins/composio-actions.tsx
+  h_7d719833ef4700 91
+apps/client/src/pages/plugins/plugins.tsx
+  h_7d719833ef4700 499
+apps/client/src/pages/projects/add/add-project-dialog.tsx
+  h_7d719833ef4700 1040
+apps/client/src/pages/projects/add/folder-browser.tsx
+  h_7d719833ef4700 566
+apps/client/src/pages/projects/project-detail.tsx
+  h_7d719833ef4700 431
+apps/client/src/pages/routines/editor.tsx
+  h_7d719833ef4700 425
+apps/client/src/pages/settings/agents/editor.tsx
+  h_7d719833ef4700 379,455
+apps/client/src/pages/settings/external-agent-form.tsx
+  h_7d719833ef4700 533
+apps/client/src/pages/settings/external-agent.tsx
+  h_7d719833ef4700 399
+apps/client/src/pages/settings/machines/machine-dialogs.tsx
+  h_7d719833ef4700 263
+apps/client/src/pages/settings/mcp/server-detail.tsx
+  h_7d719833ef4700 293
+apps/client/src/pages/settings/models/add-source.tsx
+  h_7d719833ef4700 479
+apps/client/src/pages/settings/models/provider-detail.tsx
+  h_7d719833ef4700 480
+apps/client/src/pages/settings/section.tsx
+  h_7d719833ef4700 13,179
+apps/client/src/pages/settings/setting-row.tsx
+  h_7d719833ef4700 22,244
+apps/client/src/pages/settings/ssh/ssh-details-dialog.tsx
+  h_7d719833ef4700 188
+apps/client/src/pages/settings/ssh/ssh-host-form.tsx
+  h_7d719833ef4700 669
+apps/client/src/pages/settings/ssh/ssh-prompt-dialog.tsx
+  h_7d719833ef4700 169,248
+apps/client/src/pages/settings/updates/client-app.tsx
+  h_7d719833ef4700 123
+apps/client/src/pages/settings/updates/confirm-update.tsx
+  h_7d719833ef4700 51
+apps/client/src/pages/settings/updates/source-editor.tsx
+  h_7d719833ef4700 101
+apps/client/src/pages/tasks/board-card.tsx
+  h_7d719833ef4700 4,6-7,41-61,70-74,136-153,179,191-193,195-197,476
+apps/client/src/pages/tasks/drag.tsx
+  h_7d719833ef4700 3,5-13,19-23,30,37,60-66,72-73,75-83
+apps/client/src/pages/tasks/list.tsx
+  h_7d719833ef4700 6-7,409,412,421-425,427,495
+apps/client/src/pages/tasks/review-dialog.tsx
+  h_7d719833ef4700 185
+apps/client/src/pages/tasks/status.tsx
+  h_7d719833ef4700 3,5,87-119,121-148
+apps/client/src/pages/tasks/task-overview.tsx
+  h_7d719833ef4700 1090
+apps/client/src/pages/tasks/view-menu.tsx
+  h_7d719833ef4700 57
+apps/client/src/pages/tasks/workspace-board.tsx
+  h_7d719833ef4700 6,44-47,70,74-77
+apps/client/src/services/completed.ts
+  h_7d719833ef4700 1-28
+apps/client/src/services/host.ts
+  h_7d719833ef4700 37-38,256-258,261-267,350-353,526-575
+apps/client/src/ui/badge.tsx
+  h_7d719833ef4700 4-6,55-56,58-64,80-94,97,110,117-128,130-135
+apps/client/src/ui/behaviors/disclosure.ts
+  h_7d719833ef4700 7-8,19,23
+apps/client/src/ui/behaviors/pressable.ts
+  h_7d719833ef4700 4,18-20,68-78,90-91,105
+apps/client/src/ui/button.tsx
+  h_7d719833ef4700 53-55,77,82-92,120,148,249,267
+apps/client/src/ui/chip.tsx
+  h_7d719833ef4700 136
+apps/client/src/ui/dialogs.tsx
+  h_7d719833ef4700 208,249
+apps/client/src/ui/disclosure.tsx
+  h_7d719833ef4700 57-63
+apps/client/src/ui/empty.tsx
+  h_7d719833ef4700 2-3,33-40,52
+apps/client/src/ui/input.tsx
+  h_7d719833ef4700 2,5,16-51,133,147,171-175
+apps/client/src/ui/list-row.tsx
+  h_7d719833ef4700 46
+apps/client/src/ui/search-field.tsx
+  h_7d719833ef4700 55
+apps/client/src/ui/selection-controls.tsx
+  h_7d719833ef4700 2,4,11-32,72,76-84,90,121-123,128,139-146
+apps/client/src/ui/surface.tsx
+  h_7d719833ef4700 54
+apps/client/src/ui/tabs.tsx
+  h_7d719833ef4700 5,103-104,115-116,136,229-230,239
+apps/client/test/context-ring.test.tsx
+  h_7d719833ef4700 1-37
+apps/client/test/group-sections-list.test.tsx
+  h_7d719833ef4700 139-140,150
+apps/client/test/loading-primitives.test.tsx
+  h_7d719833ef4700 62-64,66
+docs/DESIGN.md
+  h_7d719833ef4700 326-348,485-491
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "98b78441c3926d592451cda80e3b9785c4897719",
+  "prompts": {},
+  "humans": {
+    "h_7d719833ef4700": {
+      "author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
