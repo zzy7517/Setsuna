@@ -1,5 +1,6 @@
 /*
  * Two things, one import: what a process offers, and the runtimes this repository writes.
+ * Mistral Vibe is not written here: `offered()` adds oar's `createVibeRuntime()`.
  */
 export { cursorRuntime } from "./cursor-cli";
 export {
@@ -8,7 +9,6 @@ export {
   resolveCursorModelId,
   splitCursorId,
 } from "./cursor-models";
-export { vibeRuntime } from "./vibe-cli";
 export {
   effortFor,
   effortsFor,

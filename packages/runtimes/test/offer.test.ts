@@ -42,6 +42,14 @@ describe("what a process offers", () => {
     ]);
     expect(host.seats.get("cursor")?.label).toBe("Cursor CLI");
     expect(host.seats.get("vibe")?.label).toBe("Mistral Vibe");
+    // oar's community runtime: vibe-acp only, so a session cannot mid-turn steer.
+    expect(
+      host.seats.get("vibe")?.runtime.sessionCapabilities?.({
+        kind: "available",
+        via: "executable",
+        command: "vibe-acp",
+      }).steer,
+    ).toBe(false);
   });
 
   // The one rule the two builds differ by, and the sentence a refusal gives for it.

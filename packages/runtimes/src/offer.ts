@@ -6,8 +6,9 @@
  * A caller reads `registry` (what it can open), `seats` (what a page is offered, in draw order) or
  * `withheld` (why a runtime some registry has is in neither), and `rows()` for what a page draws.
  *
- * The runtimes this repository writes (`cursor-cli.ts`, `vibe-cli.ts`) are beside oar's, in the same
- * registry, and this is still the one place both programs ask.
+ * The runtime this repository writes (`cursor-cli.ts`) is beside oar's, in the same registry.
+ * Mistral Vibe is not in `defaultRuntimes`: it is oar's community runtime, added here with
+ * `createVibeRuntime()` (vibe-acp, no mid-turn steer). This is still the one place both programs ask.
  *
  * The vocabulary is the client's (`AGENT_RUNTIMES` without `eta`, plus a user's own `acp.*`). This
  * is the one place that knows a runtime missing from that list is invisible on purpose, and it says
@@ -18,9 +19,9 @@ import {
   defaultRuntimes,
   type Runtime,
 } from "@botiverse/oar";
+import { createVibeRuntime } from "@botiverse/oar/community";
 import { AGENT_RUNTIMES, type AgentRuntimeInfo } from "@eta/client-contracts";
 import { cursorRuntime } from "./cursor-cli";
-import { vibeRuntime } from "./vibe-cli";
 
 /** What a registry has to answer, as oar's own does: a test's scripted one, or a build's. */
 export interface Registry {
@@ -98,7 +99,7 @@ export function offered(options: OfferOptions = {}): Offering {
     .filter((runtime) => lacks[runtime.id] === undefined);
   const registry: Registry =
     options.registry ??
-    createRuntimeRegistry([...own, cursorRuntime, vibeRuntime, ...extra]);
+    createRuntimeRegistry([...own, cursorRuntime, createVibeRuntime(), ...extra]);
   const runtimes =
     options.registry === undefined
       ? registry.list()
