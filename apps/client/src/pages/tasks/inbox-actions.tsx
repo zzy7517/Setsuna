@@ -5,11 +5,8 @@ import { showToast, undoMs } from "../../components/toast";
 import { control, space } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { clock, useHost } from "../../services/host";
-import {
-  inboxTrail,
-  nextInboxTask,
-  snoozeUntil,
-} from "../../services/inbox-trail";
+import { nextInboxId } from "../../services/inbox/order";
+import { inboxTrail, snoozeUntil } from "../../services/inbox-trail";
 import { topDismissable } from "../../ui/behaviors/dismissable";
 
 const SNOOZE = [
@@ -62,8 +59,8 @@ export function InboxTaskBar(props: {
   );
 
   function advance() {
-    const next = nextInboxTask(props.taskId);
-    if (next) props.onTask(next);
+    const next = nextInboxId(inboxTrail() ?? [], props.taskId);
+    props.onTask(next ?? "");
   }
   function undo(title: string, run: () => void) {
     showToast({
