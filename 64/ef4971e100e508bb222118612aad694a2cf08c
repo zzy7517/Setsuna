@@ -1,0 +1,14 @@
+apps/client/src/pages/tasks/inbox-actions.tsx
+  h_7d719833ef4700 8-9,62-63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "64ef4971e100e508bb222118612aad694a2cf08c",
+  "prompts": {},
+  "humans": {
+    "h_7d719833ef4700": {
+      "author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
