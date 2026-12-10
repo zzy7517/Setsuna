@@ -10,6 +10,7 @@ import {
   row,
 } from "../../components";
 import { canHover } from "../../components/menu";
+import { hoverFade } from "../../components/motion";
 import { StatusDot } from "../../components/status-dot";
 import { control, icon, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
@@ -175,6 +176,7 @@ export function EntityRow(props: {
         flexShrink: 0,
         borderBottomWidth: 1,
         borderColor: c().border,
+        ...hoverFade(),
       }}
     >
       <View

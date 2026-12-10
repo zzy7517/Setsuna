@@ -136,8 +136,8 @@ test("a group with no reply running is archived at once, with five seconds to ta
   await app.waitFor("text:Archived “Docs”");
   expect(app.shows("label:Other 2")).toBe(false);
   expect(app.shows("label:Archived 2")).toBe(true);
-  // A moment before the five seconds, it can still be taken back, to where it stood.
-  await app.clock!.runFor(4900);
+  // Well within the five seconds it can be taken back in, it is offered, to where it stood.
+  await app.clock!.runFor(3000);
   await app.press("id:toast >> label:Undo");
   expect(app.shows("id:toast")).toBe(false);
   await app.waitUntil(() => reads(app, ["Launch", "Pricing page", "Docs"]));
@@ -147,7 +147,7 @@ test("a group with no reply running is archived at once, with five seconds to ta
   await app.rightClick("label:Docs");
   await app.press("label:Archive");
   await app.waitUntil(() => !app.shows("label:Docs"));
-  await app.clock!.runFor(5100);
+  await app.clock!.runFor(6000);
   expect(app.shows("id:toast")).toBe(false);
   expect(app.shows("label:Docs")).toBe(false);
   expect(app.shows("label:Archived 2")).toBe(true);

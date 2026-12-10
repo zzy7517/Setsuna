@@ -1,8 +1,10 @@
 import type { BoardTaskStatus, BoardTaskView } from "@eta/client-contracts";
 import type { Layout } from "../../components";
 import type { taskDropZones } from "./drag";
-import { View } from "nsh";
+import { cleanup, createMotion, effect, reduceMotion, View } from "nsh";
 import { colors, Compact, Icon, Label, row } from "../../components";
+import { curve, hoverFade, motion, pressFade } from "../../components/motion";
+import { justCompleted } from "../../services/completed";
 import { dotSize, StatusDot } from "../../components/status-dot";
 import {
   icon,
@@ -36,7 +38,27 @@ export function BoardCard(props: {
 }) {
   const host = useHost();
   const c = colors();
-  const gesture = props.drag.gesture(props.task.id);
+  const gesture = props.drag.gesture(props.task.id, props.task.status);
+  const landing = () => props.drag.landed() === props.task.id;
+  const rest = createMotion({
+    initial: landing() ? { scale: motion.lift.scale } : undefined,
+  });
+  effect(() => {
+    const id = props.drag.landed();
+    if (id !== props.task.id) return;
+    if (reduceMotion()) {
+      props.drag.clearLanded(id);
+      return;
+    }
+    void rest
+      .play({
+        keyframes: { scale: [motion.lift.scale, 1] },
+        duration: motion.lift.down,
+        easing: motion.open,
+      })
+      .then(() => props.drag.clearLanded(id));
+  });
+  cleanup(() => rest.stop());
   const parent = () =>
     host.tasks().find((task) => task.id === props.task.parentId);
   const children = () =>
@@ -45,6 +67,11 @@ export function BoardCard(props: {
       .filter((task) => task.parentId === props.task.id)
       .sort((a, b) => a.number - b.number);
   const tablet = () => props.layout === "tablet";
+  /** The pointer holds this card off the board: it is held a little bigger, on a deeper shadow,
+   * comes up over `motion.lift.up` and lands where it was dropped over `motion.lift.down`. With
+   * less motion asked for it is simply the card, dimmed, as before. */
+  const lifted = () => props.drag.active() === props.task.id;
+  const lift = () => lifted() && !reduceMotion();
   const isParent = () => !!props.task.subtasks?.total;
   /** The stacked look of a parent card, on desktop only. */
   const stacked = () => isParent() && !tablet();
@@ -106,6 +133,24 @@ export function BoardCard(props: {
         style={{
           paddingRight: stacked() ? space[4] : 0,
           paddingBottom: stacked() ? space[4] : 0,
+          // The pointer holds it off the board: the whole card (a parent's backing stack too) is
+          // a little bigger, on the shadow of what floats over content, and it comes up over
+          // `motion.lift.up` and lands where it was dropped over `motion.lift.down`.
+          ...(lift()
+            ? { scale: motion.lift.scale, boxShadow: shadow().float }
+            : {}),
+          // Coming to rest after a drop: the motion's own channels carry it, so the fade the
+          // reflow runs over it (its opacity) is left alone.
+          ...(landing() ? { transform: rest.transform } : {}),
+          ...(reduceMotion() || landing()
+            ? {}
+            : {
+                transitionProperty: "transform, box-shadow",
+                transitionDuration: lifted()
+                  ? motion.lift.up
+                  : motion.lift.down,
+                transitionTimingFunction: curve(motion.open),
+              }),
         }}
       >
         <If when={stacked()}>
@@ -131,7 +176,7 @@ export function BoardCard(props: {
           onPanEnd={props.draggable ? gesture.onPanEnd : undefined}
           onPress={() => props.onOpen()}
           hoverStyle={{ borderColor: c().strong }}
-          activeStyle={{ borderColor: c().strong }}
+          activeStyle={pressFade({ borderColor: c().strong })}
           style={{
             paddingVertical: space[12],
             paddingHorizontal: space[12],
@@ -143,10 +188,13 @@ export function BoardCard(props: {
             borderWidth: 1,
             borderRadius: radius.lg,
             borderColor: stacked() ? c().strong : c().border,
-            backgroundColor: c().canvas,
+            backgroundColor: justCompleted(props.task.id)
+              ? c().greenFill
+              : c().canvas,
             boxShadow: shadow().card,
-            cursor: props.draggable ? "grab" : "pointer",
-            opacity: props.drag.active() === props.task.id ? opacity.muted : 1,
+            cursor: lift() ? "grabbing" : props.draggable ? "grab" : "pointer",
+            opacity: lifted() ? opacity.muted : 1,
+            ...hoverFade(),
           }}
         >
           <If when={parent()}>
@@ -425,6 +473,7 @@ function BlockedAction(props: {
         borderWidth: 1,
         borderColor: c().strong,
         cursor: "pointer",
+        ...hoverFade(),
       }}
     >
       <Label variant="small">{props.label}</Label>

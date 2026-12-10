@@ -290,6 +290,7 @@ export function McpDetail(props: {
             <View style={{ ...row, justifyContent: "flex-end", gap: space[8] }}>
               <Button
                 label={uiText("cancel")}
+                exit
                 tone="ghost"
                 onPress={() => confirm.set(false)}
               />

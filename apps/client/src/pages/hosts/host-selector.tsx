@@ -218,6 +218,7 @@ export function HostSelector(props: {
             </Label>
             <Button
               label={uiText("close")}
+              exit
               icon="close"
               iconOnly
               iconSize={icon.md}

@@ -666,6 +666,7 @@ export function SshHostForm(props: {
           <If when={!phone()}>{canFill() ? fillButton() : undefined}</If>
           <Button
             label={uiText("cancel")}
+            exit
             tone="ghost"
             size={size()}
             disabled={busy()}

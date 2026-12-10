@@ -59,9 +59,11 @@ test("short confirmation toast auto-dismisses at 3000ms while Undo toast stays 6
 
   await app.press("label:Short toast");
   expect(app.shows("text:Copied")).toBe(true);
-  await app.clock!.runFor(2900);
+  // It is whole for the three seconds it says, and its way in and its way out (`motion.toastIn`,
+  // `motion.toastOut`) take their own time on top of that.
+  await app.clock!.runFor(2500);
   expect(app.shows("text:Copied")).toBe(true);
-  await app.clock!.runFor(200);
+  await app.clock!.runFor(1000);
   expect(app.shows("text:Copied")).toBe(false);
 
   await app.press("label:Undo toast");

@@ -428,6 +428,7 @@ export function ProjectDetail(props: {
               >
                 <Button
                   label={uiText("cancel")}
+                  exit
                   tone="ghost"
                   size={control.md}
                   disabled={saving()}

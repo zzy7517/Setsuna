@@ -1087,6 +1087,7 @@ export function DescriptionEditor(props: {
       <View style={{ ...row, justifyContent: "flex-end", gap: space[8] }}>
         <Button
           label={uiText("cancel")}
+          exit
           tone="ghost"
           size={button().size}
           style={{ paddingHorizontal: button().padding }}

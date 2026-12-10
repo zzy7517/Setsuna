@@ -660,6 +660,7 @@ export function ArtifactPreview(props: {
             <View style={{ ...row, justifyContent: "flex-end", gap: space[8] }}>
               <Button
                 label={uiText("cancel")}
+                exit
                 disabled={busy()}
                 onPress={() => confirmingShare.set(false)}
               />

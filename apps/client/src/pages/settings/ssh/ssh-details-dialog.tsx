@@ -185,6 +185,7 @@ function SessionRow(props: {
           </Label>
           <Button
             label={uiText("cancel")}
+            exit
             tone="ghost"
             size={control.sm}
             onPress={props.onCancel}

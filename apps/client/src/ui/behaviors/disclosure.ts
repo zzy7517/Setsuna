@@ -4,6 +4,8 @@ import { foldNext } from "../../components/motion";
 interface DisclosureOptions {
   open?: () => boolean;
   defaultOpen?: boolean;
+  /** Whether what opens makes way for the rows around it (`motion.fold`): yes, unless a caller
+   * says otherwise. */
   animated?: boolean;
   onOpenChange?: (open: boolean) => void;
 }
@@ -14,10 +16,11 @@ interface DisclosureOptions {
 export function createDisclosure(options: DisclosureOptions = {}) {
   const own = signal(options.defaultOpen ?? false);
   const open = () => (options.open ? options.open() : own());
+  const animated = () => options.animated ?? true;
 
   function setOpen(next: boolean) {
     if (next === open()) return;
-    if (options.animated) foldNext();
+    if (animated()) foldNext();
     if (!options.open) own.set(next);
     options.onOpenChange?.(next);
   }

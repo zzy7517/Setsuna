@@ -1,4 +1,5 @@
 import { signal, Storage } from "nsh";
+import { reflow } from "../components/motion";
 
 /**
  * Which list the sidebar shows. A chat is one member (a bot). A group chat is two or more.
@@ -41,6 +42,8 @@ export function chatListTab(): ChatListKind {
 export function setChatListTab(value: ChatListKind): void {
   load();
   chosen = true;
+  // One list's rows leave and the other's come: they make way for each other (§12).
+  if (tab() !== value) reflow();
   tab.set(value);
   void Storage.setItem(key, value).catch(() => {});
 }

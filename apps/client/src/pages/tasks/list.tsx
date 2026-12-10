@@ -3,6 +3,8 @@ import type { Layout } from "../../components";
 import { signal, View } from "nsh";
 import { Disclosure } from "../../ui";
 import { colors, grow, Icon, Label, row, SmoothScroll } from "../../components";
+import { hoverFade, pressFade } from "../../components/motion";
+import { justCompleted } from "../../services/completed";
 import { dotSize } from "../../components/status-dot";
 import { control, icon, radius, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
@@ -404,10 +406,10 @@ export function TabletTaskList(props: {
               backgroundColor:
                 task().id === props.selected ? c().selected : c().selectedSoft,
             }}
-            activeStyle={{
+            activeStyle={pressFade({
               backgroundColor:
                 task().id === props.selected ? c().selected : c().selectedSoft,
-            }}
+            })}
             style={{
               ...row,
               height: tabletRowHeight,
@@ -416,8 +418,13 @@ export function TabletTaskList(props: {
               borderBottomWidth: 1,
               borderColor: c().border,
               backgroundColor:
-                task().id === props.selected ? c().selected : undefined,
+                task().id === props.selected
+                  ? c().selected
+                  : justCompleted(task().id)
+                    ? c().greenFill
+                    : undefined,
               cursor: "pointer",
+              ...hoverFade(),
             }}
           >
             <TaskGlyph status={task().status} size={icon.md} />
@@ -485,6 +492,7 @@ export function TaskTableRow(props: {
         paddingRight: space[16],
         gap: desktop() ? 0 : space[8],
         cursor: "pointer",
+        ...hoverFade(),
       }}
     >
       <View

@@ -1,7 +1,8 @@
 import type { ConversationResults, MemberView } from "@eta/client-contracts";
-import { Scroll, signal, View } from "nsh";
+import { reduceMotion, Scroll, signal, View } from "nsh";
 import { Button, colors, Icon, Label, row } from "../../components";
 import { AgentFace } from "../../components/agent-face";
+import { motion } from "../../components/motion";
 import { shownWhile } from "../../components/pending";
 import { Spinner } from "../../components/spinner";
 import { StatusDot } from "../../components/status-dot";
@@ -49,9 +50,31 @@ function StopMemberReply(props: {
         cursor: "pointer",
       }}
     >
-      <If when={waiting()} else={<Icon name="stop" size={icon.sm} />}>
+      <If when={waiting()} else={<StopMark />}>
         <Spinner size={icon.sm} />
       </If>
+    </View>
+  );
+}
+
+/**
+ * The stop mark of a reply under way. It breathes — the engine's own `pulse` keyframes, one
+ * breath over `motion.pulse` — so that a reply still being written has something alive on it,
+ * and it stands still when the user asks for less motion (nothing of the app spins then, and this
+ * key is still there to press).
+ */
+function StopMark() {
+  if (reduceMotion()) return <Icon name="stop" size={icon.sm} />;
+  return (
+    <View
+      accessibilityElementsHidden
+      style={{
+        animationName: "pulse",
+        animationDuration: motion.pulse.ms,
+        animationIterationCount: "infinite",
+      }}
+    >
+      <Icon name="stop" size={icon.sm} />
     </View>
   );
 }

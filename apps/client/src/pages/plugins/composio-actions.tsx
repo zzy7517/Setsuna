@@ -88,6 +88,7 @@ export function ComposioDisconnect(props: {
         />
         <Button
           label={uiText("cancel")}
+          exit
           tone="ghost"
           disabled={busy()}
           onPress={props.onClose}

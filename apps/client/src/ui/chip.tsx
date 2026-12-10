@@ -133,6 +133,7 @@ export function Chip(props: {
             alignItems: "center",
             justifyContent: "center",
             cursor: "pointer",
+            ...removePress.fade(),
           }}
         >
           <Icon name="close" size={icon.sm} tone="muted" />

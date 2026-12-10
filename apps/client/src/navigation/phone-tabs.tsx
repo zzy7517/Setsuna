@@ -3,6 +3,7 @@ import type { Navigation } from "./routes";
 import { Image, View } from "nsh";
 import { colors, Label, row, sizes } from "../components";
 import { pickerTarget } from "../components/element-picker";
+import { chosenFade, hoverFade } from "../components/motion";
 import { phoneTabPaths } from "../components/icons";
 import {
   avatar,
@@ -76,6 +77,7 @@ export function PhoneTabItem(props: {
         gap: space[4],
         position: "relative",
         cursor: "pointer",
+        ...hoverFade(),
       }}
     >
       <If when={page() === "captain"}>
@@ -91,6 +93,7 @@ export function PhoneTabItem(props: {
           variant="caption"
           weight={props.selected ? weight.strong : weight.regular}
           tone={props.selected ? "ink" : "muted"}
+          style={chosenFade(props.selected)}
         >
           {text(props.tab[1])}
         </Label>

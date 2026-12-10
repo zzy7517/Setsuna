@@ -1,10 +1,34 @@
 import type { JSX, ViewStyle } from "nsh";
+import { reduceMotion, View } from "nsh";
 import { Checkbox as BaseCheckbox, Switch as BaseSwitch } from "nsh/base";
+import { curve, motion } from "../components/motion";
 import { colors, focusRing, row } from "../components/theme";
 import { icon, opacity, radius, space } from "../components/tokens";
 import { Icon } from "./text";
 
 const trackWidth = { compact: 28, regular: 36 } as const;
+
+// A tick landing in its box and a switch's knob crossing its track take `motion.check` (#46): the
+// box filling or emptying, the tick over it, the knob moving and changing colour. They are style
+// transitions, so a second press turns them round from where they got to rather than starting
+// again; with less motion asked for there is none and the state is the state at once.
+
+/** A state change over `motion.check`, for the properties it changes. */
+function checkFade(properties: string): ViewStyle {
+  if (reduceMotion()) return {};
+  return {
+    transitionProperty: properties,
+    transitionDuration: motion.check,
+    transitionTimingFunction: curve(motion.open),
+  };
+}
+
+/** How far a switch's knob crosses: the track's inside (its box less its line and its inset on
+ * each side), less the knob itself. */
+function knobTravel(compact: boolean, knob: number) {
+  const track = compact ? trackWidth.compact : trackWidth.regular;
+  return track - 2 * space[1] - 2 * space[2] - knob;
+}
 
 export function CheckControl(props: {
   label: string;
@@ -45,16 +69,25 @@ export function CheckControl(props: {
             : c().canvas,
         alignItems: "center",
         justifyContent: "center",
+        ...checkFade("background-color, border-color"),
         ...props.indicatorStyle,
       }}
       indicator={
-        <If when={props.checked}>
+        // The tick is in the box all along and fades in as the box fills: it is decorative, so a
+        // box that is not ticked says nothing to a screen reader through it.
+        <View
+          accessibilityElementsHidden
+          style={{
+            ...checkFade("opacity"),
+            opacity: props.checked ? 1 : 0,
+          }}
+        >
           <Icon
             name="check"
             size={props.markSize ?? icon.sm}
             tone={props.outlineOnly ? "ink" : "buttonInk"}
           />
-        </If>
+        </View>
       }
     >
       {props.children}
@@ -85,11 +118,14 @@ export function ToggleSwitch(props: {
         width: props.compact ? trackWidth.compact : trackWidth.regular,
         height: props.compact ? space[16] : space[20],
         paddingHorizontal: space[2],
-        justifyContent: props.checked ? "flex-end" : "flex-start",
+        // The knob is laid out at the track's start and crosses by `knobTravel`, so it can be
+        // drawn on its way across rather than landing at the far end.
+        justifyContent: "flex-start",
         borderWidth: 1,
         borderColor: props.checked ? c().button : c().strong,
         borderRadius: radius.pill,
         backgroundColor: props.checked ? c().button : c().canvas,
+        ...checkFade("background-color, border-color"),
       }}
       thumbStyle={{
         width: thumbSize(),
@@ -100,6 +136,14 @@ export function ToggleSwitch(props: {
           : props.compact
             ? c().muted
             : c().strong,
+        transform: [
+          {
+            translateX: props.checked
+              ? knobTravel(Boolean(props.compact), thumbSize())
+              : 0,
+          },
+        ],
+        ...checkFade("background-color, transform"),
       }}
     />
   );

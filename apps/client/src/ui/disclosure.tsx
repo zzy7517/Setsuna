@@ -54,7 +54,13 @@ export const Disclosure = definePrimitive({
           onPress={press.press}
           hoverStyle={press.hoverStyle()}
           focusVisibleStyle={press.focusVisibleStyle()}
-          style={{ ...row, gap: space[4], cursor: "pointer", ...props.style }}
+          style={{
+            ...row,
+            gap: space[4],
+            cursor: "pointer",
+            ...press.fade(),
+            ...props.style,
+          }}
         >
           <Icon
             name={state.open() ? "down" : "right"}

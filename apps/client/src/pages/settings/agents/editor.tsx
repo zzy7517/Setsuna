@@ -376,6 +376,7 @@ export function AgentEditor(props: AgentEditorProps) {
       >
         <Button
           label={uiText("cancel")}
+          exit
           tone="ghost"
           onPress={close}
           disabled={busy()}
@@ -451,6 +452,7 @@ export function AgentEditor(props: AgentEditorProps) {
             <View style={{ ...row, justifyContent: "flex-end", gap: space[8] }}>
               <Button
                 label={uiText("cancel")}
+                exit
                 tone="ghost"
                 disabled={busy()}
                 onPress={() => deleting.set(false)}

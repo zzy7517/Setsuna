@@ -51,6 +51,7 @@ export function Card(props: {
     padding: props.padding,
     gap: props.gap,
     cursor: props.onPress ? "pointer" : undefined,
+    ...press.fade(),
     ...props.style,
   });
   if (!props.onPress) {

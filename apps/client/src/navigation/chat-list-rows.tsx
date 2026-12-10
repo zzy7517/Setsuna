@@ -12,10 +12,11 @@ import {
 } from "../components";
 import { AgentFace } from "../components/agent-face";
 import { touchScreen } from "../components/menu";
+import { hoverFade } from "../components/motion";
 import { avatar, control, opacity, space, weight } from "../components/tokens";
 import { uiText } from "../i18n";
 import { relativeTime, useHost } from "../services/host";
-import { formatUnread } from "../services/unread";
+import { formatUnread, unreadCap } from "../services/unread";
 import { Badge } from "../ui";
 import { RailEntry } from "./rail-controls";
 
@@ -66,6 +67,11 @@ export function GroupRow(props: {
   const archived = () => !!props.restore;
   const unread = () =>
     archived() ? undefined : formatUnread(props.group.unread);
+  /** The digits that roll: a count written as it is (`99+` for more) is not a number to roll. */
+  const rolled = () =>
+    archived() || props.group.unread > unreadCap
+      ? undefined
+      : props.group.unread;
   const titleWeight = () =>
     unread() ? weight.strong : phone() ? weight.medium : weight.regular;
   const people = () => props.group.participants.slice(0, 3);
@@ -117,6 +123,7 @@ export function GroupRow(props: {
         opacity: props.drag?.active() ? opacity.muted : undefined,
         backgroundColor:
           props.selected && !archived() ? c().selected : "transparent",
+        ...hoverFade(),
         ...(phone() ? row : {}),
       }}
     >
@@ -156,7 +163,13 @@ export function GroupRow(props: {
               <If when={unread()}>
                 {(mark) => (
                   <View testID={`unread-${props.group.id}`}>
-                    <Badge label={mark()} tone="blue" size="caption" />
+                    {/* The count rolls where it stands: its digits to a new one in place. */}
+                    <Badge
+                      label={mark()}
+                      count={rolled()}
+                      tone="blue"
+                      size="caption"
+                    />
                   </View>
                 )}
               </If>
@@ -194,7 +207,12 @@ export function GroupRow(props: {
           <If when={unread()}>
             {(mark) => (
               <View testID={`unread-${props.group.id}`}>
-                <Badge label={mark()} tone="blue" size="caption" />
+                <Badge
+                  label={mark()}
+                  count={rolled()}
+                  tone="blue"
+                  size="caption"
+                />
               </View>
             )}
           </If>

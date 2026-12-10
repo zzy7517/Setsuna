@@ -246,6 +246,7 @@ export function ArchiveGroup(props: {
             >
               <Button
                 label={uiText("cancel")}
+                exit
                 size={control.md}
                 disabled={busy()}
                 onPress={props.onClose}
@@ -286,6 +287,7 @@ export function ArchiveGroup(props: {
           />
           <Button
             label={uiText("cancel")}
+            exit
             size={control.touch}
             disabled={busy()}
             onPress={props.onClose}
@@ -332,6 +334,7 @@ export function ResetGroupContext(props: {
     <>
       <Button
         label={uiText("cancel")}
+        exit
         size={size}
         disabled={busy()}
         onPress={props.onClose}

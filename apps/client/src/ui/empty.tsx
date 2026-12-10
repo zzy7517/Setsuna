@@ -1,5 +1,6 @@
 import type { JSX, ViewStyle } from "nsh";
-import { View } from "nsh";
+import { effect, reduceMotion, untracked, View } from "nsh";
+import { fadeIn, motion, passing } from "../components/motion";
 import { grow, Screen } from "../components/theme";
 import { space } from "../components/tokens";
 import { Label } from "./text";
@@ -29,6 +30,14 @@ export function Empty(props: {
 }) {
   const layout = Screen();
   const phone = () => layout() === "phone";
+  // A list that emptied, or a search that found nothing, is said once: the words come in where
+  // they land (`motion.pageSwap`) rather than appearing under the eye. With less motion asked
+  // for they are simply there.
+  const arriving = passing();
+  effect(() => {
+    if (untracked(() => reduceMotion())) return;
+    void arriving.play(fadeIn("below", motion.pageSwap), true);
+  });
   return (
     <View
       testID={props.testID}
@@ -40,6 +49,7 @@ export function Empty(props: {
         gap: space[8],
         paddingHorizontal: phone() ? space[16] : space[24],
         paddingVertical: phone() ? space[32] : space[48],
+        ...arriving.style(),
         ...props.style,
       }}
     >

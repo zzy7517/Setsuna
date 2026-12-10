@@ -43,6 +43,7 @@ export function ListRow(props: {
     borderColor: c().border,
     backgroundColor: props.selected ? c().selected : undefined,
     cursor: props.onPress && !props.disabled ? "pointer" : undefined,
+    ...press.fade(),
     ...props.style,
   });
   const inner = () => (
