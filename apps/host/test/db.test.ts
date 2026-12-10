@@ -2,7 +2,7 @@
  * The database and its migrations (`db.ts`): brought up to date once, in order, and never under
  * a migration that changed after it was applied.
  */
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -170,6 +170,7 @@ describe("migrations", () => {
       "0017-one-agent",
       "0018-channels",
       "0019-inbox",
+      "0020-agent-home-paths",
     ]);
     // The group works in the one project its own column names, the first of its rows.
     expect(
@@ -248,6 +249,7 @@ describe("migrations", () => {
       "0017-one-agent",
       "0018-channels",
       "0019-inbox",
+      "0020-agent-home-paths",
     ]);
     expect(
       db
@@ -295,6 +297,7 @@ describe("migrations", () => {
       "0017-one-agent",
       "0018-channels",
       "0019-inbox",
+      "0020-agent-home-paths",
     ]);
     // The per-machine limit on runs is gone: `machine` no longer carries its column.
     expect(
@@ -413,5 +416,47 @@ describe("the store", () => {
         .all<{ id: string }>("SELECT id FROM t ORDER BY id")
         .map((row) => row.id),
     ).toEqual(["a", "d"]);
+  });
+
+  it("rewrites an SSH agent's home off the old remote directory", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec(`
+      CREATE TABLE project (path TEXT);
+      CREATE TABLE session (cwd TEXT);
+      INSERT INTO project (path) VALUES
+        ('/home/ada/.setsuna-remote/agents/one'),
+        ('/home/ada/.setsuna/worktrees/task-1'),
+        ('/data/repo');
+      INSERT INTO session (cwd) VALUES
+        ('/home/ada/.setsuna-remote/agents/one'),
+        ('/Users/ada/.yuki-remote/agents/two');
+    `);
+    const sql = readFileSync(
+      fileURLToPath(
+        new URL("../src/migrations/0020-agent-home-paths.sql", import.meta.url),
+      ),
+      "utf8",
+    );
+    db.exec(sql);
+    expect(
+      db
+        .prepare("SELECT path FROM project ORDER BY path")
+        .all()
+        .map((row) => row.path),
+    ).toEqual([
+      "/data/repo",
+      "/home/ada/.yuki-remote/agents/one",
+      "/home/ada/.yuki/worktrees/task-1",
+    ]);
+    expect(
+      db
+        .prepare("SELECT cwd FROM session ORDER BY cwd")
+        .all()
+        .map((row) => row.cwd),
+    ).toEqual([
+      "/Users/ada/.yuki-remote/agents/two",
+      "/home/ada/.yuki-remote/agents/one",
+    ]);
+    db.close();
   });
 });
