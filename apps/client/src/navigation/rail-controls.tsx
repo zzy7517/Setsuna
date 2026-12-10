@@ -4,6 +4,7 @@ import { View } from "nsh";
 import { colors, focusRing, Icon, Label } from "../components";
 import { dotSize } from "../components/status-dot";
 import { control, icon, radius, space } from "../components/tokens";
+import { formatUnread } from "../services/unread";
 
 /** An unread count over a rail icon. */
 const badgeHeight = 16;
@@ -24,19 +25,21 @@ export function RailButton(props: {
   style?: ViewStyle;
   attach?: (node: ViewRef | null) => void;
   onPress: () => void;
+  onContextMenu?: (event: { position: Point }) => void;
 }) {
   const c = colors();
   return (
     <View
       role="button"
       accessibilityLabel={props.label}
-      accessibilityHint={props.count ? String(props.count) : undefined}
+      accessibilityHint={formatUnread(props.count ?? 0)}
       accessibilityState={{
         selected: props.selected,
         expanded: props.expanded,
       }}
       ref={props.attach}
       onPress={props.onPress}
+      onContextMenu={props.onContextMenu}
       hoverStyle={{ backgroundColor: c().selected }}
       focusVisibleStyle={focusRing(c())}
       style={{
@@ -79,7 +82,7 @@ export function RailButton(props: {
               backgroundColor: c().surface,
             }}
           >
-            <Label variant="caption">{props.count}</Label>
+            <Label variant="caption">{formatUnread(props.count ?? 0)}</Label>
           </View>
         </If>
       </View>
@@ -92,6 +95,8 @@ export function RailEntry(props: {
   selected?: boolean;
   /** One of its members is at work. */
   active?: boolean;
+  /** Unread replies, drawn on the icon. Archived rows pass 0. */
+  count?: number;
   onPress: () => void;
   onContextMenu?: (event: { position: Point }) => void;
   onLongPress?: (event: { position: Point }) => void;
@@ -134,14 +139,34 @@ export function RailEntry(props: {
         <View
           style={{
             position: "absolute",
-            top: 2,
-            left: 2,
+            top: space[2],
+            left: space[2],
             width: dotSize,
             height: dotSize,
             borderRadius: radius.pill,
             backgroundColor: c().green,
           }}
         />
+      </If>
+      <If when={(props.count ?? 0) > 0}>
+        <View
+          style={{
+            position: "absolute",
+            top: 0,
+            right: 0,
+            height: badgeHeight,
+            minWidth: badgeHeight,
+            paddingHorizontal: space[2],
+            alignItems: "center",
+            justifyContent: "center",
+            borderRadius: radius.pill,
+            backgroundColor: c().blue,
+          }}
+        >
+          <Label variant="caption" tone="buttonInk">
+            {formatUnread(props.count ?? 0)}
+          </Label>
+        </View>
       </If>
     </View>
   );

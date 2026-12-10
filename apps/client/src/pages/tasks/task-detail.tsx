@@ -25,6 +25,7 @@ import { TaskDetailMissing } from "./task-detail-missing";
 import { createTaskDetailState } from "./task-detail-state";
 import { TaskCommentBox, TaskReviewActions } from "./task-fields";
 import { TaskOverview } from "./task-overview";
+import { InboxTaskBar } from "./inbox-actions";
 import { TaskTopBar } from "./top-bar";
 
 /** The task's ⋯ menu and its rows. */
@@ -248,6 +249,9 @@ export function TaskDetail(props: {
             <MoreTrigger onPress={() => more.set(true)} />
           </If>
         </TaskTopBar>
+      </If>
+      <If when={task()}>
+        <InboxTaskBar taskId={props.id} onTask={props.onTask} />
       </If>
       <If
         when={state.gone() || !shown() ? undefined : task()}

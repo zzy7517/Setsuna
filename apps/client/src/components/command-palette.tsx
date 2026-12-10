@@ -2,6 +2,7 @@ import type { IconName } from "./icons";
 import type { JSX, ViewRef } from "nsh";
 import { computed, effect, keymap, signal, View } from "nsh";
 import { uiText } from "../i18n";
+import { formatUnread } from "../services/unread";
 import { Modal, dialogWidth } from "../ui/dialog";
 import { Field } from "../ui/input";
 import { createRovingFocus } from "../ui/behaviors/roving-focus";
@@ -42,7 +43,7 @@ export function CommandPalette(props: {
   open: boolean;
   phone: boolean;
   onClose: () => void;
-  groups: () => { id: string; name: string }[];
+  groups: () => { id: string; name: string; unread?: number }[];
   tasks: () => { id: string; number: number; title: string }[];
   commands: () => PaletteCommand[];
   onGroup: (id: string) => void;
@@ -72,6 +73,7 @@ export function CommandPalette(props: {
           key: `g:${group.id}`,
           kind: "group",
           label: group.name,
+          detail: formatUnread(group.unread ?? 0),
           run: () => props.onGroup(group.id),
         });
       for (const task of props

@@ -18,6 +18,7 @@ const messages = {
   externalAgents: ["External agents", "外部智能体"],
   runtimes: ["Runtimes", "运行方式"],
   archived: ["Archived", "已归档"],
+  notifications: ["Notifications", "通知"],
   update: ["Update", "更新"],
   network: ["Network", "网络"],
   more: ["More", "更多"],
@@ -30,7 +31,7 @@ const messages = {
   openPullRequests: ["Open PRs", "开启的 PR"],
   routines: ["Routines", "定时任务"],
   plugins: ["Plugins", "插件"],
-  pending: ["Pending", "待处理"],
+  pending: ["Inbox", "收件箱"],
   captain: ["Captain", "Captain"],
   captainNoConversation: [
     "No conversation with Captain yet",

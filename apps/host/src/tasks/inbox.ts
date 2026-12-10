@@ -1,0 +1,634 @@
+/*
+ * The inbox: one row per task (a draft is a row of its own), kept on the host.
+ *
+ * A person's own actions never open a row. Several things happening to one task fold into the
+ * row, which shows the latest. Snooze hides it and holds the count; a failed run or a new
+ * question brings it back early. Accepting, cancelling, or archiving the task archives the row,
+ * and so does a failed run once the task is in review or done. A later event opens a new unread
+ * row. Nothing is deleted.
+ */
+import type { InboxItemKind, InboxItemView } from "@eta/client-contracts";
+import type { Row, Store } from "../store";
+
+export type InboxKind = InboxItemKind;
+
+export type InboxView = "open" | "unread" | "archived" | "snoozed" | "all";
+
+export type { InboxItemView };
+
+export interface InboxActivity {
+  id: string;
+  kind: string;
+  actor: "user" | "agent" | "system";
+  body: string | null;
+  data: Record<string, unknown>;
+  at: number;
+}
+
+/** What the board knows about a task, enough to decide its inbox row. Newest activity last. */
+export interface InboxTaskFacts {
+  id: string;
+  number: number;
+  title: string;
+  status: string;
+  archived: boolean;
+  conversationId: string | null;
+  /** The question still waiting, when one is. */
+  question: { id: string; prompt: string } | null;
+  activities: readonly InboxActivity[];
+}
+
+export interface InboxNote {
+  id: string;
+  taskId: string | null;
+  kind: InboxKind;
+  /** Stable id of the event. The same one does not mark the row unread again. */
+  sourceId: string;
+  title: string;
+  number: number | null;
+  detail: string;
+  status: string | null;
+  actorAgentId: string | null;
+  conversationId: string | null;
+  messageId: string | null;
+  at: number;
+}
+
+export type InboxDecision =
+  | { type: "none" }
+  | { type: "archive" }
+  | { type: "note"; note: InboxNote };
+
+const HOUR = 60 * 60 * 1000;
+
+/** A day-long snooze that lands between 22:00 and 06:00 comes back at 09:00. */
+export function snoozeDeadline(
+  now: number,
+  choice: "1h" | "3h" | "1d" | "3d" | "1w" | number,
+): number {
+  if (typeof choice === "number") return choice;
+  const hours = { "1h": 1, "3h": 3, "1d": 24, "3d": 72, "1w": 24 * 7 }[choice];
+  const until = now + hours * HOUR;
+  if (choice === "1h" || choice === "3h") return until;
+  const date = new Date(until);
+  const hour = date.getHours();
+  if (hour >= 22 || hour < 6) {
+    if (hour >= 22) date.setDate(date.getDate() + 1);
+    date.setHours(9, 0, 0, 0);
+    return date.getTime();
+  }
+  return until;
+}
+
+const askPrefix = "Question for the user:";
+
+function textOf(
+  data: Record<string, unknown>,
+  key: string,
+): string | undefined {
+  const value = data[key];
+  return typeof value === "string" ? value : undefined;
+}
+
+/**
+ * What the task's latest relevant activity means for its row. The person's own actions are
+ * skipped. Done, cancelled and archived tasks leave. A question that is no longer waiting is
+ * not an event; the caller archives a row that was only that question.
+ */
+export function eventFromTask(task: InboxTaskFacts): InboxDecision {
+  if (task.archived || task.status === "done" || task.status === "cancelled")
+    return { type: "archive" };
+  for (let index = task.activities.length - 1; index >= 0; index--) {
+    const activity = task.activities[index]!;
+    if (activity.actor === "user") continue;
+    const note = noteOf(task, activity);
+    if (note) return { type: "note", note };
+  }
+  return { type: "none" };
+}
+
+function noteOf(
+  task: InboxTaskFacts,
+  activity: InboxActivity,
+): InboxNote | null {
+  const base = {
+    id: task.id,
+    taskId: task.id,
+    title: task.title,
+    number: task.number,
+    status: task.status,
+    actorAgentId: null as string | null,
+    conversationId: task.conversationId,
+    messageId: null as string | null,
+    at: activity.at,
+  };
+  if (activity.kind === "run_failed" || activity.kind === "run_interrupted") {
+    return {
+      ...base,
+      kind: "failed",
+      sourceId: activity.id,
+      detail: activity.body?.trim() || "A run failed",
+    };
+  }
+  if (
+    activity.kind === "comment" &&
+    activity.actor === "agent" &&
+    !(activity.body ?? "").startsWith(askPrefix)
+  ) {
+    return {
+      ...base,
+      kind: "comment",
+      sourceId: activity.id,
+      detail: activity.body?.trim() || "A new comment",
+    };
+  }
+  if (
+    activity.kind === "comment" &&
+    (activity.body ?? "").startsWith(askPrefix) &&
+    task.question
+  ) {
+    return {
+      ...base,
+      kind: "question",
+      sourceId: `question:${task.question.id}`,
+      detail: task.question.prompt,
+      messageId: task.question.id,
+    };
+  }
+  if (activity.kind === "status") {
+    const status = textOf(activity.data, "status");
+    const reason = textOf(activity.data, "reason");
+    if (status === "in_review") {
+      return {
+        ...base,
+        kind: "review",
+        sourceId: activity.id,
+        detail: "Ready for review",
+      };
+    }
+    if (reason === "dependency_cancelled") {
+      return {
+        ...base,
+        kind: "blocked",
+        sourceId: activity.id,
+        detail: "A task it waits on was cancelled",
+      };
+    }
+    if (status === "blocked" && task.question) {
+      return {
+        ...base,
+        kind: "question",
+        sourceId: `question:${task.question.id}`,
+        detail: task.question.prompt,
+        messageId: task.question.id,
+        at: activity.at,
+      };
+    }
+  }
+  if (activity.kind === "created" && activity.actor === "agent") {
+    return {
+      ...base,
+      kind: "created",
+      sourceId: activity.id,
+      detail: "Created a task",
+    };
+  }
+  return null;
+}
+
+interface InboxRecord extends Row {
+  id: string;
+  task_id: string | null;
+  kind: string;
+  unread: number;
+  archived: number;
+  snooze_until: number | null;
+  held: number;
+  woke: string | null;
+  title: string;
+  number: number | null;
+  detail: string;
+  status: string | null;
+  actor_agent: string | null;
+  conversation_id: string | null;
+  message_id: string | null;
+  source_id: string | null;
+  at: number;
+  surfaced_at: number;
+}
+
+const viewOf = (row: InboxRecord): InboxItemView => ({
+  id: row.id,
+  taskId: row.task_id,
+  kind: row.kind as InboxKind,
+  unread: row.unread === 1,
+  archived: row.archived === 1,
+  snoozeUntil: row.snooze_until,
+  held: row.held,
+  woke: row.woke === "due" ? "due" : null,
+  title: row.title,
+  number: row.number,
+  detail: row.detail,
+  status: row.status,
+  actorAgentId: row.actor_agent,
+  conversationId: row.conversation_id,
+  messageId: row.message_id,
+  at: row.at,
+});
+
+/**
+ * The inbox table. `list` and the unread count wake anything whose snooze has run out, so a
+ * reader never sees a row that should already be back.
+ */
+export class TaskInbox {
+  readonly #store: Store;
+  readonly #now: () => number;
+
+  constructor(store: Store, now?: () => number) {
+    this.#store = store;
+    this.#now = now ?? Date.now;
+  }
+
+  /** Bring back rows whose snooze has run out. The ids that came back. */
+  wakeDue(now = this.#now()): string[] {
+    const due = this.#store.all<{ id: string }>(
+      `SELECT id FROM inbox_item
+        WHERE archived = 0 AND snooze_until IS NOT NULL AND snooze_until <= ?`,
+      now,
+    );
+    if (due.length === 0) return [];
+    this.#store.run(
+      `UPDATE inbox_item
+          SET snooze_until = NULL, unread = 1, woke = 'due', surfaced_at = ?
+        WHERE archived = 0 AND snooze_until IS NOT NULL AND snooze_until <= ?`,
+      now,
+      now,
+    );
+    return due.map((row) => row.id);
+  }
+
+  unreadCount(now = this.#now()): number {
+    this.wakeDue(now);
+    return (
+      this.#store.get<{ n: number }>(
+        `SELECT COUNT(*) AS n FROM inbox_item
+          WHERE archived = 0 AND unread = 1
+            AND (snooze_until IS NULL OR snooze_until <= ?)`,
+        now,
+      )?.n ?? 0
+    );
+  }
+
+  list(
+    view: InboxView = "open",
+    kind?: InboxKind,
+    now = this.#now(),
+  ): InboxItemView[] {
+    this.wakeDue(now);
+    const kindSql = kind ? " AND kind = ?" : "";
+    const params: (string | number)[] = [];
+    let where: string;
+    if (view === "all") where = "1 = 1";
+    else if (view === "archived") where = "archived = 1";
+    else if (view === "snoozed") {
+      where = "archived = 0 AND snooze_until > ?";
+      params.push(now);
+    } else {
+      where = "archived = 0 AND (snooze_until IS NULL OR snooze_until <= ?)";
+      params.push(now);
+      if (view === "unread") where += " AND unread = 1";
+    }
+    if (kind) params.push(kind);
+    return this.#store
+      .all<InboxRecord>(
+        `SELECT * FROM inbox_item WHERE ${where}${kindSql} ORDER BY surfaced_at DESC, rowid DESC`,
+        ...params,
+      )
+      .map(viewOf);
+  }
+
+  get(id: string): InboxItemView | undefined {
+    const row = this.#store.get<InboxRecord>(
+      "SELECT * FROM inbox_item WHERE id = ?",
+      id,
+    );
+    return row ? viewOf(row) : undefined;
+  }
+
+  /**
+   * Fold one event into the task's row. The same event twice changes nothing. While the row is
+   * snoozed, a failure or a new question brings it back; anything else only adds to the count.
+   */
+  note(note: InboxNote, now = this.#now()): void {
+    const current = this.#row(note.id);
+    if (current && current.source_id === note.sourceId) return;
+    if (
+      current &&
+      current.archived === 0 &&
+      current.snooze_until !== null &&
+      current.snooze_until > now
+    ) {
+      if (note.kind === "failed" || note.kind === "question") {
+        this.#write(note, {
+          unread: 1,
+          archived: 0,
+          snoozeUntil: null,
+          held: current.held,
+          woke: null,
+          surfacedAt: now,
+        });
+        return;
+      }
+      this.#write(note, {
+        unread: current.unread,
+        archived: 0,
+        snoozeUntil: current.snooze_until,
+        held: current.held + 1,
+        woke: current.woke === "due" ? "due" : null,
+        surfacedAt: current.surfaced_at,
+      });
+      return;
+    }
+    this.#write(note, {
+      unread: 1,
+      archived: 0,
+      snoozeUntil: null,
+      held: 0,
+      woke: null,
+      surfacedAt: note.at,
+    });
+  }
+
+  /** What a task's timeline means now. */
+  sync(task: InboxTaskFacts, now = this.#now()): void {
+    const decision = eventFromTask(task);
+    if (decision.type === "archive") {
+      this.archive([task.id], now);
+      return;
+    }
+    if (decision.type === "note") {
+      this.note(decision.note, now);
+      return;
+    }
+    const row = this.#row(task.id);
+    if (
+      row &&
+      row.archived === 0 &&
+      row.kind === "question" &&
+      task.question === null
+    )
+      this.archive([task.id], now);
+  }
+
+  /** A draft waiting in a chat. Confirming or discarding it archives the row. */
+  draft(
+    input: {
+      messageId: string;
+      conversationId: string;
+      title: string;
+      at: number;
+      discarded?: boolean;
+    },
+    now = this.#now(),
+  ): void {
+    const id = `draft:${input.messageId}`;
+    if (input.discarded) {
+      this.archive([id], now);
+      return;
+    }
+    this.note(
+      {
+        id,
+        taskId: null,
+        kind: "draft",
+        sourceId: id,
+        title: input.title,
+        number: null,
+        detail: "A draft is waiting",
+        status: null,
+        actorAgentId: null,
+        conversationId: input.conversationId,
+        messageId: input.messageId,
+        at: input.at,
+      },
+      now,
+    );
+  }
+
+  markRead(
+    ids: readonly string[],
+    unread: boolean,
+    now = this.#now(),
+  ): string[] {
+    this.wakeDue(now);
+    const changed: string[] = [];
+    for (const id of ids) {
+      const row = this.#row(id);
+      if (!row || row.archived === 1) continue;
+      if (row.snooze_until !== null && row.snooze_until > now) continue;
+      const next = unread ? 1 : 0;
+      if (row.unread === next) continue;
+      this.#store.run(
+        "UPDATE inbox_item SET unread = ? WHERE id = ?",
+        next,
+        id,
+      );
+      changed.push(id);
+    }
+    return changed;
+  }
+
+  markAllRead(now = this.#now()): string[] {
+    this.wakeDue(now);
+    const ids = this.#store
+      .all<{ id: string }>(
+        `SELECT id FROM inbox_item
+          WHERE archived = 0 AND unread = 1
+            AND (snooze_until IS NULL OR snooze_until <= ?)`,
+        now,
+      )
+      .map((row) => row.id);
+    if (ids.length === 0) return [];
+    this.#store.run(
+      `UPDATE inbox_item SET unread = 0
+        WHERE archived = 0 AND unread = 1
+          AND (snooze_until IS NULL OR snooze_until <= ?)`,
+      now,
+    );
+    return ids;
+  }
+
+  archive(ids: readonly string[], now = this.#now()): string[] {
+    const changed: string[] = [];
+    for (const id of ids) {
+      const row = this.#row(id);
+      if (!row || row.archived === 1) continue;
+      this.#store.run(
+        "UPDATE inbox_item SET archived = 1, snooze_until = NULL WHERE id = ?",
+        id,
+      );
+      changed.push(id);
+    }
+    void now;
+    return changed;
+  }
+
+  unarchive(ids: readonly string[]): string[] {
+    const changed: string[] = [];
+    for (const id of ids) {
+      const row = this.#row(id);
+      if (!row || row.archived === 0) continue;
+      this.#store.run("UPDATE inbox_item SET archived = 0 WHERE id = ?", id);
+      changed.push(id);
+    }
+    return changed;
+  }
+
+  /** Archive every open row that is already read. Snoozed rows stay. */
+  archiveRead(now = this.#now()): string[] {
+    this.wakeDue(now);
+    const ids = this.#openIds("AND unread = 0", now);
+    return this.archive(ids, now);
+  }
+
+  /** Archive every open row whose task is done, cancelled, or itself archived. */
+  archiveCompleted(now = this.#now()): string[] {
+    this.wakeDue(now);
+    const ids = this.#store
+      .all<{ id: string }>(
+        `SELECT i.id FROM inbox_item i
+          JOIN task t ON t.id = i.task_id
+          WHERE i.archived = 0
+            AND (i.snooze_until IS NULL OR i.snooze_until <= ?)
+            AND (t.status IN ('done', 'cancelled') OR t.archived_at IS NOT NULL)`,
+        now,
+      )
+      .map((row) => row.id);
+    return this.archive(ids, now);
+  }
+
+  archiveAll(now = this.#now()): string[] {
+    this.wakeDue(now);
+    return this.archive(this.#openIds("", now), now);
+  }
+
+  snooze(ids: readonly string[], until: number, now = this.#now()): string[] {
+    const changed: string[] = [];
+    for (const id of ids) {
+      const row = this.#row(id);
+      if (!row || row.archived === 1) continue;
+      this.#store.run(
+        `UPDATE inbox_item
+            SET snooze_until = ?, held = 0, woke = NULL
+          WHERE id = ?`,
+        until,
+        id,
+      );
+      changed.push(id);
+    }
+    return changed;
+  }
+
+  /** End a snooze now. The row comes back unread, at the top. */
+  wake(ids: readonly string[], now = this.#now()): string[] {
+    const changed: string[] = [];
+    for (const id of ids) {
+      const row = this.#row(id);
+      if (!row || row.archived === 1) continue;
+      if (row.snooze_until === null || row.snooze_until <= now) continue;
+      this.#store.run(
+        `UPDATE inbox_item
+            SET snooze_until = NULL, unread = 1, woke = NULL, surfaced_at = ?
+          WHERE id = ?`,
+        now,
+        id,
+      );
+      changed.push(id);
+    }
+    return changed;
+  }
+
+  #openIds(extra: string, now: number): string[] {
+    return this.#store
+      .all<{ id: string }>(
+        `SELECT id FROM inbox_item
+          WHERE archived = 0 AND (snooze_until IS NULL OR snooze_until <= ?) ${extra}`,
+        now,
+      )
+      .map((row) => row.id);
+  }
+
+  #row(id: string): InboxRecord | undefined {
+    return this.#store.get<InboxRecord>(
+      "SELECT * FROM inbox_item WHERE id = ?",
+      id,
+    );
+  }
+
+  #write(
+    note: InboxNote,
+    flags: {
+      unread: number;
+      archived: number;
+      snoozeUntil: number | null;
+      held: number;
+      woke: "due" | null;
+      surfacedAt: number;
+    },
+  ): void {
+    this.#store.run(
+      `INSERT INTO inbox_item (
+         id, task_id, kind, unread, archived, snooze_until, held, woke, title, number,
+         detail, status, actor_agent, conversation_id, message_id, source_id, at, surfaced_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         task_id = excluded.task_id,
+         kind = excluded.kind,
+         unread = excluded.unread,
+         archived = excluded.archived,
+         snooze_until = excluded.snooze_until,
+         held = excluded.held,
+         woke = excluded.woke,
+         title = excluded.title,
+         number = excluded.number,
+         detail = excluded.detail,
+         status = excluded.status,
+         actor_agent = excluded.actor_agent,
+         conversation_id = excluded.conversation_id,
+         message_id = excluded.message_id,
+         source_id = excluded.source_id,
+         at = excluded.at,
+         surfaced_at = excluded.surfaced_at`,
+      note.id,
+      note.taskId,
+      note.kind,
+      flags.unread,
+      flags.archived,
+      flags.snoozeUntil,
+      flags.held,
+      flags.woke,
+      note.title,
+      note.number,
+      note.detail,
+      note.status,
+      note.actorAgentId,
+      note.conversationId,
+      note.messageId,
+      note.sourceId,
+      note.at,
+      flags.surfacedAt,
+    );
+  }
+}
+
+export const SNOOZE_CHOICES = ["1h", "3h", "1d", "3d", "1w"] as const;
+export type SnoozeChoice = (typeof SNOOZE_CHOICES)[number];
+
+/** `choice` is one of the presets, or epoch milliseconds the person picked. */
+export function snoozeChoice(choice: string, now: number): number | undefined {
+  if ((SNOOZE_CHOICES as readonly string[]).includes(choice))
+    return snoozeDeadline(now, choice as SnoozeChoice);
+  const at = Number(choice);
+  if (!Number.isInteger(at) || at <= now) return undefined;
+  return at;
+}

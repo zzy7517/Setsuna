@@ -12,10 +12,11 @@ import {
 } from "../components";
 import { AgentFace } from "../components/agent-face";
 import { touchScreen } from "../components/menu";
-import { StatusDot } from "../components/status-dot";
 import { avatar, control, opacity, space, weight } from "../components/tokens";
 import { uiText } from "../i18n";
 import { relativeTime, useHost } from "../services/host";
+import { formatUnread } from "../services/unread";
+import { Badge } from "../ui";
 import { RailEntry } from "./rail-controls";
 
 const groupRowHeight = { phone: 64, regular: 52 } as const;
@@ -63,6 +64,10 @@ export function GroupRow(props: {
   const c = colors();
   const phone = () => props.layout === "phone";
   const archived = () => !!props.restore;
+  const unread = () =>
+    archived() ? undefined : formatUnread(props.group.unread);
+  const titleWeight = () =>
+    unread() ? weight.strong : phone() ? weight.medium : weight.regular;
   const people = () => props.group.participants.slice(0, 3);
   const project = () =>
     host.projects().find((project) => project.id === props.group.projectId);
@@ -135,7 +140,7 @@ export function GroupRow(props: {
         <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
           <Label
             lines={1}
-            weight={weight.medium}
+            weight={titleWeight()}
             tone={archived() ? "muted" : "ink"}
           >
             {props.group.name}
@@ -148,8 +153,12 @@ export function GroupRow(props: {
           when={archived()}
           else={
             <>
-              <If when={props.group.unread > 0}>
-                <StatusDot color={c().blue} />
+              <If when={unread()}>
+                {(mark) => (
+                  <View testID={`unread-${props.group.id}`}>
+                    <Badge label={mark()} tone="blue" size="caption" />
+                  </View>
+                )}
               </If>
               <Label
                 variant="caption"
@@ -176,11 +185,19 @@ export function GroupRow(props: {
           <Label
             variant="subtitle"
             lines={1}
+            weight={titleWeight()}
             tone={archived() ? "muted" : "ink"}
-            style={{ flex: 1 }}
+            style={{ flex: 1, minWidth: 0 }}
           >
             {props.group.name}
           </Label>
+          <If when={unread()}>
+            {(mark) => (
+              <View testID={`unread-${props.group.id}`}>
+                <Badge label={mark()} tone="blue" size="caption" />
+              </View>
+            )}
+          </If>
           <If
             when={archived()}
             else={
@@ -207,6 +224,7 @@ export function GroupRow(props: {
           {...menu}
           label={props.group.name}
           selected={props.selected}
+          count={archived() ? 0 : props.group.unread}
           active={props.group.participants.some(
             (person) => person.status !== "idle",
           )}

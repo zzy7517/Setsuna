@@ -29,6 +29,8 @@
       "media": ["camera"]
     },
     "clipboard": true,
+    "notifications": true,
+    "audio": true,
     "picker": true,
     "share": true,
     "fs": {

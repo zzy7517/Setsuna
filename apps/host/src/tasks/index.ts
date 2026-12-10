@@ -96,6 +96,7 @@ import { serveConversationTools } from "./conversation-tools";
 import { TaskProposals } from "./proposals";
 import { anyRuleOn, WorkspaceCleanup, type WorkspaceMachine } from "./cleanup";
 import { OpenPullRequests } from "./pull-requests";
+import { TaskInbox } from "./inbox";
 import { TaskQuestions } from "./questions";
 import { TaskStore } from "./store";
 import { TaskRunStore, viewOf as runViewOf } from "./runs";
@@ -439,6 +440,7 @@ export class Tasks {
   /** What a proposal becomes: a draft, or, with the setting on, the task itself (`proposals.ts`). */
   readonly #proposals: TaskProposals;
   readonly #questions: TaskQuestions;
+  readonly #inbox: TaskInbox;
   readonly #cleanup: WorkspaceCleanup;
   readonly #pullRequests: OpenPullRequests;
   /** The files a comment carries, as the board and the runner see them. */
@@ -553,6 +555,11 @@ export class Tasks {
       warn: deps.warn,
       ...(deps.now === undefined ? {} : { now: deps.now }),
       onChange: () => deps.wire.pushNow("inbox"),
+    });
+    this.#inbox = new TaskInbox(deps.store, deps.now);
+    deps.drafts.listen((event) => {
+      this.#inbox.draft(event);
+      deps.wire.pushNow("inbox");
     });
     this.#archiver = new TaskArchiver({
       board: this.board,
@@ -805,6 +812,74 @@ export class Tasks {
     for (const projectId of projectIds) this.#executorOn(agentId, projectId);
   }
 
+  /** What a task's timeline means for its inbox row, and tell whoever is looking. */
+  #syncInbox(taskId: string): void {
+    const task = this.board.detail(taskId);
+    if (task === undefined) {
+      this.#inbox.archive([taskId]);
+      return;
+    }
+    const waiting = this.#questions.waiting(taskId);
+    this.#inbox.sync({
+      id: task.id,
+      number: task.number,
+      title: task.title,
+      status: task.status,
+      archived: task.archivedAt != null,
+      conversationId: task.conversationId,
+      question: waiting,
+      activities: this.board.activity(taskId).map((entry) => ({
+        id: entry.id,
+        kind: entry.kind,
+        actor: entry.actor.kind,
+        body: entry.body,
+        data: entry.data,
+        at: entry.createdAt,
+      })),
+    });
+  }
+
+  /** Drafts already waiting when the host starts. Later ones arrive through `drafts.listen`. */
+  #scanDrafts(): void {
+    const rows = this.#deps.store.all<{
+      id: string;
+      conversation_id: string;
+      text: string;
+      data: string;
+      created_at: number;
+    }>(
+      "SELECT id, conversation_id, text, data, created_at FROM message WHERE kind = 'task_draft'",
+    );
+    for (const row of rows) {
+      let title = row.text;
+      let discarded = false;
+      try {
+        const data = JSON.parse(row.data) as {
+          title?: string;
+          discarded?: boolean;
+        };
+        if (typeof data.title === "string" && data.title !== "")
+          title = data.title;
+        discarded = data.discarded === true;
+      } catch {
+        // A draft whose data is not JSON still takes a row, under its text.
+      }
+      this.#inbox.draft({
+        messageId: row.id,
+        conversationId: row.conversation_id,
+        title,
+        at: row.created_at,
+        discarded,
+      });
+    }
+  }
+
+  /** An inbox write the client asked for: publish it, and give back what changed. */
+  #touchInbox(ids: string[]): string[] {
+    if (ids.length > 0) this.#deps.wire.pushNow("inbox");
+    return ids;
+  }
+
   /**
    * The host's tools for one task session, served over MCP (`tools.ts`): what its runtime session
    * is opened with. `agentId` is the agent the session is, `taskId` the task it works on; a call
@@ -856,6 +931,7 @@ export class Tasks {
             parentId,
             projectId,
           ),
+        inbox: this.#inbox,
         ...(this.#deps.turnOf === undefined
           ? {}
           : { turnOf: this.#deps.turnOf }),
@@ -932,6 +1008,7 @@ export class Tasks {
     // last of the link's moves.) A look that fails is a line in the log: nothing here is needed
     // to run.
     let hourly: ReturnType<typeof setInterval> | undefined;
+    let inboxClock: ReturnType<typeof setInterval> | undefined;
     if (this.#deps.timer !== false) {
       void this.#cleanup.run("startup").catch((error: unknown) => {
         this.#deps.warn(
@@ -950,6 +1027,10 @@ export class Tasks {
         60 * 60 * 1000,
       );
       hourly.unref();
+      inboxClock = setInterval(() => {
+        if (this.#inbox.wakeDue().length > 0) wire.pushNow("inbox");
+      }, 30_000);
+      inboxClock.unref();
       // Open PRs: discover + refresh once at startup and every hour (`pull-requests.ts`).
       this.#pullRequests.start();
     }
@@ -968,6 +1049,9 @@ export class Tasks {
     };
     // Every task has its page, archived or not.
     for (const task of board.list({ archived: "include" })) show(task.id);
+    for (const task of board.list({ archived: "include" }))
+      this.#syncInbox(task.id);
+    this.#scanDrafts();
 
     const offs = [
       publish(
@@ -989,6 +1073,7 @@ export class Tasks {
         {
           list: (): InboxSections["list"] => this.#questions.list(),
           approvals: (): InboxSections["approvals"] => ({ tools: [] }),
+          items: (): InboxSections["items"] => this.#inbox.list("all"),
         },
         { eager: true },
       ),
@@ -997,8 +1082,10 @@ export class Tasks {
         if (kind === "removed") {
           shown.get(taskId)?.();
           shown.delete(taskId);
-        }
+          this.#inbox.archive([taskId]);
+        } else this.#syncInbox(taskId);
         wire.pushNow("tasks");
+        wire.pushNow("inbox");
         if (kind !== "removed") wire.pushNow(`tasks.${taskId}`);
       }),
       () => {
@@ -1488,6 +1575,46 @@ export class Tasks {
             responseOf(args.raw("response")),
           ),
       ),
+      op(wire, "inbox", "markRead", (args): InboxResults["markRead"] => ({
+        ids: this.#touchInbox(
+          this.#inbox.markRead(
+            args.strings("ids"),
+            args.optionalBoolean("unread") === true,
+          ),
+        ),
+      })),
+      op(wire, "inbox", "archive", (args): InboxResults["archive"] => ({
+        ids: this.#touchInbox(this.#inbox.archive(args.strings("ids"))),
+      })),
+      op(wire, "inbox", "unarchive", (args): InboxResults["unarchive"] => ({
+        ids: this.#touchInbox(this.#inbox.unarchive(args.strings("ids"))),
+      })),
+      op(wire, "inbox", "snooze", (args): InboxResults["snooze"] => {
+        const until = args.integer("until");
+        return {
+          ids: this.#touchInbox(this.#inbox.snooze(args.strings("ids"), until)),
+        };
+      }),
+      op(wire, "inbox", "wake", (args): InboxResults["wake"] => ({
+        ids: this.#touchInbox(this.#inbox.wake(args.strings("ids"))),
+      })),
+      op(wire, "inbox", "markAllRead", (): InboxResults["markAllRead"] => ({
+        ids: this.#touchInbox(this.#inbox.markAllRead()),
+      })),
+      op(wire, "inbox", "archiveRead", (): InboxResults["archiveRead"] => ({
+        ids: this.#touchInbox(this.#inbox.archiveRead()),
+      })),
+      op(
+        wire,
+        "inbox",
+        "archiveCompleted",
+        (): InboxResults["archiveCompleted"] => ({
+          ids: this.#touchInbox(this.#inbox.archiveCompleted()),
+        }),
+      ),
+      op(wire, "inbox", "archiveAll", (): InboxResults["archiveAll"] => ({
+        ids: this.#touchInbox(this.#inbox.archiveAll()),
+      })),
     ];
 
     // Runs are taken once everything a run tells is there to be told.
@@ -1495,6 +1622,7 @@ export class Tasks {
 
     return () => {
       if (hourly !== undefined) clearInterval(hourly);
+      if (inboxClock !== undefined) clearInterval(inboxClock);
       this.#pullRequests.stop();
       this.#cleanup.stop();
       this.#archiver.stop();

@@ -60,12 +60,63 @@ export interface ApprovalList {
  * `list` has every pending question first (newest first), then the most recent ones that were
  * settled (newest first), bounded.
  */
+/**
+ * One row of the task inbox. A draft uses `draft:<message id>` and has no task. Read, archive
+ * and snooze are the host's, so every device and a chat agent see the same row.
+ */
+export const INBOX_ITEM_KINDS = [
+  "question",
+  "draft",
+  "review",
+  "blocked",
+  "failed",
+  "comment",
+  "created",
+] as const;
+export type InboxItemKind = (typeof INBOX_ITEM_KINDS)[number];
+
+export interface InboxItemView {
+  id: string;
+  taskId: string | null;
+  kind: InboxItemKind;
+  unread: boolean;
+  archived: boolean;
+  /** When a snooze brings the row back; null when it is not snoozed. */
+  snoozeUntil: number | null;
+  /** How many events arrived while it was snoozed. */
+  held: number;
+  /** `due` once a snooze has run out, so the row can say so. */
+  woke: "due" | null;
+  title: string;
+  number: number | null;
+  detail: string;
+  status: string | null;
+  actorAgentId: string | null;
+  conversationId: string | null;
+  messageId: string | null;
+  at: number;
+}
+
 export interface InboxSections {
   list: InteractionView[];
   approvals: ApprovalList;
+  /** Every task and draft row, newest first, including archived and snoozed ones. */
+  items: InboxItemView[];
 }
 
-export const INBOX_ACTIONS = ["answer", "setApprovals"] as const;
+export const INBOX_ACTIONS = [
+  "answer",
+  "setApprovals",
+  "markRead",
+  "archive",
+  "unarchive",
+  "snooze",
+  "wake",
+  "markAllRead",
+  "archiveRead",
+  "archiveCompleted",
+  "archiveAll",
+] as const;
 export type InboxAction = (typeof INBOX_ACTIONS)[number];
 
 export interface InboxArgs {
@@ -76,8 +127,29 @@ export interface InboxArgs {
   answer: { id: string; response: InboxResponse };
   /** Replaces the list. A listed tool asks (`allow` or `deny`) before every call, in every session. */
   setApprovals: { tools: string[] };
+  /** `unread` true marks them unread again. Snoozed rows are left alone. */
+  markRead: { ids: string[]; unread?: boolean };
+  archive: { ids: string[] };
+  unarchive: { ids: string[] };
+  /** `until` is when the row comes back, in epoch milliseconds. */
+  snooze: { ids: string[]; until: number };
+  wake: { ids: string[] };
+  markAllRead: Record<string, never>;
+  archiveRead: Record<string, never>;
+  archiveCompleted: Record<string, never>;
+  archiveAll: Record<string, never>;
 }
 export interface InboxResults {
   answer: { interaction: InteractionView; answered: boolean };
   setApprovals: { approvals: ApprovalList };
+  /** The rows the call changed, so the client can offer to undo it. */
+  markRead: { ids: string[] };
+  archive: { ids: string[] };
+  unarchive: { ids: string[] };
+  snooze: { ids: string[] };
+  wake: { ids: string[] };
+  markAllRead: { ids: string[] };
+  archiveRead: { ids: string[] };
+  archiveCompleted: { ids: string[] };
+  archiveAll: { ids: string[] };
 }

@@ -173,6 +173,12 @@ export class TaskQuestions {
     deps.board.onChange(({ taskId }) => this.#reconsider(taskId));
   }
 
+  /** The question waiting on a task, for the inbox. */
+  waiting(taskId: string): { id: string; prompt: string } | null {
+    const row = this.#pendingOf(taskId);
+    return row === undefined ? null : { id: row.id, prompt: row.prompt };
+  }
+
   /** The question waiting on a task, if one is. */
   #pendingOf(taskId: string): QuestionRow | undefined {
     return this.#deps.store.get<QuestionRow>(

@@ -169,6 +169,7 @@ describe("migrations", () => {
       "0016-description-attachments",
       "0017-one-agent",
       "0018-channels",
+      "0019-inbox",
     ]);
     // The group works in the one project its own column names, the first of its rows.
     expect(
@@ -246,6 +247,7 @@ describe("migrations", () => {
     expect(applyMigrations(db, all)).toEqual([
       "0017-one-agent",
       "0018-channels",
+      "0019-inbox",
     ]);
     expect(
       db
@@ -292,6 +294,7 @@ describe("migrations", () => {
       "0016-description-attachments",
       "0017-one-agent",
       "0018-channels",
+      "0019-inbox",
     ]);
     // The per-machine limit on runs is gone: `machine` no longer carries its column.
     expect(

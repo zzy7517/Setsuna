@@ -539,6 +539,23 @@ export const settingsMessages = {
   mcpEmptyTitle: ["No MCP servers yet", "还没有 MCP 服务器"],
   loadingMcpServers: ["Loading MCP servers…", "正在读取 MCP 服务器…"],
   mcpDidNotLoad: ["MCP servers didn't load", "MCP 服务器没加载出来"],
+  notifications: ["Notifications", "通知"],
+  systemNotifications: ["System notifications", "系统通知"],
+  systemNotificationsHint: [
+    "A banner when a reply finishes while Yuki is in the background.",
+    "Yuki 在后台时，一条回复说完就出一条通知。",
+  ],
+  notificationSound: ["Sound", "提示音"],
+  notificationSoundHint: [
+    "A short chime with that banner. Off until you turn it on.",
+    "通知响起时附带一声。默认关着。",
+  ],
+  appBadge: ["App icon badge", "应用角标"],
+  appBadgeHint: [
+    "The unread count on the app icon, where the system shows one.",
+    "在系统支持的地方，应用图标上显示未读数。",
+  ],
+  newReply: ["New reply", "新回复"],
   mcpEmptyHint: [
     "Add servers to ~/.eta/mcp.json or a project’s .mcp.json",
     "在 ~/.eta/mcp.json 或项目的 .mcp.json 里添加",

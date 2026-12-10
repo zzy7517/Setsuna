@@ -33,6 +33,7 @@ import { Spinner } from "../../components/spinner";
 import { control, icon, opacity, space } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
+import { draftFocus } from "../../services/inbox-trail";
 import { useLoadState } from "../../services/load-status";
 import { Message } from "./message";
 import { questionRowIndex } from "./question-row";
@@ -93,6 +94,8 @@ export function ConversationTimeline(props: {
   revealer?: (reveal: (replyId: string | null) => void) => void;
   /** The ids of the rows on screen, each time they change. */
   onVisibleRows?: (ids: ReadonlySet<string>) => void;
+  /** Whether the reader is at the end, so a new reply is on screen. */
+  onAtEnd?: (atEnd: boolean) => void;
   /** Quote what the reader selected in a reply into the composer. */
   onQuote: (conversationId: string, text: string) => void;
   /** Re-run from the user message that triggered a completed or failed reply. */
@@ -246,6 +249,22 @@ export function ConversationTimeline(props: {
       props.onAccessLost();
     } else if (!selected()) closeDraft();
   });
+  effect(() => {
+    const id = draftFocus();
+    if (!id) return;
+    const index = rows().findIndex((row) => row.id === id);
+    if (index < 0) return;
+    draftFocus.set(null);
+    setTimeout(
+      () =>
+        transcriptList?.scrollToIndex({
+          index,
+          viewPosition: 0.5,
+          animated: true,
+        }),
+      0,
+    );
+  });
   function registerAction(id: string, focus: () => void) {
     actions.set(id, focus);
     if (pendingFocus === id) {
@@ -337,9 +356,10 @@ export function ConversationTimeline(props: {
           onScroll={(event) => {
             // The button was placed against the selection where it was.
             quoteSelection.dismiss();
-            fromEnd.set(
-              event.contentSize.height - event.size.height - event.offset.y,
-            );
+            const distance =
+              event.contentSize.height - event.size.height - event.offset.y;
+            fromEnd.set(distance);
+            props.onAtEnd?.(distance <= followThreshold);
             viewport.set(event.size.height);
             if (onWindows) glide.onScroll(event);
           }}

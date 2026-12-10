@@ -2,6 +2,7 @@ import type {
   AgentView,
   BoardTaskView,
   ConversationSummary,
+  InboxItemView,
   InteractionView,
   ProjectView,
 } from "@eta/client-contracts";
@@ -200,6 +201,56 @@ function Fixture(props: { mode: string; showRefs: boolean }) {
     },
   ];
 
+  const item = (
+    id: string,
+    at: number,
+    title: string,
+    kind: InboxItemView["kind"],
+    extra: Partial<InboxItemView> = {},
+  ): InboxItemView => ({
+    id,
+    taskId: null,
+    kind,
+    unread: true,
+    archived: false,
+    snoozeUntil: null,
+    held: 0,
+    woke: null,
+    title,
+    number: null,
+    detail: "",
+    status: null,
+    actorAgentId: null,
+    conversationId: null,
+    messageId: null,
+    at,
+    ...extra,
+  });
+  const inboxItems: InboxItemView[] = [
+    item("q1", times[0], inbox[0]!.prompt, "question", {
+      messageId: "q1",
+      conversationId: "c1",
+      actorAgentId: "ada",
+    }),
+    item("q2", times[1], inbox[1]!.prompt, "question", {
+      messageId: "q2",
+      conversationId: "c2",
+      actorAgentId: "bo",
+    }),
+    item("t1", times[2], tasks[0]!.title, "review", {
+      taskId: "t1",
+      number: 481,
+      status: "in_review",
+      conversationId: "c3",
+    }),
+    item("t2", times[3], tasks[1]!.title, "review", {
+      taskId: "t2",
+      number: 482,
+      status: "in_review",
+      conversationId: "c4",
+    }),
+  ];
+
   const host = createHost();
   const list = <T,>(items: T[]) => ({
     version: 1,
@@ -214,7 +265,11 @@ function Fixture(props: { mode: string; showRefs: boolean }) {
       agents: list(agents),
       projects: list(projects),
       conversations: list(conversations),
-      inbox: list(inbox),
+      inbox: {
+        version: 1,
+        revisions: {},
+        sections: { list: inbox, items: inboxItems },
+      },
       tasks: list(tasks),
       captain: { version: 1, revisions: {}, sections: { operations: [] } },
       routines: list([]),

@@ -1,4 +1,4 @@
-import type { CaptainOperationView } from "@eta/client-contracts";
+import type { InboxItemView } from "@eta/client-contracts";
 import type { Navigation } from "./routes";
 import { Image, View } from "nsh";
 import { colors, Label, row, sizes } from "../components";
@@ -13,9 +13,10 @@ import {
   weight,
 } from "../components/tokens";
 import { useText } from "../i18n";
-import { taskNeedsAttention } from "../pages/tasks/status";
 import { useFeatures } from "../services/features";
 import { useHost } from "../services/host";
+import { inboxOpenUnread } from "../services/inbox-trail";
+import { chatUnreadTotal, formatUnread } from "../services/unread";
 import { CaptainFace } from "./captain";
 
 /** An unread count over a tab icon. */
@@ -111,7 +112,7 @@ export function PhoneTabItem(props: {
           }}
         >
           <Label variant="caption" tone="buttonInk">
-            {props.count}
+            {formatUnread(props.count)}
           </Label>
         </View>
       </If>
@@ -134,12 +135,9 @@ export function PhoneNavigation(props: Navigation) {
         (page === "tasks" && features.tasks()) ||
         (page === "pending" && features.pending()),
     );
+  const chats = () => chatUnreadTotal(host.conversations());
   const waiting = () =>
-    host.pending().length +
-    host.tasks().filter(taskNeedsAttention).length +
-    host
-      .list<CaptainOperationView>("captain", "operations")
-      .filter((op) => op.requiresApproval && op.status === "pending").length;
+    inboxOpenUnread(host.list<InboxItemView>("inbox", "items"));
   return (
     <View
       web={{ element: "nav" }}
@@ -162,7 +160,13 @@ export function PhoneNavigation(props: Navigation) {
               (tab()[0] === "more" &&
                 ["plugins", "settings"].includes(props.page))
             }
-            count={tab()[0] === "pending" ? waiting() : 0}
+            count={
+              tab()[0] === "pending"
+                ? waiting()
+                : tab()[0] === "chat"
+                  ? chats()
+                  : 0
+            }
             onPress={() => props.onNavigate(tab()[0])}
           />
         )}

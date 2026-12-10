@@ -14,6 +14,7 @@ import { showToast, undoMs } from "../components/toast";
 import { control, shadow, space, weight } from "../components/tokens";
 import { uiText } from "../i18n";
 import { useHost } from "../services/host";
+import { NotificationPreferences } from "../services/notification-preferences";
 import { problemText } from "../services/problem-text";
 import { openReplies } from "./group-sections";
 
@@ -38,6 +39,8 @@ export function GroupMenu(props: {
 }) {
   const c = colors();
   const editable = useGroupsEditable();
+  const notes = NotificationPreferences();
+  const muted = () => notes.muted(props.group.id);
   // The ellipsis says a dialog follows, which is only so while a reply stands open.
   const archiveLabel = () =>
     uiText(openReplies(props.group) > 0 ? "archiveGroupMenu" : "archive");
@@ -89,6 +92,10 @@ export function GroupMenu(props: {
           label={uiText("resetContextMenu")}
           disabled={!editable()}
           onSelect={props.onResetContext}
+        />
+        <ActionItem
+          label={uiText(muted() ? "unmuteChat" : "muteChat")}
+          onSelect={() => notes.setMuted(props.group.id, !muted())}
         />
         <ActionItem
           label={archiveLabel()}

@@ -1,4 +1,4 @@
-import type { ViewRef } from "nsh";
+import type { Point, ViewRef } from "nsh";
 import type { Layout } from "../components";
 import type { ChatListProps } from "./chat-list";
 import type { Destination, Navigation } from "./routes";
@@ -7,6 +7,7 @@ import { Image, signal, View } from "nsh";
 import { useFocusArea } from "../app/focus-areas";
 import { paneWidth } from "../app/pane-width";
 import {
+  ActionItem,
   colors,
   focusRing,
   Icon,
@@ -16,11 +17,13 @@ import {
   sizes,
 } from "../components";
 import { pickerTarget } from "../components/element-picker";
+import { MenuFrame } from "../components/menu";
 import {
   border,
   control,
   icon,
   radius,
+  shadow,
   space,
   weight,
 } from "../components/tokens";
@@ -28,6 +31,10 @@ import { uiText, useText } from "../i18n";
 import { PRODUCT } from "../product";
 import { useFeatures } from "../services/features";
 import { useHost } from "../services/host";
+import type { InboxItemView } from "@eta/client-contracts";
+import { showToast, undoMs } from "../components/toast";
+import { inboxOpenUnread } from "../services/inbox-trail";
+import { chatUnreadTotal, formatUnread } from "../services/unread";
 import { CaptainCard, RailCaptain } from "./captain";
 import { ChatList } from "./chat-list";
 import { RailButton } from "./rail-controls";
@@ -79,6 +86,7 @@ export function NavItem(props: {
   selected: boolean;
   layout: Layout;
   count?: number;
+  onContextMenu?: (event: { position: Point }) => void;
   /** Edge to edge with a divider on that side: the sidebar's sections
    * (under them, like the rows below) and Settings (over it, at the foot). */
   flush?: "top" | "bottom";
@@ -101,6 +109,7 @@ export function NavItem(props: {
       accessibilityLabel={text(props.item[1])}
       accessibilityState={{ selected: props.selected }}
       onPress={() => props.onPress()}
+      onContextMenu={props.onContextMenu}
       hoverStyle={{ backgroundColor: c().selected }}
       focusVisibleStyle={focusRing(c())}
       style={{
@@ -175,7 +184,7 @@ export function NavItem(props: {
                 }
           }
         >
-          {props.count}
+          {formatUnread(props.count ?? 0)}
         </Label>
       </If>
     </View>
@@ -196,6 +205,18 @@ export function DesktopSidebar(
   const features = useFeatures();
   const check = () =>
     host.tasks().filter((task) => task.status === "in_review").length;
+  const chats = () => chatUnreadTotal(host.conversations());
+  const inbox = () =>
+    inboxOpenUnread(host.list<InboxItemView>("inbox", "items"));
+  const navCount = (page: string) =>
+    page === "tasks"
+      ? check()
+      : page === "chat"
+        ? chats()
+        : page === "pending"
+          ? inbox()
+          : 0;
+  const inboxMenu = signal<Point | undefined>(undefined);
   let focusToggle = false;
   let sidebarNode: ViewRef | undefined;
   const holdsFocus = signal(false);
@@ -331,8 +352,13 @@ export function DesktopSidebar(
                   flush="bottom"
                   compact
                   selected={props.page === item()[0]}
-                  count={item()[0] === "tasks" ? check() : 0}
+                  count={navCount(item()[0])}
                   onPress={() => props.onNavigate(item()[0])}
+                  onContextMenu={
+                    item()[0] === "pending"
+                      ? (event) => inboxMenu.set(event.position)
+                      : undefined
+                  }
                 />
               }
             >
@@ -340,8 +366,13 @@ export function DesktopSidebar(
                 label={text(item()[1])}
                 icon={item()[2]}
                 selected={props.page === item()[0]}
-                count={item()[0] === "tasks" ? check() : 0}
+                count={navCount(item()[0])}
                 onPress={() => props.onNavigate(item()[0])}
+                onContextMenu={
+                  item()[0] === "pending"
+                    ? (event) => inboxMenu.set(event.position)
+                    : undefined
+                }
               />
             </If>
           )}
@@ -389,6 +420,78 @@ export function DesktopSidebar(
       <If when={!props.collapsed}>
         <PaneHandle pane="sidebar" />
       </If>
+      <If when={inboxMenu()}>
+        {(at) => (
+          <InboxReadMenu
+            at={at()}
+            onClose={() => inboxMenu.set(undefined)}
+            onRead={async () => {
+              const result = await host.action(() =>
+                host.call<{ ids: string[] }>("inbox", "markAllRead", {}),
+              );
+              const ids = result?.ids ?? [];
+              if (ids.length === 0) return;
+              showToast({
+                title: uiText("inboxReadToast"),
+                duration: undoMs,
+                action: {
+                  label: uiText("undo"),
+                  onPress: () => {
+                    void host.call("inbox", "markRead", { ids, unread: true });
+                  },
+                },
+              });
+            }}
+          />
+        )}
+      </If>
+    </View>
+  );
+}
+
+/** The sidebar row's menu: mark every open inbox row read. */
+const inboxMenuWidth = 220;
+
+export function InboxReadMenu(props: {
+  at: Point;
+  onClose: () => void;
+  onRead: () => void;
+}) {
+  const c = colors();
+  return (
+    <View
+      style={{
+        position: "absolute",
+        left: props.at.x,
+        top: props.at.y,
+        width: 1,
+        height: 1,
+      }}
+    >
+      <MenuFrame
+        open
+        offset={0}
+        onOpenChange={(open) => {
+          if (!open) props.onClose();
+        }}
+        popupStyle={{
+          width: inboxMenuWidth,
+          paddingVertical: space[4],
+          borderWidth: 1,
+          borderColor: c().strong,
+          backgroundColor: c().canvas,
+          boxShadow: shadow().popover,
+        }}
+        trigger={<View style={{ width: 1, height: 1 }} />}
+      >
+        <ActionItem
+          label={uiText("inboxMarkAllRead")}
+          onSelect={() => {
+            props.onClose();
+            props.onRead();
+          }}
+        />
+      </MenuFrame>
     </View>
   );
 }

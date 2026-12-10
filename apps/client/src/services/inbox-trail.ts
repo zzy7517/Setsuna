@@ -1,0 +1,81 @@
+import type { InboxItemView } from "@eta/client-contracts";
+import { signal } from "nsh";
+
+/** Task ids in the order the inbox was showing when one of them was opened. */
+export const inboxTrail = signal<string[] | null>(null);
+
+/** A draft card to land on after its chat opens. Cleared once the timeline scrolls to it. */
+export const draftFocus = signal<string | null>(null);
+
+const HOUR = 60 * 60 * 1000;
+
+/** The same quiet-hours rule as the host: a day-long snooze landing between 22:00 and 06:00
+ * comes back at 09:00. An hour-long one is left as it falls. */
+export function snoozeUntil(
+  choice: "1h" | "3h" | "1d" | "3d" | "1w",
+  now = Date.now(),
+): number {
+  const hours = { "1h": 1, "3h": 3, "1d": 24, "3d": 72, "1w": 24 * 7 }[choice];
+  const until = now + hours * HOUR;
+  if (choice === "1h" || choice === "3h") return until;
+  const date = new Date(until);
+  const hour = date.getHours();
+  if (hour >= 22 || hour < 6) {
+    if (hour >= 22) date.setDate(date.getDate() + 1);
+    date.setHours(9, 0, 0, 0);
+    return date.getTime();
+  }
+  return until;
+}
+
+/** `2026-12-10 09:00`, in local time. Undefined when it is not that shape, or not in the future. */
+export function parseSnoozeTime(
+  text: string,
+  now = Date.now(),
+): number | undefined {
+  const match = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})$/.exec(
+    text.trim(),
+  );
+  if (match === null) return undefined;
+  const at = new Date(
+    Number(match[1]),
+    Number(match[2]) - 1,
+    Number(match[3]),
+    Number(match[4]),
+    Number(match[5]),
+  ).getTime();
+  if (Number.isNaN(at) || at <= now) return undefined;
+  return at;
+}
+
+/** Unread rows that are in the list: archived and still-snoozed ones stay out of the count. */
+export function inboxOpenUnread(
+  items: readonly InboxItemView[],
+  now = Date.now(),
+): number {
+  return items.filter(
+    (item) =>
+      item.unread &&
+      !item.archived &&
+      (item.snoozeUntil === null || item.snoozeUntil <= now),
+  ).length;
+}
+
+/** Remember the list, then open the task. Opening a task from anywhere else clears it. */
+export function openFromInbox(
+  ids: readonly string[],
+  id: string,
+  open: (id: string) => void,
+) {
+  inboxTrail.set([...ids]);
+  open(id);
+}
+
+/** The next task in the list the inbox was showing. Undefined when this was the last. */
+export function nextInboxTask(current: string): string | undefined {
+  const ids = inboxTrail();
+  if (ids === null) return undefined;
+  const index = ids.indexOf(current);
+  if (index < 0) return undefined;
+  return ids[index + 1];
+}
