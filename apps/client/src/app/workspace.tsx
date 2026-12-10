@@ -630,6 +630,8 @@ export function Workspace(props: {
               onPalette={() => palette.set(true)}
               collapsed={collapsed()}
               onToggle={() => collapsed.set(!collapsed())}
+              taskId={task()}
+              onOpenInboxTask={openOnTaskPage}
             />
           </If>
           <If when={props.layout === "tablet"}>
@@ -762,6 +764,7 @@ export function Workspace(props: {
             <If when={page() === "pending"}>
               <Pending
                 layout={props.layout}
+                listInSidebar={props.layout === "desktop" && !collapsed()}
                 onTask={openOnTaskPage}
                 onRoutines={showRoutine}
                 onConversation={open}
