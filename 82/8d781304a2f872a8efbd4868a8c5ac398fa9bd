@@ -1,0 +1,32 @@
+apps/client/src/app/workspace.tsx
+  h_7d719833ef4700 5,30,1141-1150
+apps/client/src/components/island.tsx
+  h_7d719833ef4700 1-287
+apps/client/src/components/tokens.ts
+  h_7d719833ef4700 70-77
+apps/client/src/i18n/messages/index.ts
+  h_7d719833ef4700 23,48
+apps/client/src/i18n/messages/island.ts
+  h_7d719833ef4700 1-20
+apps/client/src/services/island.ts
+  h_7d719833ef4700 1-190
+apps/client/test/fixtures/island.tsx
+  h_7d719833ef4700 1-96
+apps/client/test/island-card.test.tsx
+  h_7d719833ef4700 1-64
+apps/client/test/island.test.ts
+  h_7d719833ef4700 1-192
+docs/DESIGN.md
+  h_7d719833ef4700 202,545
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "828d781304a2f872a8efbd4868a8c5ac398fa9bd",
+  "prompts": {},
+  "humans": {
+    "h_7d719833ef4700": {
+      "author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
