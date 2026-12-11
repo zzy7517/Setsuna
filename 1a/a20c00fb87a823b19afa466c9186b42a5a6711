@@ -1,0 +1,23 @@
+apps/host/test/fold-usage.test.ts
+  s_24a49c1422cada::t_ba2bacc6286249 1-153
+apps/host/src/sessions/fold.ts
+  s_24a49c1422cada::t_21958ec2f6383d 368,370-372
+  s_24a49c1422cada::t_ea97fdd8b32aa7 96-115,119-122,129,132
+  s_24a49c1422cada::t_511608825ce073 95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1aa20c00fb87a823b19afa466c9186b42a5a6711",
+  "prompts": {},
+  "sessions": {
+    "s_24a49c1422cada": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f4288e9a-aafe-49ab-8994-12327e1ace5a",
+        "model": "zhipu/glm-5.4:high"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
