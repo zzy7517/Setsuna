@@ -1,0 +1,43 @@
+apps/client/test/fixtures/panel-subtasks.tsx
+  s_76af4b8dd781b7::t_4054e14bab79d7 2
+README.md
+  s_a1af025f0257ed::t_7b3cfab7a9cc81 33,69,120,140,155
+VENDORED.md
+  s_76af4b8dd781b7::t_04b76bf1495530 106,144-145,149,153-155,176-187
+apps/client/src/pages/chat/conversation-info.tsx
+  s_76af4b8dd781b7::t_483a632096e89d 1-2,17,37,39,58,81-99,102-133,136-143,147-188
+apps/client/src/pages/tasks/activity.tsx
+  s_76af4b8dd781b7::t_405c0105100d89 341-342,364-367,369-370,372
+apps/client/test/fixtures/file-saving.tsx
+  s_76af4b8dd781b7::t_78bf8ccd94adda 11
+apps/client/test/fixtures/task-live-runs.tsx
+  s_76af4b8dd781b7::t_f49e1fdff5a331 159
+apps/client/test/fixtures/task-question.tsx
+  s_76af4b8dd781b7::t_aa77a0998a71e7 139
+scripts/client-assets.mjs
+  s_76af4b8dd781b7::t_e9dbd0c2f7caa3 17,119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0965af6946af653216dd05090dac870f2405217f",
+  "prompts": {},
+  "sessions": {
+    "s_76af4b8dd781b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e3e65643-ded7-4b36-a05e-c1c45054dbeb",
+        "model": "zhipu/glm-5.4"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    },
+    "s_a1af025f0257ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-ac0cd93182f7a7719",
+        "model": "unknown"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
