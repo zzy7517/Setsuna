@@ -20,7 +20,7 @@ export interface BackState {
   overlay: "absent" | "dismissable" | "blocked";
   /** The Settings section on screen, if Settings is open over everything. */
   settings: SettingsSection | undefined;
-  /** A task pushed over the page it opened from. */
+  /** A task is open: pushed over the page it opened from, or showing on the tasks page. */
   task: boolean;
   /** The phone layout, where the conversation covers the chat list. */
   phone: boolean;
@@ -32,8 +32,9 @@ export interface BackState {
 }
 
 /**
- * The layers close innermost first: a dismissable overlay, Settings, a task pushed over its page,
- * the conversation over the chat list, onboarding, and only then the app itself. An overlay that
+ * The layers close innermost first: a dismissable overlay, Settings, a task that is open (pushed
+ * over its page, or showing on the tasks page), the conversation over the chat list, onboarding,
+ * and only then the app itself. An overlay that
  * is present but refuses to close does not swallow the press: the layers under it close as they
  * did before, which is what the Escape stack did too.
  */

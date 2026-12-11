@@ -365,7 +365,9 @@ export function Workspace(props: {
         const action = backAction({
           overlay: topDismissable(),
           settings: settings(),
-          task: Boolean(task() && taskLayer()),
+          // Any task that is open, not only one pushed over its page: on the tasks page too
+          // the key closes it first, instead of leaving the app with the task still showing.
+          task: Boolean(task()),
           phone: phone(),
           page: page(),
           conversation: mobileOpen(),

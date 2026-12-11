@@ -42,6 +42,14 @@ test("back closes a task pushed over its page, but not the tasks page itself", (
   });
 });
 
+test("a task showing on the tasks page is closed by back before the app is left", () => {
+  expect(backAction({ ...quiet, task: true, page: "tasks" })).toEqual({
+    kind: "close-task",
+  });
+  // With no task open the page is not a layer: there is nothing to close before leaving.
+  expect(backAction({ ...quiet, page: "tasks" })).toEqual({ kind: "exit-app" });
+});
+
 test("back takes the phone conversation off the chat list", () => {
   expect(backAction({ ...quiet, conversation: true })).toEqual({
     kind: "back-to-list",
