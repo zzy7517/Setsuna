@@ -176,7 +176,7 @@ function PhoneRoutineFailure(props: RoutineReportProps) {
                   paddingHorizontal: space[8],
                   justifyContent: "center",
                   borderRadius: radius.pill,
-                  backgroundColor: c().button,
+                  backgroundColor: c().ink,
                 }}
               >
                 <Label

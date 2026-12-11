@@ -123,6 +123,7 @@ test("a built-in palette read back into a theme draws the same palette", () => {
         "warning",
         "green",
         "blue",
+        "brand",
         "button",
       ] as const)
         expect(back[key].toLowerCase()).toBe(drawn[key].toLowerCase());

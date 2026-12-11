@@ -605,7 +605,7 @@ export function RoutineEditor(props: {
                         justifyContent: "center",
                         cursor: "pointer",
                         backgroundColor: days().includes(day())
-                          ? c().button
+                          ? c().ink
                           : undefined,
                       }}
                     >

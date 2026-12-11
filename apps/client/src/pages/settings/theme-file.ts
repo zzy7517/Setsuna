@@ -43,7 +43,7 @@ export function rolesOf(c: {
   warning: string;
   green: string;
   blue: string;
-  button: string;
+  brand: string;
 }): ThemeColors {
   return {
     base: c.canvas,
@@ -62,7 +62,7 @@ export function rolesOf(c: {
     teal: c.green,
     sapphire: c.blue,
     blue: c.blue,
-    mauve: c.button,
+    mauve: c.brand,
     lavender: c.blue,
     pink: c.red,
   };

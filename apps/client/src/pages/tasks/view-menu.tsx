@@ -171,8 +171,8 @@ function UsageRow(props: { phone?: boolean; on: boolean }) {
           flexShrink: 0,
           justifyContent: props.on ? "flex-end" : "flex-start",
           borderWidth: 1,
-          borderColor: props.on ? c().button : c().strong,
-          backgroundColor: props.on ? c().button : c().canvas,
+          borderColor: props.on ? c().ink : c().strong,
+          backgroundColor: props.on ? c().ink : c().canvas,
         }}
       >
         <View

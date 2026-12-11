@@ -61,4 +61,8 @@ export const conversationsMessages = {
   generalChatSubtitle: ["General chat", "自由聊天"],
   muteChat: ["Mute", "免打扰"],
   unmuteChat: ["Unmute", "取消免打扰"],
+  chatWithAgent: ["Chat with {{name}}", "和 {{name}} 聊天"],
+  answeredBy: ["{{name}} answers", "由 {{name}} 回答"],
+  switchAgent: ["Switch", "换一位"],
+  chatDidNotOpen: ["The chat could not be opened", "没能打开这个聊天"],
 } as const;

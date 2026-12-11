@@ -69,11 +69,18 @@ function runDate(at: number) {
  * read from when its session no longer holds its run (a member that left, an old run, a page
  * opened afresh before the session came).
  */
-function savedLog(reply: MessageView): LogBlock[] {
-  const steps = savedSteps(reply).filter(
-    (block): block is Exclude<typeof block, { type: "steer" }> =>
-      block.type !== "steer",
-  );
+function savedLog(
+  reply: MessageView,
+  inserts: readonly MessageView[],
+): LogBlock[] {
+  // A saved steer keeps no words. The Nth one is the Nth insert, as the log's own user line,
+  // so 查看全部 still has what was said once the session is gone.
+  let insertAt = 0;
+  const steps = savedSteps(reply).flatMap((block): LogBlock[] => {
+    if (block.type !== "steer") return [block];
+    const insert = inserts[insertAt++];
+    return insert ? [{ type: "user", id: insert.id, text: insert.text }] : [];
+  });
   return reply.status !== "failed" && reply.text
     ? [...steps, { type: "text", id: "answer", text: reply.text }]
     : steps;
@@ -114,6 +121,8 @@ export function MemberRun(props: {
   executorName?: string;
   /** Replaces the date and thinking level after the name, such as a task run's caption. */
   meta?: string;
+  /** Inserts that cut this reply, in order, for a saved log whose steers keep no words. */
+  inserts?: MessageView[];
   /** Tabs drawn in the header row before Expand and Close, off a phone (the member's Inspect). */
   tabs?: JSX.Element;
   onClose: () => void;
@@ -208,7 +217,7 @@ export function MemberRun(props: {
   });
   const blocks = computed(() =>
     props.reply && !replyLive() && !rows().length
-      ? savedLog(props.reply)
+      ? savedLog(props.reply, props.inserts ?? [])
       : logBlocks(rows(), stream()),
   );
   const timing = computed(() =>

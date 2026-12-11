@@ -73,6 +73,7 @@ import {
 import { ConversationTimeline } from "./conversation-timeline";
 import { indexInserts, InsertMessage } from "./insert-message";
 import { keptMessages } from "./kept-messages";
+import { rememberChatAgent } from "./last-chat-agent";
 import { InviteAgents, StewardMenu } from "./members";
 import { deliveries, outgoingRow, waitsForOf } from "./outbox";
 import { QuestionDialog } from "./pending";
@@ -911,6 +912,7 @@ export function Conversation(props: {
                 onReadDraft={props.onReadDraft}
                 rows={indexed().rows}
                 additions={indexed().additions}
+                processInserts={indexed().processInserts}
                 deliveries={deliveryRows()}
                 sendingId={ownNewest()}
                 recipients={indexed().recipients}
@@ -1000,6 +1002,34 @@ export function Conversation(props: {
                     {uiText("insertEnded")}
                   </Label>
                 </View>
+              </View>
+            </If>
+            {/* Before the first message a chat of one can still change who answers. A
+                message on its way counts: the row leaves as the message goes out. */}
+            <If
+              when={
+                !props.captain &&
+                members().length === 1 &&
+                messages().length === 0
+              }
+            >
+              <View
+                style={{
+                  ...row,
+                  alignItems: "center",
+                  paddingHorizontal: space[16],
+                  paddingBottom: space[8],
+                  flexShrink: 0,
+                }}
+              >
+                <StewardMenu
+                  appearance="line"
+                  phone={phone()}
+                  conversationId={props.id}
+                  members={members()}
+                  current={stewardId()}
+                  onChosen={rememberChatAgent}
+                />
               </View>
             </If>
             <Composer

@@ -493,11 +493,11 @@ function Choice(props: {
         paddingHorizontal: space[12],
         borderWidth: 1,
         borderColor: props.selected
-          ? c().button
+          ? c().ink
           : props.quiet
             ? c().border
             : c().strong,
-        backgroundColor: props.selected ? c().button : "transparent",
+        backgroundColor: props.selected ? c().ink : "transparent",
         opacity: props.disabled ? opacity.disabled : 1,
         cursor: props.disabled ? "default" : "pointer",
       }}

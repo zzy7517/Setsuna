@@ -1,5 +1,5 @@
 import type { BoardTaskView, ConversationSummary } from "@eta/client-contracts";
-import { mount, signal, Text, View } from "nsh";
+import { mount, signal, Text, UrlScheme, View } from "nsh";
 import { NewTask } from "../../src/pages/tasks/new-task";
 import { createHost, Host } from "../../src/services/host";
 
@@ -16,6 +16,7 @@ const designGroup = {
   stewardId: null,
   participants: [
     { agentId: "lin", sessionId: null, lastSeq: 0, status: "idle" },
+    { agentId: "ada", sessionId: null, lastSeq: 0, status: "idle" },
   ],
   lastSeq: 0,
   readSeq: 0,
@@ -24,6 +25,15 @@ const designGroup = {
   lastMessageAt: null,
   createdAt: now,
   updatedAt: now,
+} as unknown as ConversationSummary;
+
+const soloChat = {
+  ...designGroup,
+  id: "solo",
+  name: "Solo notes",
+  participants: [
+    { agentId: "lin", sessionId: null, lastSeq: 0, status: "idle" },
+  ],
 } as unknown as ConversationSummary;
 
 const designParent = {
@@ -60,7 +70,7 @@ function Fixture() {
       conversations: {
         version: 1,
         revisions: {},
-        sections: { list: [designGroup] },
+        sections: { list: [designGroup, soloChat] },
       },
       tasks: {
         version: 1,
@@ -81,7 +91,17 @@ function Fixture() {
     <Host.Provider value={host}>
       <View style={{ flex: 1 }}>
         <Text>{`Calls: ${calls().join(", ")}`}</Text>
-        <NewTask phone={false} onOpen={() => {}} onClose={() => {}} />
+        <NewTask
+          phone={UrlScheme.url()?.includes("phone") ?? false}
+          conversation={
+            UrlScheme.url()?.includes("from-solo") ? "solo" : undefined
+          }
+          projectId={
+            UrlScheme.url()?.includes("project") ? "proj-1" : undefined
+          }
+          onOpen={() => {}}
+          onClose={() => {}}
+        />
       </View>
     </Host.Provider>
   );

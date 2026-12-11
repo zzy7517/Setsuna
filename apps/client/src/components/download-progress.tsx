@@ -23,7 +23,7 @@ export function DownloadProgressBar(props: {
           style={{
             height: space[4],
             width: `${props.value ?? 0}%`,
-            backgroundColor: props.monochrome ? c().button : c().blue,
+            backgroundColor: props.monochrome ? c().ink : c().blue,
           }}
         />
       </View>
