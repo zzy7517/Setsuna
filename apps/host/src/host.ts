@@ -36,6 +36,7 @@ import {
   registerProduct,
 } from "./product";
 import { Sessions } from "./sessions";
+import { PriceCatalog } from "./usage/pricing";
 import type { Timings } from "./ssh/connection";
 import { SshHosts, type RemoteHostOptions } from "./ssh/hosts";
 import { messageOf, Store } from "./store";
@@ -237,6 +238,9 @@ export async function startHost(options: HostOptions): Promise<Host> {
   const conversationTools: ConversationToolsHook = {
     serve: async () => undefined,
   };
+  const pricing = new PriceCatalog({
+    cachePath: join(dataDir, "pricing-cache.json"),
+  });
   const sessions = new Sessions(store, {
     wire,
     runtimes,
@@ -245,6 +249,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
     primary,
     remote: (machineId) => ssh.runtimes(machineId),
     warn,
+    pricing,
     taskTools: (agentId, taskId) => taskTools.serve(agentId, taskId),
     conversationTools: (agentId, conversationId) =>
       conversationTools.serve(agentId, conversationId),

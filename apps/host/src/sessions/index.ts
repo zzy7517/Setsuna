@@ -68,6 +68,7 @@ import { modelAskedFor } from "./model-id";
 import { type RemoteRuntimes, type Taken, ThinRuntime } from "../ssh/runtimes";
 import { messageOf, newId, type Row, type Store } from "../store";
 import { publish } from "../wire";
+import { PriceCatalog } from "../usage/pricing";
 import { restored, SessionContext, type ContextSaved } from "./context";
 import { emptyUsage, Fold, type RunEnd } from "./fold";
 
@@ -995,6 +996,8 @@ export class Sessions {
   readonly #remote: (machineId: string) => RemoteRuntimes;
   readonly #warn: (message: string) => void;
   readonly #now: () => number;
+  readonly #pricing: PriceCatalog;
+  readonly #onUsage: ((record: SessionRecord) => void) | undefined;
   readonly #live = new Map<string, Live>();
   readonly #opening = new Map<string, Promise<Live>>();
   /** Processes being let go, by session: the next one waits for them. */
@@ -1038,6 +1041,8 @@ export class Sessions {
       remote: (machineId: string) => RemoteRuntimes;
       warn: (message: string) => void;
       now?: () => number;
+      pricing?: PriceCatalog | undefined;
+      onUsage?: ((record: SessionRecord) => void) | undefined;
       /** The host's tools for a task's session, by the agent and the task it is for. */
       taskTools?:
         | ((
@@ -1062,6 +1067,8 @@ export class Sessions {
     this.#remote = options.remote;
     this.#warn = options.warn;
     this.#now = options.now ?? Date.now;
+    this.#pricing = options.pricing ?? new PriceCatalog();
+    this.#onUsage = options.onUsage;
     this.#taskTools = options.taskTools;
     this.#conversationTools = options.conversationTools;
   }
@@ -1749,7 +1756,7 @@ export class Sessions {
   /** What the session cost so far: zero when the runtime has reported nothing. */
   usage(record: SessionRecord): Usage {
     const row = this.#store.get<Row>(
-      "SELECT SUM(input) AS input, SUM(output) AS output, SUM(cache_read) AS cache_read, SUM(cache_write) AS cache_write, SUM(reasoning) AS reasoning, SUM(total) AS total FROM usage WHERE session_id = ?",
+      "SELECT SUM(input) AS input, SUM(output) AS output, SUM(cache_read) AS cache_read, SUM(cache_write) AS cache_write, SUM(reasoning) AS reasoning, SUM(total) AS total, SUM(cost) AS cost FROM usage WHERE session_id = ?",
       record.id,
     );
     const count = (value: unknown): number =>
@@ -1758,6 +1765,7 @@ export class Sessions {
     const output = count(row?.output);
     const cacheRead = count(row?.cache_read);
     const cacheWrite = count(row?.cache_write);
+    const totalCost = count(row?.cost);
     return {
       ...emptyUsage(),
       input,
@@ -1768,6 +1776,13 @@ export class Sessions {
         ? { reasoning: row.reasoning }
         : {}),
       totalTokens: count(row?.total) || input + output + cacheRead + cacheWrite,
+      cost: {
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        total: totalCost,
+      },
     };
   }
 
@@ -2211,8 +2226,20 @@ export class Sessions {
     // A runtime that reported no total said nothing: that is no row, never a zero.
     if (!fold.reported(message)) return;
     const usage = message.usage;
+    const priced = this.#pricing.price(
+      record.runtime,
+      message.model,
+      {
+        input: usage.input,
+        output: usage.output,
+        cacheRead: usage.cacheRead,
+        cacheWrite: usage.cacheWrite,
+        reasoning: usage.reasoning,
+      },
+      usage.cost.total > 0 ? usage.cost.total : undefined,
+    );
     this.#store.run(
-      "INSERT INTO usage (at, session_id, agent_id, conversation_id, provider, model, input, output, cache_read, cache_write, reasoning, total, cache_reported, cost, status, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
+      "INSERT INTO usage (at, session_id, agent_id, conversation_id, provider, model, input, output, cache_read, cache_write, reasoning, total, cache_reported, cost, price_known, status, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       at,
       record.id,
       record.agentId,
@@ -2226,6 +2253,8 @@ export class Sessions {
       usage.reasoning ?? null,
       usage.totalTokens,
       fold.reportedCache(message) ? 1 : 0,
+      priced.cost,
+      priced.priceKnown ? 1 : 0,
       message.stopReason === "error"
         ? "error"
         : message.stopReason === "aborted"
@@ -2233,6 +2262,7 @@ export class Sessions {
           : "ok",
       message.errorMessage ?? null,
     );
+    this.#onUsage?.(record);
   }
 
   #rows(
