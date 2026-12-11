@@ -35,6 +35,7 @@ import {
 import { connect } from "websocket";
 import { reflow } from "../components/motion";
 import { completed } from "./completed";
+import { rowId, rowsMoved } from "./rows-moved";
 import { formatLocale, uiText } from "../i18n";
 import { machineOfAgent } from "./agent-machine";
 import { machineRefusal, type RefusalNames } from "./machine-refusal";
@@ -521,32 +522,6 @@ const keptConversations = 4;
 const keptReleases = new WeakMap<Wire, Map<string, () => void>>();
 const conversationTarget = /^conversations\.[^.]+$/;
 
-/**
- * Whether the rows a screen lists changed between two states of the host: a target's list gained
- * or lost a row, or the same rows are in another order. A conversation's own target is not one
- * of them: its messages are not a list that makes way (§12, a conversation keeps what is read
- * where it is).
- */
-function rowsMoved(previous: WireState, next: WireState): boolean {
-  const before = previous.targets ?? {};
-  const after = next.targets ?? {};
-  for (const name of Object.keys(after)) {
-    if (conversationTarget.test(name)) continue;
-    const was = before[name]?.sections ?? {};
-    const now = after[name]?.sections ?? {};
-    for (const key of Object.keys(now)) {
-      const rows = now[key];
-      if (!Array.isArray(rows)) continue;
-      const older = was[key];
-      if (!Array.isArray(older) || older.length !== rows.length) return true;
-      for (let index = 0; index < rows.length; index++) {
-        if (rowId(older[index]) !== rowId(rows[index])) return true;
-      }
-    }
-  }
-  return false;
-}
-
 /** The tasks that came to be done in `next`: their rows light once (`services/completed`). */
 function noteDone(previous: WireState, next: WireState) {
   const before = previous.targets?.tasks?.sections?.list;
@@ -564,11 +539,6 @@ function noteDone(previous: WireState, next: WireState) {
       | undefined;
     if (was?.status !== "done" && !row.archivedAt) completed(row.id);
   }
-}
-
-/** What a listed row is called, for `rowsMoved`. */
-function rowId(row: unknown): unknown {
-  return (row as { id?: unknown } | null)?.id;
 }
 
 /**
