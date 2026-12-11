@@ -20,6 +20,11 @@ const SNOOZE = [
   ["1w", "inboxSnooze1w"],
 ] as const;
 
+/** Whether the task was opened from one of the inbox's rows: its bar shows, and closing it goes
+ * back to the inbox where the inbox's list is the page's. */
+export const openedFromInbox = (taskId: string) =>
+  (inboxTrail() ?? []).includes(taskId);
+
 /**
  * The inbox row on a task opened from the inbox: snooze (H), accept and archive, archive (E).
  * A task opened from anywhere else only says when a snooze brings it back, and can bring it
@@ -47,7 +52,7 @@ export function InboxTaskBar(props: {
     host
       .list<InboxItemView>("inbox", "items")
       .find((item) => item.taskId === props.taskId);
-  const fromInbox = () => (inboxTrail() ?? []).includes(props.taskId);
+  const fromInbox = () => openedFromInbox(props.taskId);
   const snoozed = () => {
     const item = rowOf();
     return (

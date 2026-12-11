@@ -25,6 +25,9 @@ export function TaskTopBar(props: {
   touch?: boolean;
   background?: "canvas" | "surface";
   onBack: () => void;
+  /** What the way back is called when it is not the task list (the inbox): its name, and the
+   * same for someone who hears the label. */
+  back?: { label: string; hint: string };
   children?: JSX.Element;
 }) {
   const c = colors();
@@ -45,8 +48,8 @@ export function TaskTopBar(props: {
       }}
     >
       <Button
-        label={uiText("tasks2")}
-        accessibilityLabel={uiText("backToTasks")}
+        label={props.back?.label ?? uiText("tasks2")}
+        accessibilityLabel={props.back?.hint ?? uiText("backToTasks")}
         icon="back"
         iconSize={compact() ? icon.sm : icon.md}
         tone="ghost"

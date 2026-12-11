@@ -24,7 +24,7 @@ import { TaskDetailMissing } from "./task-detail-missing";
 import { createTaskDetailState } from "./task-detail-state";
 import { TaskCommentBox, TaskReviewActions } from "./task-fields";
 import { TaskOverview } from "./task-overview";
-import { InboxTaskBar } from "./inbox-actions";
+import { InboxTaskBar, openedFromInbox } from "./inbox-actions";
 import { TaskTopBar } from "./top-bar";
 
 /** The task's ⋯ menu and its rows. */
@@ -243,12 +243,19 @@ export function TaskDetail(props: {
           </Header>
         }
       >
+        {/* The way back is named for the list it returns to: the inbox for a task opened from its
+        rows, since closing that one goes back there. */}
         <TaskTopBar
           number={task()?.number}
           inset={space[16]}
           touch
           background="canvas"
           onBack={props.onClose}
+          back={
+            openedFromInbox(props.id)
+              ? { label: uiText("pending"), hint: uiText("backToInbox") }
+              : undefined
+          }
         >
           <If when={task()}>
             <MoreTrigger onPress={() => more.set(true)} />

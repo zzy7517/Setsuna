@@ -162,7 +162,32 @@ export function Workspace(props: {
    * takes its place. On a page that owns its tasks the page itself does the same. */
   const taskLayer = () => phone() && !ownTasks();
   const taskBackStack: string[] = [];
+  /** Whether the inbox's own list is on the page: every layout but a desktop sidebar that is
+   * expanded, whose section keeps the rows in view wherever the page has gone. */
+  const inboxOnPage = () => props.layout !== "desktop" || collapsed();
+  /** The tasks page in place of the page that is up. The page is set here rather than by
+   * `navigate`, which closes the open task and clears the inbox trail first. */
+  function showTasksPage() {
+    settings.set(undefined);
+    settingsPush.settle();
+    chatPush.settle();
+    page.set("tasks");
+    mobileOpen.set(false);
+    link("tasks");
+  }
+  /** A row of the inbox's sidebar section opens the task page the task list already uses,
+   * wherever the page has gone: the section keeps its rows in view there. Docked in a
+   * conversation's panel the task has no inbox bar, and covering the page under with another copy
+   * of it read as a separate page. */
+  function openOnTaskPage(id: string) {
+    if (!id) return;
+    if (features.tasks()) showTasksPage();
+    openTask(id);
+  }
   function openTask(id: string) {
+    // A task opened while the inbox page is up goes to the task page, whatever opened it (one of
+    // its rows, the palette, a banner): the page the task list uses, not a layer over the inbox.
+    if (id && page() === "pending" && features.tasks()) showTasksPage();
     if (!id || !(inboxTrail() ?? []).includes(id)) inboxTrail.set(null);
     taskBackStack.length = 0;
     const was = task();
@@ -181,7 +206,18 @@ export function Workspace(props: {
   function closeTask() {
     const was = task();
     const next = taskBackStack.pop() ?? "";
+    // A task opened from the inbox, closed on the page that keeps its own tasks, goes back to the
+    // inbox when the inbox's list is the page's, as closing one did when it opened over the list.
+    const toInbox =
+      !next &&
+      ownTasks() &&
+      (inboxTrail() ?? []).includes(was) &&
+      inboxOnPage();
     task.set(next);
+    if (toInbox) {
+      navigate("pending");
+      return;
+    }
     if (!taskLayer()) return;
     if (next) taskPush.swap("start");
     else if (was) {
@@ -291,24 +327,6 @@ export function Workspace(props: {
     !host.conversations().some((item) => item.kind === "group");
   // Only what the host has is followed (`services/features`): a target it lacks is not asked for.
   const features = useFeatures();
-  /** An inbox row opens the task page the task list already uses. Covering the
-   * inbox with another copy of the task read as a separate page. `navigate`
-   * would clear the inbox trail before the task opens, so this sets the page
-   * itself and then opens. */
-  function openOnTaskPage(id: string) {
-    if (!id) return;
-    if (!features.tasks()) {
-      openTask(id);
-      return;
-    }
-    settings.set(undefined);
-    settingsPush.settle();
-    chatPush.settle();
-    page.set("tasks");
-    mobileOpen.set(false);
-    link("tasks");
-    openTask(id);
-  }
   const text = useText();
   follow(() => "agents");
   follow(() => "conversations");
@@ -785,7 +803,7 @@ export function Workspace(props: {
                 <Pending
                   layout={props.layout}
                   listInSidebar={props.layout === "desktop" && !collapsed()}
-                  onTask={openOnTaskPage}
+                  onTask={openTask}
                   onRoutines={showRoutine}
                   onConversation={open}
                 />

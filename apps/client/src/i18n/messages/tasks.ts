@@ -548,6 +548,7 @@ export const tasksMessages = {
   thisGroup: ["This bot", "这个 bot"],
   allGroups: ["All bots", "所有 bot"],
   backToTasks: ["Back to tasks", "返回任务"],
+  backToInbox: ["Back to inbox", "返回收件箱"],
   tasksBefore: ["Before · {{count}}", "前置 · {{count}}"],
   tasksAfter: ["After · {{count}}", "后续 · {{count}}"],
   expandFullText: ["Expand full text", "展开全文"],
