@@ -47,8 +47,7 @@ describe("model pricing catalog", () => {
     expect(Math.abs(cost - expected)).toBeLessThan(1e-9);
 
     // Cache read/write rates differ from input rate and are reflected in the total.
-    const asInput =
-      ((100_000 + 500_000 + 50_000) * 3 + 20_000 * 15) / 1e6;
+    const asInput = ((100_000 + 500_000 + 50_000) * 3 + 20_000 * 15) / 1e6;
     expect(cost).not.toBeCloseTo(asInput, 6);
   });
 
@@ -94,7 +93,12 @@ describe("model pricing catalog", () => {
           models: {
             "claude-opus-5": {
               id: "claude-opus-5",
-              cost: { input: 5, output: 25, cache_read: 0.5, cache_write: 6.25 },
+              cost: {
+                input: 5,
+                output: 25,
+                cache_read: 0.5,
+                cache_write: 6.25,
+              },
             },
           },
         },

@@ -78,7 +78,10 @@ export const usageMessages = {
   usageCost: ["Cost", "费用"],
   usageRequests: ["{{count}} req", "{{count}} 次请求"],
   usageNoAgent: ["No agent", "无智能体"],
-  usageEmpty: ["No usage recorded in the last 30 days.", "最近 30 天没有用量记录。"],
+  usageEmpty: [
+    "No usage recorded in the last 30 days.",
+    "最近 30 天没有用量记录。",
+  ],
   usageRefreshPricing: ["Refresh pricing", "刷新价格"],
   usageRefreshingPricing: ["Refreshing…", "刷新中…"],
   usagePricingUpdated: [

@@ -1111,23 +1111,19 @@ export class Tasks {
         shown.clear();
       },
 
-      op(
-        wire,
-        "tasks",
-        "usage",
-        (args): TaskResults["usage"] => {
-          const taskId = args.string("taskId");
-          const includeSubtasks = args.optionalBoolean("includeSubtasks") ?? false;
-          if (board.detail(taskId) === undefined) {
-            throw new Refusal("unknown_task", `no task is ${taskId}`, {
-              id: taskId,
-            });
-          }
-          return {
-            usage: computeTaskUsage(this.#deps.store, taskId, includeSubtasks),
-          };
-        },
-      ),
+      op(wire, "tasks", "usage", (args): TaskResults["usage"] => {
+        const taskId = args.string("taskId");
+        const includeSubtasks =
+          args.optionalBoolean("includeSubtasks") ?? false;
+        if (board.detail(taskId) === undefined) {
+          throw new Refusal("unknown_task", `no task is ${taskId}`, {
+            id: taskId,
+          });
+        }
+        return {
+          usage: computeTaskUsage(this.#deps.store, taskId, includeSubtasks),
+        };
+      }),
 
       op(
         wire,

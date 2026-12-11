@@ -5,10 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { applyMigrations, loadMigrations, openDatabase } from "../src/db";
 import { Store } from "../src/store";
-import {
-  computeTaskUsage,
-  computeTaskUsageBrief,
-} from "../src/tasks/usage";
+import { computeTaskUsage, computeTaskUsageBrief } from "../src/tasks/usage";
 import { UsageLedger } from "../src/usage";
 import { parseModelsDevApi, PriceCatalog } from "../src/usage/pricing";
 
@@ -145,7 +142,9 @@ describe("UsageLedger and task usage queries", () => {
       expect(days[days.length - 1]!.day).toBe("2026-12-12");
 
       const providers = ledger.providers(now);
-      expect(providers.find((p) => p.provider === "claude")!.windows["30d"].failed).toBe(1);
+      expect(
+        providers.find((p) => p.provider === "claude")!.windows["30d"].failed,
+      ).toBe(1);
 
       const models = ledger.models(now);
       expect(models[0]!.model).toBe("claude-opus-5");

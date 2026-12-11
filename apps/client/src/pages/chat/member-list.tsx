@@ -53,10 +53,10 @@ export function ConversationMembers(props: {
       ?.kind !== "agent_home";
   const convUsage = () =>
     props.info
-      ? host.section<ConversationUsage | null>(
+      ? (host.section<ConversationUsage | null>(
           `conversations.${props.info.id}`,
           "usage",
-        ) ?? undefined
+        ) ?? undefined)
       : undefined;
   const convUsageLine = (u: ConversationUsage) => {
     const parts = [uiText("usageTok", { count: tokens(u.total) })];

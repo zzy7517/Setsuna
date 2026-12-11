@@ -7,13 +7,7 @@ import type {
   UsageTotals,
 } from "@eta/client-contracts";
 import { effect, signal, View } from "nsh";
-import {
-  Button,
-  Caption,
-  colors,
-  Label,
-  row,
-} from "../../components";
+import { Button, Caption, colors, Label, row } from "../../components";
 import { radius, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { follow, useHost } from "../../services/host";
@@ -67,8 +61,7 @@ export function UsageSettings() {
   const providers = () =>
     host.section<ProviderUsage[]>("usage", "providers") ?? [];
   const models = () => host.section<ModelUsage[]>("usage", "models") ?? [];
-  const pricing = () =>
-    host.section<UsagePricingStatus>("usage", "pricing");
+  const pricing = () => host.section<UsagePricingStatus>("usage", "pricing");
 
   const todaySummary = (): WindowSummary => {
     const todayKey = utcDayKey(0);
@@ -84,16 +77,13 @@ export function UsageSettings() {
 
   const monthSummary = (): WindowSummary => sumTotals(days());
 
-  const maxDayTokens = () =>
-    Math.max(1, ...days().map((d) => d.total));
+  const maxDayTokens = () => Math.max(1, ...days().map((d) => d.total));
   const maxAgentTokens = () =>
     Math.max(1, ...agents().map((a) => a.windows["30d"].total));
 
   const agentName = (agentId: string | null): string => {
     if (agentId === null) return uiText("usageNoAgent");
-    return (
-      host.agents().find((a) => a.id === agentId)?.name ?? agentId
-    );
+    return host.agents().find((a) => a.id === agentId)?.name ?? agentId;
   };
 
   const onRefreshPricing = async () => {
@@ -186,12 +176,8 @@ export function UsageSettings() {
             <Each of={recentDays()} key={(d) => d.day}>
               {(d) => {
                 const pct = () =>
-                  Math.max(
-                    2,
-                    Math.round((d().total / maxDayTokens()) * 100),
-                  );
-                const hasPriced = () =>
-                  d().requests > (d().unpriced ?? 0);
+                  Math.max(2, Math.round((d().total / maxDayTokens()) * 100));
+                const hasPriced = () => d().requests > (d().unpriced ?? 0);
                 return (
                   <View style={{ gap: space[2] }}>
                     <View
@@ -243,12 +229,8 @@ export function UsageSettings() {
               {(a) => {
                 const w = () => a().windows["30d"];
                 const pct = () =>
-                  Math.max(
-                    2,
-                    Math.round((w().total / maxAgentTokens()) * 100),
-                  );
-                const hasPriced = () =>
-                  w().requests > (w().unpriced ?? 0);
+                  Math.max(2, Math.round((w().total / maxAgentTokens()) * 100));
+                const hasPriced = () => w().requests > (w().unpriced ?? 0);
                 return (
                   <View style={{ gap: space[4] }}>
                     <View
@@ -298,8 +280,7 @@ export function UsageSettings() {
           <View style={{ gap: space[4] }}>
             <Each of={models()} key={(m) => `${m.provider}/${m.model}`}>
               {(m) => {
-                const hasPriced = () =>
-                  m().requests > (m().unpriced ?? 0);
+                const hasPriced = () => m().requests > (m().unpriced ?? 0);
                 const unpriced = () => m().unpriced ?? 0;
                 return (
                   <View
@@ -343,8 +324,7 @@ export function UsageSettings() {
             <Each of={providers()} key={(p) => p.provider}>
               {(p) => {
                 const w30 = () => p().windows["30d"];
-                const hasPriced = () =>
-                  w30().requests > (w30().unpriced ?? 0);
+                const hasPriced = () => w30().requests > (w30().unpriced ?? 0);
                 return (
                   <View
                     style={{

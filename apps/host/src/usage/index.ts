@@ -148,8 +148,7 @@ export class UsageLedger {
         since,
       );
       for (const row of rows) {
-        const agentId =
-          typeof row.agent_id === "string" ? row.agent_id : null;
+        const agentId = typeof row.agent_id === "string" ? row.agent_id : null;
         ensure(agentId).windows[win] = totalsFromRow(row);
       }
     }
@@ -268,8 +267,7 @@ export class UsageLedger {
       output: Number(row?.output ?? 0),
       cacheRead: Number(row?.cache_read ?? 0),
       cacheWrite: Number(row?.cache_write ?? 0),
-      reasoning:
-        typeof row?.reasoning === "number" ? row.reasoning : null,
+      reasoning: typeof row?.reasoning === "number" ? row.reasoning : null,
       total: Number(row?.total ?? 0),
       cost: priced > 0 ? Number(row?.cost ?? 0) : null,
       unpriced: Number(row?.unpriced ?? 0),
@@ -277,10 +275,7 @@ export class UsageLedger {
   }
 
   /** Publish the `usage` target and actions on `wire`. Returns a teardown function. */
-  register(
-    wire: Wire,
-    options?: { timer?: boolean | undefined },
-  ): () => void {
+  register(wire: Wire, options?: { timer?: boolean | undefined }): () => void {
     const offs: Array<() => void> = [
       publish(wire, "usage", {
         agents: () => this.agents(),
@@ -301,9 +296,12 @@ export class UsageLedger {
     if (options?.timer !== false) {
       // Prune once on startup, then every hour.
       this.prune();
-      pruneTimer = setInterval(() => {
-        if (this.prune() > 0) wire.pushNow("usage");
-      }, 60 * 60 * 1000);
+      pruneTimer = setInterval(
+        () => {
+          if (this.prune() > 0) wire.pushNow("usage");
+        },
+        60 * 60 * 1000,
+      );
       pruneTimer.unref();
     }
 
