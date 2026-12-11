@@ -1,0 +1,20 @@
+scripts/nsh.mjs
+  s_76af4b8dd781b7::t_2c4bd0af58f5ea 28
+  s_76af4b8dd781b7::t_76a81977f0668d 93-98,102-106,115-116,139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5adf6e636bc2e312b040eb3f60d268aa2594eb85",
+  "prompts": {},
+  "sessions": {
+    "s_76af4b8dd781b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e3e65643-ded7-4b36-a05e-c1c45054dbeb",
+        "model": "zhipu/glm-5.4"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}

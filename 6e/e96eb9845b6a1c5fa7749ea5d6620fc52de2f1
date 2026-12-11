@@ -1,0 +1,25 @@
+apps/client/src/services/rows-moved.ts
+  s_76af4b8dd781b7::t_caa9c0fa2265ee 1-42
+apps/client/src/services/host.ts
+  s_76af4b8dd781b7::t_350574068a9ff8 38
+apps/client/test/rows-moved.test.ts
+  s_76af4b8dd781b7::t_8ab00344fbc7c8 1-4,6-7,15-78
+  s_76af4b8dd781b7::t_54ba77815d176a 5,8-14
+  s_76af4b8dd781b7::t_d26dcbd651d985 79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6ee96eb9845b6a1c5fa7749ea5d6620fc52de2f1",
+  "prompts": {},
+  "sessions": {
+    "s_76af4b8dd781b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e3e65643-ded7-4b36-a05e-c1c45054dbeb",
+        "model": "zhipu/glm-5.4"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
