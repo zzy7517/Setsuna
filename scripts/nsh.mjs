@@ -25,7 +25,7 @@ import {
 import { join, resolve } from "node:path";
 import process from "node:process";
 
-/** The nsh the client is built and tested with: eta's client at the commit in VENDORED.md was. */
+/** The nsh the client is built and tested with. */
 const VERSION = "0.9.0";
 /**
  * The release archives of that version, where the checksum of one is known (it is the digest
@@ -90,9 +90,20 @@ function runs(binary) {
   return spawnSync(binary, ["--version"], { stdio: "ignore" }).status === 0;
 }
 
+/** Whether `archive` is the one `release` published: its digest is the checksum pinned here. */
+function isPinnedArchive(archive, release) {
+  const sum = createHash("sha256").update(readFileSync(archive)).digest("hex");
+  return sum === release.sha256;
+}
+
 /**
  * The pinned nsh under `.tools/`, fetched from its release when it is not there. Nothing is done
  * on a platform whose archive has no checksum here: there nsh is installed by hand.
+ *
+ * The archive is kept from one run to the next under one name for every version. One that is
+ * not this version's is dropped and the right one fetched in its place: it is what an older
+ * `VERSION` fetched, and saying so would only be the first command after an upgrade failing.
+ * What is fetched is checked before anything is run from it, and is not kept if it differs.
  */
 function ensurePinned() {
   if (existsSync(pinned)) return;
@@ -101,6 +112,8 @@ function ensurePinned() {
   const tools = join(root, ".tools");
   const archive = join(tools, release.archive);
   mkdirSync(tools, { recursive: true });
+  if (existsSync(archive) && !isPinnedArchive(archive, release))
+    rmSync(archive, { force: true });
   if (!existsSync(archive)) {
     console.error(`Fetching nsh ${VERSION} (${release.archive})…`);
     const curl = spawnSync(
@@ -123,8 +136,7 @@ function ensurePinned() {
     }
   }
   // Before anything is run from it: the archive is the one that was pinned, or it is not kept.
-  const sum = createHash("sha256").update(readFileSync(archive)).digest("hex");
-  if (sum !== release.sha256) {
+  if (!isPinnedArchive(archive, release)) {
     rmSync(archive, { force: true });
     throw new Error(
       `${release.archive} is not nsh ${VERSION}'s release archive (its checksum differs): it was removed. Fetch it again.`,
