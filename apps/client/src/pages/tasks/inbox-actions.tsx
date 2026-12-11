@@ -5,8 +5,11 @@ import { showToast, undoMs } from "../../components/toast";
 import { control, space } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { clock, useHost } from "../../services/host";
-import { nextInboxId } from "../../services/inbox/order";
-import { inboxTrail, snoozeUntil } from "../../services/inbox-trail";
+import {
+  inboxTrail,
+  nextInboxTask,
+  snoozeUntil,
+} from "../../services/inbox-trail";
 import { topDismissable } from "../../ui/behaviors/dismissable";
 
 const SNOOZE = [
@@ -21,14 +24,25 @@ const SNOOZE = [
  * The inbox row on a task opened from the inbox: snooze (H), accept and archive, archive (E).
  * A task opened from anywhere else only says when a snooze brings it back, and can bring it
  * back now. Opening it that way does not mark the row read and does not end the snooze.
+ *
+ * Once the row has left (archived, snoozed, accepted), the next one still in the inbox is
+ * opened in its place (`onTask`), and when it was the last the task closes as its back closes it
+ * (`onClose`).
  */
 export function InboxTaskBar(props: {
   taskId: string;
   onTask: (id: string) => void;
+  onClose: () => void;
 }) {
   const host = useHost();
   const c = colors();
   const choosing = signal(false);
+  // The bar went with its task (another was opened while the host answered): what it asked for
+  // still lands, but there is nothing here to go on from.
+  let shown = true;
+  cleanup(() => {
+    shown = false;
+  });
   const rowOf = () =>
     host
       .list<InboxItemView>("inbox", "items")
@@ -59,8 +73,14 @@ export function InboxTaskBar(props: {
   );
 
   function advance() {
-    const next = nextInboxId(inboxTrail() ?? [], props.taskId);
-    props.onTask(next ?? "");
+    if (!shown) return;
+    const next = nextInboxTask(
+      inboxTrail() ?? [],
+      host.list<InboxItemView>("inbox", "items"),
+      props.taskId,
+    );
+    if (next.type === "next") props.onTask(next.taskId);
+    else if (next.type === "last") props.onClose();
   }
   function undo(title: string, run: () => void) {
     showToast({

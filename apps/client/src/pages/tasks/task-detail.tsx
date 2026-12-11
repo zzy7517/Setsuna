@@ -36,7 +36,13 @@ export function TaskDetail(props: {
   layout: Layout;
   docked?: boolean;
   onClose: () => void;
+  /** Opens a task related to this one: over it, with a way back to it. */
   onTask: (id: string) => void;
+  /**
+   * Opens the next task in the inbox in this one's place. Without it `onTask` is used, and each
+   * task handled on the way stays on the way back.
+   */
+  onNext?: (id: string) => void;
 }) {
   const host = useHost();
   const c = colors();
@@ -250,7 +256,11 @@ export function TaskDetail(props: {
         </TaskTopBar>
       </If>
       <If when={task()}>
-        <InboxTaskBar taskId={props.id} onTask={props.onTask} />
+        <InboxTaskBar
+          taskId={props.id}
+          onTask={props.onNext ?? props.onTask}
+          onClose={props.onClose}
+        />
       </If>
       <If
         when={state.gone() || !shown() ? undefined : task()}

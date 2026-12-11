@@ -53,6 +53,7 @@ export function TaskWorkspace(props: {
       layout={props.layout}
       onClose={close}
       onTask={related}
+      onNext={open}
     />
   );
   return (

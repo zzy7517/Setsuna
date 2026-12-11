@@ -208,19 +208,6 @@ export function leaveReason(
   return null;
 }
 
-/**
- * The row under `current` (the older one), or the one above it when `current` was last.
- * Undefined when `current` is missing or the list has nothing else.
- */
-export function nextInboxId(
-  ids: readonly string[],
-  current: string,
-): string | undefined {
-  const index = ids.indexOf(current);
-  if (index < 0) return undefined;
-  return ids[index + 1] ?? ids[index - 1];
-}
-
 export type FacetField =
   | "kinds"
   | "from"

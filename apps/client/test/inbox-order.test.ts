@@ -6,7 +6,6 @@ import {
   emptyInboxQuery,
   facetCount,
   leaveReason,
-  nextInboxId,
   rowTime,
   selectRows,
   type InboxFacts,
@@ -60,13 +59,6 @@ test("the three views keep archived and still-snoozed rows apart", () => {
   expect(ids("open")).toEqual(["due", "open"]);
   expect(ids("archived")).toEqual(["filed"]);
   expect(ids("snoozed")).toEqual(["later"]);
-});
-
-test("the next row is the one below, or the one above when it was last", () => {
-  expect(nextInboxId(["a", "b", "c"], "b")).toBe("c");
-  expect(nextInboxId(["a", "b", "c"], "c")).toBe("b");
-  expect(nextInboxId(["a"], "a")).toBeUndefined();
-  expect(nextInboxId(["a", "b"], "missing")).toBeUndefined();
 });
 
 test("unread and idle pin the open row, and a row that left says why", () => {

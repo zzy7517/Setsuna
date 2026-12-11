@@ -934,6 +934,7 @@ export function Workspace(props: {
                         layout={props.layout}
                         onClose={closeTask}
                         onTask={openRelatedTask}
+                        onNext={openTask}
                       />
                     )}
                   </Each>

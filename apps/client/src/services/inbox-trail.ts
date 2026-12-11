@@ -1,5 +1,6 @@
 import type { InboxItemView } from "@eta/client-contracts";
 import { signal } from "nsh";
+import { inInboxView } from "./inbox/order";
 
 /** Task ids in the order the inbox was showing when one of them was opened. */
 export const inboxTrail = signal<string[] | null>(null);
@@ -71,11 +72,41 @@ export function openFromInbox(
   open(id);
 }
 
-/** The next task in the list the inbox was showing. Undefined when this was the last. */
-export function nextInboxTask(current: string): string | undefined {
-  const ids = inboxTrail();
-  if (ids === null) return undefined;
-  const index = ids.indexOf(current);
-  if (index < 0) return undefined;
-  return ids[index + 1];
+/** What follows a task whose inbox row has just left. */
+export type InboxNext =
+  | { type: "none" }
+  | { type: "last" }
+  | { type: "next"; taskId: string };
+
+/**
+ * Where to go once `current` has left the inbox (archived, snoozed, accepted): to the next task
+ * that is still in the inbox, below it in the list that was showing when it was opened, else the
+ * nearest one above. The list is the trail as it was, and only rows still in the inbox are
+ * candidates, so a row handled earlier is not gone back to. `none` when `current` was not opened
+ * from the inbox; `last` when nothing is left.
+ */
+export function nextInboxTask(
+  trail: readonly string[],
+  items: readonly InboxItemView[],
+  current: string,
+  now = Date.now(),
+): InboxNext {
+  const at = trail.indexOf(current);
+  if (at < 0) return { type: "none" };
+  const stillIn = new Set(
+    items
+      .filter((item) => inInboxView(item, "open", now) && item.taskId !== null)
+      .map((item) => item.taskId as string),
+  );
+  for (let index = at + 1; index < trail.length; index++) {
+    const taskId = trail[index];
+    if (taskId !== undefined && stillIn.has(taskId))
+      return { type: "next", taskId };
+  }
+  for (let index = at - 1; index >= 0; index--) {
+    const taskId = trail[index];
+    if (taskId !== undefined && stillIn.has(taskId))
+      return { type: "next", taskId };
+  }
+  return { type: "last" };
 }
