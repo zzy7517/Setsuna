@@ -1,4 +1,4 @@
-import type { MemberView } from "@eta/client-contracts";
+import type { ConversationUsage, MemberView } from "@eta/client-contracts";
 import type { JSX } from "nsh";
 import type { TextVariant } from "../../components";
 import { View } from "nsh";
@@ -29,6 +29,7 @@ import { useHost } from "../../services/host";
 import { useFeatures } from "../../services/features";
 import { useLoadState } from "../../services/load-status";
 import { statusName, TaskGlyph } from "../tasks/status";
+import { formatUsd, tokens } from "../tasks/usage";
 import { memberStatus } from "./member-status";
 import { SubtaskProgress, SubtaskToggle } from "./panel-tasks";
 import { needingYou, setParentOpen, taskRoots, treeRows } from "./panel-tree";
@@ -61,6 +62,18 @@ export function PhoneConversationInfo(props: {
     targets: () => (features.tasks() ? ["tasks"] : []),
   });
   const c = colors();
+  const convUsage = () =>
+    host.section<ConversationUsage | null>(
+      `conversations.${props.id}`,
+      "usage",
+    ) ?? undefined;
+  const convUsageLine = (u: ConversationUsage) => {
+    const parts = [uiText("usageTok", { count: tokens(u.total) })];
+    if (u.cost !== null && u.cost > 0) parts.push(formatUsd(u.cost));
+    if (u.unpriced > 0)
+      parts.push(uiText("usageUnpricedCount", { count: String(u.unpriced) }));
+    return parts.join(" · ");
+  };
   const tasks = () =>
     host
       .tasks()
@@ -107,6 +120,27 @@ export function PhoneConversationInfo(props: {
         />
       </View>
       <SmoothScroll style={grow} scrollbar={false}>
+        <If when={convUsage()}>
+          {(u) => (
+            <View
+              style={{
+                ...row,
+                justifyContent: "space-between",
+                paddingHorizontal: space[16],
+                paddingVertical: space[8],
+                borderBottomWidth: 1,
+                borderColor: c().border,
+              }}
+            >
+              <Label variant="caption" tone="muted">
+                {uiText("usageChatTotal")}
+              </Label>
+              <Label variant="caption" tone="muted" lines={1}>
+                {convUsageLine(u())}
+              </Label>
+            </View>
+          )}
+        </If>
         <Section label={uiText("members")} count={props.members.length} first />
         <Each of={props.members} key={(member) => member.agentId}>
           {(member) => (
