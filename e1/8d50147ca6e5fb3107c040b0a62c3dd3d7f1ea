@@ -1,0 +1,19 @@
+apps/client/assets/Yuki-Logo.svg
+  s_76af4b8dd781b7::t_043631c1847853 3,5-9,11-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e18d50147ca6e5fb3107c040b0a62c3dd3d7f1ea",
+  "prompts": {},
+  "sessions": {
+    "s_76af4b8dd781b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e3e65643-ded7-4b36-a05e-c1c45054dbeb",
+        "model": "unknown"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
