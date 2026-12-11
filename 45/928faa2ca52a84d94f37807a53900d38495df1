@@ -1,0 +1,26 @@
+apps/client/test/fixtures/task-page.tsx
+  s_389fdd40797d90::t_acaf8307e0e8da 1-210
+apps/client/src/pages/tasks/task-page-scroll.tsx
+  s_389fdd40797d90::t_0f65acc6f90368 1-2,4-30,34-53,56-100
+  s_389fdd40797d90::t_ca1a18a5de7dd3 3,31-33,54-55
+apps/client/test/inbox-navigation.test.tsx
+  s_389fdd40797d90::t_f7baf2fa4c0197 4-7,31,36-46,49,52,54-63,65-68,71,77-80,82,85,90-94,100,118
+apps/client/test/task-page.test.tsx
+  s_389fdd40797d90::t_c3aa25015d20b2 1-168
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "45928faa2ca52a84d94f37807a53900d38495df1",
+  "prompts": {},
+  "sessions": {
+    "s_389fdd40797d90": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fab723b0-be5e-42af-8437-7f7f42eb7123",
+        "model": "unknown"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
