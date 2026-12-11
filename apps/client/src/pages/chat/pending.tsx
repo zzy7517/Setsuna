@@ -47,7 +47,7 @@ import { uiText } from "../../i18n";
 import { CaptainFace } from "../../navigation/captain";
 import { follow, relativeTime, useHost } from "../../services/host";
 import { inboxSecondLine } from "../../services/inbox/detail";
-import { emptyInboxQuery, selectRows } from "../../services/inbox/order";
+import { selectRows } from "../../services/inbox/order";
 import {
   draftFocus,
   inboxOpenUnread,
@@ -55,6 +55,13 @@ import {
   parseSnoozeTime,
   snoozeUntil,
 } from "../../services/inbox-trail";
+import {
+  inboxKind,
+  inboxQuery,
+  inboxSectionFolded,
+  inboxUnreadOnly,
+  inboxView,
+} from "../../services/inbox/view";
 import { useLoadState } from "../../services/load-status";
 import { TaskGlyph } from "../tasks/status";
 import { Proposal, Question } from "./approvals";
@@ -154,15 +161,26 @@ export function Pending(props: {
   onTask?: (id: string) => void;
   onRoutines?: (id?: string) => void;
   onConversation?: (id: string) => void;
-  /** Desktop sidebar already lists the rows, so this page only asks which one to open. */
+  /** The desktop sidebar is expanded, so its section may list the rows and the page only asks
+   * which one to open (see `rowsInSidebar`). */
   listInSidebar?: boolean;
 }) {
   const host = useHost();
   const c = colors();
   const phone = () => props.layout === "phone";
-  const view = signal<"open" | "archived" | "snoozed">("open");
-  const unreadOnly = signal(false);
-  const kind = signal<InboxItemKind | "">("");
+  // The view and its filters are the inbox's, not this page's: the sidebar's section draws by
+  // them too, and they are as they were when the page comes back (`services/inbox/view`).
+  const view = inboxView;
+  const unreadOnly = inboxUnreadOnly;
+  const kind = inboxKind;
+  /**
+   * The rows are in the expanded desktop sidebar's section, so the page only asks which one to
+   * open. Not while the section is folded or another view is chosen: those lists are the page's.
+   */
+  const rowsInSidebar = () =>
+    Boolean(props.listInSidebar) &&
+    inboxView() === "open" &&
+    !inboxSectionFolded();
   const chosenId = signal("");
   const proposalId = signal("");
   const menu = signal<{ id: string; at: Point } | undefined>(undefined);
@@ -175,22 +193,13 @@ export function Pending(props: {
   const now = () => Date.now();
   const snoozed = (item: InboxItemView) =>
     item.snoozeUntil !== null && item.snoozeUntil > now();
-  const rows = () => {
-    const picked = kind();
-    return selectRows({
+  const rows = () =>
+    selectRows({
       items: stored(),
       view: view(),
       now: now(),
-      query: {
-        ...emptyInboxQuery(),
-        unread: view() === "open" && unreadOnly(),
-        kinds:
-          view() !== "open" || picked === ""
-            ? null
-            : { values: [picked], negate: false },
-      },
+      query: inboxQuery(),
     });
-  };
   const taskIds = () =>
     rows()
       .map((item) => item.taskId)
@@ -307,6 +316,71 @@ export function Pending(props: {
     );
   }
   const held = () => stored().find((item) => item.id === menu()?.id);
+  /** Everything the page's list would hold: the rows, then the list's tail. */
+  const listed = () => rows().length + proposals().length + reports().length;
+  /** The list's tail, which is not an inbox row: it ends the page's list, and is all of the list
+   * the page keeps while the rows are the sidebar section's. */
+  const proposalsAndReports = (
+    <>
+      <If when={proposals().length}>
+        <PhoneSection
+          label={uiText("proposalFromCaptain")}
+          count={proposals().length}
+        />
+      </If>
+      <Each of={proposals()} key={(op) => op.id}>
+        {(op) => (
+          <PlainRow
+            title={String(op().payload.title ?? op().payload.name ?? op().kind)}
+            detail={uiText("proposalFromCaptain")}
+            when={op().createdAt}
+            onPress={() => proposalId.set(op().id)}
+          />
+        )}
+      </Each>
+      <Each of={reports()} key={(routine) => routine.id}>
+        {(routine) => (
+          <PlainRow
+            title={routine().name}
+            detail={
+              routine().unseenFailures
+                ? uiText("failedWithCount", {
+                    unseenFailures: routine().unseenFailures,
+                  })
+                : uiText("newReport", {
+                    unseenReports: routine().unseenReports,
+                  })
+            }
+            routines
+            attention={routine().unseenFailures > 0}
+            onPress={() => props.onRoutines?.(routine().id)}
+          />
+        )}
+      </Each>
+    </>
+  );
+  /** The page beside the sidebar's section: the list's tail, and where the rows are. */
+  const beside = (
+    <If when={listed() > 0} else={<Nothing />}>
+      <View style={{ ...grow, alignItems: "stretch" }}>
+        {proposalsAndReports}
+        <View
+          style={{
+            ...grow,
+            alignItems: "center",
+            justifyContent: "center",
+            padding: space[24],
+          }}
+        >
+          <If when={rows().length > 0}>
+            <Label variant="body" tone="muted">
+              {uiText("inboxPickOne")}
+            </Label>
+          </If>
+        </View>
+      </View>
+    </If>
+  );
   return (
     <View style={{ ...grow, backgroundColor: c().canvas }}>
       <Header title={uiText("pending")} layout={props.layout}>
@@ -428,31 +502,9 @@ export function Pending(props: {
           </Each>
         </ActionMenu>
       </View>
-      <If when={props.listInSidebar}>
-        <View
-          style={{
-            ...grow,
-            alignItems: "center",
-            justifyContent: "center",
-            padding: space[24],
-          }}
-        >
-          <If
-            when={rows().length + proposals().length + reports().length > 0}
-            else={<Nothing />}
-          >
-            <Label variant="body" tone="muted">
-              {uiText("inboxPickOne")}
-            </Label>
-          </If>
-        </View>
-      </If>
       <If
-        when={
-          !props.listInSidebar &&
-          rows().length + proposals().length + reports().length > 0
-        }
-        else={props.listInSidebar ? undefined : <Nothing />}
+        when={!rowsInSidebar() && listed() > 0}
+        else={rowsInSidebar() ? beside : <Nothing />}
       >
         <SmoothScroll style={grow}>
           <Each of={rows()} key={(item) => item.id}>
@@ -594,43 +646,7 @@ export function Pending(props: {
               </View>
             )}
           </Each>
-          <If when={proposals().length}>
-            <PhoneSection
-              label={uiText("proposalFromCaptain")}
-              count={proposals().length}
-            />
-          </If>
-          <Each of={proposals()} key={(op) => op.id}>
-            {(op) => (
-              <PlainRow
-                title={String(
-                  op().payload.title ?? op().payload.name ?? op().kind,
-                )}
-                detail={uiText("proposalFromCaptain")}
-                when={op().createdAt}
-                onPress={() => proposalId.set(op().id)}
-              />
-            )}
-          </Each>
-          <Each of={reports()} key={(routine) => routine.id}>
-            {(routine) => (
-              <PlainRow
-                title={routine().name}
-                detail={
-                  routine().unseenFailures
-                    ? uiText("failedWithCount", {
-                        unseenFailures: routine().unseenFailures,
-                      })
-                    : uiText("newReport", {
-                        unseenReports: routine().unseenReports,
-                      })
-                }
-                routines
-                attention={routine().unseenFailures > 0}
-                onPress={() => props.onRoutines?.(routine().id)}
-              />
-            )}
-          </Each>
+          {proposalsAndReports}
         </SmoothScroll>
       </If>
       <If when={held()}>

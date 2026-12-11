@@ -60,6 +60,12 @@ const footerHeight = 36;
 const collapseButtonRightInset = -(control.md - icon.md) / 2;
 /** The portrait beside the name. A face does not read at the old ring's 12px. */
 const markSize = space[24];
+/**
+ * The least the chat list keeps on a short window: its two tabs and two of its rows. What is
+ * above it gives way first: the navigation's own items are fixed, and the inbox section among
+ * them is the one part that shrinks (`InboxSection`), its rows scrolling inside what is left.
+ */
+const chatListLeast = space[32] * 2 + space[48] * 2;
 
 /** The same picture as the application icon (`assets/Yuki-Logo.png`), clipped to a circle. */
 function Mark(props: { size: number; testID?: string }) {
@@ -354,7 +360,9 @@ export function DesktopSidebar(
       <View
         web={{ element: "nav" }}
         style={{
-          flexShrink: 0,
+          // Expanded, the navigation may be squeezed by a short window: only the inbox section
+          // in it has anything to give (`chatListLeast`).
+          flexShrink: props.collapsed ? 0 : 1,
           ...(props.collapsed
             ? {
                 alignItems: "center",
@@ -362,7 +370,7 @@ export function DesktopSidebar(
                 borderBottomWidth: 1,
                 borderColor: c().border,
               }
-            : {}),
+            : { minHeight: 0 }),
         }}
       >
         <Each of={sectionsOf(features)}>
@@ -411,15 +419,26 @@ export function DesktopSidebar(
           )}
         </Each>
       </View>
-      <ChatList
-        layout="desktop"
-        collapsed={props.collapsed}
-        selected={props.selected}
-        onConversation={props.onConversation}
-        onCreate={props.onCreate}
-        onArchived={props.onArchived}
-        onPalette={props.onPalette}
-      />
+      {/* The chat list takes what is left, and never less than `chatListLeast` while expanded:
+          the box is the column's item, so that floor is its, not the list's own. */}
+      <View
+        style={{
+          flexGrow: 1,
+          flexShrink: props.collapsed ? 1 : 0,
+          flexBasis: props.collapsed ? 0 : chatListLeast,
+          minHeight: 0,
+        }}
+      >
+        <ChatList
+          layout="desktop"
+          collapsed={props.collapsed}
+          selected={props.selected}
+          onConversation={props.onConversation}
+          onCreate={props.onCreate}
+          onArchived={props.onArchived}
+          onPalette={props.onPalette}
+        />
+      </View>
       <If
         when={props.collapsed}
         else={

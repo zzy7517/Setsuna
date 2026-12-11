@@ -1,7 +1,14 @@
 import type { BoardTaskStatus, InboxItemView } from "@eta/client-contracts";
 import type { Point } from "nsh";
 import { signal, View } from "nsh";
-import { colors, focusRing, Icon, Label, row } from "../components";
+import {
+  SmoothScroll,
+  colors,
+  focusRing,
+  Icon,
+  Label,
+  row,
+} from "../components";
 import { AgentFace } from "../components/agent-face";
 import { StatusDot } from "../components/status-dot";
 import { icon, space, weight } from "../components/tokens";
@@ -10,18 +17,27 @@ import { TaskGlyph } from "../pages/tasks/status";
 import { draftFocus, openFromInbox } from "../services/inbox-trail";
 import { inboxSecondLine } from "../services/inbox/detail";
 import { selectRows } from "../services/inbox/order";
+import { inboxQuery, inboxSectionFolded } from "../services/inbox/view";
 import { relativeTime, useHost } from "../services/host";
 import { useLoadState } from "../services/load-status";
 import { formatUnread } from "../services/unread";
 
-/** How many rows the section shows before "show more". The display setting will replace this. */
+/** The most rows the section shows before "show more". The display setting will replace this. */
 const previewCount = 5;
 /** A two-line row in the sidebar. */
 const rowHeight = space[48];
+/** The section's header, and the row of "show more" under its rows. */
+const headerHeight = space[32];
 
 /**
- * The inbox section in the expanded desktop sidebar. A row opens the existing
- * task page; the list stays here.
+ * The inbox section in the expanded desktop sidebar: the rows of the open inbox, as the inbox
+ * page's switches leave them. A row opens the existing task page; the list stays here. Folded,
+ * its rows are the page's list instead (`services/inbox/view`).
+ *
+ * The section shares its column with the chat list, and is the one part of the sidebar that
+ * gives way on a short window: its rows scroll inside what the column has for them once the chat
+ * list keeps its own least (`chatListLeast` in `navigation/sidebar`). After "show more" they are
+ * all there, in that same room.
  */
 export function InboxSection(props: {
   selected: boolean;
@@ -34,32 +50,41 @@ export function InboxSection(props: {
   const host = useHost();
   const c = colors();
   const text = useText();
-  const folded = signal(false);
   const expanded = signal(false);
   const load = useLoadState({ targets: () => ["inbox"] });
-  const openRows = () =>
+  const items = () => host.list<InboxItemView>("inbox", "items");
+  const now = () => Date.now();
+  /** Every row that is in the inbox. The count beside the title is of these, whatever the
+   * switches leave. */
+  const inInbox = () =>
+    selectRows({ items: items(), view: "open", now: now() });
+  const unread = () => inInbox().filter((item) => item.unread).length;
+  /** The rows as the inbox page's switches leave them. */
+  const rows = () =>
     selectRows({
-      items: host.list<InboxItemView>("inbox", "items"),
+      items: items(),
       view: "open",
-      now: Date.now(),
+      now: now(),
+      query: inboxQuery(),
     });
-  const unread = () => openRows().filter((item) => item.unread).length;
   const visible = () => {
-    const all = openRows();
+    const all = rows();
     if (expanded() || all.length <= previewCount) return all;
     const head = all.slice(0, previewCount);
+    // The task being looked at stays in view when new rows push it past the count.
     const current = all.find((item) => item.taskId === props.taskId);
     if (current && !head.some((item) => item.id === current.id))
       return [...head.slice(0, previewCount - 1), current];
     return head;
   };
-  const hidden = () => openRows().length - visible().length;
+  const hidden = () => rows().length - visible().length;
   const secondLine = (item: InboxItemView) =>
     inboxSecondLine(
       item,
       host.agent(item.actorAgentId)?.name ?? "",
       host.conversation(item.conversationId)?.name ?? "",
     );
+  const folded = () => inboxSectionFolded();
 
   function openRow(item: InboxItemView) {
     if (item.unread && !item.archived)
@@ -71,7 +96,7 @@ export function InboxSection(props: {
     }
     if (item.taskId) {
       openFromInbox(
-        openRows()
+        rows()
           .map((row) => row.taskId)
           .filter((id): id is string => id !== null),
         item.taskId,
@@ -82,12 +107,18 @@ export function InboxSection(props: {
 
   return (
     <View
-      style={{ flexShrink: 0, borderBottomWidth: 1, borderColor: c().border }}
+      style={{
+        flexShrink: 1,
+        minHeight: headerHeight + rowHeight,
+        borderBottomWidth: 1,
+        borderColor: c().border,
+      }}
     >
       <View
         style={{
           ...row,
-          height: space[32],
+          flexShrink: 0,
+          height: headerHeight,
           paddingLeft: space[12],
           paddingRight: space[8],
           gap: space[4],
@@ -128,7 +159,7 @@ export function InboxSection(props: {
         <View
           role="button"
           accessibilityLabel={uiText(folded() ? "inboxExpand" : "inboxFold")}
-          onPress={() => folded.set(!folded())}
+          onPress={() => inboxSectionFolded.set(!folded())}
           style={{
             width: icon.lg,
             height: icon.lg,
@@ -155,6 +186,7 @@ export function InboxSection(props: {
                   variant="caption"
                   tone="muted"
                   style={{
+                    flexShrink: 0,
                     paddingHorizontal: space[12],
                     paddingVertical: space[8],
                   }}
@@ -163,91 +195,94 @@ export function InboxSection(props: {
                 </Label>
               }
             >
-              <Each of={visible()} key={(item) => item.id}>
-                {(item) => {
-                  const line = () => secondLine(item());
-                  const current = () =>
-                    props.taskId !== "" && item().taskId === props.taskId;
-                  return (
-                    <View
-                      role="button"
-                      accessibilityLabel={
-                        item().number == null
-                          ? item().title
-                          : `#${item().number} ${item().title}`
-                      }
-                      accessibilityState={{ selected: current() }}
-                      onPress={() => openRow(item())}
-                      hoverStyle={{ backgroundColor: c().selected }}
-                      focusVisibleStyle={focusRing(c())}
-                      style={{
-                        ...row,
-                        minHeight: rowHeight,
-                        paddingLeft: space[12],
-                        paddingRight: space[8],
-                        gap: space[8],
-                        backgroundColor: current()
-                          ? c().selected
-                          : "transparent",
-                        cursor: "pointer",
-                      }}
-                    >
+              <SmoothScroll style={{ flexShrink: 1, minHeight: rowHeight }}>
+                <Each of={visible()} key={(item) => item.id}>
+                  {(item) => {
+                    const line = () => secondLine(item());
+                    const current = () =>
+                      props.taskId !== "" && item().taskId === props.taskId;
+                    return (
                       <View
+                        role="button"
+                        accessibilityLabel={
+                          item().number == null
+                            ? item().title
+                            : `#${item().number} ${item().title}`
+                        }
+                        accessibilityState={{ selected: current() }}
+                        onPress={() => openRow(item())}
+                        hoverStyle={{ backgroundColor: c().selected }}
+                        focusVisibleStyle={focusRing(c())}
                         style={{
-                          width: icon.md,
-                          alignItems: "center",
-                          flexShrink: 0,
+                          ...row,
+                          height: rowHeight,
+                          paddingLeft: space[12],
+                          paddingRight: space[8],
+                          gap: space[8],
+                          backgroundColor: current()
+                            ? c().selected
+                            : "transparent",
+                          cursor: "pointer",
                         }}
                       >
-                        <If when={item().status}>
-                          <TaskGlyph
-                            status={item().status as BoardTaskStatus}
-                            size={icon.sm}
-                          />
-                        </If>
-                        <If when={!item().status && item().actorAgentId}>
-                          <AgentFace
-                            id={item().actorAgentId ?? undefined}
-                            size={icon.md}
-                          />
-                        </If>
-                      </View>
-                      <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
-                        <Label
-                          variant="small"
-                          lines={1}
-                          weight={
-                            item().unread ? weight.strong : weight.regular
-                          }
+                        <View
+                          style={{
+                            width: icon.md,
+                            alignItems: "center",
+                            flexShrink: 0,
+                          }}
                         >
-                          {item().number == null
-                            ? item().title
-                            : `#${item().number} ${item().title}`}
-                        </Label>
-                        <Label
-                          variant="caption"
-                          lines={1}
-                          tone={line().woke ? "blue" : "muted"}
-                        >
-                          {line().text}
+                          <If when={item().status}>
+                            <TaskGlyph
+                              status={item().status as BoardTaskStatus}
+                              size={icon.sm}
+                            />
+                          </If>
+                          <If when={!item().status && item().actorAgentId}>
+                            <AgentFace
+                              id={item().actorAgentId ?? undefined}
+                              size={icon.md}
+                            />
+                          </If>
+                        </View>
+                        <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
+                          <Label
+                            variant="small"
+                            lines={1}
+                            weight={
+                              item().unread ? weight.strong : weight.regular
+                            }
+                          >
+                            {item().number == null
+                              ? item().title
+                              : `#${item().number} ${item().title}`}
+                          </Label>
+                          <Label
+                            variant="caption"
+                            lines={1}
+                            tone={line().woke ? "blue" : "muted"}
+                          >
+                            {line().text}
+                          </Label>
+                        </View>
+                        <If when={item().unread}>
+                          <StatusDot color={c().blue} />
+                        </If>
+                        <Label variant="caption" tone="muted" lines={1}>
+                          {relativeTime(item().at)}
                         </Label>
                       </View>
-                      <If when={item().unread}>
-                        <StatusDot color={c().blue} />
-                      </If>
-                      <Label variant="caption" tone="muted" lines={1}>
-                        {relativeTime(item().at)}
-                      </Label>
-                    </View>
-                  );
-                }}
-              </Each>
+                    );
+                  }}
+                </Each>
+              </SmoothScroll>
               <If when={!expanded() && hidden() > 0}>
                 <View
                   role="button"
                   onPress={() => expanded.set(true)}
                   style={{
-                    height: space[32],
+                    flexShrink: 0,
+                    height: headerHeight,
                     justifyContent: "center",
                     paddingHorizontal: space[12],
                     cursor: "pointer",
@@ -258,12 +293,13 @@ export function InboxSection(props: {
                   </Label>
                 </View>
               </If>
-              <If when={expanded() && openRows().length > previewCount}>
+              <If when={expanded() && rows().length > previewCount}>
                 <View
                   role="button"
                   onPress={() => expanded.set(false)}
                   style={{
-                    height: space[32],
+                    flexShrink: 0,
+                    height: headerHeight,
                     justifyContent: "center",
                     paddingHorizontal: space[12],
                     cursor: "pointer",
