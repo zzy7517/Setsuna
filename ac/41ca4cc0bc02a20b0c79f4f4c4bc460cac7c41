@@ -1,0 +1,46 @@
+apps/client/src/services/inbox/view.ts
+  s_76af4b8dd781b7::t_98cd9d2678eeb9 1-28
+apps/client/src/navigation/inbox-section.tsx
+  s_76af4b8dd781b7::t_a933459eda3a27 29-30,36-40
+  s_76af4b8dd781b7::t_2109d3047a40b7 4-11,20,25,33-35,55-63,65,67-68,71,74,80,87,99,162,199-204,206-215,217-225,228-233,235-272,275-278
+  s_76af4b8dd781b7::t_aedb12bc6c717d 189,198
+  s_76af4b8dd781b7::t_e626893dc6d276 110-115,120-121
+  s_76af4b8dd781b7::t_215a7abde5b56c 284-285,296,301-302
+apps/client/test/fixtures/inbox-sidebar.tsx
+  s_76af4b8dd781b7::t_95badb4b56763f 1-267
+  s_76af4b8dd781b7::t_0d2ccd4c04ef1b 268-277
+apps/client/test/inbox-sidebar.test.tsx
+  s_76af4b8dd781b7::t_69712f8705c9a2 49,51
+  s_76af4b8dd781b7::t_f5473360dfcaa2 105-106
+  s_76af4b8dd781b7::t_7e75c831b6e23f 77-79,83-84
+  s_76af4b8dd781b7::t_8a1041d9b7a3c0 1-48,50,52-76,80-82,85-104,107-117,119-138
+  s_76af4b8dd781b7::t_e88ee7b8e3a0b0 118,139-156
+apps/client/src/navigation/sidebar.tsx
+  s_76af4b8dd781b7::t_ed8ef68637a83a 62-67
+  s_76af4b8dd781b7::t_f52a34253545f8 367-369,377
+  s_76af4b8dd781b7::t_1dbffa58bbdb71 426-445
+docs/DESIGN.md
+  s_76af4b8dd781b7::t_a6b00deb5705f1 282
+apps/client/src/pages/chat/pending.tsx
+  s_76af4b8dd781b7::t_90c4f441652486 319-383,506,649
+  s_76af4b8dd781b7::t_8d3b791c281a16 164-165
+  s_76af4b8dd781b7::t_09d24824f07413 171-183,196-197,201
+  s_76af4b8dd781b7::t_0036efbcb5a45c 50,58-64
+  s_76af4b8dd781b7::t_9019cfa668f793 507
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ac41ca4cc0bc02a20b0c79f4f4c4bc460cac7c41",
+  "prompts": {},
+  "sessions": {
+    "s_76af4b8dd781b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e3e65643-ded7-4b36-a05e-c1c45054dbeb",
+        "model": "zhipu/glm-5.4"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
