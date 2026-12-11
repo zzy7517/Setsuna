@@ -54,6 +54,8 @@ export function ConversationTimeline(props: {
   onReadDraft?: () => void;
   rows: MessageView[];
   additions: Map<string, MessageView[]>;
+  /** Inserts drawn between a reply's processes, by that reply's id. */
+  processInserts?: Map<string, MessageView[]>;
   /** The reader's messages on their way, by row id: the rows at the end not taken by the host yet. */
   deliveries?: Map<string, { failure?: string } & DeliveryActions>;
   /**
@@ -433,6 +435,7 @@ export function ConversationTimeline(props: {
                   onReadDraft={readDraft}
                   registerAction={registerAction}
                   additions={props.additions.get(message().id) ?? []}
+                  inserts={props.processInserts?.get(message().id) ?? []}
                   canInsert={
                     host.state().status === "open" &&
                     props.recipients.has(message().id)

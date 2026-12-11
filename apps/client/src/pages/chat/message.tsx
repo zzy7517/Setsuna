@@ -10,6 +10,7 @@ import type {
 import type { JSX, ViewRef } from "nsh";
 import type { TextSelection } from "../../components/eta-editor";
 import type { DeliveryActions } from "./composer-delivery";
+import type { ProcessPiece, ProcessSegment } from "./process-segments";
 import {
   captainProposalOf,
   isPictureType,
@@ -69,7 +70,7 @@ import { cardOpen, setCardOpen } from "./card-folds";
 import { DeliveryLine } from "./composer-delivery";
 import { activeReply } from "./member-status";
 import { messageTime } from "./message-time";
-import { processSegments } from "./process-segments";
+import { processPieces } from "./process-segments";
 import { ProcessStep, ProcessWindow } from "./process-step";
 import { createReveal, hiddenUntilRevealed } from "./reveal";
 import { MemberRun } from "./run/member-run";
@@ -272,25 +273,144 @@ function InsertedBlock(props: {
 
 /**
  * What a finished reply did on its way, one gray line per thinking process: an insert starts
- * another. Each call is its verb and its object ("Read config.json · Ran pnpm test"), folded.
- * Opened, it is that process's steps, and the way to the whole run.
+ * another, and the words that did sit between the two. Each call is its verb and its object
+ * ("Read config.json · Ran pnpm test"), folded. Opened, it is that process's steps, and the way
+ * to the whole run.
  */
-function TurnSteps(props: { steps: RunBlock[]; onViewMore: () => void }) {
-  const segments = () => processSegments(props.steps, false);
+function TurnSteps(props: {
+  steps: RunBlock[];
+  inserts: MessageView[];
+  phone: boolean;
+  onViewMore: () => void;
+  textOf: (message: MessageView) => Parameters<typeof chatText.View>[0]["text"];
+  plugins: Parameters<typeof chatText.View>[0]["plugins"];
+}) {
+  const pieces = () => processPieces(props.steps, props.inserts.length, false);
+  return (
+    <ProcessFlow
+      pieces={pieces()}
+      inserts={props.inserts}
+      phone={props.phone}
+      textOf={props.textOf}
+      plugins={props.plugins}
+      segment={(segment) => (
+        <TurnSegment
+          steps={() => segment().steps}
+          onViewMore={props.onViewMore}
+        />
+      )}
+    />
+  );
+}
+
+/** The words put into a reply while it was working, with the time they were sent. */
+function SteeredInsert(props: {
+  message: MessageView;
+  phone: boolean;
+  textOf: (message: MessageView) => Parameters<typeof chatText.View>[0]["text"];
+  plugins: Parameters<typeof chatText.View>[0]["plugins"];
+}) {
+  const c = colors();
+  return (
+    <View
+      testID="steered-insert"
+      style={{
+        alignSelf: "stretch",
+        width: "100%",
+        maxWidth: "100%",
+        minWidth: 0,
+        alignItems: "flex-end",
+        gap: space[2],
+      }}
+    >
+      <View
+        style={{
+          maxWidth: "100%",
+          minWidth: 0,
+          borderWidth: 1,
+          borderColor: c().border,
+          borderRadius: radius.lg,
+          backgroundColor: props.phone ? c().selected : c().surface,
+          paddingVertical: space[8],
+          paddingHorizontal: space[12],
+        }}
+      >
+        <chatText.View
+          text={props.textOf(props.message)}
+          plugins={props.plugins}
+          label={uiText("insertedMessage")}
+        />
+      </View>
+      <View
+        testID="steered-insert-time"
+        style={{ maxWidth: "100%", minWidth: 0 }}
+      >
+        <Label variant="caption" tone="muted">
+          {uiText("inserted", {
+            clock: messageTime(props.message.createdAt, props.phone),
+          })}
+        </Label>
+      </View>
+    </View>
+  );
+}
+
+function pieceKey(piece: ProcessPiece): string {
+  return piece.type === "segment" ? piece.segment.id : `insert-${piece.index}`;
+}
+
+/**
+ * One reply's processes, with each insert between the process it ended and the one it started.
+ * Stop stays on the latest process: an insert is not one.
+ */
+function ProcessFlow(props: {
+  pieces: ProcessPiece[];
+  inserts: MessageView[];
+  phone: boolean;
+  textOf: (message: MessageView) => Parameters<typeof chatText.View>[0]["text"];
+  plugins: Parameters<typeof chatText.View>[0]["plugins"];
+  segment: (segment: () => ProcessSegment) => JSX.Element;
+}) {
   return (
     <View style={{ gap: replyBlockGap, alignSelf: "stretch" }}>
-      <Each of={segments()} key={(segment) => segment.id}>
-        {(segment) => (
-          <TurnSegment steps={segment().steps} onViewMore={props.onViewMore} />
-        )}
+      <Each of={props.pieces} key={pieceKey}>
+        {(piece) => {
+          // Which kind a key has does not change. The steps do: read them through the piece
+          // signal, or the process keeps the list it mounted with.
+          const segment = (): ProcessSegment => {
+            const item = piece();
+            return item.type === "segment"
+              ? item.segment
+              : { id: "start", steps: [] };
+          };
+          if (piece().type === "insert") {
+            const item = piece();
+            const message =
+              item.type === "insert" ? props.inserts[item.index] : undefined;
+            return message ? (
+              <SteeredInsert
+                message={message}
+                phone={props.phone}
+                textOf={props.textOf}
+                plugins={props.plugins}
+              />
+            ) : (
+              <View />
+            );
+          }
+          return props.segment(segment);
+        }}
       </Each>
     </View>
   );
 }
 
-function TurnSegment(props: { steps: RunBlock[]; onViewMore: () => void }) {
+function TurnSegment(props: {
+  steps: () => RunBlock[];
+  onViewMore: () => void;
+}) {
   const c = colors();
-  const line = () => callsLine(props.steps);
+  const line = () => callsLine(props.steps());
   return (
     <Disclosure.Root>
       <Disclosure.Trigger
@@ -310,7 +430,7 @@ function TurnSegment(props: { steps: RunBlock[]; onViewMore: () => void }) {
       <Disclosure.Content
         style={{ gap: space[4], paddingVertical: space[4], ...grow }}
       >
-        <Each of={props.steps} key={(step) => step.id}>
+        <Each of={props.steps()} key={(step) => step.id}>
           {(step) => <ProcessStep value={step()} />}
         </Each>
         <View
@@ -341,7 +461,7 @@ function TurnSegment(props: { steps: RunBlock[]; onViewMore: () => void }) {
  * insert left behind starts closed, and opens to the steps it already took.
  */
 function ProcessCard(props: {
-  steps: RunBlock[];
+  steps: () => RunBlock[];
   open: () => boolean;
   onOpenChange: (open: boolean) => void;
   live: () => boolean;
@@ -352,7 +472,7 @@ function ProcessCard(props: {
   onStop: () => void;
 }) {
   const c = colors();
-  const count = () => props.steps.length;
+  const count = () => props.steps().length;
   const title = () =>
     count() === 1
       ? uiText("processOneStep")
@@ -414,7 +534,7 @@ function ProcessCard(props: {
         </View>
         <Disclosure.Content>
           <ProcessWindow height={processWindowHeight}>
-            <Each of={props.steps} key={(step) => step.id}>
+            <Each of={props.steps()} key={(step) => step.id}>
               {(step) => <ProcessStep value={step()} />}
             </Each>
           </ProcessWindow>
@@ -427,6 +547,8 @@ function ProcessCard(props: {
 export function Message(props: {
   item: MessageView;
   additions: MessageView[];
+  /** Inserts that cut this reply, in the order they were sent. Drawn between its processes. */
+  inserts?: MessageView[];
   canInsert: boolean;
   onInsert: () => void;
   /** The insert popover under this message or card is open. */
@@ -545,8 +667,19 @@ export function Message(props: {
   };
   const processSteps = () =>
     streamingBlock() ? steps().slice(0, -1) : steps();
-  /** An insert ends the thinking process underway and starts another. */
-  const segments = () => processSegments(processSteps(), active());
+  /** Inserts that cut this reply, in the order the steers arrived. */
+  const inserts = () => props.inserts ?? [];
+  /** An insert ends the process underway. Its words sit between the two, matched in that order. */
+  const pieces = () =>
+    processPieces(processSteps(), inserts().length, active());
+  const lastSegmentId = () => {
+    const list = pieces();
+    for (let index = list.length - 1; index >= 0; index--) {
+      const piece = list[index];
+      if (piece?.type === "segment") return piece.segment.id;
+    }
+    return undefined;
+  };
   /** Steps across every thinking process; an insert is the boundary, not a step. */
   const stepCount = () =>
     processSteps().filter((step) => step.type !== "steer").length;
@@ -846,6 +979,7 @@ export function Message(props: {
                   )
                 : undefined
             }
+            testID="user-bubble"
             style={{
               maxWidth: props.phone ? bubbleWidth.phone : bubbleWidth.desktop,
               minWidth:
@@ -1178,42 +1312,49 @@ export function Message(props: {
         <If
           when={active()}
           else={
-            <If when={stepCount()}>
+            <If when={stepCount() || inserts().length > 0}>
               <TurnSteps
                 steps={processSteps()}
+                inserts={inserts()}
+                phone={props.phone}
                 onViewMore={() => process.set(true)}
+                textOf={stored}
+                plugins={shown}
               />
             </If>
           }
         >
-          {/* An insert starts a new thinking process. The latest stays open and keeps Stop; its
-           * 176px body is reserved from the start (unless the reader closes it) so the first
-           * step does not jump the streaming answer. A process the insert left behind starts
-           * closed. */}
-          <View style={{ gap: replyBlockGap }}>
-            <Each of={segments()} key={(segment) => segment.id}>
-              {(segment, index) => {
-                const last = () => index() === segments().length - 1;
-                return (
-                  <ProcessCard
-                    steps={segment().steps}
-                    open={() => processOpen()[segment().id] ?? last()}
-                    onOpenChange={(next) =>
-                      processOpen.set({
-                        ...processOpen(),
-                        [segment().id]: next,
-                      })
-                    }
-                    live={() => last()}
-                    status={liveStatus}
-                    stopBusy={() => stopping() && item().status !== "stopping"}
-                    stopDisabled={() => item().status === "stopping"}
-                    onStop={stopRun}
-                  />
-                );
-              }}
-            </Each>
-          </View>
+          {/* An insert starts a new thinking process, and its words sit between the two. The
+           * latest stays open and keeps Stop; its 176px body is reserved from the start (unless
+           * the reader closes it) so the first step does not jump the streaming answer. A process
+           * the insert left behind starts closed. */}
+          <ProcessFlow
+            pieces={pieces()}
+            inserts={inserts()}
+            phone={props.phone}
+            textOf={stored}
+            plugins={shown}
+            segment={(segment) => (
+              <ProcessCard
+                steps={() => segment().steps}
+                open={() =>
+                  processOpen()[segment().id] ??
+                  lastSegmentId() === segment().id
+                }
+                onOpenChange={(next) =>
+                  processOpen.set({
+                    ...processOpen(),
+                    [segment().id]: next,
+                  })
+                }
+                live={() => lastSegmentId() === segment().id}
+                status={liveStatus}
+                stopBusy={() => stopping() && item().status !== "stopping"}
+                stopDisabled={() => item().status === "stopping"}
+                onStop={stopRun}
+              />
+            )}
+          />
           {/* The whole run, in the panel a task run is read in. Before the
            * first step there is nothing more to see: kept, so the first step
            * moves nothing. */}
@@ -1354,6 +1495,7 @@ export function Message(props: {
             agentId={item().agentId ?? ""}
             phone={props.phone}
             reply={item()}
+            inserts={inserts()}
             onClose={() => process.set(false)}
           />
         </RunPanel>

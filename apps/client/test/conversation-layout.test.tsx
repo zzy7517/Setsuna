@@ -112,12 +112,26 @@ for (const [name, width, height] of sizes)
     await app.waitFor(`${messages} >> text:Clarify scope`);
     expect(app.shows('text:{"into":"m1","mode":"steer"}')).toBe(true);
     expect(app.count(`${messages} >> text:Clarify scope`)).toBe(1);
+    expect(app.shows("id:user-bubble >> text:Clarify scope")).toBe(false);
+    expect(app.shows("id:user-bubble >> text:ping")).toBe(true);
+    expect(app.shows("id:steered-insert >> text:Clarify scope")).toBe(true);
     const texts = app.texts();
     const inserted = texts.findIndex((text) =>
       /^inserted · /i.test(text.replace(/^· /, "")),
     );
     expect(inserted).toBeGreaterThan(texts.indexOf("ping"));
-    expect(texts.indexOf("Clarify scope")).toBe(inserted + 1);
+    expect(inserted).toBe(texts.indexOf("Clarify scope") + 1);
+    expect(texts.indexOf("Working…")).toBeGreaterThan(
+      texts.indexOf("Clarify scope"),
+    );
+    if (width === 390) {
+      const block = app.layout("id:steered-insert")!;
+      const time = app.layout("id:steered-insert-time")!;
+      expect(block.x).toBeGreaterThanOrEqual(0);
+      expect(block.x + block.width).toBeLessThanOrEqual(width);
+      expect(time.x).toBeGreaterThanOrEqual(0);
+      expect(time.x + time.width).toBeLessThanOrEqual(width);
+    }
   });
 
 for (const [name, width, height] of [
@@ -140,15 +154,22 @@ for (const [name, width, height] of [
     await app.waitFor(`${messages} >> text:Focus on #7 first`);
     expect(app.shows('text:{"into":"r1","mode":"steer"}')).toBe(true);
     expect(app.count(`${messages} >> text:Focus on #7 first`)).toBe(1);
+    expect(app.shows("id:steered-insert >> text:Focus on #7 first")).toBe(true);
     const texts = app.texts();
     const inserted = texts.findIndex((text) =>
       /^inserted · /i.test(text.replace(/^· /, "")),
     );
     expect(inserted).toBeGreaterThan(texts.indexOf("Task #7 stalled"));
-    expect(texts.indexOf("Focus on #7 first")).toBe(inserted + 1);
+    expect(inserted).toBe(texts.indexOf("Focus on #7 first") + 1);
     expect(texts.indexOf("Working…")).toBeGreaterThan(
       texts.indexOf("Focus on #7 first"),
     );
+    if (width === 390) {
+      const block = app.layout("id:steered-insert")!;
+      const time = app.layout("id:steered-insert-time")!;
+      expect(block.x + block.width).toBeLessThanOrEqual(width);
+      expect(time.x + time.width).toBeLessThanOrEqual(width);
+    }
   });
 
 test("the desktop panel remembers both positions and never marks its button with pending work", async () => {

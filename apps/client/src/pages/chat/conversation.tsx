@@ -911,6 +911,7 @@ export function Conversation(props: {
                 onReadDraft={props.onReadDraft}
                 rows={indexed().rows}
                 additions={indexed().additions}
+                processInserts={indexed().processInserts}
                 deliveries={deliveryRows()}
                 sendingId={ownNewest()}
                 recipients={indexed().recipients}
