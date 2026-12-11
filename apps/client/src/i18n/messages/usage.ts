@@ -67,6 +67,7 @@ export const usageMessages = {
   usageRateColumn: ["tok/s", "tok/s"],
   usageMentioned: ["mentioned", "被提及"],
   usageRunning: ["running", "运行中"],
+  usageUnpricedCount: ["{{count}} unpriced", "{{count}} 条未定价"],
   usageFootnote: [
     "tok/s of a finished run = output ÷ how long it took, tool time included",
     "已结束运行的 tok/s = 输出 ÷ 用时，包含工具执行时间",
