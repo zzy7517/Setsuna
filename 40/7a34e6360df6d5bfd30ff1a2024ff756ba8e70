@@ -1,0 +1,26 @@
+README.md
+  h_7d719833ef4700 69
+apps/client/src/i18n/messages/chat.ts
+  h_7d719833ef4700 497-502
+apps/client/src/pages/chat/artifacts/file.tsx
+  h_7d719833ef4700 11-12,167-177,182-185,206
+apps/client/src/pages/chat/artifacts/preview.tsx
+  h_7d719833ef4700 40,80-83,458,493
+apps/client/src/services/attachment-files.tsx
+  h_7d719833ef4700 8,12-14,61-64
+apps/client/test/file-saving.test.tsx
+  h_7d719833ef4700 1-25
+apps/client/test/fixtures/file-saving.tsx
+  h_7d719833ef4700 1-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "407a34e6360df6d5bfd30ff1a2024ff756ba8e70",
+  "prompts": {},
+  "humans": {
+    "h_7d719833ef4700": {
+      "author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
