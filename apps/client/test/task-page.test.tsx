@@ -135,6 +135,82 @@ test("scrolled up, a new round does not pull the page down", async () => {
   }
 });
 
+test("the reading column is wider on a desktop and stays inside the page on a phone", async () => {
+  const desktop = await openPage(1440);
+  await desktop.waitFor(latest);
+  await desktop.waitUntil(() => {
+    const column = desktop.layout("id:task-column");
+    return column !== null && column.width >= 896 && column.width <= 1040;
+  });
+  // Scrolled away from the end, the reply box stays on the bottom edge.
+  await desktop.scroll(page, -400);
+  await desktop.wait(100);
+  const comment = box(desktop, "label:Comment");
+  const frame = box(desktop, "id:task-frame");
+  expect(comment.clipped).toBe(false);
+  expect(comment.y + comment.height).toBeLessThanOrEqual(
+    frame.y + frame.height + 1,
+  );
+  const gap = frame.y + frame.height - (comment.y + comment.height);
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThan(64);
+  const aligned = await openPage(1440, { length: "short" });
+  await aligned.waitFor("text:Activity");
+  await aligned.waitUntil(() => {
+    const description = aligned.layout("text:Add POST /api/login.");
+    const activity = aligned.layout("text:Activity");
+    return (
+      description !== null &&
+      activity !== null &&
+      description.x === activity.x &&
+      description.x > 0
+    );
+  });
+
+  const tablet = await openPage(1024);
+  await tablet.waitFor(latest);
+  await tablet.waitUntil(() => {
+    const column = tablet.layout("id:task-column");
+    return column !== null && column.width > 0 && column.width <= 1024;
+  });
+
+  const phone = await openPage(390);
+  await phone.waitFor(latest);
+  await phone.waitUntil(() => {
+    const column = phone.layout("id:task-column");
+    const area = phone.layout(page);
+    return (
+      column !== null &&
+      area !== null &&
+      column.x >= area.x &&
+      column.x + column.width <= area.x + area.width + 1
+    );
+  });
+});
+
+test("a narrower chat width keeps the desktop column at 896", async () => {
+  const app = await openPage(1440, { "eta.chat.width": "extra-narrow" });
+  await app.waitFor(latest);
+  await app.waitUntil(() => {
+    const column = app.layout("id:task-column");
+    return column !== null && column.width === 896;
+  });
+});
+
+test("scrolled up, a new round offers a jump to the latest", async () => {
+  const app = await openPage(1440);
+  await app.waitFor(latest);
+  await app.waitUntil(() => inView(app, latest));
+  await app.scroll(page, -400);
+  await app.wait(100);
+  await app.press("label:Add a round");
+  await app.waitFor("text:Round 31");
+  expect(inView(app, "text:Round 31")).toBe(false);
+  await app.waitFor("label:Jump to latest · 1");
+  await app.press("label:Jump to latest · 1");
+  await app.waitUntil(() => inView(app, "text:Round 31"));
+});
+
 test("another task opens on its own newest round", async () => {
   for (const width of widths) {
     const app = await openPage(width);

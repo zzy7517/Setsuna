@@ -73,8 +73,13 @@ export function TabletOverview(props: {
           : "mutedInk";
   return (
     <View style={grow}>
-      <TaskPageScroll taskId={item().id} scrollbar={false}>
+      <TaskPageScroll
+        taskId={item().id}
+        scrollbar={false}
+        entries={activity().length}
+      >
         <View
+          testID="task-column"
           style={{
             width: "100%",
             maxWidth: pageWidth,

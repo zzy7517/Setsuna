@@ -7,7 +7,12 @@ import type {
 import type { Layout, TextVariant } from "../../components";
 import type { RunDoing } from "./run-log";
 import type { TaskDetailState } from "./task-detail-state";
-import { untracked, View } from "nsh";
+import { signal, untracked, View, windowSize } from "nsh";
+import {
+  chatWidthPreference,
+  desktopSidebarCollapsed,
+  ensureChatWidth,
+} from "../../app/appearance-preferences";
 import { paneWidth } from "../../app/pane-width";
 import {
   Button,
@@ -67,12 +72,20 @@ import {
 } from "./page-bits";
 import { TabletOverview } from "./tablet-overview";
 import { TaskCommentBox, TaskFields, TaskRail } from "./task-fields";
+import {
+  chatColumnCap,
+  formatJumpCount,
+  readingColumnWidth,
+  restingColumn,
+} from "./reading-column";
 import { TaskPageScroll } from "./task-page-scroll";
 import { PhoneRunTokens, TaskUsageSection } from "./usage-section";
 
-/** How wide the overview's column runs: a parent's and a task's in the side layout, and the
- * page's own. */
-const contentWidth = { parent: 724, task: 668, page: 728 } as const;
+/** The chat width the desktop column stops at. A full setting has no pixel cap. */
+function taskChatCap(): number | undefined {
+  ensureChatWidth();
+  return chatColumnCap(chatWidthPreference(), desktopSidebarCollapsed());
+}
 
 /** Who works in a run, by name: the agent mentioned into it, or the executor. */
 function useRunName(state: TaskDetailState) {
@@ -403,213 +416,287 @@ function DesktopOverview(props: {
           ? "green"
           : "mutedInk";
   const standing = () => standingOf(item(), executor());
+  /** The page row, column and rail together. 70% of this is the reading column. */
+  const frame = signal(0);
+  /** Entries that arrived while the reader was away from the newest round. */
+  const fresh = signal(0);
+  let jumpToEnd = () => {};
+  const columnWidth = () =>
+    readingColumnWidth(frame() || windowSize().width, taskChatCap());
   return (
-    <View style={{ ...row, ...grow, alignItems: "stretch" }}>
-      <TaskPageScroll taskId={item().id}>
+    <View
+      testID="task-frame"
+      onLayout={({ bounds }) => frame.set(bounds.size.width)}
+      style={{ ...row, ...grow, alignItems: "stretch" }}
+    >
+      <View style={{ ...grow, minWidth: 0 }}>
+        <View style={{ ...grow, position: "relative", minHeight: 0 }}>
+          <TaskPageScroll
+            taskId={item().id}
+            entries={activity().length}
+            jump={false}
+            onFresh={fresh.set}
+            bindStick={(stick) => {
+              jumpToEnd = stick;
+            }}
+          >
+            <View
+              testID="task-column"
+              style={{
+                width: "100%",
+                maxWidth: columnWidth(),
+                alignSelf: "center",
+                paddingTop: space[24],
+                paddingHorizontal: space[32],
+                paddingBottom: space[32],
+              }}
+            >
+              <View style={{ gap: space[32] }}>
+                <View style={{ gap: space[8] }}>
+                  <Label variant="caption" tone="muted">
+                    {parent()
+                      ? uiText("parentCreatedBy", {
+                          number: item().number,
+                          name: actorLabel(item().createdBy, host.agent),
+                        })
+                      : uiText("createdBy", {
+                          number: item().number,
+                          value2: "",
+                          value3: actorLabel(item().createdBy, host.agent),
+                          relativeTime: taskMoment(item().createdAt),
+                          value5: item().ancestors?.at(-1)
+                            ? ` · ${uiText("taskPartOf", {
+                                number: item().ancestors!.at(-1)!.number,
+                                title: item().ancestors!.at(-1)!.title,
+                              })}`
+                            : "",
+                        })}
+                  </Label>
+                  <View
+                    style={{ ...row, alignItems: "center", gap: space[12] }}
+                  >
+                    <TaskGlyph status={item().status} size={icon.lg} />
+                    <If
+                      when={renaming()}
+                      else={
+                        <View
+                          role="button"
+                          accessibilityLabel={uiText("changeTitle")}
+                          onPress={() => {
+                            editTitle.set(item().title);
+                            renaming.set(true);
+                          }}
+                          style={{ flex: 1, minWidth: 0, cursor: "text" }}
+                        >
+                          <Label variant="title" weight={weight.strong}>
+                            {item().title}
+                          </Label>
+                        </View>
+                      }
+                    >
+                      <Field
+                        label={uiText("changeTitle")}
+                        value={editTitle()}
+                        onChange={editTitle.set}
+                        onSubmit={saveTitle}
+                        onBlur={saveTitle}
+                        inputRef={(ref) => queueMicrotask(() => ref.focus())}
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          height: space[32],
+                          paddingHorizontal: space[8],
+                          borderColor: c().ink,
+                          ...textStyle(type("title")),
+                          fontWeight: weight.strong,
+                        }}
+                      />
+                    </If>
+                  </View>
+                  <View
+                    style={{
+                      ...row,
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      columnGap: space[8],
+                    }}
+                  >
+                    <Label
+                      variant="small"
+                      weight={weight.strong}
+                      tone={statusTone()}
+                    >
+                      {standing()[0]}
+                    </Label>
+                    <Each of={standing().slice(1)} key={(part) => part}>
+                      {(part) => (
+                        <View
+                          style={{
+                            ...row,
+                            alignItems: "center",
+                            gap: space[8],
+                          }}
+                        >
+                          <Label variant="small" tone="faint">
+                            ·
+                          </Label>
+                          <Label variant="small" tone="muted" lines={1}>
+                            {part()}
+                          </Label>
+                        </View>
+                      )}
+                    </Each>
+                  </View>
+                </View>
+                <RunLine item={item()} state={props.state} />
+                <Prerequisites
+                  item={item()}
+                  compact
+                  submitting={submitting()}
+                  onResolve={() => resolveBlock()}
+                  onReplace={() => {
+                    search.set("");
+                    replacing.set(true);
+                  }}
+                  onCancel={() => cancelling.set(true)}
+                  onTask={props.onTask}
+                />
+                <If when={parent()}>
+                  <Subtasks item={item()} onTask={props.onTask} />
+                </If>
+                <If
+                  when={
+                    describing() ||
+                    item().description ||
+                    (item().descriptionAttachments?.length ?? 0) > 0
+                  }
+                >
+                  {/* Read, a description is prose on the page, not a card: the box comes with its editor. */}
+                  <View
+                    style={{
+                      ...(describing() ? cardStyle() : {}),
+                      paddingHorizontal: describing() ? space[24] : 0,
+                      paddingVertical: describing() ? space[16] : 0,
+                    }}
+                  >
+                    <If
+                      when={!describing()}
+                      else={
+                        <DescriptionEditor
+                          value={editDescription()}
+                          attachments={item().descriptionAttachments}
+                          taskId={item().id}
+                          disabled={submitting()}
+                          onCancel={() => describing.set(false)}
+                          onSave={saveDescription}
+                        />
+                      }
+                    >
+                      <View style={{ gap: space[16] }}>
+                        <chatText.View
+                          plugins={[shownMentions(), descriptionRoom()]}
+                          text={{
+                            text: item().description,
+                            mentions: agentMentions(),
+                          }}
+                          label={uiText("description")}
+                          variant="body"
+                        />
+                        <View
+                          role="button"
+                          accessibilityLabel={uiText("editDescription")}
+                          hoverStyle={{ backgroundColor: c().selected }}
+                          focusVisibleStyle={focusRing(c())}
+                          onPress={() => {
+                            editDescription.set(item().description);
+                            describing.set(true);
+                          }}
+                          style={{
+                            ...row,
+                            alignSelf: "flex-start",
+                            gap: space[4],
+                            paddingHorizontal: space[4],
+                            marginLeft: -space[4],
+                            borderRadius: radius.sm,
+                            cursor: "pointer",
+                          }}
+                        >
+                          <Icon name="pencil" size={icon.sm} tone="muted" />
+                          <Label variant="caption" tone="muted">
+                            {uiText("editDescription")}
+                          </Label>
+                        </View>
+                      </View>
+                    </If>
+                  </View>
+                </If>
+                <If when={!parent()}>
+                  <NeighbourStrip item={item()} onTask={props.onTask} />
+                </If>
+                <TaskUsageSection item={item()} layout="desktop" />
+                <View style={{ gap: space[8] }}>
+                  <PartTitle title={uiText("activity")} />
+                  <View
+                    style={{
+                      ...cardStyle(),
+                      paddingHorizontal: space[20],
+                      paddingTop: space[8],
+                      paddingBottom: space[12],
+                    }}
+                  >
+                    <TaskActivity
+                      heading="bare"
+                      entries={activity()}
+                      runs={item().runs}
+                      createdBy={item().createdBy}
+                      onLog={(run) => props.state.log.set(run)}
+                      onTask={props.onTask}
+                    />
+                  </View>
+                </View>
+              </View>
+            </View>
+          </TaskPageScroll>
+          <View
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: space[16],
+              pointerEvents: "none",
+              backgroundImage: `linear-gradient(0deg, ${c().canvas} 0%, ${c().canvas}00 100%)`,
+            }}
+          />
+        </View>
         <View
           style={{
             width: "100%",
-            maxWidth: contentWidth.page,
+            maxWidth: columnWidth(),
             alignSelf: "center",
-            paddingTop: space[24],
-            paddingBottom: space[32],
             paddingHorizontal: space[32],
-            gap: space[32],
+            paddingBottom: space[16],
+            gap: space[8],
+            backgroundColor: c().canvas,
           }}
         >
-          <View style={{ gap: space[8] }}>
-            <Label variant="caption" tone="muted">
-              {parent()
-                ? uiText("parentCreatedBy", {
-                    number: item().number,
-                    name: actorLabel(item().createdBy, host.agent),
-                  })
-                : uiText("createdBy", {
-                    number: item().number,
-                    value2: "",
-                    value3: actorLabel(item().createdBy, host.agent),
-                    relativeTime: taskMoment(item().createdAt),
-                    value5: item().ancestors?.at(-1)
-                      ? ` · ${uiText("taskPartOf", {
-                          number: item().ancestors!.at(-1)!.number,
-                          title: item().ancestors!.at(-1)!.title,
-                        })}`
-                      : "",
-                  })}
-            </Label>
-            <View style={{ ...row, alignItems: "center", gap: space[12] }}>
-              <TaskGlyph status={item().status} size={icon.lg} />
-              <If
-                when={renaming()}
-                else={
-                  <View
-                    role="button"
-                    accessibilityLabel={uiText("changeTitle")}
-                    onPress={() => {
-                      editTitle.set(item().title);
-                      renaming.set(true);
-                    }}
-                    style={{ flex: 1, minWidth: 0, cursor: "text" }}
-                  >
-                    <Label variant="title" weight={weight.strong}>
-                      {item().title}
-                    </Label>
-                  </View>
-                }
-              >
-                <Field
-                  label={uiText("changeTitle")}
-                  value={editTitle()}
-                  onChange={editTitle.set}
-                  onSubmit={saveTitle}
-                  onBlur={saveTitle}
-                  inputRef={(ref) => queueMicrotask(() => ref.focus())}
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    height: space[32],
-                    paddingHorizontal: space[8],
-                    borderColor: c().ink,
-                    ...textStyle(type("title")),
-                    fontWeight: weight.strong,
-                  }}
-                />
-              </If>
-            </View>
+          <If when={fresh() > 0}>
             <View
-              style={{
-                ...row,
-                flexWrap: "wrap",
-                alignItems: "center",
-                columnGap: space[8],
-              }}
+              testID="jump-latest"
+              style={{ ...row, justifyContent: "flex-end" }}
             >
-              <Label variant="small" weight={weight.strong} tone={statusTone()}>
-                {standing()[0]}
-              </Label>
-              <Each of={standing().slice(1)} key={(part) => part}>
-                {(part) => (
-                  <View style={{ ...row, alignItems: "center", gap: space[8] }}>
-                    <Label variant="small" tone="faint">
-                      ·
-                    </Label>
-                    <Label variant="small" tone="muted" lines={1}>
-                      {part()}
-                    </Label>
-                  </View>
-                )}
-              </Each>
-            </View>
-          </View>
-          <RunLine item={item()} state={props.state} />
-          <Prerequisites
-            item={item()}
-            compact
-            submitting={submitting()}
-            onResolve={() => resolveBlock()}
-            onReplace={() => {
-              search.set("");
-              replacing.set(true);
-            }}
-            onCancel={() => cancelling.set(true)}
-            onTask={props.onTask}
-          />
-          <If when={parent()}>
-            <Subtasks item={item()} onTask={props.onTask} />
-          </If>
-          <If
-            when={
-              describing() ||
-              item().description ||
-              (item().descriptionAttachments?.length ?? 0) > 0
-            }
-          >
-            {/* Read, a description is prose on the page, not a card: the box comes with its editor. */}
-            <View
-              style={{
-                ...(describing() ? cardStyle() : {}),
-                paddingHorizontal: describing() ? space[24] : 0,
-                paddingVertical: describing() ? space[16] : 0,
-              }}
-            >
-              <If
-                when={!describing()}
-                else={
-                  <DescriptionEditor
-                    value={editDescription()}
-                    attachments={item().descriptionAttachments}
-                    taskId={item().id}
-                    disabled={submitting()}
-                    onCancel={() => describing.set(false)}
-                    onSave={saveDescription}
-                  />
-                }
-              >
-                <View style={{ gap: space[16] }}>
-                  <chatText.View
-                    plugins={[shownMentions(), descriptionRoom()]}
-                    text={{
-                      text: item().description,
-                      mentions: agentMentions(),
-                    }}
-                    label={uiText("description")}
-                    variant="body"
-                  />
-                  <View
-                    role="button"
-                    accessibilityLabel={uiText("editDescription")}
-                    hoverStyle={{ backgroundColor: c().selected }}
-                    focusVisibleStyle={focusRing(c())}
-                    onPress={() => {
-                      editDescription.set(item().description);
-                      describing.set(true);
-                    }}
-                    style={{
-                      ...row,
-                      alignSelf: "flex-start",
-                      gap: space[4],
-                      paddingHorizontal: space[4],
-                      marginLeft: -space[4],
-                      borderRadius: radius.sm,
-                      cursor: "pointer",
-                    }}
-                  >
-                    <Icon name="pencil" size={icon.sm} tone="muted" />
-                    <Label variant="caption" tone="muted">
-                      {uiText("editDescription")}
-                    </Label>
-                  </View>
-                </View>
-              </If>
-            </View>
-          </If>
-          <If when={!parent()}>
-            <NeighbourStrip item={item()} onTask={props.onTask} />
-          </If>
-          <TaskUsageSection item={item()} layout="desktop" />
-          <View style={{ gap: space[8] }}>
-            <PartTitle title={uiText("activity")} />
-            <View
-              style={{
-                ...cardStyle(),
-                paddingHorizontal: space[20],
-                paddingTop: space[8],
-                paddingBottom: space[12],
-              }}
-            >
-              <TaskActivity
-                heading="bare"
-                entries={activity()}
-                runs={item().runs}
-                createdBy={item().createdBy}
-                onLog={(run) => props.state.log.set(run)}
-                onTask={props.onTask}
+              <Button
+                icon="down"
+                label={uiText("jumpToLatest", {
+                  count: formatJumpCount(fresh()),
+                })}
+                onPress={() => jumpToEnd()}
               />
-              <TaskCommentBox state={props.state} framed={false} />
             </View>
-          </View>
+          </If>
+          <TaskCommentBox state={props.state} />
         </View>
-      </TaskPageScroll>
+      </View>
       <View
         style={{
           width: paneWidth("task"),
@@ -706,14 +793,19 @@ export function TaskOverview(props: {
         }
       >
         <View style={{ ...row, ...grow, alignItems: "stretch" }}>
-          <TaskPageScroll taskId={item().id} scrollbar={false}>
+          <TaskPageScroll
+            taskId={item().id}
+            scrollbar={false}
+            entries={activity().length}
+          >
             <View
+              testID="task-column"
               style={{
                 paddingHorizontal: phone() ? space[16] : space[20],
                 paddingTop: phone() ? space[16] : space[12],
                 paddingBottom: phone() ? space[16] : space[20],
                 width: "100%",
-                maxWidth: contentWidth.page,
+                maxWidth: restingColumn,
                 alignSelf: "center",
                 gap: phone() ? space[24] : space[16],
               }}

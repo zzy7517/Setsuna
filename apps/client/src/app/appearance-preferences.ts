@@ -7,6 +7,31 @@ const themeKey = "eta.appearance";
 
 const chatWidthKey = "eta.chat.width";
 
+/** The chat width, shared so the task page's column follows the same setting. */
+export const chatWidthPreference = signal<ChatWidth>("standard");
+/** The desktop sidebar folded to its icon rail. The standard chat width draws one step in then. */
+export const desktopSidebarCollapsed = signal(false);
+
+const chatWidths = ["extra-narrow", "compact", "wide", "standard"] as const;
+
+function storedChatWidth(stored: string | null): ChatWidth | undefined {
+  return chatWidths.find((width) => width === stored);
+}
+
+let chatWidthLoaded = false;
+
+/** Read the saved chat width once. The settings page writes the same signal. */
+export function ensureChatWidth(): void {
+  if (chatWidthLoaded) return;
+  chatWidthLoaded = true;
+  void Storage.getItem(chatWidthKey)
+    .then((stored) => {
+      const width = storedChatWidth(stored);
+      if (width) chatWidthPreference.set(width);
+    })
+    .catch(() => {});
+}
+
 const chatRailKey = "eta.chat.rail";
 
 const fontsKey = "eta.appearance.fonts";
@@ -56,20 +81,9 @@ export function createAppearancePreferences() {
     fonts.set(normalized);
     void Storage.setItem(fontsKey, JSON.stringify(normalized)).catch(() => {});
   }
-  const chatWidth = signal<ChatWidth>("standard");
-  void Storage.getItem(chatWidthKey)
-    .then((stored) => {
-      if (
-        stored === "extra-narrow" ||
-        stored === "compact" ||
-        stored === "wide" ||
-        stored === "standard"
-      )
-        chatWidth.set(stored);
-    })
-    .catch(() => {});
+  ensureChatWidth();
   function changeChatWidth(width: ChatWidth) {
-    chatWidth.set(width);
+    chatWidthPreference.set(width);
     void Storage.setItem(chatWidthKey, width).catch(() => {});
   }
   void Storage.getItem(themeKey)
@@ -88,7 +102,7 @@ export function createAppearancePreferences() {
   return {
     theme,
     fonts,
-    chatWidth,
+    chatWidth: chatWidthPreference,
     chatRail,
     paletteId,
     changeTheme,

@@ -359,6 +359,7 @@ export const tasksMessages = {
   dontWaitStartNow: ["Don’t wait, start now", "不等了，现在开始"],
   editTask: ["Edit task", "编辑任务"],
   executionLog: ["Execution log", "执行记录"],
+  jumpToLatest: ["Jump to latest · {{count}}", "跳到最新 · {{count}}"],
   executor: ["Executor", "执行者"],
   findATask: ["Find a task", "查找任务"],
   forYouToCheck: ["◉ For you to check", "◉ 待你验收"],

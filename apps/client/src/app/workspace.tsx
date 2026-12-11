@@ -30,6 +30,8 @@ import { fade, fadeIn, motion, passing, pushed } from "../components/motion";
 import { ChatList } from "../navigation/chat-list";
 import { chatListTab, type ChatListKind } from "../navigation/chat-list-tab";
 import { createFocusAreas, FocusAreas } from "./focus-areas";
+import { chatColumnCap } from "../pages/tasks/reading-column";
+import { desktopSidebarCollapsed } from "./appearance-preferences";
 import { link, workspaceLocation } from "../navigation/location";
 import { sectionsOf } from "../navigation/routes";
 import { PhoneNavigation } from "../navigation/phone-tabs";
@@ -110,6 +112,9 @@ export function Workspace(props: {
   }
   const desktopRail = () => props.layout === "desktop" && collapsed();
   const narrowChat = () => desktopRail() && props.chatWidth === "standard";
+  effect(() => {
+    desktopSidebarCollapsed.set(desktopRail());
+  });
   const settings = signal<SettingsSection | undefined>(
     start.page === "settings"
       ? start.update
@@ -117,16 +122,7 @@ export function Workspace(props: {
         : "Agents"
       : undefined,
   );
-  const conversationWidth = () =>
-    props.chatWidth === "extra-narrow"
-      ? 600
-      : props.chatWidth === "compact"
-        ? 640
-        : props.chatWidth === "standard"
-          ? narrowChat()
-            ? 720
-            : 1040
-          : undefined;
+  const conversationWidth = () => chatColumnCap(props.chatWidth, narrowChat());
   const routineId = signal("");
   const task = signal("");
   const phone = () => props.layout === "phone";
