@@ -1,8 +1,4 @@
-import type {
-  ArtifactView,
-  TaskDependencyView,
-  TaskRunView,
-} from "@eta/client-contracts";
+import type { TaskDependencyView, TaskRunView } from "@eta/client-contracts";
 import type { ViewRef } from "nsh";
 import type { Layout } from "../../components";
 import { signal, View } from "nsh";
@@ -58,8 +54,6 @@ export function PanelTask(props: {
   layout: Layout;
   onClose: () => void;
   onTask: (id: string) => void;
-  /** The conversation's preview, which the timeline's artifacts open in. */
-  onArtifact: (artifact: ArtifactView, version?: number) => void;
 }) {
   const c = colors();
   const host = useHost();
@@ -266,7 +260,6 @@ export function PanelTask(props: {
                   gap={space[16]}
                   onLog={(entry) => log.set(entry)}
                   onTask={props.onTask}
-                  onArtifact={props.onArtifact}
                 />
               </View>
               {/* A thread opens on its latest reply, next to the box to answer it, as on the web. */}

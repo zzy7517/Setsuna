@@ -103,7 +103,7 @@ eta's MIT licence.
 - `assets/Yuki-Logo.svg` (new) and the icon `scripts/client-assets.mjs` writes from it; eta's
   `assets/Eta-Logo.{ico,png,svg}` were removed.
 - The word "Eta" as the name of the app in the user's hand, in the message catalogs:
-  `src/i18n/index.ts`, `src/i18n/messages/{artifacts,chat,connection,onboarding,machines,updates}.ts`,
+  `src/i18n/index.ts`, `src/i18n/messages/{chat,connection,onboarding,machines,updates}.ts`,
   and where the client said it in code: `src/pages/tasks/{creator,activity}.tsx`, where what the
   host writes on a task's timeline by itself (a status it gave a parent, an archive, a block) is
   the app's doing, under its own name. What names eta's own host software, its files and its
@@ -141,19 +141,18 @@ after them for what those faces have not.
 eta host offers; against Yuki's host, what the host does not have leaves no empty place.
 
 - `src/services/features.ts` (new): what the host serves, read from its `hello`. The inbox
-  ("Pending") and the artifacts follow their own calls (`inbox.*`, `artifacts.*`), not `tasks.*`:
-  a host may serve a task board that neither asks questions nor publishes files.
+  ("Pending") follows its own calls (`inbox.*`), not `tasks.*`: a host may serve a task board that
+  never asks a question.
 - `src/navigation/{routes.ts,sidebar.tsx,tablet-rail.tsx,phone-tabs.tsx}`, `src/pages/more.tsx`,
   `src/app/workspace.tsx`: the sections (Captain, Tasks, Routines, Plugins) by feature.
 - `src/pages/chat/{conversation.tsx,conversation-panel.tsx,conversation-info.tsx,composer.tsx}`:
-  the Tasks and Artifacts tabs and sections, and the attach button.
+  the Tasks tab and section, and the attach button.
 - `src/pages/settings/{overview.ts,navigation.tsx}`, `src/pages/settings/agents/form.ts`: the
   settings sections (Model services, Network, MCP servers, Plugins, External agents, Tasks,
   Update), and an agent's runtime list without eta's own runtime unless the host has it.
-- `src/services/host.ts`, `src/pages/chat/artifacts/preview.tsx`,
-  `src/pages/connection/{index.tsx,connection-errors.tsx,phone-form.tsx}` and
-  `src/i18n/messages/connection.ts`: the host is called a host ("Connect to a host first."), and
-  the first page's words are Yuki's.
+- `src/services/host.ts`, `src/pages/connection/{index.tsx,connection-errors.tsx,phone-form.tsx}`
+  and `src/i18n/messages/connection.ts`: the host is called a host ("Connect to a host first."),
+  and the first page's words are Yuki's.
 
 **What this host does not serve.** Yuki's host registers `places`, `projects`, `sshHosts`,
 `tasks`, `workspaces`, `inbox`, `agents`, `conversations` and `sessions`, so of the keys in
@@ -166,7 +165,6 @@ with the key that keeps each part out.
 | Key              | What a host would have to serve        | What is left out                                                            | Where it is                                                                                                                                                                |
 | ---------------- | -------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `captain`        | `captain.*`                            | Captain's card and page, its review, its share of Pending                   | `src/navigation/captain.tsx`, `src/navigation/captain-context-ring.tsx`, `src/pages/chat/captain-review.tsx`, parts of `src/pages/chat/{conversation,message,pending}.tsx` |
-| `artifacts`      | `artifacts.*`                          | The Artifacts tab and section, the preview                                  | `src/pages/chat/artifacts/` (10 files), parts of `src/pages/chat/{conversation-panel,conversation-info,message}.tsx`                                                       |
 | `routines`       | `routines.*`                           | The Routines section and its editor                                         | `src/pages/routines/` (9 files)                                                                                                                                            |
 | `plugins`        | `plugins.*`, `skills.*`                | The Plugins section, the market, the plugin and skill editors               | `src/pages/plugins/` (26 files), `src/pages/settings/plugins.tsx`, `src/pages/settings/agents/plugins.tsx`                                                                 |
 | `models`         | `providers.*`, `llm.*`                 | Model services, model sources, a provider's detail, an agent's model fields | `src/pages/settings/models/` (9 files), `src/i18n/messages/model-sources.ts`                                                                                               |
@@ -174,6 +172,18 @@ with the key that keeps each part out.
 | `externalAgents` | `acp.*`                                | External agents (ACP)                                                       | `src/pages/settings/external-agent{,-form,-list}.tsx`                                                                                                                      |
 | `upgrade`        | `upgrade.*`                            | Update, the host's and the app's                                            | `src/pages/settings/updates/` (11 files)                                                                                                                                   |
 | `attachments`    | `conversations.attach`, `tasks.attach` | The attach button of the composer, and of a task's comment box              | parts of `src/pages/chat/composer.tsx`, `src/pages/tasks/comment-files.ts`                                                                                                 |
+
+**Artifacts are gone, not behind a key.** eta's artifacts (versioned pages an agent publishes, with
+a preview, PDF export, ZIP download and a public share) are deleted from this client rather than
+kept out by `features.artifacts()`: nothing on this host publishes one (`publish_artifact` is not
+among the tools an agent has here), so there was nothing for any of it to draw. `src/pages/chat/
+artifacts/` (10 files), the Artifacts tab of the conversation panel and of the info sheet, the
+artifact row in a reply, the artifact preview on a task, its i18n catalog
+(`src/i18n/messages/artifacts.ts`) and its test are gone; a sentence of a task's timeline that
+names one still reads, as text. The file saver those screens used is not: a message's file still
+saves (`src/services/file-saver.tsx`, from `src/pages/chat/artifacts/file.tsx`), and its files go
+to `${dataDir}/saved-files` now. The wire vocabulary of the protocol (`packages/client-contracts`)
+is untouched.
 
 Behind no key, and reached only by a link of the `eta://template` scheme or a page's
 `?template=`: the template gallery, `src/pages/templates/`, whose Import makes an agent from a

@@ -1,6 +1,5 @@
 import type {
   AgentView,
-  ArtifactView,
   BoardTaskView,
   CaptainIdentitySection,
   ConversationSummary,
@@ -504,7 +503,6 @@ export function createHost(options: HostOptions = {}) {
       list<InteractionView>("inbox").filter(
         (item) => item.status === "pending",
       ),
-    artifacts: () => list<ArtifactView>("artifacts"),
   };
 }
 

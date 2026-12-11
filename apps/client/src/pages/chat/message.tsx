@@ -1,5 +1,4 @@
 import type {
-  ArtifactView,
   AttachmentView,
   CaptainOperationView,
   MemberView,
@@ -14,7 +13,6 @@ import type { DeliveryActions } from "./composer-delivery";
 import {
   captainProposalOf,
   isPictureType,
-  publishedRefs,
   runBlocks,
   runFromOf,
   savedSteps,
@@ -66,7 +64,6 @@ import { problemReason } from "../../services/problem-text";
 import { Card, Disclosure, Popover } from "../../ui";
 import { subtasksOf, TaskSummary } from "../tasks/status";
 import { Proposal, Question } from "./approvals";
-import { ArtifactRow } from "./artifacts/row";
 import { CaptainReview, reviewItemsOf } from "./captain-review";
 import { cardOpen, setCardOpen } from "./card-folds";
 import { DeliveryLine } from "./composer-delivery";
@@ -82,7 +79,7 @@ import { callsLine } from "./run/tool-line";
 import { draftTitle } from "./task-draft-detail";
 import { Widget, widgetFrom } from "./widgets/widget";
 
-/** Every block of a reply (process, text, widget, artifact, question, time)
+/** Every block of a reply (process, text, widget, question, time)
  * sits this far from the next, on every screen size. */
 const replyBlockGap = 8;
 
@@ -448,7 +445,6 @@ export function Message(props: {
   compact?: boolean;
   captain?: boolean;
   members: MemberView[];
-  onArtifact: (artifact: ArtifactView, version: number) => void;
   onWidgetDraft: (text: string) => void;
   /** The reader selected part of the reply's text (`""`: nothing); `reply` is
    * the view around that text. */
@@ -591,21 +587,6 @@ export function Message(props: {
   // A mention opens its member; a file saves, a picture opens.
   const shown = [shownMentions(props.onMember), shownFiles()];
   const stamp = () => messageTime(item().createdAt, props.phone);
-  const artifacts = () =>
-    publishedRefs(active() ? [] : steps()).flatMap((ref) => {
-      const artifact = host
-        .artifacts()
-        .find((entry) => entry.id === ref.artifactId);
-      return artifact ? [{ ref, artifact }] : [];
-    });
-  /** Artifacts the reply published that the host's list no longer has: deleted. */
-  const goneArtifacts = () =>
-    host.state().targets.artifacts
-      ? publishedRefs(active() ? [] : steps()).filter(
-          (ref) =>
-            !host.artifacts().some((entry) => entry.id === ref.artifactId),
-        )
-      : [];
   // While it works, everything is in the window and nothing outside it.
   const widgets = () =>
     (active() ? [] : steps()).flatMap((step) => {
@@ -1348,29 +1329,6 @@ export function Message(props: {
         <Each of={widgets()} key={(widget) => widget.id}>
           {(widget) => (
             <Widget value={widget()} onDraft={props.onWidgetDraft} />
-          )}
-        </Each>
-        <Each of={artifacts()} key={(entry) => entry.ref.id}>
-          {(entry) => (
-            <ArtifactRow
-              artifact={entry().artifact}
-              version={entry().ref.version}
-              onPress={() =>
-                props.onArtifact(entry().artifact, entry().ref.version)
-              }
-            />
-          )}
-        </Each>
-        <Each of={goneArtifacts()} key={(ref) => ref.id}>
-          {() => (
-            <EmptyState
-              size="row"
-              status="empty"
-              loading={null}
-              error={null}
-              empty={{ title: uiText("artifactDeleted") }}
-              style={{ paddingHorizontal: 0 }}
-            />
           )}
         </Each>
         <If when={question()}>{(entry) => <Question item={entry()} />}</If>

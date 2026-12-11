@@ -58,7 +58,7 @@ export function ActionMenu(props: {
   icon?: IconName;
   /** As a sheet: a title row with a close button under the grabber. */
   sheetTitle?: string;
-  /** Without the caret after the value, such as the Artifacts tab's Filter button. */
+  /** Without the caret after the value, such as a filter button that opens a sheet. */
   noCaret?: boolean;
   /** As a popup: its width, and a lifted shadow (the design's tablet menus). */
   popupWidth?: number;

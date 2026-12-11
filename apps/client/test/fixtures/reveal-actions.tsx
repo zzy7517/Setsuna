@@ -91,7 +91,6 @@ function Fixture() {
           onInsert={() => {}}
           phone={phone}
           members={[]}
-          onArtifact={() => {}}
           onWidgetDraft={() => {}}
           onTask={() => {}}
           onReadDraft={() => {}}
@@ -106,7 +105,6 @@ function Fixture() {
           members={[
             { agentId: "ada", sessionId: null, lastSeq: 1, status: "idle" },
           ]}
-          onArtifact={() => {}}
           onWidgetDraft={() => {}}
           onTask={() => {}}
           onRetry={() => retried.update((n) => n + 1)}

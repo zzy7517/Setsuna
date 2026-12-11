@@ -604,9 +604,6 @@ function DesktopOverview(props: {
                 createdBy={item().createdBy}
                 onLog={(run) => props.state.log.set(run)}
                 onTask={props.onTask}
-                onArtifact={(artifact, version) =>
-                  props.state.artifact.set({ artifact, version })
-                }
               />
               <TaskCommentBox state={props.state} framed={false} />
             </View>
@@ -1019,9 +1016,6 @@ export function TaskOverview(props: {
                     createdBy={item().createdBy}
                     onLog={(run) => log.set(run)}
                     onTask={props.onTask}
-                    onArtifact={(artifact, version) =>
-                      props.state.artifact.set({ artifact, version })
-                    }
                   />
                 </View>
               </View>

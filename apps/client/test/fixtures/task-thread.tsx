@@ -235,9 +235,6 @@ function Fixture() {
           layout="desktop"
           onClose={noop}
           onTask={(id) => opened.set(`task ${id}`)}
-          onArtifact={(artifact, number) =>
-            opened.set(`artifact ${artifact.id} v${number ?? "latest"}`)
-          }
         />
       </View>
     </Host.Provider>

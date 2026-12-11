@@ -123,18 +123,19 @@ test("the parent and a subtask named in the timeline go to those tasks", async (
   expect(app.texts()).toContain("opened task t5");
 });
 
-test("an artifact's title opens the version it was published as", async () => {
+test("an artifact a sentence names reads as text, since nothing here opens one", async () => {
   const app = await open(fixture, {
     width: 1440,
     height: 2400,
     locale: "en-US",
   });
   await app.waitUntil(() => app.texts().includes("Lax."));
-  await app.press("label:Open artifact “Login API benchmark”");
-  expect(app.texts()).toContain("opened artifact art v1");
+  const said = app.texts().join("");
+  expect(said).toContain("published artifact “Login API benchmark”");
+  expect(app.count("label:Open artifact “Login API benchmark”")).toBe(0);
 });
 
-test("a deleted artifact or task is named but cannot be opened", async () => {
+test("a gone artifact or task is named but cannot be opened", async () => {
   const app = await open(fixture, {
     width: 1440,
     height: 2400,
@@ -143,7 +144,6 @@ test("a deleted artifact or task is named but cannot be opened", async () => {
   await app.waitUntil(() => app.texts().includes("Lax."));
   const said = app.texts().join("");
   expect(said).toContain("published artifact “Early benchmark draft”");
-  expect(app.texts()).toContain("(deleted)");
   expect(said).toContain("added prerequisite “Draft the old login copy”");
   expect(app.count("label:Open artifact “Early benchmark draft”")).toBe(0);
   expect(app.count("label:Open task #9 “Draft the old login copy”")).toBe(0);
@@ -173,15 +173,13 @@ test("narrow zh panel keeps quotes attached to long target titles and preserves 
   expect(texts).toContain(`发布了产物「${longTitle}」`);
   expect(texts).toContain(`发布了产物「${deletedArtifactTitle}」`);
   expect(texts).toContain(`添加了前置任务「${deletedTaskTitle}」`);
-  expect(texts).toContain("（已删除）");
   expect(texts).not.toContain("添加了前置任务「");
   expect(texts).not.toContain("」");
   expect(texts).not.toContain("」已取消");
 
   const taskLabel = `label:打开任务 #957「${longTitle}」`;
-  const artifactLabel = `label:打开产物「${longTitle}」`;
   expect(app.count(taskLabel)).toBe(2);
-  expect(app.count(artifactLabel)).toBe(1);
+  expect(app.count(`label:打开产物「${longTitle}」`)).toBe(0);
   expect(app.count(`label:打开产物「${deletedArtifactTitle}」`)).toBe(0);
   expect(app.count(`label:打开任务 #958「${deletedTaskTitle}」`)).toBe(0);
   expect(app.accessibility(`${taskLabel} >> nth=0`)).toMatchObject({
@@ -195,7 +193,7 @@ test("narrow zh panel keeps quotes attached to long target titles and preserves 
   expect(sentenceLayout.height).toBeLessThanOrEqual(42);
   expect(sentenceLayout.y).toBe(actorLayout.y);
 
-  const spanSelector = `${artifactLabel} >> text:${longTitle}`;
+  const spanSelector = `${taskLabel} >> nth=0 >> text:${longTitle}`;
   expect(app.spanStyle(spanSelector)).toMatchObject({
     color: "#09090bff",
     underline: false,
@@ -206,10 +204,8 @@ test("narrow zh panel keeps quotes attached to long target titles and preserves 
     underline: true,
   });
 
-  await app.press(`${taskLabel} >> nth=0`);
-  expect(app.texts()).toContain("opened task t957");
   await app.press(spanSelector);
-  expect(app.texts()).toContain("opened artifact art-long v1");
+  expect(app.texts()).toContain("opened task t957");
 });
 
 test("narrow en panel keeps quotes and suffixes inline around long target titles", async () => {
@@ -229,7 +225,6 @@ test("narrow en panel keeps quotes and suffixes inline around long target titles
   expect(texts).toContain(`published artifact “${longTitle}”`);
   expect(texts).toContain(`published artifact “${deletedArtifactTitle}”`);
   expect(texts).toContain(`added prerequisite “${deletedTaskTitle}”`);
-  expect(texts).toContain("(deleted)");
   expect(texts).not.toContain("added prerequisite “");
   expect(texts).not.toContain("”");
   expect(texts).not.toContain("” was cancelled");

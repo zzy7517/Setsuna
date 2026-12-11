@@ -1,5 +1,4 @@
 import type {
-  ArtifactView,
   AttachmentView,
   BoardTaskDetail,
   CaptainOperationView,
@@ -13,7 +12,6 @@ import type {
 } from "@eta/client-contracts";
 import type { ViewRef } from "nsh";
 import type { Layout } from "../../components";
-import type { ArtifactFilters } from "./artifacts/filter";
 import type { PanelTab } from "./conversation-panel";
 import {
   computed,
@@ -58,15 +56,12 @@ import { RailButton } from "../../navigation/rail-controls";
 import { projectsOf } from "../../services/bindings";
 import { shouldMarkRead } from "../../services/unread";
 import { follow, useHost } from "../../services/host";
-import { useFeatures } from "../../services/features";
 import { problemText } from "../../services/problem-text";
 import { useSshHosts } from "../../services/ssh-hosts";
 import { MachineLinkNote, machineLinkOf } from "../hosts/machine-link";
 import { isActiveRunStatus } from "../tasks/run-log";
 import { flashQuestion, PendingStrip, pendingStripHeight } from "./approvals";
 import { CardKeys, type CardRef } from "./card-keys";
-import { defaultFilters } from "./artifacts/filter";
-import { ArtifactPreview } from "./artifacts/preview";
 import { Composer } from "./composer";
 import { openComposerDraft, placedNow, retryOutgoing } from "./composer-draft";
 import { PhoneConversationInfo } from "./conversation-info";
@@ -155,17 +150,6 @@ export function Conversation(props: {
   const removing = signal<string | undefined>(undefined);
   const member = signal<{ id: string; session: string }>();
   const memberSteps = signal("");
-  // The Artifacts tab's search, filters and page: kept across tabs, dropped for another group.
-  const artifactFilters = signal<ArtifactFilters>(defaultFilters);
-  let filtersFor = props.id;
-  effect(() => {
-    if (props.id === filtersFor) return;
-    filtersFor = props.id;
-    artifactFilters.set(defaultFilters);
-  });
-  const preview = signal<{ artifact: ArtifactView; version?: number }>();
-  const openArtifact = (artifact: ArtifactView, version?: number) =>
-    preview.set({ artifact, version });
   const widgetDraft = signal<
     { conversationId: string; text: string } | undefined
   >(undefined);
@@ -179,11 +163,6 @@ export function Conversation(props: {
   const model = signal("");
   const target = () => `conversations.${props.id}`;
   follow(target);
-  // Artifacts are followed where the host has them.
-  const hasArtifacts = useFeatures().artifacts;
-  const reloadArtifacts = follow(() =>
-    hasArtifacts() ? "artifacts" : undefined,
-  );
   const info = () => host.section<ConversationInfo>(target(), "info");
   const summary = () => host.conversation(props.id);
   const members = () =>
@@ -665,7 +644,6 @@ export function Conversation(props: {
         taskId={props.taskId}
         drawer={props.layout === "tablet" && drawer()}
         tab={panel}
-        artifactFilters={artifactFilters}
         model={model}
         info={info()}
         members={members()}
@@ -686,8 +664,6 @@ export function Conversation(props: {
           if (drawer()) drawer.set(false);
           reveal?.(replyId);
         }}
-        onArtifact={openArtifact}
-        reloadArtifacts={reloadArtifacts}
       />
     );
   }
@@ -982,7 +958,6 @@ export function Conversation(props: {
                   </If>
                 )}
                 onTask={openTask}
-                onArtifact={openArtifact}
                 onWidgetDraft={(conversationId, text) =>
                   widgetDraft.set({ conversationId, text })
                 }
@@ -1100,11 +1075,7 @@ export function Conversation(props: {
             <PaneHandle pane="panel" />
           </View>
         </If>
-        <If
-          when={
-            drawer() && !invite() && !preview() && props.layout !== "desktop"
-          }
-        >
+        <If when={drawer() && !invite() && props.layout !== "desktop"}>
           <Modal
             title={phone() ? uiText("conversationInfo") : uiText("panel")}
             width={dialogWidth.sm}
@@ -1131,8 +1102,6 @@ export function Conversation(props: {
                   drawer.set(false);
                   props.onTask(id);
                 }}
-                onArtifact={openArtifact}
-                artifactFilters={artifactFilters}
               />
             </If>
           </Modal>
@@ -1197,16 +1166,6 @@ export function Conversation(props: {
               onClose={() => member.set(undefined)}
             />
           </RunPanel>
-        </If>
-        <If when={preview()}>
-          {(selection) => (
-            <ArtifactPreview
-              artifact={selection().artifact}
-              initialVersion={selection().version}
-              layout={props.layout}
-              onClose={() => preview.set(undefined)}
-            />
-          )}
         </If>
       </View>
     </CardKeys.Provider>

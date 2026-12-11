@@ -5,7 +5,7 @@ import { Clipboard, context, signal } from "nsh";
 import { startProgress } from "../components/progress-notification";
 import { showToast } from "../components/toast";
 import { uiText } from "../i18n";
-import { canSaveFiles, createFileSaver } from "../pages/chat/artifacts/file";
+import { canSaveFiles, createFileSaver } from "./file-saver";
 import { problemText } from "./problem-text";
 
 // A file a message carried, saved on a press: the host's copy (`GET /attachments/<id>`, served as

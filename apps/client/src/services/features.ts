@@ -24,7 +24,6 @@ export interface Features {
   pullRequests: () => boolean;
   /** Questions and approvals waiting for the user (the inbox, Captain's proposals, tasks'). */
   pending: () => boolean;
-  artifacts: () => boolean;
   routines: () => boolean;
   plugins: () => boolean;
   /** Model providers of the host's own (`providers`, `llm`): eta's built-in runtime has them; a host of external runtimes has none. */
@@ -61,10 +60,9 @@ export function useFeatures(): Features {
     tasks: served("tasks"),
     workspaces: served("workspaces"),
     pullRequests: served("pullRequests"),
-    // A board of tasks does not bring the inbox or the artifacts with it: each follows its own
-    // calls, and a host whose tasks neither ask nor publish has neither place.
+    // A board of tasks does not bring the inbox with it: each follows its own calls, and a host
+    // whose tasks never ask has no such place.
     pending: served("inbox", "captain"),
-    artifacts: served("artifacts"),
     routines: served("routines"),
     plugins: served("plugins", "skills"),
     models: served("providers", "llm"),

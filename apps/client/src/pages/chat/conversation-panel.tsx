@@ -1,5 +1,4 @@
 import type {
-  ArtifactView,
   CaptainOperationView,
   ConversationInfo,
   MemberView,
@@ -7,7 +6,6 @@ import type {
 } from "@eta/client-contracts";
 import type { Signal, ViewRef } from "nsh";
 import type { Layout } from "../../components";
-import type { ArtifactFilters } from "./artifacts/filter";
 import { signal, View } from "nsh";
 import { useFocusArea } from "../../app/focus-areas";
 import {
@@ -30,20 +28,18 @@ import { useHost } from "../../services/host";
 import { useFeatures } from "../../services/features";
 import { TaskGlyph, taskNeedsAttention } from "../tasks/status";
 import { Proposal, Question } from "./approvals";
-import { ConversationArtifacts } from "./artifacts/conversation-artifacts";
 import { ConversationMembers } from "./member-list";
 import { ActivityTab, GroupStatus } from "./panel-activity";
 import { PanelTask } from "./panel-task";
 import { ContextTasks, TasksTab } from "./panel-tasks";
 import { SectionHeading } from "./section-heading";
 
-export type PanelTab = "Activity" | "Context" | "Tasks" | "Artifacts";
+export type PanelTab = "Activity" | "Context" | "Tasks";
 
 const panelTabs = [
   ["Activity", "lines", "chatActivity"],
   ["Context", "context", "chatContext"],
   ["Tasks", "tasks", "tasks2"],
-  ["Artifacts", "panel", "chatArtifacts"],
 ] as const;
 
 /** How much of the panel what waits for the user may take at most; the rest stays the middle's. */
@@ -79,9 +75,9 @@ export function panelAttention(host: ReturnType<typeof useHost>, id: string) {
 
 /**
  * The conversation's panel (docs/DESIGN.md §2, the conversation page): the group's state in one
- * line on top; a tabbed middle (what happened, the context and its members, the tasks, the
- * artifacts); what waits for the user at the bottom, a question with its options where it is
- * answered. A task opened from here takes the middle's place.
+ * line on top; a tabbed middle (what happened, the context and its members, the tasks); what
+ * waits for the user at the bottom, a question with its options where it is answered. A task
+ * opened from here takes the middle's place.
  */
 export function ConversationPanel(props: {
   id: string;
@@ -90,7 +86,6 @@ export function ConversationPanel(props: {
   taskId?: string;
   drawer: boolean;
   tab: Signal<PanelTab>;
-  artifactFilters: Signal<ArtifactFilters>;
   model: Signal<string>;
   info?: ConversationInfo;
   members: MemberView[];
@@ -108,28 +103,19 @@ export function ConversationPanel(props: {
   onReply: (replyId: string) => void;
   onCloseTask: () => void;
   onCloseDrawer: () => void;
-  onArtifact: (artifact: ArtifactView, version?: number) => void;
-  reloadArtifacts: () => void;
 }) {
   const host = useHost();
   const c = colors();
   // A tab is drawn where the host has what fills it (the context's own parts likewise).
   const features = useFeatures();
   const tabs = () =>
-    panelTabs.filter(
-      ([tab]) =>
-        (tab !== "Tasks" || features.tasks()) &&
-        (tab !== "Artifacts" || features.artifacts()),
-    );
+    panelTabs.filter(([tab]) => tab !== "Tasks" || features.tasks());
   const panel = props.tab;
   const model = props.model;
   const savingModel = signal(false);
   const phone = () => props.layout === "phone";
   const tasks = () =>
     host.tasks().filter((entry) => entry.conversationId === props.id);
-  const artifactCount = () =>
-    host.artifacts().filter((entry) => entry.conversationId === props.id)
-      .length;
   /** The tablet drawer: tabs start at the left, the close button sits at the right. */
   const docked = () => props.drawer && !phone();
   /** The questions waiting in this conversation, oldest first: the first one takes the keys. */
@@ -225,17 +211,6 @@ export function ConversationPanel(props: {
                       <If when={selected()}>
                         <Label variant="small">{uiText(tab()[2])}</Label>
                       </If>
-                      <If
-                        when={
-                          tab()[0] === "Artifacts" &&
-                          selected() &&
-                          artifactCount()
-                        }
-                      >
-                        <Label variant="small" tone="muted">
-                          {artifactCount()}
-                        </Label>
-                      </If>
                     </View>
                   );
                 }}
@@ -259,120 +234,89 @@ export function ConversationPanel(props: {
                     layout={props.layout}
                     onClose={props.onCloseTask}
                     onTask={props.onRelatedTask}
-                    onArtifact={props.onArtifact}
                   />
                 )}
               </Each>
             )}
           </If>
-          <If
-            when={!props.taskId && panel() === "Artifacts"}
-            else={
-              <If when={!props.taskId}>
-                <SmoothScroll style={grow} scrollbar={false}>
-                  <If when={panel() === "Activity"}>
-                    <ActivityTab
-                      conversationId={props.id}
-                      rows={props.rows}
-                      onTask={props.onTask}
-                      onReply={props.onReply}
-                    />
-                  </If>
-                  <If when={props.captain && panel() === "Context"}>
-                    <View
-                      style={{
-                        padding: space[12],
-                        gap: space[4],
-                        borderBottomWidth: 1,
-                        borderColor: c().border,
-                      }}
-                    >
-                      <Caption text={uiText("captainModel")} />
-                      <View style={{ ...row, gap: space[8] }}>
-                        <View style={{ flex: 1 }}>
-                          <ModelSelect
-                            value={model() || host.captain()?.model || ""}
-                            onChange={model.set}
-                          />
-                        </View>
-                        <Button
-                          label={uiText("saveModel")}
-                          tone="primary"
-                          disabled={!model()}
-                          busy={savingModel()}
-                          onPress={() => {
-                            if (savingModel() || !model()) return;
-                            savingModel.set(true);
-                            void host
-                              .action(async () => {
-                                await host.call("captain", "setModel", {
-                                  model: model(),
-                                });
-                                model.set("");
-                              })
-                              .finally(() => savingModel.set(false));
-                          }}
-                        />
-                      </View>
-                      <Label variant="caption" tone="muted">
-                        {uiText("chooseTheModelUsedForCaptains")}
-                      </Label>
-                    </View>
-                  </If>
-                  <If
-                    when={
-                      features.tasks() &&
-                      panel() === "Context" &&
-                      !props.captain
-                    }
-                  >
-                    <ContextTasks
-                      tasks={tasks()}
-                      onTask={props.onTask}
-                      onViewAll={() => panel.set("Tasks")}
-                    />
-                  </If>
-                  <If when={panel() === "Tasks"}>
-                    <TasksTab conversationId={props.id} onTask={props.onTask} />
-                  </If>
-                  <If when={features.artifacts() && panel() === "Context"}>
-                    <ConversationArtifacts
-                      conversationId={props.id}
-                      tab={panel()}
-                      filters={props.artifactFilters}
-                      onViewAll={() => panel.set("Artifacts")}
-                      phone={phone()}
-                      onOpen={props.onArtifact}
-                      onTask={props.onTask}
-                      reload={props.reloadArtifacts}
-                    />
-                  </If>
-                  <If when={panel() === "Context"}>
-                    <ConversationMembers
-                      members={props.members}
-                      group={props.group}
-                      info={props.info}
-                      expandedSession={props.memberSteps}
-                      onToggleSteps={props.onToggleSteps}
-                      onInspect={props.onInspect}
-                      onInvite={props.onInvite}
-                      onRemove={props.onRemove}
-                    />
-                  </If>
-                </SmoothScroll>
+          <If when={!props.taskId}>
+            <SmoothScroll style={grow} scrollbar={false}>
+              <If when={panel() === "Activity"}>
+                <ActivityTab
+                  conversationId={props.id}
+                  rows={props.rows}
+                  onTask={props.onTask}
+                  onReply={props.onReply}
+                />
               </If>
-            }
-          >
-            {/* The Artifacts tab scrolls its list between the filters and the pages. */}
-            <ConversationArtifacts
-              conversationId={props.id}
-              tab={panel()}
-              filters={props.artifactFilters}
-              phone={phone()}
-              onOpen={props.onArtifact}
-              onTask={props.onTask}
-              reload={props.reloadArtifacts}
-            />
+              <If when={props.captain && panel() === "Context"}>
+                <View
+                  style={{
+                    padding: space[12],
+                    gap: space[4],
+                    borderBottomWidth: 1,
+                    borderColor: c().border,
+                  }}
+                >
+                  <Caption text={uiText("captainModel")} />
+                  <View style={{ ...row, gap: space[8] }}>
+                    <View style={{ flex: 1 }}>
+                      <ModelSelect
+                        value={model() || host.captain()?.model || ""}
+                        onChange={model.set}
+                      />
+                    </View>
+                    <Button
+                      label={uiText("saveModel")}
+                      tone="primary"
+                      disabled={!model()}
+                      busy={savingModel()}
+                      onPress={() => {
+                        if (savingModel() || !model()) return;
+                        savingModel.set(true);
+                        void host
+                          .action(async () => {
+                            await host.call("captain", "setModel", {
+                              model: model(),
+                            });
+                            model.set("");
+                          })
+                          .finally(() => savingModel.set(false));
+                      }}
+                    />
+                  </View>
+                  <Label variant="caption" tone="muted">
+                    {uiText("chooseTheModelUsedForCaptains")}
+                  </Label>
+                </View>
+              </If>
+              <If
+                when={
+                  features.tasks() && panel() === "Context" && !props.captain
+                }
+              >
+                <ContextTasks
+                  tasks={tasks()}
+                  onTask={props.onTask}
+                  onViewAll={() => panel.set("Tasks")}
+                />
+              </If>
+              <If when={panel() === "Tasks"}>
+                <TasksTab conversationId={props.id} onTask={props.onTask} />
+              </If>
+              <If when={panel() === "Context"}>
+                <ConversationMembers
+                  members={props.members}
+                  group={props.group}
+                  info={props.info}
+                  expandedSession={props.memberSteps}
+                  onToggleSteps={props.onToggleSteps}
+                  onInspect={props.onInspect}
+                  onInvite={props.onInvite}
+                  onRemove={props.onRemove}
+                />
+              </If>
+            </SmoothScroll>
           </If>
           {/* Not while a task is open: its page has its own question card. At most half the
               panel, so the middle keeps its room however much waits; what does not fit

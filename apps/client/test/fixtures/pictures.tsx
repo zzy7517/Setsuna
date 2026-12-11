@@ -53,7 +53,6 @@ function Fixture() {
           onInsert={() => {}}
           phone={windowSize().width < 600}
           members={[]}
-          onArtifact={() => {}}
           onWidgetDraft={() => {}}
           onTask={() => {}}
           onReadDraft={() => {}}

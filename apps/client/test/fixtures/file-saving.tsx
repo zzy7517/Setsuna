@@ -8,10 +8,7 @@ import {
   Screen,
 } from "../../src/components";
 import { space } from "../../src/components/tokens";
-import {
-  canSaveFiles,
-  createFileSaver,
-} from "../../src/pages/chat/artifacts/file";
+import { canSaveFiles, createFileSaver } from "../../src/services/file-saver";
 
 // Whether a saved file has somewhere to go, as the app asks it, and one save attempted: what it
 // did (or why it refused) shows beside the button.

@@ -1,5 +1,4 @@
 import type {
-  ArtifactView,
   AttachmentView,
   BoardTaskStatus,
   BoardTaskView,
@@ -312,8 +311,6 @@ export function TaskActivity(props: {
   onLog?: (run: TaskRunView) => void;
   /** Go to another task the timeline names, the way its task links go there. */
   onTask?: (id: string) => void;
-  /** Open an artifact the timeline names, at the version the entry was written for. */
-  onArtifact?: (artifact: ArtifactView, version?: number) => void;
 }) {
   const host = useHost();
   const c = colors();
@@ -321,7 +318,6 @@ export function TaskActivity(props: {
   const type = textFaces();
   // What a named task or artifact is now: one gone, or out of this board's reach, cannot be opened.
   follow(() => (props.onTask ? "tasks" : undefined));
-  follow(() => (props.onArtifact ? "artifacts" : undefined));
   /** An author's face: the density's (24 in a task's page, 16 in the side panel). */
   const face = densityDefaults();
   const compact = inCompact();
@@ -342,20 +338,8 @@ export function TaskActivity(props: {
   const resolve = (
     target: ActivityTarget,
   ): { open: () => void } | "gone" | undefined => {
-    if (target.kind === "artifact") {
-      const open = props.onArtifact;
-      const list = host.section<ArtifactView[]>("artifacts", "list");
-      if (!open || !list) return undefined;
-      const artifact = list.find((item) => item.id === target.artifactId);
-      if (!artifact) return "gone";
-      // The version it was written for, or the newest once that one is gone.
-      const version = artifact.versions.some(
-        (item) => item.number === target.version,
-      )
-        ? target.version
-        : undefined;
-      return { open: () => open(artifact, version) };
-    }
+    // Nothing publishes artifacts here: one a sentence names reads as plain text.
+    if (target.kind === "artifact") return undefined;
     const open = props.onTask;
     const list = host.section<BoardTaskView[]>("tasks", "list");
     if (!open || !list) return undefined;
@@ -377,13 +361,15 @@ export function TaskActivity(props: {
   }) => {
     const focused = signal(false);
     const state = () => resolve(sentence.target);
-    const label = () =>
-      sentence.target.kind === "artifact"
-        ? uiText("activityOpenArtifact", { title: sentence.parts[1] })
+    const label = () => {
+      const target = sentence.target;
+      return target.kind === "artifact"
+        ? sentence.parts[1]
         : uiText("activityOpenTask", {
-            number: sentence.target.number,
-            title: sentence.target.title || `#${sentence.target.number}`,
+            number: target.number,
+            title: target.title || `#${target.number}`,
           });
+    };
     return (
       <If
         when={typeof state() === "object" ? state() : undefined}
@@ -455,11 +441,6 @@ export function TaskActivity(props: {
           : undefined;
     const run = () => runOf(line.entry);
     const parts = () => sentenceAround(line.entry);
-    /** An artifact deleted since says so; a task gone is only no longer a link. */
-    const gone = () => {
-      const target = activityTarget(line.entry);
-      return target?.kind === "artifact" && resolve(target) === "gone";
-    };
     return (
       <View style={{ ...row, alignItems: "flex-start", gap: space[4] }}>
         <View
@@ -506,11 +487,6 @@ export function TaskActivity(props: {
                 parts={part()}
               />
             )}
-          </If>
-          <If when={gone()}>
-            <Label variant="caption" tone="faint">
-              {uiText("activityArtifactDeleted")}
-            </Label>
           </If>
           <Label variant="caption" tone="muted">
             {taskMoment(line.entry.createdAt)}

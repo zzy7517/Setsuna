@@ -26,13 +26,13 @@ function expectSymmetricEmptyRow(
   return { section, topGap, bottomGap, emptyTop };
 }
 
-test("Context panel task and artifact empty states have symmetric vertical padding matching members", async () => {
+test("Context panel task empty states have symmetric vertical padding matching members", async () => {
   const app = await open(fixture, {
     width: 1440,
     height: 900,
     locale: "en-US",
   });
-  await app.waitFor("text:No artifacts yet");
+  await app.waitFor("text:No tasks yet");
 
   const tasksEmpty = expectSymmetricEmptyRow(
     app,
@@ -53,11 +53,6 @@ test("Context panel task and artifact empty states have symmetric vertical paddi
     app.shows("id:context-tasks-no-open >> label:View all tasks >> nth=1"),
   ).toBe(false);
 
-  const artifactsEmpty = expectSymmetricEmptyRow(
-    app,
-    "context-artifacts-empty",
-    "text:No artifacts yet",
-  );
   const membersEmpty = expectSymmetricEmptyRow(
     app,
     "context-members-empty",
@@ -66,5 +61,4 @@ test("Context panel task and artifact empty states have symmetric vertical paddi
 
   expect(tasksEmpty.section.height).toBe(membersEmpty.section.height);
   expect(noOpen.section.height).toBe(membersEmpty.section.height);
-  expect(artifactsEmpty.section.height).toBe(membersEmpty.section.height);
 });

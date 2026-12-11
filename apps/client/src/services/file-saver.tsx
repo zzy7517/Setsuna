@@ -9,10 +9,10 @@ import {
   writeFile,
 } from "fs/promises";
 import { cleanup, platform, signal, WebView } from "nsh";
-import { uiText } from "../../../i18n";
+import { uiText } from "../i18n";
 
 // NSH expands this placeholder when its file APIs access app storage.
-const exportsDirectory = `\${dataDir}/artifact-exports`;
+const savedDirectory = `\${dataDir}/saved-files`;
 const downloadDirectory = `\${dataDir}/downloads`;
 const directWriteLimit = 8 * 1024 * 1024;
 const chunkSize = 128 * 1024;
@@ -35,16 +35,7 @@ addEventListener("message", event => {
 });
 </script><body></body>`;
 
-type Extension = "pdf" | "zip";
-
-function filename(title: string, version: number, extension: Extension) {
-  const cleaned = Array.from(title.replace(/[\\/:*?"<>|\p{Cc}]/gu, "-").trim())
-    .slice(0, 48)
-    .join("");
-  return `${cleaned.replace(/^\.+|[. ]+$/g, "") || "Artifact"}-v${version}.${extension}`;
-}
-
-async function removeExport(directory: string) {
+async function removeSaved(directory: string) {
   for (const name of await readdir(directory))
     await unlink(`${directory}/${name}`);
   await rmdir(directory);
@@ -176,8 +167,9 @@ export function canSaveFiles() {
 }
 
 /**
- * Saves files the app holds into the app's storage (`savedPath` says where); files over NSH's
- * direct write limit go through a WebView download (`writer` mounts it). One file at a time.
+ * Saves a file the app holds — one a message carried — into the app's storage (`savedPath` says
+ * where); files over NSH's direct write limit go through a WebView download (`writer` mounts it).
+ * One file at a time.
  *
  * Only where `canSaveFiles()`: with the share sheet gone to `nsh-extra` (nsh 0.8 on), a phone has
  * nowhere to hand a file, so `save` refuses there and the buttons that lead to it are off. Asking
@@ -194,7 +186,7 @@ export function createFileSaver() {
     const job = transfer();
     if (job) {
       job.closed = true;
-      job.reject(new Error("Export closed."));
+      job.reject(new Error("Save closed."));
     }
   });
   async function save(
@@ -204,8 +196,7 @@ export function createFileSaver() {
     request?: AbortSignal,
   ) {
     if (!canSaveFiles()) throw new Error(uiText("fileSaveUnavailable"));
-    if (closed || active)
-      throw new Error("Another file export is in progress.");
+    if (closed || active) throw new Error("Another file save is in progress.");
     active = true;
     savedPath.set("");
     const id = crypto.randomUUID();
@@ -216,13 +207,13 @@ export function createFileSaver() {
     const cancel = () => {
       if (job) {
         job.closed = true;
-        job.reject(new Error("Export cancelled."));
+        job.reject(new Error("Save cancelled."));
       }
     };
     request?.addEventListener("abort", cancel);
     try {
       if (stopped()) return;
-      directory = `${exportsDirectory}/${id}`;
+      directory = `${savedDirectory}/${id}`;
       const path = `${directory}/${name}`;
       await mkdir(directory, { recursive: true });
       if (stopped()) return;
@@ -246,7 +237,7 @@ export function createFileSaver() {
       // eslint-disable-next-line node/prefer-global/process
       const dataDir = globalThis.process?.dataDir;
       if (!dataDir) throw new Error("No local file destination is available.");
-      savedPath.set(`${dataDir}/artifact-exports/${id}/${name}`);
+      savedPath.set(`${dataDir}/saved-files/${id}/${name}`);
       keep = true;
     } finally {
       request?.removeEventListener("abort", cancel);
@@ -254,7 +245,7 @@ export function createFileSaver() {
       transfer.set(undefined);
       // A native rename already in flight can still create the destination after an abort.
       await job?.finalizing;
-      if (!keep && directory) await removeExport(directory).catch(() => {});
+      if (!keep && directory) await removeSaved(directory).catch(() => {});
       active = false;
     }
   }
@@ -262,25 +253,4 @@ export function createFileSaver() {
     <If when={transfer()}>{(job) => <FileTransfer job={job()} />}</If>
   );
   return { save, writer, savedPath };
-}
-
-/** An artifact's export (PDF, ZIP) saved as `<title>-v<version>.<extension>`. */
-export function createArtifactFileSaver() {
-  const saver = createFileSaver();
-  return {
-    ...saver,
-    save: (
-      bytes: Uint8Array,
-      title: string,
-      version: number,
-      extension: Extension,
-      request?: AbortSignal,
-    ) =>
-      saver.save(
-        bytes,
-        filename(title, version, extension),
-        extension === "pdf" ? "application/pdf" : "application/zip",
-        request,
-      ),
-  };
 }

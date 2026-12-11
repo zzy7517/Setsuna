@@ -20,12 +20,7 @@
       "hosts": ["*"]
     },
     "webview": {
-      "hosts": [
-        "*",
-        "eta-camera.invalid",
-        "eta-artifact.invalid",
-        "eta-export.invalid"
-      ],
+      "hosts": ["*", "eta-camera.invalid", "eta-export.invalid"],
       "media": ["camera"]
     },
     "clipboard": true,
@@ -35,12 +30,12 @@
     "share": true,
     "fs": {
       "read": [
-        "${dataDir}/artifact-exports",
+        "${dataDir}/saved-files",
         "${dataDir}/downloads",
         "${homeDir}",
         "/"
       ],
-      "write": ["${dataDir}/artifact-exports", "${dataDir}/downloads"]
+      "write": ["${dataDir}/saved-files", "${dataDir}/downloads"]
     },
     "openUrl": {
       "schemes": ["http", "https", "mailto"]

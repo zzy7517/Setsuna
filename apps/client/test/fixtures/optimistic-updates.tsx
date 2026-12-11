@@ -546,7 +546,6 @@ function TaskOverviewHarness(props: { mode: "overview" | "comment" }) {
               createdBy={state.task()!.createdBy}
               onLog={() => {}}
               onTask={() => {}}
-              onArtifact={() => {}}
             />
           </SmoothScroll>
           <TaskCommentBox state={state} />
