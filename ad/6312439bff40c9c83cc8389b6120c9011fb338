@@ -1,0 +1,62 @@
+apps/host/src/product.ts
+  s_24a49c1422cada::t_64b777fb79a7af 1206
+  s_24a49c1422cada::t_261ae81f33ae06 404
+  s_24a49c1422cada::t_7883910b25183a 134-135
+  s_24a49c1422cada::t_0f6264a189fd27 116-119
+  s_24a49c1422cada::t_15eaa4a2482a38 336-351
+  s_24a49c1422cada::t_4223445e09e915 83-87
+  s_24a49c1422cada::t_9eba5d0b76a135 57-58
+  s_24a49c1422cada::t_0418791b90adba 365
+apps/host/src/tasks/board.ts
+  s_24a49c1422cada::t_53e046ba1bf6e0 36
+  s_24a49c1422cada::t_8ce1ab13c97d60 337-344
+  s_24a49c1422cada::t_00ba35a1917e24 154-156
+apps/host/src/host.ts
+  s_24a49c1422cada::t_c2e2272fe6610d 295-296
+  s_24a49c1422cada::t_e39405dbfc5be0 242-244,257
+  s_24a49c1422cada::t_167a78bc5e5823 36
+apps/host/src/tasks/index.ts
+  s_24a49c1422cada::t_19b941e5d9e4c9 1064
+  s_24a49c1422cada::t_5fd8bcb2014301 1117-1125,1129-1131
+  s_24a49c1422cada::t_fd71fc87943e23 1126-1128
+  s_24a49c1422cada::t_2b5853b7e1508c 467-468
+  s_24a49c1422cada::t_02e0f12538c591 998-1006
+  s_24a49c1422cada::t_7a0c3079ff972c 82-85
+  s_24a49c1422cada::t_46de568e4b6d87 81
+  s_24a49c1422cada::t_6cca1b274bc463 1114-1116
+packages/client-contracts/src/usage.ts
+  s_24a49c1422cada::t_c4a579e53318f4 72-93
+  s_24a49c1422cada::t_1a8c5bb16242d6 36-37
+apps/host/test/e2e.test.ts
+  s_24a49c1422cada::t_cf0b847af2a3b5 166-167,170
+  s_24a49c1422cada::t_4232c975a6d471 231-232
+apps/host/src/tasks/usage.ts
+  s_24a49c1422cada::t_9cfb08cf136888 115
+  s_24a49c1422cada::t_e22cf967d7e1f0 1-114,116-331
+apps/host/test/usage-ledger.test.ts
+  s_24a49c1422cada::t_03ce67e62236ca 212-213,218-219
+  s_24a49c1422cada::t_2b2f1c79c6df85 1-211,214-217,220-245,260-297
+  s_24a49c1422cada::t_1b050446f47a0e 246,253-259
+  s_24a49c1422cada::t_917cde2e5e7b41 247-252
+apps/host/src/usage/index.ts
+  s_24a49c1422cada::t_8f648b79fca2ed 1-292,294-315
+  s_24a49c1422cada::t_aae86d7166cb59 293
+packages/client-contracts/src/tasks.ts
+  s_24a49c1422cada::t_76f379f8a6aae0 758-761
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ad6312439bff40c9c83cc8389b6120c9011fb338",
+  "prompts": {},
+  "sessions": {
+    "s_24a49c1422cada": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f4288e9a-aafe-49ab-8994-12327e1ace5a",
+        "model": "zhipu/glm-5.4:high"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
