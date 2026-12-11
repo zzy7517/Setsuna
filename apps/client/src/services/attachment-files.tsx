@@ -5,12 +5,13 @@ import { Clipboard, context, signal } from "nsh";
 import { startProgress } from "../components/progress-notification";
 import { showToast } from "../components/toast";
 import { uiText } from "../i18n";
-import { createFileSaver } from "../pages/chat/artifacts/file";
+import { canSaveFiles, createFileSaver } from "../pages/chat/artifacts/file";
 import { problemText } from "./problem-text";
 
 // A file a message carried, saved on a press: the host's copy (`GET /attachments/<id>`, served as
-// bytes to save), through the share sheet where there is one, else into the app's storage; a
-// browser downloads it. One at a time; the app mounts `writer` once.
+// bytes to save) into the app's storage; a browser downloads it. One at a time; the app mounts
+// `writer` once. A phone or a pad has no share sheet in nsh 0.9 (see `canSaveFiles`), so there a
+// press says saving is not available and nothing is fetched.
 
 /** Reads a fetch response body into bytes, reporting determinate 0..1 progress when Content-Length is known. */
 export async function readResponseBytes(
@@ -57,6 +58,10 @@ export function createAttachmentFiles(host: ReturnType<typeof useHost>) {
   async function save(
     file: Pick<AttachmentView, "id" | "name" | "contentType">,
   ) {
+    if (!canSaveFiles()) {
+      showToast({ title: uiText("fileSaveUnavailable") });
+      return;
+    }
     const address = host.address();
     if (!address || busy()) return;
     busy.set(file.id);

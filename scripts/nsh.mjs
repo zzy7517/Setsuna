@@ -26,7 +26,7 @@ import { join, resolve } from "node:path";
 import process from "node:process";
 
 /** The nsh the client is built and tested with: eta's client at the commit in VENDORED.md was. */
-const VERSION = "0.7.1";
+const VERSION = "0.9.0";
 /**
  * The release archives of that version, where the checksum of one is known (it is the digest
  * the release publishes for the archive): it is what a new checkout is fetched, and what it is
@@ -37,20 +37,23 @@ const VERSION = "0.7.1";
 const RELEASES = {
   "darwin-arm64": {
     archive: "nsh-macos-arm64.tar.gz",
-    sha256: "28e349b59c0b46e964010c8f858a78af5db4d26012d213c03d15ce28ddff0650",
+    sha256: "eed54ce5bdcafee33fcc99d63203b5bfcae478cb805c72df35c8b65aa27a9913",
   },
   "darwin-x64": {
     archive: "nsh-macos-x86_64.tar.gz",
-    sha256: "b0f42f8f586461edac9a00b02e2e4c4587f3b7a4039168c303b07dd1265162f7",
+    sha256: "e27d99b9fc0570549ad4589099aa2162baebabd48396e5487ceb6a462c3ee061",
   },
   "linux-x64": {
     archive: "nsh-linux-x86_64.tar.gz",
-    sha256: "04457ad3a53c91b66efcee537968c5af7c90df25cf61c18d51135ecc051e22b3",
+    sha256: "d6fd87bed647299bafbe81da9b1f5d65a035e4c8af420a237c285cbd632cd200",
   },
 };
 /** A base image whose glibc loads that binary; nothing else of it is used. */
 const IMAGE = process.env.YUKI_NSH_IMAGE ?? "debian:trixie-slim";
-/** The commands that open the app; the rest (`--help`, `keygen`, `update`) need nothing written. */
+/**
+ * The commands that open the app; the rest (`--help`, `keygen`, `upgrade`, which replaces nsh
+ * itself since 0.9 — `update` only moves the app's nshm now) need nothing written.
+ */
 const APP_COMMANDS = new Set([
   "run",
   "dev",
@@ -61,7 +64,6 @@ const APP_COMMANDS = new Set([
   "publish",
   "add",
   "remove",
-  "upgrade",
   "update-manifest",
 ]);
 

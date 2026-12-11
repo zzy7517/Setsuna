@@ -69,6 +69,9 @@ const alphaFresh = part(
  */
 export function mountSources(mode: "split" | "fail" | "reopen") {
   let cachedCalls = 0;
+  // Alpha's answer waits for the test's word: every step settles the app (nsh 0.9 runs what is
+  // pending, a timer's answer included), so a delay would be over before the first frame is read.
+  let answerAlpha: (() => void) | undefined;
   function Fixture() {
     const host = createHost();
     host.state.update((state) => ({ ...state, status: "open" }));
@@ -85,11 +88,11 @@ export function mountSources(mode: "split" | "fail" | "reopen") {
             ? new Promise<MarketCatalog>(() => undefined)
             : Promise.resolve(kept);
         }
-        // Alpha answers a little later, so the first frame is what the host kept.
+        // Alpha answers when the test says so, so the first frame is what the host kept.
         if (args?.source === A)
-          return new Promise<MarketCatalog>((done) =>
-            setTimeout(() => done({ proxy: "", sources: [alphaFresh] }), 2000),
-          );
+          return new Promise<MarketCatalog>((done) => {
+            answerAlpha = () => done({ proxy: "", sources: [alphaFresh] });
+          });
         if (args?.source === B)
           return mode === "fail"
             ? Promise.reject(new Error("down"))
@@ -107,6 +110,13 @@ export function mountSources(mode: "split" | "fail" | "reopen") {
     return (
       <Host.Provider value={stub}>
         <View style={{ flex: 1 }}>
+          <Button
+            label="Read Alpha"
+            tone="plain"
+            labelVariant="body"
+            size={28}
+            onPress={() => answerAlpha?.()}
+          />
           <Button
             label="Toggle market"
             tone="plain"

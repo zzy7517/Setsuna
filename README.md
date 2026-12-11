@@ -66,7 +66,7 @@ pnpm start         # 主机：http://127.0.0.1:8788 ，数据在 ~/.yuki
 | `--web-dir <dir>`      | 要在 `/` 上提供的网页客户端，默认本仓库里 `apps/client/dist/<名字>`   |
 | `--allow-origin <url>` | 允许打开这条 WebSocket 的另一个来源（开发时客户端 dev server 的地址） |
 
-关于 nsh：客户端用 nsh `0.7.1` 构建。Linux x64 和 macOS（Apple 芯片、Intel）上如果机器没有 nsh，`scripts/nsh.mjs` 会从 nsh 的 release 下载固定版本到 `.tools/` 并校验 sha256；nsh 的 Linux 二进制需要 glibc 2.35，系统更旧时它在 Docker 容器里跑（`debian:trixie-slim`，只借用它的 C 库）。macOS 上的下载和校验核对过，构建本身还没有在 Mac 上跑过。其他平台按 nsh 自己的方式安装，或用 `NSH=<nsh 路径>` 指定。
+关于 nsh：客户端用 nsh `0.9.0` 构建。Linux x64 和 macOS（Apple 芯片、Intel）上如果机器没有 nsh，`scripts/nsh.mjs` 会从 nsh 的 release 下载固定版本到 `.tools/` 并校验 sha256；nsh 的 Linux 二进制需要 glibc 2.35，系统更旧时它在 Docker 容器里跑（`debian:trixie-slim`，只借用它的 C 库）。macOS 上的下载和校验核对过，构建本身还没有在 Mac 上跑过。其他平台按 nsh 自己的方式安装，或用 `NSH=<nsh 路径>` 指定。0.8 起原生端的 `WebSocket` 要 `nsh.json` 里开 `features: ["websocket"]`（客户端连主机就用它）；系统分享面板从 `nsh` 移到了 `nsh-extra` 这个 Rust nshm（`nsh add nsh-extra --features share`），本项目只做 TSX，所以导出的文件写进应用存储，等原生打包接回来时再换成 `nsh-extra` 的 `Share`（见 `apps/client/src/pages/chat/artifacts/file.tsx` 的注释）。没有分享面板可以交付，手机和平板上就没有能取到文件的地方：那里的保存附件、下载产物、导出 PDF 都关掉了（`canSaveFiles()`），要看就先用「在浏览器中打开」把产物交给手机的浏览器去下载。
 
 ## 从其他设备访问
 
@@ -99,7 +99,7 @@ pnpm dev:client                                 # 客户端 dev server → http:
 
 用 `http://<地址>` 直接打开的页面不是浏览器的「安全上下文」，有些浏览器 API 不给（`crypto.randomUUID`、剪贴板 API 等）。发消息要用到前者，客户端启动时会补上一个（`apps/client/src/services/random-uuid.ts`）；给客户端写新代码时不要直接依赖这类 API。
 
-**界面字体。** 客户端自带两族字体：正文和标题用 Geist（Regular、Medium、SemiBold 三个 woff2，共 138 KB），代码块、路径和别的机器文本用 JetBrains Mono（Regular、Bold 两个 woff2，共 187 KB），合计约 325 KB，都是 SIL OFL 1.1（来源、校验和和许可见 [VENDORED.md](VENDORED.md)）。Geist 是比例字体，带拉丁、标点、箭头和数学符号；JetBrains Mono 等宽，带拉丁、希腊、西里尔和终端符号。两族都没有中文和 emoji，这些由系统字体逐个字形补上（macOS 的 PingFang、Windows 的微软雅黑、Linux 的 Noto Sans CJK 等）。所以拉丁字母在各处长得一样，中文随系统而变。连字只在 JetBrains Mono 里开着（`=>`、`!=`、`>=`、`->` 各画成一个字形），用在代码块、路径这类机器文本上，nsh 没有关掉它的设置。字体栈有两处：`apps/client/src/components/theme.ts` 里的 `systemFont`（正文）和 `monospaceFont`（机器文本）。要换一套，把**许可允许再分发**的 woff2 和它的许可文本放进 `apps/client/assets/`，在 `theme.ts` 里 `import`（nsh 按文件里的家族名登记它），再把它排到对应字体栈最前面。eta 内置字体的中文部分是阿里巴巴普惠体，不在 OFL 之下，所以没有搬过来。
+**界面字体。** 客户端自带两族字体：正文和标题用 Geist（Regular、Medium、SemiBold 三个 woff2，共 138 KB），代码块、路径和别的机器文本用 JetBrains Mono（Regular、Bold 两个 woff2，共 187 KB），合计约 325 KB，都是 SIL OFL 1.1（来源、校验和和许可见 [VENDORED.md](VENDORED.md)）。Geist 是比例字体，带拉丁、标点、箭头和数学符号；JetBrains Mono 等宽，带拉丁、希腊、西里尔和终端符号。两族都没有中文和 emoji，这些由系统字体逐个字形补上（macOS 的 PingFang、Windows 的微软雅黑、Linux 的 Noto Sans CJK 等）。所以拉丁字母在各处长得一样，中文随系统而变。连字只在 JetBrains Mono 里开着（`=>`、`!=`、`>=`、`->` 各画成一个字形），用在代码块、路径这类机器文本上；nsh 0.9 起有 `fontFeatureSettings` 可以关掉，界面没有关。字体栈有两处：`apps/client/src/components/theme.ts` 里的 `systemFont`（正文）和 `monospaceFont`（机器文本）。要换一套，把**许可允许再分发**的 woff2 和它的许可文本放进 `apps/client/assets/`，在 `theme.ts` 里 `import`（nsh 按文件里的家族名登记它），再把它排到对应字体栈最前面。eta 内置字体的中文部分是阿里巴巴普惠体，不在 OFL 之下，所以没有搬过来。
 
 ## 多端：一套代码
 
@@ -117,7 +117,7 @@ pnpm dev:client                                 # 客户端 dev server → http:
 ```sh
 pnpm check          # 类型检查：主机 tsc + 客户端 nsh check
 pnpm test           # vitest：主机、远端程序与五个包（60 个文件，787 个用例；对着实验环境的 2 个文件、14 个用例没有环境变量时跳过）
-pnpm test:client    # 客户端：nsh test（1221 个用例，约 49 秒）
+pnpm test:client    # 客户端：nsh test（1283 个用例，约 54 秒）
 pnpm format         # dprint
 ```
 
@@ -152,7 +152,7 @@ pnpm format         # dprint
 - **仍是 eta 的东西**：`eta://` 链接 scheme、客户端 `eta.*` 存储键、`X-Eta-Token` 请求头、`icon.iconset/` 与 `dmg*` 里的图标和名字、原生端的首次运行/更新流程。它们是线上格式或已存下的键，改名是一次迁移。
 - **改过一次名字**：包名、bundle id（`dev.yuki.client`）、数据目录 `~/.yuki`、库 `yuki.sqlite`、远端目录 `~/.yuki-remote` 和 `YUKI_*` 环境变量都是新的。旧机器用 `node scripts/migrate-to-yuki.mjs` 搬一次：`--dry-run` 先看它要动什么，主机停着再跑；两边都有同一个目录时它不合并，只报出来。已连过的 SSH 主机上的旧目录不用搬，下次连接把远端程序放进新目录，旧目录留给人自己删。库里记下的那台机器上的智能体家目录，主机启动时改写成 `~/.yuki-remote`。
 - **只有单主机、单用户**，没有部署方案（systemd、镜像）。
-- **界面字体随系统而变。** 拉丁字母是自带的 Geist（正文）和 JetBrains Mono（机器文本），各处一样；中文和 emoji 没有带，显示成各系统自己的字体。连字只在机器文本里开着、关不掉（见「界面字体」）。这几份字体首次加载多出约 325 KB。打包后的目录 15.9 MB，其中大头是 nsh 运行时，浏览器只取压缩过的一份；内容带哈希的文件缓存一年。
+- **界面字体随系统而变。** 拉丁字母是自带的 Geist（正文）和 JetBrains Mono（机器文本），各处一样；中文和 emoji 没有带，显示成各系统自己的字体。连字只在机器文本里开着（见「界面字体」）。这几份字体首次加载多出约 325 KB。打包后的目录 17.4 MB，其中大头是 nsh 运行时，浏览器只取压缩过的一份；内容带哈希的文件缓存一年。
 - 主机写给人看的句子（失败原因、重启提示）只有英文，客户端界面设成中文时它们也是英文。
 
 ## 许可

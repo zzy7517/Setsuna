@@ -118,7 +118,10 @@ test("an offline machine's agents can't be saved", async () => {
   await app.press("label:Add agent");
   await app.press("label:Machine");
   expect(app.enabled("label:attic · Offline")).toBe(false);
-  await app.press("label:Machine");
+  // The list of machines is drawn over its trigger: Escape closes it (nsh 0.9 refuses a press
+  // through it, as a finger there would not reach the trigger).
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("label:attic · Offline"));
   await app.press("label:Cancel");
   // An agent the host listed before attic went offline opens, but can't be tested or saved.
   await edit(app, "Goose");

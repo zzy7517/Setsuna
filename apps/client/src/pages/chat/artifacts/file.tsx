@@ -8,9 +8,10 @@ import {
   unlink,
   writeFile,
 } from "fs/promises";
-import { cleanup, platform, Share, signal, WebView } from "nsh";
+import { cleanup, platform, signal, WebView } from "nsh";
+import { uiText } from "../../../i18n";
 
-// NSH expands this placeholder when its file and share APIs access app storage.
+// NSH expands this placeholder when its file APIs access app storage.
 const exportsDirectory = `\${dataDir}/artifact-exports`;
 const downloadDirectory = `\${dataDir}/downloads`;
 const directWriteLimit = 8 * 1024 * 1024;
@@ -47,19 +48,6 @@ async function removeExport(directory: string) {
   for (const name of await readdir(directory))
     await unlink(`${directory}/${name}`);
   await rmdir(directory);
-}
-
-async function expireShares() {
-  // Android returns as soon as a receiving app is selected. Keep its URI valid
-  // while that app reads the file, then retire old shares at the next export.
-  for (const entry of await readdir(exportsDirectory, {
-    withFileTypes: true,
-  })) {
-    if (!entry.isDirectory() || !entry.name.startsWith("share-")) continue;
-    const directory = `${exportsDirectory}/${entry.name}`;
-    if ((await stat(directory)).mtimeMs < Date.now() - 86400000)
-      await removeExport(directory);
-  }
 }
 
 interface Transfer {
@@ -177,9 +165,24 @@ function FileTransfer(props: { job: Transfer }) {
 }
 
 /**
- * Saves files the app holds: through the share sheet where there is one, else into the app's
- * storage (`savedPath` says where); files over NSH's direct write limit go through a WebView
- * download (`writer` mounts it). One file at a time.
+ * Whether a saved file has somewhere to go: a desktop writes it into the app's storage, which the
+ * user can reach, and a browser hands it to its downloads. A phone or a pad has neither — nsh 0.8
+ * moved the system share sheet out into the `nsh-extra` module (`nsh add nsh-extra --features
+ * share`, then `import { Share } from "nsh-extra"`), which this app does not ship — so saving
+ * there would only fill storage nobody opens.
+ */
+export function canSaveFiles() {
+  return platform.desktop || platform.os === "web";
+}
+
+/**
+ * Saves files the app holds into the app's storage (`savedPath` says where); files over NSH's
+ * direct write limit go through a WebView download (`writer` mounts it). One file at a time.
+ *
+ * Only where `canSaveFiles()`: with the share sheet gone to `nsh-extra` (nsh 0.8 on), a phone has
+ * nowhere to hand a file, so `save` refuses there and the buttons that lead to it are off. Asking
+ * `nsh-extra`'s `Share.available()` first is how this comes back once native packaging is ported
+ * here.
  */
 export function createFileSaver() {
   const transfer = signal<Transfer | undefined>(undefined);
@@ -200,6 +203,7 @@ export function createFileSaver() {
     mime: string,
     request?: AbortSignal,
   ) {
+    if (!canSaveFiles()) throw new Error(uiText("fileSaveUnavailable"));
     if (closed || active)
       throw new Error("Another file export is in progress.");
     active = true;
@@ -218,12 +222,9 @@ export function createFileSaver() {
     request?.addEventListener("abort", cancel);
     try {
       if (stopped()) return;
-      const sharing = await Share.available();
-      if (stopped()) return;
-      directory = `${exportsDirectory}/${sharing ? "share-" : ""}${id}`;
+      directory = `${exportsDirectory}/${id}`;
       const path = `${directory}/${name}`;
       await mkdir(directory, { recursive: true });
-      if (platform.os === "android") await expireShares().catch(() => {});
       if (stopped()) return;
       if (bytes.length <= directWriteLimit) await writeFile(path, bytes);
       else
@@ -241,18 +242,12 @@ export function createFileSaver() {
         });
       transfer.set(undefined);
       if (stopped()) return;
-      if (sharing) {
-        const result = await Share.show({ title: name, files: [path] });
-        keep = platform.os === "android" && result.action === "shared";
-      } else {
-        // NSH exposes the storage directory on the VM global.
-        // eslint-disable-next-line node/prefer-global/process
-        const dataDir = globalThis.process?.dataDir;
-        if (!dataDir)
-          throw new Error("No local file destination is available.");
-        savedPath.set(`${dataDir}/artifact-exports/${id}/${name}`);
-        keep = true;
-      }
+      // NSH exposes the storage directory on the VM global.
+      // eslint-disable-next-line node/prefer-global/process
+      const dataDir = globalThis.process?.dataDir;
+      if (!dataDir) throw new Error("No local file destination is available.");
+      savedPath.set(`${dataDir}/artifact-exports/${id}/${name}`);
+      keep = true;
     } finally {
       request?.removeEventListener("abort", cancel);
       if (job) job.closed = true;
