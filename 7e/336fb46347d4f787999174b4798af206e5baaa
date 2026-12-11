@@ -1,0 +1,61 @@
+apps/client/src/i18n/messages/chat.ts
+  h_7d719833ef4700 497-502
+apps/client/test/fixtures/file-saving.tsx
+  h_7d719833ef4700 1-46
+apps/client/test/fixtures/market-sources-host.tsx
+  h_7d719833ef4700 72-74,91,93-95,113-119
+apps/client/src/pages/chat/artifacts/file.tsx
+  h_7d719833ef4700 11-12,14,168-177,179-185,206,225,245-250
+  h_7d719833ef4700 178
+apps/client/test/file-saving.test.tsx
+  h_7d719833ef4700 1-25
+README.md
+  h_7d719833ef4700 69,102,120,155
+apps/client/test/market-sources.test.tsx
+  h_7d719833ef4700 14,22,30
+apps/client/test/add-project-host.test.tsx
+  h_7d719833ef4700 282-286,298-299,329-330,352-353,358
+apps/client/test/quote-overlay.test.tsx
+  h_7d719833ef4700 35
+apps/client/test/fixtures/add-project.tsx
+  h_7d719833ef4700 2-11,28-47
+apps/client/src/components/eta-editor/plugins/rich-text.ts
+  h_7d719833ef4700 120-122
+apps/client/test/fixtures/quote-overlay.tsx
+  h_7d719833ef4700 32,68
+VENDORED.md
+  h_7d719833ef4700 26-27,422
+scripts/nsh.mjs
+  h_7d719833ef4700 29,40,44,48,53-56
+apps/client/test/composio-market.test.tsx
+  h_7d719833ef4700 154-157
+apps/client/src/services/attachment-files.tsx
+  h_7d719833ef4700 8,12-14,61-64
+apps/client/test/pictures.test.tsx
+  h_7d719833ef4700 30-37,61,87,106,128,155
+apps/client/test/fixtures/ui-behaviors.tsx
+  h_7d719833ef4700 58-59
+apps/client/test/composer.test.tsx
+  h_7d719833ef4700 265-266,277-278
+docs/font-candidates.md
+  h_7d719833ef4700 85,93
+apps/client/src/pages/chat/artifacts/preview.tsx
+  h_7d719833ef4700 40,80-83,458,493
+apps/client/test/external-agents.test.tsx
+  h_7d719833ef4700 121-124
+apps/client/nsh.json
+  h_7d719833ef4700 80-81
+apps/client/test/fixtures/composio-market.tsx
+  h_7d719833ef4700 138-147
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7e336fb46347d4f787999174b4798af206e5baaa",
+  "prompts": {},
+  "humans": {
+    "h_7d719833ef4700": {
+      "author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
