@@ -1,0 +1,39 @@
+apps/client/src/navigation/inbox-section.tsx
+  s_76af4b8dd781b7::t_4ef692b08e087b 168
+  s_76af4b8dd781b7::t_174dfcfa5f96ca 57-62
+apps/client/test/inbox-second-line.test.ts
+  s_76af4b8dd781b7::t_3a3af4b0a1105e 1-22,24-30,34-68
+  s_76af4b8dd781b7::t_bfe092b84516c4 23,31-33
+apps/host/src/tasks/index.ts
+  s_76af4b8dd781b7::t_9854a9f52a837c 835
+apps/client/src/i18n/messages/inbox.ts
+  s_76af4b8dd781b7::t_f41524318e1890 53
+apps/host/test/inbox.test.ts
+  s_76af4b8dd781b7::t_ae4ea6f26b1a42 48
+  s_76af4b8dd781b7::t_03b5c6832cd218 286-330
+apps/host/src/tasks/inbox.ts
+  s_76af4b8dd781b7::t_679c57b6d61a55 122-123
+  s_76af4b8dd781b7::t_70f8cf219f0660 23-24
+packages/client-contracts/src/inbox.ts
+  s_76af4b8dd781b7::t_60901ba0f98c35 94-95
+apps/client/src/services/inbox/detail.ts
+  s_76af4b8dd781b7::t_2c8e3d77711336 13-22,26,38-44,46
+apps/client/src/pages/chat/pending.tsx
+  s_76af4b8dd781b7::t_4d3aa4104abb7c 277-281
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3714937621e745910417ede3971b194849c41819",
+  "prompts": {},
+  "sessions": {
+    "s_76af4b8dd781b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e3e65643-ded7-4b36-a05e-c1c45054dbeb",
+        "model": "zhipu/glm-5.4"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
