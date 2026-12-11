@@ -596,6 +596,7 @@ function ComposerBody(
         conversationId={conversationId}
         phone={props.phone}
         onPullBack={prepend}
+        onSettled={() => editor.focus()}
       />
       {/* A bot has one agent: there is no one to choose, and no one to share with. */}
       <If when={props.members.length > 1}>

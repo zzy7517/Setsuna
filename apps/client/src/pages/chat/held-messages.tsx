@@ -62,6 +62,13 @@ export function HeldMessages(props: {
   onRetry: (id: string) => void;
   onEdit: (message: Outgoing) => void;
   onDiscard: (id: string) => void;
+  /**
+   * One of the queue's buttons has done its work and put nothing in the box: the message was
+   * dropped, a lane had taken it already, or the host refused. The keyboard goes back to the
+   * box, where a press on the button took it from (a press leaves the keyboard with what it
+   * pressed), so ⏎ goes on sending.
+   */
+  onSettled: () => void;
 }) {
   const host = useHost();
   const c = colors();
@@ -88,17 +95,20 @@ export function HeldMessages(props: {
         "recall",
         { conversationId: props.conversationId, messageId: message.id },
       );
-      if (!answer.recalled)
+      if (!answer.recalled) {
         notice.set(
           uiText("queueTaken", { names: waitingNames(message, nameOf) }),
         );
-      else if (kind === "pull") props.onPullBack(message.text);
+        props.onSettled();
+      } else if (kind === "pull") props.onPullBack(message.text);
+      else props.onSettled();
     } catch (error) {
       notice.set(
         uiText(kind === "pull" ? "queuePullFailed" : "queueDropFailed", {
           reason: reason(error),
         }),
       );
+      props.onSettled();
     } finally {
       inFlight.delete(message.id);
       busy.set(undefined);
