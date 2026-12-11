@@ -1,0 +1,46 @@
+apps/client/src/pages/chat/conversation-info.tsx
+  s_24a49c1422cada::t_7b21e23c4e7043 1
+  s_24a49c1422cada::t_c7f56a0e7c6fbf 65-76
+  s_24a49c1422cada::t_0c78c12e99e9ef 32
+  s_24a49c1422cada::t_bfc62e07a2f771 123-143
+apps/client/src/pages/chat/member-list.tsx
+  s_24a49c1422cada::t_7833b4cadffddf 3
+  s_24a49c1422cada::t_ed809ae2f1ef24 30
+  s_24a49c1422cada::t_6b30cda4679c25 114
+  s_24a49c1422cada::t_e24bd506b17ca6 106-113,115-127
+  s_24a49c1422cada::t_847281fa4c1940 54-73
+apps/client/src/pages/settings/usage.tsx
+  s_24a49c1422cada::t_b10e6c2df69f5b 63
+  s_24a49c1422cada::t_795b435a4143d0 223,280
+  s_24a49c1422cada::t_27685df3696082 1-62,64-143,148-149,153-161,163-175,177-184,186-222,224-279,281-297,299-319,324-341,343-388,390-392,394,398-399,401-404
+  s_24a49c1422cada::t_8b6cad990eb5e4 389,393,395-397,400
+  s_24a49c1422cada::t_62e92e05b81d84 176,185
+  s_24a49c1422cada::t_93d0f8b86deaf8 144-147,150-152,162
+  s_24a49c1422cada::t_a3930d1840e881 298,320-323,342
+apps/client/src/i18n/messages/usage.ts
+  s_24a49c1422cada::t_e0f27bc70b5c83 71-92
+apps/client/src/pages/settings/settings.tsx
+  s_24a49c1422cada::t_341939c5a56048 51
+  s_24a49c1422cada::t_46118a10cdca4b 456-458
+apps/client/src/i18n/index.ts
+  s_24a49c1422cada::t_1979f5a16e548b 29
+apps/client/src/pages/settings/overview.ts
+  s_24a49c1422cada::t_6850acc5eab176 32
+  s_24a49c1422cada::t_8ff507754ab174 203
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "16a4e1191d8bdc7b951901b42ad15db4feda2928",
+  "prompts": {},
+  "sessions": {
+    "s_24a49c1422cada": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f4288e9a-aafe-49ab-8994-12327e1ace5a",
+        "model": "zhipu/glm-5.4:high"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
