@@ -1,0 +1,36 @@
+apps/client/test/usage-format.test.tsx
+  s_24a49c1422cada::t_42677c57ab31ad 1-10,14-15
+  s_24a49c1422cada::t_f89a0a997348c1 11-13
+apps/host/test/usage-ledger.test.ts
+  s_24a49c1422cada::t_0a59010cfff8ee 8,145-147
+docs/DESIGN.md
+  s_24a49c1422cada::t_0a59010cfff8ee 406,542
+apps/client/src/pages/chat/member-list.tsx
+  s_24a49c1422cada::t_0a59010cfff8ee 56,59
+apps/client/src/i18n/messages/usage.ts
+  s_24a49c1422cada::t_0a59010cfff8ee 81-84
+apps/client/src/pages/settings/usage.tsx
+  s_24a49c1422cada::t_0a59010cfff8ee 10,64,80,86,179-180,232-233,283,327
+apps/host/src/tasks/index.ts
+  s_24a49c1422cada::t_0a59010cfff8ee 1114-1126
+apps/host/src/usage/index.ts
+  s_24a49c1422cada::t_0a59010cfff8ee 151,270,278,299-304
+apps/host/test/pricing.test.ts
+  s_24a49c1422cada::t_0a59010cfff8ee 50,96-101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ecbe9dd855cf14052a4d90d391fc49e2e7a5ce88",
+  "prompts": {},
+  "sessions": {
+    "s_24a49c1422cada": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f4288e9a-aafe-49ab-8994-12327e1ace5a",
+        "model": "zhipu/glm-5.4:high"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
