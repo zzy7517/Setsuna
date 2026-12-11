@@ -33,6 +33,7 @@ import type {
   TaskBaseBranch,
   TaskDependencyView,
   TaskRefView,
+  TaskUsageBrief,
   TaskWaitView,
   TaskWorkspaceMode,
 } from "@eta/client-contracts";
@@ -150,6 +151,9 @@ interface Fields {
 export interface TaskBoardDeps {
   /** The transaction the rows are written in: a task and the activity it leaves are one write. */
   store: Pick<Store, "transaction">;
+  usageBrief?:
+    | ((taskId: string, includeSubtasks: boolean) => TaskUsageBrief | null)
+    | undefined;
   tasks: TaskStore;
   /** The files a comment carries: the ones it claims, and the ones it has already. */
   attachments: Attachments;
@@ -330,7 +334,14 @@ export class TaskBoard {
               .filter(archived)
               .sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0))
           : tasks.filter((task) => !archived(task));
-    return chosen.map((task) => viewOf(task, graph));
+    return chosen.map((task) => {
+      const view = viewOf(task, graph);
+      if (this.#deps.usageBrief !== undefined) {
+        view.usage = this.#deps.usageBrief(task.id, false);
+        view.usageWithSubtasks = this.#deps.usageBrief(task.id, true);
+      }
+      return view;
+    });
   }
 
   /** The graph as it is now, to ask (`graph.ts`). */

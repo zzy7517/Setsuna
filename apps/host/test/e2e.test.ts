@@ -163,12 +163,12 @@ describe("what the host offers", () => {
         "tasks.attach",
         "tasks.unattach",
         "tasks.attachment",
+        "tasks.usage",
+        "usage.refreshPricing",
       ])
         expect(ops, op).toContain(op);
-      // What this host does not have is not offered, so a client leaves the place for it empty:
-      // a task's usage is not counted here.
+      // What this host does not have is not offered, so a client leaves the place for it empty.
       for (const op of [
-        "tasks.usage",
         "plugins.update",
         "routines.run",
         "captain.direct",
@@ -228,8 +228,8 @@ describe("what the host offers", () => {
       });
 
       // An unknown call is an error naming it, not a hang.
-      await expect(world.call("tasks", "usage", {})).rejects.toThrow(
-        /unknown op: tasks\.usage/,
+      await expect(world.call("tasks", "noSuchOp", {})).rejects.toThrow(
+        /unknown op: tasks\.noSuchOp/,
       );
     } finally {
       await world.stop();

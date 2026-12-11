@@ -79,6 +79,11 @@ import type { SshHosts } from "../ssh/hosts";
 import type { Store } from "../store";
 import { Args, op, publish, Refusal } from "../wire";
 import {
+  computeTaskUsage,
+  computeTaskUsageBrief,
+  taskAncestorIds,
+} from "./usage";
+import {
   TaskBoard,
   type DependencyInput,
   type FieldsInput,
@@ -459,6 +464,8 @@ export class Tasks {
     ssh?.onStopSession((sessionId) => this.#runner.sessionEnded(sessionId));
     this.board = new TaskBoard({
       store: deps.store,
+      usageBrief: (taskId, includeSubtasks) =>
+        computeTaskUsageBrief(deps.store, taskId, includeSubtasks),
       tasks,
       runs,
       conversations: deps.conversations,
@@ -988,6 +995,15 @@ export class Tasks {
    * Show the board and answer its actions. What it returns takes both away, and stops the
    * archiver and the runner.
    */
+  /** Push updated usage to a task, all its ancestors, and the board. */
+  notifyUsage(taskId: string): void {
+    const wire = this.#deps.wire;
+    for (const id of taskAncestorIds(this.#deps.store, taskId)) {
+      wire.push(`tasks.${id}`);
+    }
+    wire.push("tasks");
+  }
+
   register(): () => void {
     const { wire } = this.#deps;
     const board = this.board;
@@ -1045,6 +1061,7 @@ export class Tasks {
         publish(wire, `tasks.${id}`, {
           task: () => board.detail(id)!,
           activity: () => board.activity(id),
+          usage: () => computeTaskUsage(this.#deps.store, id, true),
         }),
       );
     };
@@ -1093,6 +1110,24 @@ export class Tasks {
         for (const off of shown.values()) off();
         shown.clear();
       },
+
+      op(
+        wire,
+        "tasks",
+        "usage",
+        (args): TaskResults["usage"] => {
+          const taskId = args.string("taskId");
+          const includeSubtasks = args.optionalBoolean("includeSubtasks") ?? false;
+          if (board.detail(taskId) === undefined) {
+            throw new Refusal("unknown_task", `no task is ${taskId}`, {
+              id: taskId,
+            });
+          }
+          return {
+            usage: computeTaskUsage(this.#deps.store, taskId, includeSubtasks),
+          };
+        },
+      ),
 
       op(
         wire,

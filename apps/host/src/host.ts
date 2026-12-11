@@ -33,6 +33,7 @@ import {
   type ConversationToolsHook,
   type Product,
   type TaskToolsHook,
+  type UsageHook,
   registerProduct,
 } from "./product";
 import { Sessions } from "./sessions";
@@ -238,6 +239,9 @@ export async function startHost(options: HostOptions): Promise<Host> {
   const conversationTools: ConversationToolsHook = {
     serve: async () => undefined,
   };
+  const usageHook: UsageHook = {
+    onUsage: () => {},
+  };
   const pricing = new PriceCatalog({
     cachePath: join(dataDir, "pricing-cache.json"),
   });
@@ -250,6 +254,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
     remote: (machineId) => ssh.runtimes(machineId),
     warn,
     pricing,
+    onUsage: (record) => usageHook.onUsage(record),
     taskTools: (agentId, taskId) => taskTools.serve(agentId, taskId),
     conversationTools: (agentId, conversationId) =>
       conversationTools.serve(agentId, conversationId),
@@ -287,6 +292,8 @@ export async function startHost(options: HostOptions): Promise<Host> {
     ...(options.taskRuns === undefined ? {} : { taskRuns: options.taskRuns }),
     taskTools,
     conversationTools,
+    usageHook,
+    pricing,
     ssh,
   });
   // Replies a process that went away left in flight are ended, as interrupted. (Runs of tasks
