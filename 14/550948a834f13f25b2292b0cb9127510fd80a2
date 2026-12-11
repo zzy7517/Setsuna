@@ -1,0 +1,55 @@
+apps/client/test/start-chat.test.ts
+  s_d331d91eb2913d::t_99d5ea4da1b091 1-109
+apps/client/src/pages/tasks/new-task.tsx
+  s_d331d91eb2913d::t_31230e0f864607 26-27,33-34,48,53,55-62,66,68,71-82,84-85,111,121-139,145-146,159-160,182-185,227-262,264-266,268-284,286-369,371-378,394-406,408-447
+  s_d331d91eb2913d::t_a1af915daa0ecb 448-450
+  s_cb516202d599db::t_eb19f27f536767 18,24
+apps/client/test/fixtures/empty-chat.tsx
+  s_d331d91eb2913d::t_34bd2a06dc03e6 1-156
+apps/client/test/empty-chat.test.tsx
+  s_d331d91eb2913d::t_e9f772c146997b 1-48
+apps/client/src/pages/tasks/task-place.ts
+  s_d331d91eb2913d::t_388fcd265141d8 1-24
+apps/client/src/pages/chat/start-chat.ts
+  s_d331d91eb2913d::t_59bbf377100991 1-95
+apps/client/src/pages/chat/last-chat-agent.ts
+  s_d331d91eb2913d::t_d598f45f417d38 1-33
+apps/client/src/app/workspace.tsx
+  s_cb516202d599db::t_9dba554074781d 4-5,29,34-38,52-56,64,77,272-274,276-366,368-373,1063-1081
+apps/client/src/i18n/messages/conversations.ts
+  s_cb516202d599db::t_859c207a22ee53 64-67
+apps/client/src/i18n/messages/tasks.ts
+  s_cb516202d599db::t_21f6ae3731f1c6 167-173
+apps/client/src/pages/chat/conversation-timeline.tsx
+  s_cb516202d599db::t_1f34de377f3f2e 25,30-37,413-435,579-607
+apps/client/src/pages/chat/conversation.tsx
+  s_cb516202d599db::t_58f9fd48f8607f 76,1006-1033
+apps/client/src/pages/chat/members.tsx
+  s_cb516202d599db::t_e2c88962578e5b 67-75,96,158-162,174-182,184-253
+apps/client/test/conversation-layout.test.tsx
+  s_cb516202d599db::t_2628d283019662 23-24,45,48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "14550948a834f13f25b2292b0cb9127510fd80a2",
+  "prompts": {},
+  "sessions": {
+    "s_cb516202d599db": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "698c879c-93d1-459a-ab3c-72ea8ce57530",
+        "model": "unknown"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    },
+    "s_d331d91eb2913d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b73cac8e-a68a-417f-823b-9dcdc8815c38",
+        "model": "unknown"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
