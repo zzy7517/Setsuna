@@ -1,0 +1,35 @@
+apps/client/test/conversation-layout.test.tsx
+  s_cb516202d599db::t_f444dbd7092ba0 115-117,123-134,157,163,167-172
+apps/client/test/live-reply.test.tsx
+  s_cb516202d599db::t_5bc7bdf7764848 156-220,222,225-236,238-267,312,364,370-379
+apps/client/src/pages/chat/conversation-timeline.tsx
+  s_cb516202d599db::t_4ad5b598219502 57-58,438
+apps/client/src/pages/chat/conversation.tsx
+  s_cb516202d599db::t_9489c4907f113a 914
+apps/client/src/pages/chat/insert-message.tsx
+  s_cb516202d599db::t_5e9c757063efc1 157-213,228-236
+apps/client/src/pages/chat/process-segments.ts
+  s_cb516202d599db::t_5e769fdf93922a 35-82
+apps/client/src/pages/chat/run/member-run.tsx
+  s_cb516202d599db::t_29c1f9753a2c5d 72-83,124-125,220
+apps/client/test/fixtures/live-reply.tsx
+  s_cb516202d599db::t_b06cd92326f3e1 92-126,262-341,360-361,377,385-388,451-477,492-493,563-594,713-744
+apps/client/test/process-segments.test.ts
+  s_cb516202d599db::t_41650c9db0d295 3-6,69-124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a5cfa42bd45a4ebe82d3266ca6ac4ad8a4fa35ac",
+  "prompts": {},
+  "sessions": {
+    "s_cb516202d599db": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "698c879c-93d1-459a-ab3c-72ea8ce57530",
+        "model": "zhipu/glm-5.4:high"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
