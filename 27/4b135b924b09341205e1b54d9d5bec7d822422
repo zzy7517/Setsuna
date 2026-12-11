@@ -1,0 +1,23 @@
+apps/host/test/db.test.ts
+  s_24a49c1422cada::t_bf53851ada3c87 174,254,303
+apps/host/test/rules.test.ts
+  s_24a49c1422cada::t_e479b269ebffb1 323,327-328
+apps/host/src/tasks/board.ts
+  s_24a49c1422cada::t_bb18ae754eea5c 340-343
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "274b135b924b09341205e1b54d9d5bec7d822422",
+  "prompts": {},
+  "sessions": {
+    "s_24a49c1422cada": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f4288e9a-aafe-49ab-8994-12327e1ace5a",
+        "model": "zhipu/glm-5.4:high"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
