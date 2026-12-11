@@ -1,0 +1,104 @@
+apps/client/src/components/theme.ts
+  s_cb516202d599db::t_f1f97ece25cc55 3-4,16,23-24,45-48,91,127,159,183-185,200-202,221-235
+  s_cb516202d599db::t_d733616402eefe 191
+  s_cb516202d599db::t_a53af0e2123cd6 236-238
+apps/client/src/i18n/index.ts
+  s_cb516202d599db::t_962a3eaf711396 64-78
+apps/client/src/navigation/rail-controls.tsx
+  s_cb516202d599db::t_0a2b880e9af7bb 8,68-70,78,144-147
+apps/client/src/components/download-progress.tsx
+  s_cb516202d599db::t_793eb19d234a5a 26
+apps/client/src/ui/badge.tsx
+  s_cb516202d599db::t_637846831c83d7 8,140-144,148,152-154,157-161,163-165,167-180,189,191-192
+  s_cb516202d599db::t_8dcf4ce35f175b 145-147,149-151,155-156,162,166,181,190
+  s_cb516202d599db::t_3a6044c881369e 182-188
+  s_cb516202d599db::t_ebc580bf28250c 193-196
+apps/client/src/pages/plugins/plugins.tsx
+  s_cb516202d599db::t_793eb19d234a5a 185
+apps/client/test/brand.test.tsx
+  s_cb516202d599db::t_cbf14709f34369 1,3-10,12-13,30,32-36,38-45,47,52-53
+  s_cb516202d599db::t_36b7d0dd385d8f 2,14-29,31,48-51
+  s_cb516202d599db::t_e04426070b9171 11,37,46
+apps/client/src/ui/button.tsx
+  s_cb516202d599db::t_637846831c83d7 134,136,139
+apps/client/src/navigation/sidebar.tsx
+  s_cb516202d599db::t_0a2b880e9af7bb 11,40,112-115,139-140,177-178,180-183,185-193,195-201,203-204,208-216
+  s_cb516202d599db::t_3a6044c881369e 205-207
+  s_cb516202d599db::t_aaa16925683e42 141,147-148
+  s_cb516202d599db::t_cbf14709f34369 184
+apps/client/src/pages/onboarding/persona-step.tsx
+  s_cb516202d599db::t_793eb19d234a5a 186,191
+apps/client/test/fixtures/brand.tsx
+  s_cb516202d599db::t_e04426070b9171 3,51,53
+  s_cb516202d599db::t_a146b3af057c95 28,34
+  s_cb516202d599db::t_cbf14709f34369 1-2,4-27,29-33,35-50,52,54-55
+apps/client/src/pages/settings/theme-file.ts
+  s_cb516202d599db::t_793eb19d234a5a 46,65
+apps/client/src/ui/tabs.tsx
+  s_cb516202d599db::t_793eb19d234a5a 223,227
+apps/client/src/pages/tasks/view-menu.tsx
+  s_cb516202d599db::t_793eb19d234a5a 174-175
+apps/client/test/appearance.test.tsx
+  s_cb516202d599db::t_c95dd0f6419e72 39-40,85,87-106,109-110,112-129,138-140,143-144,157-159,161-162,165,167,170,208-210
+  s_cb516202d599db::t_4e4aeb321dfd04 111
+apps/client/src/navigation/captain.tsx
+  s_cb516202d599db::t_0a2b880e9af7bb 2,40,46
+apps/client/src/components/index.ts
+  s_cb516202d599db::t_d733616402eefe 21
+apps/client/src/pages/routines/run-report.tsx
+  s_cb516202d599db::t_793eb19d234a5a 179
+apps/client/src/navigation/chat-list-rows.tsx
+  s_cb516202d599db::t_aaa16925683e42 113-118
+  s_cb516202d599db::t_0a2b880e9af7bb 7,20-21,166-171,207-212
+apps/client/src/pages/settings/appearance.tsx
+  s_cb516202d599db::t_962a3eaf711396 67-79
+  s_cb516202d599db::t_be2af1d40ff4a8 83,234-236,242,265,382
+apps/client/src/ui/index.ts
+  s_cb516202d599db::t_637846831c83d7 1
+apps/client/src/navigation/phone-tabs.tsx
+  s_cb516202d599db::t_0a2b880e9af7bb 8,13,15,93-94,102
+apps/client/src/pages/connection/phone-form.tsx
+  s_cb516202d599db::t_793eb19d234a5a 100
+apps/client/src/components/built-in-palettes.ts
+  s_cb516202d599db::t_25244b8ac01632 741-746
+  s_cb516202d599db::t_292557ca38d3ab 1-740
+apps/client/src/components/palettes.ts
+  s_cb516202d599db::t_3a6044c881369e 109
+  s_cb516202d599db::t_317c100e95a19b 51-53
+  s_cb516202d599db::t_f2c4637a76229e 2,4,7-28,49-50,54,71,105-108,110
+  s_cb516202d599db::t_f36e34d4394f44 111-112
+docs/DESIGN.md
+  s_cb516202d599db::t_bf101e99df095a 544
+  s_cb516202d599db::t_9f587be2efddf1 4-5,48,64,83,96,111,124-125,127,130,132,210,224
+apps/client/src/pages/routines/editor.tsx
+  s_cb516202d599db::t_793eb19d234a5a 608
+apps/client/src/navigation/inbox-section.tsx
+  s_cb516202d599db::t_0a2b880e9af7bb 5,126,225
+apps/client/test/palettes.test.tsx
+  s_cb516202d599db::t_646440a94458e0 60
+  s_cb516202d599db::t_3a6044c881369e 80-85,109
+  s_cb516202d599db::t_2e6bacd2051619 127,133
+  s_cb516202d599db::t_7216bb18054c62 5-26,45,48,57-59,61-79,86-108,110-126,128-132,134-135
+apps/client/test/local-themes.test.ts
+  s_cb516202d599db::t_0e095cfcc32d4f 126
+apps/client/src/pages/chat/approvals.tsx
+  s_cb516202d599db::t_793eb19d234a5a 496,500
+apps/client/src/ui/selection-controls.tsx
+  s_cb516202d599db::t_793eb19d234a5a 58-59,70,127,129
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "40b06f4239e9806b55391cbfda18b5d177d4264e",
+  "prompts": {},
+  "sessions": {
+    "s_cb516202d599db": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "698c879c-93d1-459a-ab3c-72ea8ce57530",
+        "model": "zhipu/glm-5.4:high"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
