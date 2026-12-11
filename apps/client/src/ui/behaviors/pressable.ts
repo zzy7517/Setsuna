@@ -1,6 +1,7 @@
 import type { AccessibilityRole, AccessibilityState, ViewStyle } from "nsh";
 import { signal } from "nsh";
 import { canHover } from "../../components/menu";
+import { hoverFade, pressFade } from "../../components/motion";
 import { colors, focusRing } from "../../components/theme";
 
 interface PressableOptions {
@@ -14,6 +15,9 @@ interface PressableOptions {
   checked?: () => boolean | "mixed" | undefined;
   focusRingKind?: "ring" | "inset";
   hoverBackground?: () => string | undefined;
+  /** What it becomes while pressed, such as a deeper line or a lighter fill; nothing when it
+   * takes no press state (a cancel, a close: §12). */
+  pressedStyle?: () => ViewStyle | undefined;
   onPress?: () => void;
   onPressDown?: () => void;
   onPressUp?: () => void;
@@ -61,6 +65,17 @@ export function createPressable(options: PressableOptions) {
   const onMouseEnter = () => hovered.set(canHover && !disabled());
   const onMouseLeave = () => hovered.set(false);
 
+  /**
+   * The fade of its ground and lines as the pointer comes on it and leaves it, and as it is
+   * pressed, for its own `style`; a pressed state says its own, longer duration.
+   */
+  const fade = () => hoverFade();
+  const pressedStyle = (): ViewStyle | undefined => {
+    if (disabled() || !interactive()) return undefined;
+    const style = options.pressedStyle?.();
+    return style === undefined ? undefined : pressFade(style);
+  };
+
   return {
     hovered: () => hovered(),
     disabled,
@@ -72,6 +87,8 @@ export function createPressable(options: PressableOptions) {
     accessibilityState,
     hoverStyle,
     focusVisibleStyle,
+    fade,
+    pressedStyle,
     onMouseEnter,
     onMouseLeave,
     viewProps: () => ({
@@ -85,6 +102,7 @@ export function createPressable(options: PressableOptions) {
       ...(options.onPressDown ? { onPressDown: pressDown } : {}),
       ...(options.onPressUp ? { onPressUp: pressUp } : {}),
       hoverStyle: hoverStyle(),
+      activeStyle: pressedStyle(),
       focusVisibleStyle: focusVisibleStyle(),
     }),
   };

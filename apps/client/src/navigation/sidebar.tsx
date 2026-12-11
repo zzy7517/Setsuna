@@ -29,12 +29,13 @@ import {
 } from "../components/tokens";
 import { uiText, useText } from "../i18n";
 import { PRODUCT } from "../product";
+import { RollingNumber } from "../components/rolling-number";
 import { useFeatures } from "../services/features";
 import { useHost } from "../services/host";
 import type { InboxItemView } from "@eta/client-contracts";
 import { showToast, undoMs } from "../components/toast";
 import { inboxOpenUnread } from "../services/inbox-trail";
-import { chatUnreadTotal, formatUnread } from "../services/unread";
+import { chatUnreadTotal, formatUnread, unreadCap } from "../services/unread";
 import { CaptainCard, RailCaptain } from "./captain";
 import { InboxSection } from "./inbox-section";
 import { ChatList } from "./chat-list";
@@ -103,6 +104,11 @@ export function NavItem(props: {
   );
   const wide = () => props.layout === "desktop";
   const phone = () => props.layout === "phone";
+  /** How many are unread behind this destination, past the cap the way the badge writes it
+   * (`99+`); the count's digits roll to a new one in place (`RollingNumber`). */
+  const counting = () => props.count ?? 0;
+  const countVariant = () => (wide() ? "small" : "caption");
+  const countTone = () => (wide() ? "ink" : "buttonInk");
   return (
     <View
       {...picker}
@@ -166,27 +172,44 @@ export function NavItem(props: {
       >
         {text(props.item[1])}
       </Label>
-      <If when={(props.count ?? 0) > 0}>
-        <Label
-          variant={wide() ? "small" : "caption"}
-          tone={wide() ? "ink" : "buttonInk"}
-          style={
-            wide()
+      <If when={counting() > 0}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            flexShrink: 0,
+            ...(wide()
               ? {}
               : {
                   position: "absolute",
                   height: badgeHeight,
                   minWidth: badgeHeight,
-                  textAlign: "center",
+                  paddingHorizontal: space[2],
                   top: phone() ? 8 : 4,
                   left: phone() ? "56%" : "62%",
                   borderRadius: radius.pill,
                   backgroundColor: phone() ? c().blue : c().button,
-                }
-          }
+                }),
+          }}
         >
-          {formatUnread(props.count ?? 0)}
-        </Label>
+          <If
+            when={counting() > unreadCap}
+            else={
+              <RollingNumber
+                value={counting()}
+                variant={countVariant()}
+                tone={countTone()}
+              />
+            }
+          >
+            {/* Past the cap the badge is written, not counted (`99+`): the digits roll up to it,
+                and the cap itself is one word. */}
+            <Label variant={countVariant()} tone={countTone()}>
+              {formatUnread(counting())}
+            </Label>
+          </If>
+        </View>
       </If>
     </View>
   );

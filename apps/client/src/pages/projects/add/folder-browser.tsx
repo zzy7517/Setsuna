@@ -563,6 +563,7 @@ export function FolderBrowser(props: {
       >
         <Button
           label={uiText("cancel")}
+          exit
           tone="ghost"
           size={finger()}
           onPress={props.onCancel}

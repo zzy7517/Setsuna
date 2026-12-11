@@ -2,6 +2,7 @@ import type { ViewStyle } from "nsh";
 import type { TextVariant } from "../components/theme";
 import { View } from "nsh";
 import { colors, focusRing, row } from "../components/theme";
+import { chosenFade, hoverFade } from "../components/motion";
 import { border, radius, space, weight } from "../components/tokens";
 import { createRovingFocus } from "./behaviors";
 import { Label } from "./text";
@@ -99,6 +100,8 @@ export function Tabs<T extends string>(props: {
                       paddingHorizontal: space[12],
                       backgroundColor: active() ? c().selected : c().canvas,
                       cursor: option().disabled ? "default" : "pointer",
+                      ...hoverFade(),
+                      ...chosenFade(active()),
                     }
                   : {
                       ...row,
@@ -109,6 +112,8 @@ export function Tabs<T extends string>(props: {
                       borderBottomWidth: border.thick,
                       borderColor: active() ? c().ink : "transparent",
                       cursor: option().disabled ? "default" : "pointer",
+                      ...hoverFade(),
+                      ...chosenFade(active()),
                     }
               }
             >
@@ -128,6 +133,7 @@ export function Tabs<T extends string>(props: {
                       ? "mutedInk"
                       : "muted"
                 }
+                style={chosenFade(active())}
               >
                 {option().label}
               </Label>
@@ -220,6 +226,8 @@ export function Segmented<T extends string>(props: {
                     : c().button
                   : undefined,
                 cursor: option().disabled ? "default" : "pointer",
+                ...hoverFade(),
+                ...chosenFade(active()),
               }}
             >
               <Label
@@ -228,6 +236,7 @@ export function Segmented<T extends string>(props: {
                   active() && props.boldActive ? weight.strong : weight.regular
                 }
                 tone={active() ? (props.subtle ? "ink" : "buttonInk") : "muted"}
+                style={chosenFade(active())}
               >
                 {option().label}
               </Label>

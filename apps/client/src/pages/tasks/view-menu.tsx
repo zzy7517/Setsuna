@@ -54,6 +54,7 @@ export function ViewMenu(props: { phone?: boolean; tablet?: boolean }) {
           </Label>
           <Button
             label={uiText("close")}
+            exit
             icon="close"
             iconOnly
             iconSize={icon.md}

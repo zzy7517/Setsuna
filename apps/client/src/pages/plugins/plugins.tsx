@@ -496,6 +496,7 @@ export function Plugins(props: {
             >
               <Button
                 label={uiText("cancel")}
+                exit
                 size={phone() ? control.touch : control.md}
                 style={phone() ? { flex: 1 } : undefined}
                 onPress={() => remove.set("")}

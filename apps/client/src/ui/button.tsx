@@ -50,6 +50,9 @@ export function Button(props: {
   expanded?: boolean;
   /** The key that does the same, after the label (`⌘⏎` on a form's button). */
   shortcut?: string;
+  /** One way out (Cancel, Close, Back): it takes no press state of its own, so the way on
+   * stays the loud one (§12). */
+  exit?: boolean;
   /** Keyboard focus ring placement; "inset" keeps the ring inside views flush against an edge. */
   focusRingKind?: "ring" | "inset";
   style?: ViewStyle;
@@ -71,10 +74,22 @@ export function Button(props: {
     expanded: () => props.expanded,
     focusRingKind: props.focusRingKind,
     hoverBackground: () => (primary() ? color().ink : color().selected),
+    pressedStyle: () => pressed(),
     onPress: () => props.onPress(),
     onPressDown: () => props.onPressDown?.(),
     onPressUp: () => props.onPressUp?.(),
   });
+  /** The fill and line a press takes: a primary button's ground one step off the resting one,
+   * the others' line at its strongest. */
+  const pressed = (): ViewStyle | undefined => {
+    if (props.exit || ghost()) return undefined;
+    if (primary())
+      return {
+        backgroundColor: color().mutedInk,
+        borderColor: color().mutedInk,
+      };
+    return { borderColor: color().ink };
+  };
   const waiting = shownWhile(() => !!props.busy && !props.spinIcon);
   const iconSize = () => props.iconSize ?? density().buttonIcon;
   const textTone = () =>
@@ -102,6 +117,7 @@ export function Button(props: {
       onPressDown={props.onPressDown ? press.pressDown : undefined}
       onPressUp={props.onPressUp ? press.pressUp : undefined}
       hoverStyle={press.hoverStyle()}
+      activeStyle={press.pressedStyle()}
       focusVisibleStyle={press.focusVisibleStyle()}
       style={{
         ...row,
@@ -129,6 +145,7 @@ export function Button(props: {
         opacity:
           props.disabled && props.dimDisabled !== false ? opacity.disabled : 1,
         cursor: props.disabled ? "default" : "pointer",
+        ...press.fade(),
         ...props.style,
       }}
     >
@@ -229,6 +246,7 @@ export function BackButton(props: NavigationButtonProps) {
       icon={props.icon ?? "back"}
       iconOnly
       tone="ghost"
+      exit
       onPress={props.onPress}
       disabled={props.disabled}
       size={props.size}
@@ -246,6 +264,7 @@ export function CloseButton(props: NavigationButtonProps) {
       icon={props.icon ?? "close"}
       iconOnly
       tone="ghost"
+      exit
       onPress={props.onPress}
       disabled={props.disabled}
       size={props.size}

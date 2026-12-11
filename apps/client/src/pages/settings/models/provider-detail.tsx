@@ -477,6 +477,7 @@ export function ProviderDetail(props: {
             <View style={{ ...row, gap: space[8], justifyContent: "flex-end" }}>
               <Button
                 label={uiText("cancel")}
+                exit
                 tone="ghost"
                 disabled={!!busy()}
                 onPress={() => removing.set(false)}

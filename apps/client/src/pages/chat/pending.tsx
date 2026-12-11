@@ -31,6 +31,7 @@ import { ListSkeleton } from "../../components/loading-skeleton";
 import { MenuFrame } from "../../components/menu";
 import { CloseButton } from "../../components/navigation-buttons";
 import { StatusDot } from "../../components/status-dot";
+import { RollingNumber } from "../../components/rolling-number";
 import { showToast, undoMs } from "../../components/toast";
 import {
   avatar,
@@ -40,6 +41,8 @@ import {
   space,
   weight,
 } from "../../components/tokens";
+import { hoverFade, reflowSteps } from "../../components/motion";
+import { justCompleted } from "../../services/completed";
 import { uiText } from "../../i18n";
 import { CaptainFace } from "../../navigation/captain";
 import { follow, relativeTime, useHost } from "../../services/host";
@@ -222,6 +225,16 @@ export function Pending(props: {
     );
     return result?.ids ?? [];
   }
+  /**
+   * Takes back a change of a few rows: they come back one after another, each a
+   * `motion.reflowStagger` after the one before, so an undo of five rows does not land as one
+   * block (§12, the reference's own undo does this).
+   */
+  function back(action: string, ids: string[]) {
+    void reflowSteps(ids.length, (index) => {
+      void call(action, { ids: [ids[index]] });
+    });
+  }
   async function mark(ids: string[], unread: boolean) {
     const changed = await call("markRead", { ids, unread });
     if (changed.length === 0) return;
@@ -232,16 +245,12 @@ export function Pending(props: {
   async function archive(ids: string[]) {
     const changed = await call("archive", { ids });
     if (changed.length === 0) return;
-    undo(uiText("inboxArchivedToast"), () => {
-      void call("unarchive", { ids: changed });
-    });
+    undo(uiText("inboxArchivedToast"), () => back("unarchive", changed));
   }
   async function snooze(ids: string[], until: number) {
     const changed = await call("snooze", { ids, until });
     if (changed.length === 0) return;
-    undo(uiText("inboxSnoozeToast"), () => {
-      void call("wake", { ids: changed });
-    });
+    undo(uiText("inboxSnoozeToast"), () => back("wake", changed));
   }
   function openRow(item: InboxItemView) {
     if (item.unread && view() === "open" && !snoozed(item))
@@ -301,9 +310,19 @@ export function Pending(props: {
   return (
     <View style={{ ...grow, backgroundColor: c().canvas }}>
       <Header title={uiText("pending")} layout={props.layout}>
-        <Label variant="caption" tone="muted">
-          {uiText("waitingForYou", { value1: waiting() })}
-        </Label>
+        {/* The count rolls where it stands (`RollingNumber`), the rest of the sentence after it:
+            a marker says where the count goes in either language (`3 waiting for you`,
+            `3 项待你处理`), and the line is read as the sentence says it. */}
+        <View
+          accessibilityLabel={uiText("waitingForYou", { value1: waiting() })}
+          style={row}
+        >
+          <RollingNumber value={waiting()} variant="caption" tone="muted" />
+          <Label variant="caption" tone="muted">
+            {uiText("waitingForYou", { value1: "\u0000" }).split("\u0000")[1] ??
+              ""}
+          </Label>
+        </View>
         <ActionMenu
           label={uiText("inboxViewOpen")}
           icon="more"
@@ -345,9 +364,9 @@ export function Pending(props: {
             onSelect={() => {
               void call("archiveRead", {}).then((ids) => {
                 if (ids.length)
-                  undo(uiText("inboxArchivedToast"), () => {
-                    void call("unarchive", { ids });
-                  });
+                  undo(uiText("inboxArchivedToast"), () =>
+                    back("unarchive", ids),
+                  );
               });
             }}
           />
@@ -356,9 +375,9 @@ export function Pending(props: {
             onSelect={() => {
               void call("archiveCompleted", {}).then((ids) => {
                 if (ids.length)
-                  undo(uiText("inboxArchivedToast"), () => {
-                    void call("unarchive", { ids });
-                  });
+                  undo(uiText("inboxArchivedToast"), () =>
+                    back("unarchive", ids),
+                  );
               });
             }}
           />
@@ -367,9 +386,9 @@ export function Pending(props: {
             onSelect={() => {
               void call("archiveAll", {}).then((ids) => {
                 if (ids.length)
-                  undo(uiText("inboxArchivedToast"), () => {
-                    void call("unarchive", { ids });
-                  });
+                  undo(uiText("inboxArchivedToast"), () =>
+                    back("unarchive", ids),
+                  );
               });
             }}
           />
@@ -460,7 +479,12 @@ export function Pending(props: {
                   borderTopWidth: index() === 0 ? 1 : 0,
                   borderBottomWidth: 1,
                   borderColor: c().border,
+                  backgroundColor:
+                    item().taskId && justCompleted(item().taskId!)
+                      ? c().greenFill
+                      : undefined,
                   cursor: "pointer",
+                  ...hoverFade(),
                 }}
               >
                 <View
@@ -787,6 +811,7 @@ function PlainRow(props: {
         borderBottomWidth: 1,
         borderColor: c().border,
         cursor: "pointer",
+        ...hoverFade(),
       }}
     >
       <Icon name={props.routines ? "routines" : "captain"} size={icon.lg} />

@@ -205,6 +205,7 @@ export function FieldDialog(props: {
             >
               <Button
                 label={uiText("cancel")}
+                exit
                 size={control.md}
                 style={{ paddingHorizontal: space[8] }}
                 disabled={props.busy}
@@ -245,6 +246,7 @@ export function FieldDialog(props: {
           />
           <Button
             label={uiText("cancel")}
+            exit
             size={control.touch}
             disabled={props.busy}
             onPress={props.onClose}

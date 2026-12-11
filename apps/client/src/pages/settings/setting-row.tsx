@@ -19,6 +19,7 @@ import {
 } from "../../components";
 import { AgentFace } from "../../components/agent-face";
 import { canHover } from "../../components/menu";
+import { hoverFade } from "../../components/motion";
 import { useModels } from "../../components/model-select";
 import { StatusDot } from "../../components/status-dot";
 import { showToast } from "../../components/toast";
@@ -240,6 +241,7 @@ export function AgentSetting(props: {
             : space[16] + rowModelWidth + space[8] + control.sm + space[8],
           paddingVertical: space[8],
           cursor: "pointer",
+          ...hoverFade(),
         }}
       >
         <View

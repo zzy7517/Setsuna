@@ -52,6 +52,7 @@ export function SearchField(props: {
         >
           <Button
             label={uiText("close")}
+            exit
             icon="close"
             iconOnly
             tone="ghost"

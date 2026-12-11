@@ -182,6 +182,7 @@ export function TaskReviewDialog(props: {
       >
         <Button
           label={uiText("cancel")}
+          exit
           disabled={props.submitting}
           size={control.lg}
           tone="ghost"

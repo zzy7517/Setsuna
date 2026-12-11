@@ -3,6 +3,7 @@ import type { Layout } from "../../components";
 import type { taskDropZones } from "./drag";
 import { Scroll, View } from "nsh";
 import { colors, grow, Label, row, SmoothScroll } from "../../components";
+import { hoverFade } from "../../components/motion";
 import { icon, space } from "../../components/tokens";
 import { BoardCard } from "./board-card";
 import { statusName, TaskGlyph } from "./status";
@@ -40,6 +41,10 @@ export function TaskWorkspaceBoard(props: {
   const c = colors();
   const tablet = () => props.layout === "tablet";
   const boardDrag = props.drag;
+  /** The column the pointer carries a held card over: it washes under it, over the pointer's
+   * fade (`hoverFade`), and goes back when the card is dropped or put down. */
+  const tinted = (status: BoardTaskStatus) =>
+    Boolean(boardDrag.active()) && boardDrag.over() === status;
   const column = (status: BoardTaskStatus) =>
     props.items.filter((task) => task.status === status);
   const colWidth = tablet() ? columnWidth.tablet : columnWidth.desktop;
@@ -62,10 +67,14 @@ export function TaskWorkspaceBoard(props: {
           {(status) => (
             <View
               ref={(view) => boardDrag.register(status(), view)}
+              onMouseMove={() => boardDrag.pointerOver(status())}
               style={{
                 width: colWidth,
                 minWidth: 0,
-                backgroundColor: c().canvas,
+                backgroundColor: tinted(status())
+                  ? c().selectedSoft
+                  : c().canvas,
+                ...hoverFade(),
               }}
             >
               <View

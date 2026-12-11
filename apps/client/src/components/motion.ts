@@ -47,7 +47,47 @@ export const motion = {
   /** Rows making way as a group or a parent folds or unfolds, within the screen: the rows that
    * stay move over all of it, the rows that come fade in over its second half and the rows that
    * go fade out over its first 30%. */
-  fold: 260,
+  fold: 320,
+  /** Rows making way for other rows in a list, as one comes, goes or moves (a chat list, a
+   * board's column, an inbox, a table): the rows that stay move over all of it, the rows that
+   * come fade in over its second half and the rows that go fade out over its first 30%. */
+  reflow: 330,
+  /** Rows coming back one after another (an undo of a few): each one lands this long after the
+   * one before it, and all of them within `undoSpread`. */
+  reflowStagger: 36,
+  /** The longest an undo of several rows takes to bring them all back. */
+  undoSpread: 400,
+  /** The picked one of a set (a tab, a segment) moving to what was picked instead: the mark
+   * slides there, or, where its width is not known, the two fade through each other. */
+  swap: 220,
+  /** The one leaving as two contents cross-fade, and the one coming in: a chosen tab's content,
+   * a page, a chat, a task. The way out is quicker than the way in. */
+  crossOut: 80,
+  crossIn: 160,
+  /** A page, a chat or a task taking the place of another on a desktop or a tablet: it fades in
+   * where it lands, and the old one is gone at once (nothing of it plays out). */
+  pageSwap: 160,
+  /** A tick that lands in a checkbox or a switch, or the switch's knob moving across. */
+  check: 160,
+  /** A count that appears beside something (an unread badge), and the mark of a chosen thing. */
+  badge: 160,
+  /** A toast: it comes in from its own edge as it fades in, and leaves quicker than it came. */
+  toastIn: 200,
+  toastOut: 150,
+  /** How far a toast travels off its edge as it fades: a nudge, not a journey. */
+  toastShift: space[8],
+  /** A reading that changes in place over a longer arc (the context ring filling). */
+  ring: 300,
+  /** A field's error appearing: the line, the words under it, and the wash over the field. */
+  error: 160,
+  /** A card lifted off a board by the pointer: how much bigger it is held, how long it takes to
+   * come up, and how long it takes to land where it was dropped. */
+  lift: { scale: 1.02, up: 160, down: 220 },
+  /** The pointer coming on something that takes clicks: the ground of a row, the fill and the
+   * line of a button. Shorter than a movement, so it reads as the view answering the pointer. */
+  hover: 90,
+  /** The same view pressed, over the hover it is already under. */
+  press: 120,
   /** How far a dialog, sheet, drawer or page travels while it fades. */
   shift: space[16],
   /** In and out of a screen: `cubic-bezier(.32,.72,0,1)`, the spec's opening curve. */
@@ -71,7 +111,7 @@ export const motion = {
    * once); the digits that turn start `stagger` apart, the ones first; a digit fades out `fade`
    * em (not points) past the wheel's edge. `appear` is the fade of the number coming in, and of a
    * mark beside it (the `≈` of an estimate). */
-  counter: { period: 700, presence: 600, stagger: 40, fade: 0.3, appear: 120 },
+  counter: { period: 240, presence: 300, stagger: 40, fade: 0.3, appear: 120 },
 } as const;
 
 /** Where something comes from as it fades in: below (a dialog, a sheet), the trailing edge (a
@@ -133,33 +173,125 @@ export function menuMotion(align: "start" | "end", reduced: boolean) {
 }
 
 /** A curve as a style's `cubic-bezier()`. */
-function curve(points: Easing) {
+export function curve(points: Easing) {
   return `cubic-bezier(${(points as number[]).join(", ")})` as const;
 }
 
+/** What a pointer's feedback changes: a view's ground, and its lines. */
+const feedback = "background-color, border-color, outline-color";
+
 /**
- * Call just before folding or unfolding a group or a parent: in the change that follows, the
- * rows that stay move to their new places (ease in and out, as moves within a screen do), the
- * rows that come fade in once the others have mostly moved and the rows that go fade out first.
- * With less motion asked for, the change happens at once, as before.
+ * How a view the pointer can come on and press answers it, for the view's own `style`: its ground
+ * and its lines fade over `motion.hover` when a pointer comes on it, a press on it or the pointer
+ * leaving. A pressed state says `pressFade` on top. With less motion asked for nothing fades, and
+ * the state is the state at once. A view with neither a hover nor a pressed style needs it not.
  */
-export function foldNext() {
+export function hoverFade(): ViewStyle {
+  if (reduceMotion()) return {};
+  return {
+    transitionProperty: feedback,
+    transitionDuration: motion.hover,
+    transitionTimingFunction: curve(motion.open),
+  };
+}
+
+/**
+ * The chosen one of a set taking its mark, and the one it was taken from losing it, for the
+ * chosen thing's own `style`: a tab, a segment, a phone's tab. The engine lays every view out
+ * itself and gives the app no place to slide a mark from one thing to another, so the two
+ * cross-fade instead: the one losing the mark over `motion.crossOut`, the one taking it over
+ * `motion.crossIn`. With less motion asked for the mark is on the other one at once.
+ */
+export function chosenFade(chosen: boolean): ViewStyle {
+  if (reduceMotion()) return {};
+  return {
+    transitionProperty: "background-color, border-color, color, outline-color",
+    transitionDuration: chosen ? motion.crossIn : motion.crossOut,
+    transitionTimingFunction: curve(motion.open),
+  };
+}
+
+/**
+ * A pressed state's `style` (`activeStyle`): what it becomes, over `motion.press` instead of the
+ * hover's shorter fade. Its `transitionProperty` is said again, so that a state style alone (a
+ * view whose own style has no fade) still fades nothing else.
+ */
+export function pressFade(style: ViewStyle): ViewStyle {
+  if (reduceMotion()) return style;
+  return {
+    ...style,
+    transitionProperty: feedback,
+    transitionDuration: motion.press,
+    transitionTimingFunction: curve(motion.open),
+  };
+}
+
+/**
+ * Rows making way over `duration`: the ones that stay move to their new places (ease in and
+ * out, as moves within a screen do), the ones that come fade in once the others have mostly
+ * moved, and the ones that go fade out first. The engine lands every motion at once when less
+ * motion is asked for, so the change is the change with no frames of its own.
+ */
+function makingWay(duration: number) {
   if (reduceMotion()) return;
   LayoutAnimation.configureNext({
-    duration: motion.fold,
+    duration,
     update: { type: "easeInEaseOut" },
     create: {
       type: "easeInEaseOut",
       property: "opacity",
-      duration: motion.fold / 2,
-      delay: motion.fold / 2,
+      duration: duration / 2,
+      delay: duration / 2,
     },
     delete: {
       type: "easeInEaseOut",
       property: "opacity",
-      duration: motion.fold * 0.3,
+      duration: duration * 0.3,
     },
   });
+}
+
+/**
+ * Call just before folding or unfolding a group or a parent: the height, the content and the
+ * arrow move together (`Disclosure`).
+ */
+export function foldNext() {
+  makingWay(motion.fold);
+}
+
+/**
+ * Call just before a list changes which rows it has, or where they are: a row comes, goes or
+ * moves, and the rows around it make way (`motion.reflow`). A chat list, a board's column, an
+ * inbox, a table of members or settings rows. Not a conversation's timeline: it keeps what is
+ * being read where it is (§12), and never moves it for a change of its own.
+ */
+export function reflow() {
+  makingWay(motion.reflow);
+}
+
+/**
+ * A change of several rows coming back one after another (an undo of a few): `step` puts one of
+ * them back, `reflow` runs before each, and each waits `motion.reflowStagger` after the one
+ * before, all within `motion.undoSpread`. With less motion asked for they all land at once.
+ */
+export async function reflowSteps(
+  count: number,
+  step: (index: number) => void,
+) {
+  if (reduceMotion() || count <= 1) {
+    reflow();
+    for (let index = 0; index < count; index++) step(index);
+    return;
+  }
+  const gap = Math.min(
+    motion.reflowStagger,
+    (motion.undoSpread - motion.reflow) / (count - 1),
+  );
+  for (let index = 0; index < count; index++) {
+    reflow();
+    step(index);
+    if (index < count - 1) await new Promise((done) => setTimeout(done, gap));
+  }
 }
 
 /** A backdrop behind a dialog fading in or out. */

@@ -1,7 +1,8 @@
 import type { InputRef, JSX, TextStyle, ViewStyle } from "nsh";
-import { View } from "nsh";
+import { effect, reduceMotion, untracked, View } from "nsh";
 import { Input } from "nsh/base";
 import { pickerTarget } from "../components/element-picker";
+import { curve, motion, passing } from "../components/motion";
 import {
   colors,
   fontFamily,
@@ -11,6 +12,42 @@ import {
 } from "../components/theme";
 import { control, radius, space, weight } from "../components/tokens";
 import { Label } from "./text";
+
+/**
+ * What an error does to a field (`Field`'s `invalid`): its ground fades from the canvas to
+ * `redFill` over `motion.error` as the words under it come in, and back as it is fixed — a wash,
+ * not a line drawn round it (the line is red at once, the way a focused field's is). With less
+ * motion asked for the ground is the one it is at once.
+ */
+function errorWash(): ViewStyle {
+  if (reduceMotion()) return {};
+  return {
+    transitionProperty: "background-color",
+    transitionDuration: motion.error,
+    transitionTimingFunction: curve(motion.open),
+  };
+}
+
+/**
+ * A line of a form field coming in where it was not (the error under a field): its words fade in
+ * over `motion.error`, so it is read as arriving rather than appearing. Only while that plays does
+ * it carry an opacity of its own; with less motion asked for it is simply there.
+ */
+function FieldLine(props: { children: JSX.Element }) {
+  const entering = passing();
+  effect(() => {
+    if (untracked(() => reduceMotion())) return;
+    void entering.play(
+      {
+        keyframes: { opacity: [0, 1] },
+        duration: motion.error,
+        easing: motion.open,
+      },
+      true,
+    );
+  });
+  return <View style={entering.style()}>{props.children}</View>;
+}
 
 type FieldInputProps = Pick<
   Parameters<typeof Input>[0],
@@ -93,7 +130,7 @@ export function Field(
       style={{
         color: color().ink,
         placeholderColor: props.compact ? color().faint : color().muted,
-        backgroundColor: color().canvas,
+        backgroundColor: props.invalid ? color().redFill : color().canvas,
         fontFamily: fontFamily(fonts().interface),
         ...textStyle(type(props.compact ? "small" : "body")),
         height: props.compact ? control.md : space[32],
@@ -107,6 +144,7 @@ export function Field(
             : color().border,
         borderRadius: radius.md,
         ...(props.multiline ? { overflow: "hidden" as const } : {}),
+        ...errorWash(),
         ...props.style,
       }}
     />
@@ -130,9 +168,11 @@ export function FormField(props: {
       </Label>
       {props.children}
       <If when={props.error}>
-        <Label variant="small" tone="red">
-          {props.error}
-        </Label>
+        <FieldLine>
+          <Label variant="small" tone="red">
+            {props.error}
+          </Label>
+        </FieldLine>
       </If>
       <If when={!props.error && props.hint}>
         <Label variant="small" tone="muted">

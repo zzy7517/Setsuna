@@ -575,6 +575,7 @@ function ComposerBody(
           </Label>
           <Button
             label={uiText("cancel")}
+            exit
             tone="ghost"
             size={control.sm}
             labelVariant="caption"

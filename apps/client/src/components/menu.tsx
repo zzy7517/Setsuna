@@ -10,6 +10,7 @@ import {
   signal,
   View,
 } from "nsh";
+import { hoverFade, pressFade } from "./motion";
 import {
   Menu,
   MenuItem,
@@ -415,6 +416,7 @@ function MenuBack(props: { title: string; onBack: () => void }) {
           paddingHorizontal: space[8],
           borderRadius: radius.md,
           cursor: "pointer",
+          ...hoverFade(),
         }}
       >
         <Icon name="arrowLeft" size={icon.md} />
@@ -498,9 +500,9 @@ export function MenuRow(props: {
             props.onSelect();
           }}
           hoverStyle={host.sheet ? hover : canHover ? fill : undefined}
-          activeStyle={host.sheet ? hover : fill}
+          activeStyle={pressFade(host.sheet ? (hover ?? {}) : fill)}
           focusVisibleStyle={focusRing(c(), "inset")}
-          style={{ cursor: "pointer", ...props.style, ...chip }}
+          style={{ cursor: "pointer", ...props.style, ...chip, ...hoverFade() }}
         >
           {props.children}
         </View>

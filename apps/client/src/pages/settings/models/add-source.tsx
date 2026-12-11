@@ -476,6 +476,7 @@ export function AddSource(props: {
       >
         <Button
           label={uiText("cancel")}
+          exit
           tone="ghost"
           size={props.phone ? control.lg : undefined}
           disabled={busy()}

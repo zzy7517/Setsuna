@@ -428,6 +428,7 @@ export function InviteAgents(props: {
         </If>
         <Button
           label={uiText("cancel")}
+          exit
           size={phone() ? control.sm : control.md}
           tone={phone() ? "ghost" : "plain"}
           disabled={saving()}

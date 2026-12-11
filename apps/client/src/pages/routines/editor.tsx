@@ -422,6 +422,7 @@ export function RoutineEditor(props: {
     >
       <Button
         label={uiText("cancel")}
+        exit
         size={sheet() ? controlHeight.touch : controlHeight.md}
         disabled={busy()}
         style={{ paddingHorizontal: space[16] }}

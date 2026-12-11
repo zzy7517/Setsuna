@@ -1,7 +1,8 @@
 import type { BoardTaskStatus, BoardTaskView } from "@eta/client-contracts";
 import type { ViewRef } from "nsh";
-import { Image, View } from "nsh";
+import { effect, Image, signal, View } from "nsh";
 import { Caption, colors, focusRing, Label, row } from "../../components";
+import { motion, passing } from "../../components/motion";
 import { icon, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { Badge, Card, Disclosure } from "../../ui";
@@ -83,14 +84,68 @@ export function TaskGlyph(props: {
   testID?: string;
 }) {
   const c = colors();
+  const shape = (status: BoardTaskStatus) =>
+    statusShapes[status]
+      .replaceAll("currentColor", c()[tones[status]])
+      .replaceAll("paper", c().canvas);
+  // A status becoming another: the one leaving fades off the one arriving (`motion.check`), so
+  // a circle turning into a check reads as one mark changing rather than two drawn over each
+  // other. The one arriving is there at once, under the one leaving.
+  const leaving = signal<BoardTaskStatus | undefined>(undefined);
+  // Made when a mark first changes, not before: a board of two hundred cards draws two hundred
+  // of these, and a motion nobody plays is a motion nobody pays for.
+  let fade: ReturnType<typeof passing> | undefined;
+  let shown = props.status;
+  effect(() => {
+    const next = props.status;
+    if (next === shown) return;
+    const previous = shown;
+    shown = next;
+    leaving.set(previous);
+    fade ??= passing();
+    void fade
+      .play(
+        {
+          keyframes: { opacity: [1, 0] },
+          duration: motion.check,
+          easing: motion.close,
+        },
+        true,
+      )
+      .then(() => {
+        if (shown === next) leaving.set(undefined);
+      });
+  });
+  const size = () => props.size ?? icon.sm;
   return (
-    <ShapeImage
-      shape={statusShapes[props.status]
-        .replaceAll("currentColor", c()[tones[props.status]])
-        .replaceAll("paper", c().canvas)}
-      size={props.size}
-      testID={props.testID}
-    />
+    <View
+      style={{
+        width: size(),
+        height: size(),
+        flexShrink: 0,
+        position: "relative",
+      }}
+    >
+      <ShapeImage
+        shape={shape(props.status)}
+        size={size()}
+        testID={props.testID}
+      />
+      <If when={leaving()}>
+        {(status) => (
+          <View
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              ...fade!.style(),
+            }}
+          >
+            <ShapeImage shape={shape(status())} size={size()} />
+          </View>
+        )}
+      </If>
+    </View>
   );
 }
 

@@ -34,6 +34,8 @@ import {
   UrlScheme,
 } from "nsh";
 import { connect } from "websocket";
+import { reflow } from "../components/motion";
+import { completed } from "./completed";
 import { formatLocale, uiText } from "../i18n";
 import { machineOfAgent } from "./agent-machine";
 import { machineRefusal, type RefusalNames } from "./machine-refusal";
@@ -251,11 +253,18 @@ export function createHost(options: HostOptions = {}) {
       open: (events) => open(next, events),
       store: {
         getState: () => untracked(state),
-        setState: (update) =>
-          state.update((previous) => ({
+        setState: (update) => {
+          const previous = untracked(state);
+          const next = {
             ...previous,
             ...(typeof update === "function" ? update(previous) : update),
-          })),
+          };
+          // What the host says decides which rows a list has, so rows come and go as its
+          // answer lands: they do it as a list does in this app (`reflow`), not with a jump.
+          if (rowsMoved(previous, next)) reflow();
+          noteDone(previous, next);
+          state.set(next);
+        },
       },
       observer: {
         hello: () => {
@@ -338,6 +347,10 @@ export function createHost(options: HostOptions = {}) {
   ): Promise<T> {
     const turn = ++aheadTurn;
     aheadTurns.set(id, turn);
+    // The fields that decide which list a row is in, rather than what it says: the list it
+    // leaves and the one it joins make way for it before it moves.
+    if ("archived" in fields || "status" in fields || "snoozeUntil" in fields)
+      reflow();
     ahead.update((rows) => ({ ...rows, [id]: { ...rows[id], ...fields } }));
     try {
       const result = await work();
@@ -509,6 +522,56 @@ const keptConversations = 4;
 /** Per connection, the conversations left lately: the release of each, oldest first. */
 const keptReleases = new WeakMap<Wire, Map<string, () => void>>();
 const conversationTarget = /^conversations\.[^.]+$/;
+
+/**
+ * Whether the rows a screen lists changed between two states of the host: a target's list gained
+ * or lost a row, or the same rows are in another order. A conversation's own target is not one
+ * of them: its messages are not a list that makes way (§12, a conversation keeps what is read
+ * where it is).
+ */
+function rowsMoved(previous: WireState, next: WireState): boolean {
+  const before = previous.targets ?? {};
+  const after = next.targets ?? {};
+  for (const name of Object.keys(after)) {
+    if (conversationTarget.test(name)) continue;
+    const was = before[name]?.sections ?? {};
+    const now = after[name]?.sections ?? {};
+    for (const key of Object.keys(now)) {
+      const rows = now[key];
+      if (!Array.isArray(rows)) continue;
+      const older = was[key];
+      if (!Array.isArray(older) || older.length !== rows.length) return true;
+      for (let index = 0; index < rows.length; index++) {
+        if (rowId(older[index]) !== rowId(rows[index])) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** The tasks that came to be done in `next`: their rows light once (`services/completed`). */
+function noteDone(previous: WireState, next: WireState) {
+  const before = previous.targets?.tasks?.sections?.list;
+  const after = next.targets?.tasks?.sections?.list;
+  if (!Array.isArray(before) || !Array.isArray(after)) return;
+  for (const task of after) {
+    const row = task as {
+      id?: unknown;
+      status?: unknown;
+      archivedAt?: unknown;
+    };
+    if (typeof row.id !== "string" || row.status !== "done") continue;
+    const was = before.find((one) => rowId(one) === row.id) as
+      | { status?: unknown; archivedAt?: unknown }
+      | undefined;
+    if (was?.status !== "done" && !row.archivedAt) completed(row.id);
+  }
+}
+
+/** What a listed row is called, for `rowsMoved`. */
+function rowId(row: unknown): unknown {
+  return (row as { id?: unknown } | null)?.id;
+}
 
 /**
  * Lets go of a target. A conversation's messages are kept a while instead (still followed, so
