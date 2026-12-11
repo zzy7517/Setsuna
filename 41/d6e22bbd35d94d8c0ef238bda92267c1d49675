@@ -1,0 +1,20 @@
+todo.md
+  s_76af4b8dd781b7::t_f8e5e0ae90cb91 5,31-53
+  s_76af4b8dd781b7::t_e2b16bf2cb8f77 54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "41d6e22bbd35d94d8c0ef238bda92267c1d49675",
+  "prompts": {},
+  "sessions": {
+    "s_76af4b8dd781b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e3e65643-ded7-4b36-a05e-c1c45054dbeb",
+        "model": "zhipu/glm-5.4"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
