@@ -5,9 +5,8 @@ import { colors, focusRing, Icon, Label } from "../components";
 import { dotSize } from "../components/status-dot";
 import { control, icon, radius, space } from "../components/tokens";
 import { formatUnread } from "../services/unread";
+import { UnreadPill } from "../ui";
 
-/** An unread count over a rail icon. */
-const badgeHeight = 16;
 /** A rail destination: its icon over its caption. */
 const buttonHeight = 40;
 const labelWidth = 48;
@@ -66,24 +65,17 @@ export function RailButton(props: {
           testID={props.iconTestID}
         />
         <If when={(props.count ?? 0) > 0}>
-          <View
+          {/* A line of the palette's own round the pill, where it sits over the icon. */}
+          <UnreadPill
+            count={props.count ?? 0}
             style={{
               position: "absolute",
               right: -5,
               top: -2,
-              height: badgeHeight,
-              minWidth: badgeHeight,
-              paddingHorizontal: space[2],
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: radius.pill,
               borderWidth: 1,
               borderColor: c().border,
-              backgroundColor: c().surface,
             }}
-          >
-            <Label variant="caption">{formatUnread(props.count ?? 0)}</Label>
-          </View>
+          />
         </If>
       </View>
     </View>
@@ -149,24 +141,10 @@ export function RailEntry(props: {
         />
       </If>
       <If when={(props.count ?? 0) > 0}>
-        <View
-          style={{
-            position: "absolute",
-            top: 0,
-            right: 0,
-            height: badgeHeight,
-            minWidth: badgeHeight,
-            paddingHorizontal: space[2],
-            alignItems: "center",
-            justifyContent: "center",
-            borderRadius: radius.pill,
-            backgroundColor: c().blue,
-          }}
-        >
-          <Label variant="caption" tone="buttonInk">
-            {formatUnread(props.count ?? 0)}
-          </Label>
-        </View>
+        <UnreadPill
+          count={props.count ?? 0}
+          style={{ position: "absolute", top: 0, right: 0 }}
+        />
       </If>
     </View>
   );

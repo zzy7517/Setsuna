@@ -64,10 +64,23 @@ export type ChatWidth = keyof typeof widthLabels;
 const paletteLabels = {
   default: "paletteDefault",
   mono: "paletteMono",
+  ironfire: "paletteIronfire",
+  limewash: "paletteLimewash",
+  dusk: "paletteDusk",
+  linear: "paletteLinear",
+  vercel: "paletteVercel",
+  stripe: "paletteStripe",
+  notion: "paletteNotion",
+  apple: "paletteApple",
+  "teenage-engineering": "paletteTeenageEngineering",
+  raycast: "paletteRaycast",
+  nothing: "paletteNothing",
+  arc: "paletteArc",
+  braun: "paletteBraun",
 } as const;
 /** A font's field: a font's name is short, and the line under its name wants the rest. */
 const fontFieldWidth = 144;
-/** A theme tile's width: three of them, with their gaps, stand in a row of the theme card. */
+/** A theme tile's width: four of them, with their gaps, stand across the settings' column. */
 const tileWidth = 124;
 /** On a phone, two of them do. */
 const phoneTileWidth = 156;
@@ -218,12 +231,15 @@ function Swatches(props: { colors: ReturnType<typeof palette> }) {
   );
 }
 /** One theme to choose by its colors: its swatches and name in a tile, the chosen one with the
- * ink line; a theme of the user's own also has "Remove theme" at its end. */
+ * ink line; a theme of the user's own also has "Remove theme" at its end. A built-in one's name
+ * may take two lines (`labelLines`), so none of them is cut; a theme of the user's own keeps
+ * one, its name being whatever was typed. */
 function ThemeTile(props: {
   label: string;
   swatches: ReturnType<typeof palette>;
   selected: boolean;
   phone: boolean;
+  labelLines?: 1 | 2;
   removeLabel: string;
   /** What the theme lacks, said under its name ("Light only"). */
   note?: string;
@@ -246,7 +262,7 @@ function ThemeTile(props: {
           <Swatches colors={props.swatches} />
           <Label
             variant="small"
-            lines={1}
+            lines={props.labelLines ?? 1}
             tone={props.selected ? "ink" : "mutedInk"}
           >
             {props.label}
@@ -363,6 +379,7 @@ export function Appearance(props: AppearanceProps & { phone: boolean }) {
         swatches={palette("dark", id)}
         selected={props.paletteId === id}
         phone={phone}
+        labelLines={2}
         removeLabel={text("themeRemove")}
         onPress={() => props.onPalette(id)}
       />

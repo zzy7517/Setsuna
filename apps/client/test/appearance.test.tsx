@@ -36,8 +36,8 @@ const set = (fill: string) =>
 
 const own = [
   {
-    id: "local-dusk",
-    name: "Dusk",
+    id: "local-harbor",
+    name: "Harbor",
     light: set("#faf3dd"),
     dark: set("#1f1d2e"),
   },
@@ -82,14 +82,51 @@ test("the color modes are three windows, and choosing one tells the app", async 
   await app.waitFor("text:Chosen: system default");
 });
 
-test("the themes are two tiles, the app's own first, and choosing one tells the app", async () => {
+test("the themes are fifteen tiles in their order, the app's own first, and choosing one tells the app", async () => {
   const app = await page();
-  // Two and no more: the app's own, and the greys.
-  expect(app.shows("label:Snow")).toBe(true);
-  expect(app.shows("label:Mono")).toBe(true);
-  expect(below(app, "Mono", "Snow")).toBe(true);
+  // The two that were here, the three from #MindfulPalettes, the ten of the design-language guide.
+  const names = [
+    "Snow",
+    "Mono",
+    "Ironfire",
+    "Limewash",
+    "Dusk",
+    "Linear",
+    "Vercel",
+    "Stripe",
+    "Notion",
+    "Apple",
+    "Teenage engineering",
+    "Raycast",
+    "Nothing",
+    "Arc",
+    "Swiss & Braun",
+  ];
+  for (const name of names)
+    expect([name, app.shows(`label:${name}`)]).toEqual([name, true]);
   for (const gone of ["Catppuccin", "Dracula", "Nord", "Gruvbox", "Rosé Pine"])
     expect(app.shows(`label:${gone}`)).toBe(false);
+  // In order: along a row, then the next row under it.
+  expect(below(app, "Mono", "Snow")).toBe(true);
+  expect(below(app, "Dusk", "Limewash")).toBe(true);
+  expect(below(app, "Linear", "Limewash")).toBe(true);
+  expect(below(app, "Swiss & Braun", "Arc")).toBe(true);
+  expect(below(app, "Swiss & Braun", "Snow")).toBe(true);
+  // A name too long for one line is wrapped, not cut: it is two lines tall on a tile.
+  const wrapped = app.layout("label:Teenage engineering")!;
+  const oneLine = app.layout("label:Notion")!;
+  expect([wrapped.height > oneLine.height, wrapped.clipped]).toEqual([
+    true,
+    false,
+  ]);
+  for (const [name, id] of [
+    ["Dusk", "dusk"],
+    ["Teenage engineering", "teenage-engineering"],
+    ["Swiss & Braun", "braun"],
+  ] as const) {
+    await app.press(`label:${name}`);
+    await app.waitFor(`text:Chosen: dark ${id}`);
+  }
   await app.press("label:Mono");
   await app.waitFor("text:Chosen: dark mono");
   await app.press("label:Snow");
@@ -98,13 +135,13 @@ test("the themes are two tiles, the app's own first, and choosing one tells the 
 
 test("a theme of the user's own comes after the built-in ones, and is chosen by its id", async () => {
   const app = await page({ [storeKey]: JSON.stringify(own) });
-  await app.waitFor("label:Dusk");
-  expect(below(app, "Dusk", "Mono")).toBe(true);
-  expect(below(app, "Day", "Dusk")).toBe(true);
+  await app.waitFor("label:Harbor");
+  expect(below(app, "Harbor", "Swiss & Braun")).toBe(true);
+  expect(below(app, "Day", "Harbor")).toBe(true);
   // A theme with one set says so on its tile, and once chosen, which set the other mode draws.
   expect(app.texts()).toContain("Light only");
-  await app.press("label:Dusk");
-  await app.waitFor("text:Chosen: dark local:local-dusk");
+  await app.press("label:Harbor");
+  await app.waitFor("text:Chosen: dark local:local-harbor");
   expect(app.texts()).not.toContain(
     "This theme has no dark set, so dark mode is drawn with its light set.",
   );
@@ -117,20 +154,20 @@ test("a theme of the user's own comes after the built-in ones, and is chosen by 
 
 test("removing a theme of the user's own takes it off the list, with a toast to take it back", async () => {
   const app = await page({ [storeKey]: JSON.stringify(own) });
-  await app.waitFor("label:Dusk");
-  await app.press("label:Dusk");
-  await app.waitFor("text:Chosen: dark local:local-dusk");
+  await app.waitFor("label:Harbor");
+  await app.press("label:Harbor");
+  await app.waitFor("text:Chosen: dark local:local-harbor");
   // The chosen theme's tile is the first with a Remove button at hand: its own.
-  await app.press("label:Dusk >> label:Remove theme");
-  await app.waitUntil(() => !app.shows("label:Dusk"));
+  await app.press("label:Harbor >> label:Remove theme");
+  await app.waitUntil(() => !app.shows("label:Harbor"));
   // What was chosen went with it: the app's own theme is drawn again.
   await app.waitFor("text:Chosen: dark default");
-  expect(app.texts()).toContain("Removed theme “Dusk”");
+  expect(app.texts()).toContain("Removed theme “Harbor”");
   await app.press("id:toast >> label:Undo");
-  await app.waitFor("label:Dusk");
+  await app.waitFor("label:Harbor");
   expect(
     JSON.parse(app.storage()[storeKey]!).map((t: { name: string }) => t.name),
-  ).toEqual(["Day", "Dusk"]);
+  ).toEqual(["Day", "Harbor"]);
 });
 
 test("the theme file is shown to copy, and the dialog closes", async () => {
@@ -168,6 +205,9 @@ test("the page says the same in Chinese, and on a phone", async () => {
   expect(app.shows("label:浅色")).toBe(true);
   expect(app.shows("label:深色")).toBe(true);
   expect(app.shows("label:雪")).toBe(true);
+  expect(app.shows("label:铁火")).toBe(true);
+  expect(app.shows("label:石灰")).toBe(true);
+  expect(app.shows("label:暮")).toBe(true);
   expect(app.texts()).toContain("主题");
   expect(app.texts()).toContain("导入主题");
   expect(app.texts()).toContain("导出主题");

@@ -1,6 +1,7 @@
 import type { TextStyle, ViewStyle } from "nsh";
-import { localPalette } from "./palettes";
 import type { PaletteId } from "./palettes";
+import { localPalette, setPalette } from "./palettes";
+import { isLocalId } from "./local-themes";
 import type { DensityName } from "./tokens";
 import { context } from "nsh";
 import geist from "../../assets/Geist-Regular.woff2";
@@ -12,14 +13,15 @@ import "../../assets/Geist-Medium.woff2";
 import "../../assets/Geist-SemiBold.woff2";
 import jetbrains from "../../assets/JetBrainsMono-Regular.woff2";
 import "../../assets/JetBrainsMono-Bold.woff2";
-import { densities, focus } from "./tokens";
+import { border, densities, focus } from "./tokens";
 
 /**
  * The app's own palette, light and dark, taken from the icon: a winter sky's white, the blue its
  * shadows go, and ink-black hair. The page is the sky lit (`canvas`), the shell around it is the
  * sky in shadow one step colder and darker (`surface`), and the text is the ink (`ink`). Nothing
  * is tinted for decoration: the hue is in the ground, and the only colours that mean anything are
- * the four states. `mono` is the same table with the hue taken out.
+ * the four states and the brand, which in this palette is the button's own ink (`brand`).
+ * `mono` is the same table with the hue taken out.
  */
 export const light = {
   canvas: "#fafbfd",
@@ -40,6 +42,10 @@ export const light = {
   strong: "#c2cbd7",
   button: "#121a24",
   buttonInk: "#ffffff",
+  /** The palette's one colour of its own, in the three places DESIGN §3 gives it: the ground of
+   * the primary button and of an unread count, and the edge of the sidebar's chosen row. Here it
+   * is the button's ink: this palette has no colour but the four states. */
+  brand: "#121a24",
   blue: "#1d6ea8",
   blueFill: "#e4edf5",
   green: "#256f4a",
@@ -82,6 +88,7 @@ const dark: typeof light = {
   strong: "#33404d",
   button: "#eaf0f6",
   buttonInk: "#101820",
+  brand: "#eaf0f6",
   blue: "#5fa8db",
   blueFill: "#1d3244",
   green: "#57b98c",
@@ -117,6 +124,7 @@ const monoLight: typeof light = {
   strong: "#cccccc",
   button: "#000000",
   buttonInk: "#ffffff",
+  brand: "#000000",
   blue: "#006cb5",
   blueFill: "#e6f1f8",
   green: "#067a3d",
@@ -148,6 +156,7 @@ const monoDark: typeof light = {
   strong: "#3d3d3d",
   button: "#ffffff",
   buttonInk: "#000000",
+  brand: "#ffffff",
   blue: "#6fb8f0",
   blueFill: "#152430",
   green: "#57c08a",
@@ -171,14 +180,15 @@ export const mono = { light: monoLight, dark: monoDark };
 export const Palette = context<() => typeof light>(() => light);
 
 /**
- * The colors of `mode` in a palette: `default` is the app's own and `mono` its greys; a theme of
- * the user's own (`local:…`) has what its file gave, its one set drawn for both modes when it has
+ * The colors of `mode` in a palette: `default` is the app's own and `mono` its greys; each of the
+ * other built-in ones is a `ThemeColors` pair drawn by `ofSet` (`palettes.ts`); a theme of the
+ * user's own (`local:…`) has what its file gave, its one set drawn for both modes when it has
  * but one, and the app's own until the device has said what it is.
  */
 export const palette = (
   mode: "light" | "dark",
   paletteId: PaletteId = "default",
-) =>
+): typeof light =>
   paletteId === "mono"
     ? mode === "dark"
       ? mono.dark
@@ -187,7 +197,9 @@ export const palette = (
       ? mode === "dark"
         ? dark
         : light
-      : (localPalette(paletteId, mode) ?? (mode === "dark" ? dark : light));
+      : isLocalId(paletteId)
+        ? (localPalette(paletteId, mode) ?? (mode === "dark" ? dark : light))
+        : setPalette(paletteId, mode);
 
 export function colors() {
   return Palette();
@@ -203,6 +215,24 @@ export function focusRing(
   return {
     ...(kind === "inset" ? focus.ringInset : focus.ring),
     outlineColor: c.ring,
+  };
+}
+
+/**
+ * The edge of a row chosen in the sidebar: 2px of `brand` down its left side, one of the three
+ * places the brand shows (DESIGN §3). A row that is not chosen keeps that room, clear, so
+ * choosing a row moves nothing in any of them: the edge comes out of the row's own left padding,
+ * `padding`, which its content keeps whole.
+ */
+export function chosenEdge(
+  c: typeof light,
+  chosen: boolean,
+  padding: number,
+): ViewStyle {
+  return {
+    borderLeftWidth: border.thick,
+    borderLeftColor: chosen ? c.brand : "transparent",
+    paddingLeft: padding - border.thick,
   };
 }
 

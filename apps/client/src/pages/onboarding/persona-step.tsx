@@ -183,12 +183,12 @@ export function PersonaStep(props: {
                       borderColor: settledRow()
                         ? c().strong
                         : checked()
-                          ? c().button
+                          ? c().ink
                           : c().strong,
                       backgroundColor: settledRow()
                         ? c().strong
                         : checked()
-                          ? c().button
+                          ? c().ink
                           : c().canvas,
                     }}
                     style={{

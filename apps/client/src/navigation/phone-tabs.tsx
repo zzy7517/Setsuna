@@ -5,23 +5,14 @@ import { colors, Label, row, sizes } from "../components";
 import { pickerTarget } from "../components/element-picker";
 import { chosenFade, hoverFade } from "../components/motion";
 import { phoneTabPaths } from "../components/icons";
-import {
-  avatar,
-  border,
-  icon,
-  radius,
-  space,
-  weight,
-} from "../components/tokens";
+import { avatar, border, icon, space, weight } from "../components/tokens";
 import { useText } from "../i18n";
 import { useFeatures } from "../services/features";
 import { useHost } from "../services/host";
 import { inboxOpenUnread } from "../services/inbox-trail";
-import { chatUnreadTotal, formatUnread } from "../services/unread";
+import { chatUnreadTotal } from "../services/unread";
 import { CaptainFace } from "./captain";
-
-/** An unread count over a tab icon. */
-const badgeHeight = 16;
+import { UnreadPill } from "../ui";
 
 export const phoneTabs = [
   ["chat", "chat"],
@@ -99,25 +90,16 @@ export function PhoneTabItem(props: {
         </Label>
       </If>
       <If when={props.count > 0}>
-        <View
+        <UnreadPill
+          count={props.count}
           style={{
             position: "absolute",
             top: 8,
             left: "50%",
             marginLeft: space[4],
-            height: badgeHeight,
-            minWidth: badgeHeight,
             paddingHorizontal: space[4],
-            borderRadius: radius.pill,
-            backgroundColor: c().blue,
-            alignItems: "center",
-            justifyContent: "center",
           }}
-        >
-          <Label variant="caption" tone="buttonInk">
-            {formatUnread(props.count)}
-          </Label>
-        </View>
+        />
       </If>
     </View>
   );

@@ -5,6 +5,7 @@ import { effect, reduceMotion, untracked, View } from "nsh";
 import { motion, passing } from "../components/motion";
 import { RollingNumber } from "../components/rolling-number";
 import { colors, row } from "../components/theme";
+import { formatUnread, unreadCap } from "../services/unread";
 import { icon, radius, space } from "../components/tokens";
 import { Icon, Label } from "./text";
 
@@ -132,6 +133,63 @@ export function Badge(props: {
           variant={props.size ?? "small"}
           tone={textTone()}
         />
+      </If>
+    </View>
+  );
+}
+
+/** An unread count's height, and the least it is wide: a round pill for one digit. */
+export const unreadPillSize = space[16];
+
+/**
+ * An unread count on the brand: its ground is `brand` and its digits the primary button's ink
+ * (`buttonInk`). With the primary button's ground and the edge of the sidebar's chosen row, this
+ * is one of the three places the brand shows (DESIGN §3).
+ *
+ * The count is written as it is (`3`, `99+` past the cap) and heard as text; with `roll`, it
+ * rolls where it stands (`RollingNumber`) up to the cap, and `label` is then what assistive
+ * technologies hear in place of the digits. `style` places it, and may loosen its padding.
+ */
+export function UnreadPill(props: {
+  count: number;
+  roll?: boolean;
+  /** What assistive technologies hear for digits that roll. */
+  label?: string;
+  testID?: string;
+  style?: ViewStyle;
+}) {
+  const c = colors();
+  const rolling = () => Boolean(props.roll) && props.count <= unreadCap;
+  return (
+    <View
+      testID={props.testID}
+      accessibilityLabel={rolling() ? props.label : undefined}
+      style={{
+        ...row,
+        alignItems: "center",
+        justifyContent: "center",
+        flexShrink: 0,
+        height: unreadPillSize,
+        minWidth: unreadPillSize,
+        paddingHorizontal: space[2],
+        borderRadius: radius.pill,
+        backgroundColor: c().brand,
+        ...props.style,
+      }}
+    >
+      <If
+        when={!rolling()}
+        else={
+          <RollingNumber
+            value={props.count}
+            variant="caption"
+            tone="buttonInk"
+          />
+        }
+      >
+        <Label variant="caption" tone="buttonInk">
+          {formatUnread(props.count)}
+        </Label>
       </If>
     </View>
   );

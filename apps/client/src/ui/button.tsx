@@ -131,11 +131,12 @@ export function Button(props: {
         borderColor: props.selected
           ? color().ink
           : primary()
-            ? color().button
+            ? color().brand
             : color().strong,
+        // A primary button's ground is the brand: one of the three places it shows (DESIGN §3).
         // A ghost button is bare text on whatever it sits on.
         backgroundColor: primary()
-          ? color().button
+          ? color().brand
           : props.selected
             ? color().selected
             : ghost()
