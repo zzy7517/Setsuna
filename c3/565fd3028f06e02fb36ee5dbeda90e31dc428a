@@ -1,0 +1,43 @@
+apps/client/test/inbox-trail.test.ts
+  s_76af4b8dd781b7::t_e402549ccca475 3-7
+  s_76af4b8dd781b7::t_d3c4f0e0e9aff0 88
+  s_76af4b8dd781b7::t_2cb7eb57de9a2a 56-87,89-105
+apps/client/src/pages/tasks/inbox-actions.tsx
+  s_76af4b8dd781b7::t_0ba022c75f413f 8-12
+  s_76af4b8dd781b7::t_5d987d70d1e41e 27-30,35,40-45
+  s_76af4b8dd781b7::t_b2c52e98951e00 76-83
+apps/client/test/fixtures/inbox-task-bar.tsx
+  s_76af4b8dd781b7::t_01b81e1578afd5 79
+  s_76af4b8dd781b7::t_0f97fb06484fdc 1-52,54-55,57-62,64-74,76-78,80-106
+  s_76af4b8dd781b7::t_bff3e6ee960685 53,56
+  s_76af4b8dd781b7::t_bacab52fc7f2e6 63,75
+apps/client/src/app/workspace.tsx
+  s_76af4b8dd781b7::t_d7524a327fb303 937
+apps/client/src/pages/tasks/task-workspace.tsx
+  s_76af4b8dd781b7::t_98cff10cf91ae7 56
+apps/client/test/inbox-task-bar.test.tsx
+  s_76af4b8dd781b7::t_7ec66a14792ca9 5,8,13,21-22,33-34
+  s_76af4b8dd781b7::t_9f63e4f62f1f97 1-4,6-7,9-12,14-20,23-32,35
+apps/client/src/services/inbox-trail.ts
+  s_76af4b8dd781b7::t_3031359942feab 3
+  s_76af4b8dd781b7::t_10bf42308e8439 75-111
+apps/client/src/pages/tasks/task-detail.tsx
+  s_76af4b8dd781b7::t_41d30eaf58eba2 40,42-46
+  s_76af4b8dd781b7::t_35dba78f556d75 260-264
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c3565fd3028f06e02fb36ee5dbeda90e31dc428a",
+  "prompts": {},
+  "sessions": {
+    "s_76af4b8dd781b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e3e65643-ded7-4b36-a05e-c1c45054dbeb",
+        "model": "zhipu/glm-5.4"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
