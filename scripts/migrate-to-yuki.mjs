@@ -16,6 +16,8 @@
  * the host before running this (it holds the store open), and run it on every machine that has
  * one. What it cannot reach is the remote directory on each SSH host: the next connection puts the
  * remote program there under the new name, and the old directory is left behind to delete by hand.
+ * Paths in the store are rewritten wherever they name the old directory, including an agent's home
+ * on an SSH host: that path is that user's, not this computer's.
  */
 import { DatabaseSync } from "node:sqlite";
 import { existsSync, renameSync } from "node:fs";
@@ -57,8 +59,11 @@ const moves = [
 
 /** The paths the store itself keeps, old and new. A directory's path is a prefix of another's. */
 const prefixes = [
-  { from: join(home, ".setsuna"), to: join(home, ".yuki") },
   { from: join(home, ".setsuna-remote"), to: join(home, ".yuki-remote") },
+  { from: join(home, ".setsuna"), to: join(home, ".yuki") },
+  // Any user's home, not only this computer's. The longer name is first.
+  { from: ".setsuna-remote", to: ".yuki-remote" },
+  { from: ".setsuna", to: ".yuki" },
 ];
 
 /**

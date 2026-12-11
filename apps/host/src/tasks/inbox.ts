@@ -234,6 +234,7 @@ const viewOf = (row: InboxRecord): InboxItemView => ({
   conversationId: row.conversation_id,
   messageId: row.message_id,
   at: row.at,
+  surfacedAt: row.surfaced_at,
 });
 
 /**

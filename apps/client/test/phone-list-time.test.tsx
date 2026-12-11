@@ -133,8 +133,8 @@ for (const locale of ["zh-CN", "en-US"] as const) {
 
 /** How a phone's pending row starts the line under a task that waits to be checked. */
 const reviewDetail = {
-  "zh-CN": "等你看 · ",
-  "en-US": "For you to check · ",
+  "zh-CN": "交给你验收",
+  "en-US": "For you to review",
 } as const;
 
 for (const locale of ["zh-CN", "en-US"] as const) {

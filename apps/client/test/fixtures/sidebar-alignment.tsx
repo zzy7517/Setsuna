@@ -198,6 +198,8 @@ function Fixture() {
           onPalette={() => {}}
           collapsed={collapsed()}
           onToggle={() => collapsed.set(!collapsed())}
+          taskId=""
+          onOpenInboxTask={() => {}}
         />
         <View style={{ flex: 1 }} />
       </View>
