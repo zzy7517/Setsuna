@@ -43,6 +43,8 @@ import {
 import { uiText } from "../../i18n";
 import { CaptainFace } from "../../navigation/captain";
 import { follow, relativeTime, useHost } from "../../services/host";
+import { inboxSecondLine } from "../../services/inbox/detail";
+import { emptyInboxQuery, selectRows } from "../../services/inbox/order";
 import {
   draftFocus,
   inboxOpenUnread,
@@ -149,6 +151,8 @@ export function Pending(props: {
   onTask?: (id: string) => void;
   onRoutines?: (id?: string) => void;
   onConversation?: (id: string) => void;
+  /** Desktop sidebar already lists the rows, so this page only asks which one to open. */
+  listInSidebar?: boolean;
 }) {
   const host = useHost();
   const c = colors();
@@ -169,17 +173,20 @@ export function Pending(props: {
   const snoozed = (item: InboxItemView) =>
     item.snoozeUntil !== null && item.snoozeUntil > now();
   const rows = () => {
-    const wanted = view();
-    return stored()
-      .filter((item) => {
-        if (wanted === "archived") return item.archived;
-        if (wanted === "snoozed") return !item.archived && snoozed(item);
-        if (item.archived || snoozed(item)) return false;
-        if (unreadOnly() && !item.unread) return false;
-        if (kind() !== "" && item.kind !== kind()) return false;
-        return true;
-      })
-      .sort((a, b) => b.at - a.at);
+    const picked = kind();
+    return selectRows({
+      items: stored(),
+      view: view(),
+      now: now(),
+      query: {
+        ...emptyInboxQuery(),
+        unread: view() === "open" && unreadOnly(),
+        kinds:
+          view() !== "open" || picked === ""
+            ? null
+            : { values: [picked], negate: false },
+      },
+    });
   };
   const taskIds = () =>
     rows()
@@ -244,29 +251,25 @@ export function Pending(props: {
       props.onConversation?.(item.conversationId);
       return;
     }
-    if (item.kind === "question" && item.messageId) {
-      chosenId.set(item.messageId);
+    // A task row, including a question, opens the existing task page. The
+    // question card lives at the top of that page. A question with no task
+    // still answers in place.
+    if (item.taskId) {
+      openFromInbox(taskIds(), item.taskId, (id) => props.onTask?.(id));
       return;
     }
-    if (item.taskId)
-      openFromInbox(taskIds(), item.taskId, (id) => props.onTask?.(id));
+    if (item.kind === "question" && item.messageId)
+      chosenId.set(item.messageId);
   }
   function titleOf(item: InboxItemView) {
     return item.number == null ? item.title : `#${item.number} ${item.title}`;
   }
   function detailOf(item: InboxItemView) {
-    if (item.woke === "due")
-      return uiText("inboxSnoozeReturned", { count: item.held });
-    if (item.kind === "review" || item.kind === "blocked") {
-      const name = item.conversationId
-        ? (host.conversation(item.conversationId)?.name ?? "")
-        : "";
-      const lead = uiText(
-        item.kind === "blocked" ? "taskNeedsDecision" : "forYouToCheck2",
-      );
-      return name === "" ? lead : `${lead} · ${name}`;
-    }
-    return uiText(KIND_LABEL[item.kind]);
+    const name = item.actorAgentId
+      ? (host.people().find((agent) => agent.id === item.actorAgentId)?.name ??
+        "")
+      : "";
+    return inboxSecondLine(item, name).text;
   }
   function Nothing() {
     const empty =
@@ -274,7 +277,7 @@ export function Pending(props: {
         ? uiText("inboxEmptyArchived")
         : view() === "snoozed"
           ? uiText("inboxEmptySnoozed")
-          : uiText("nothingIsWaitingForYou");
+          : uiText("inboxPageEmpty");
     return (
       <EmptyState
         size="page"
@@ -406,9 +409,31 @@ export function Pending(props: {
           </Each>
         </ActionMenu>
       </View>
+      <If when={props.listInSidebar}>
+        <View
+          style={{
+            ...grow,
+            alignItems: "center",
+            justifyContent: "center",
+            padding: space[24],
+          }}
+        >
+          <If
+            when={rows().length + proposals().length + reports().length > 0}
+            else={<Nothing />}
+          >
+            <Label variant="body" tone="muted">
+              {uiText("inboxPickOne")}
+            </Label>
+          </If>
+        </View>
+      </If>
       <If
-        when={rows().length + proposals().length + reports().length > 0}
-        else={<Nothing />}
+        when={
+          !props.listInSidebar &&
+          rows().length + proposals().length + reports().length > 0
+        }
+        else={props.listInSidebar ? undefined : <Nothing />}
       >
         <SmoothScroll style={grow}>
           <Each of={rows()} key={(item) => item.id}>

@@ -36,6 +36,7 @@ import { showToast, undoMs } from "../components/toast";
 import { inboxOpenUnread } from "../services/inbox-trail";
 import { chatUnreadTotal, formatUnread } from "../services/unread";
 import { CaptainCard, RailCaptain } from "./captain";
+import { InboxSection } from "./inbox-section";
 import { ChatList } from "./chat-list";
 import { RailButton } from "./rail-controls";
 
@@ -196,6 +197,10 @@ export function DesktopSidebar(
     Omit<ChatListProps, "layout"> & {
       collapsed: boolean;
       onToggle: () => void;
+      /** The task open on the task page, so its inbox row stays highlighted. */
+      taskId: string;
+      /** Opens that task on the existing task page. */
+      onOpenInboxTask: (id: string) => void;
     },
 ) {
   const text = useText();
@@ -346,20 +351,29 @@ export function DesktopSidebar(
             <If
               when={props.collapsed}
               else={
-                <NavItem
-                  item={item()}
-                  layout="desktop"
-                  flush="bottom"
-                  compact
-                  selected={props.page === item()[0]}
-                  count={navCount(item()[0])}
-                  onPress={() => props.onNavigate(item()[0])}
-                  onContextMenu={
-                    item()[0] === "pending"
-                      ? (event) => inboxMenu.set(event.position)
-                      : undefined
+                <If
+                  when={item()[0] === "pending"}
+                  else={
+                    <NavItem
+                      item={item()}
+                      layout="desktop"
+                      flush="bottom"
+                      compact
+                      selected={props.page === item()[0]}
+                      count={navCount(item()[0])}
+                      onPress={() => props.onNavigate(item()[0])}
+                    />
                   }
-                />
+                >
+                  <InboxSection
+                    selected={props.page === "pending"}
+                    taskId={props.taskId}
+                    onNavigate={() => props.onNavigate("pending")}
+                    onOpenTask={props.onOpenInboxTask}
+                    onConversation={props.onConversation}
+                    onContextMenu={(event) => inboxMenu.set(event.position)}
+                  />
+                </If>
               }
             >
               <RailButton

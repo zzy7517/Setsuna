@@ -278,6 +278,7 @@ describe("the inbox table", () => {
     expect(back?.unread).toBe(true);
     expect(back?.woke).toBe("due");
     expect(back?.held).toBe(1);
+    expect(back?.surfacedAt).toBe(now + 1000);
     expect(inbox.list("open", undefined, now + 1000)[0]?.id).toBe("t1");
   });
 
