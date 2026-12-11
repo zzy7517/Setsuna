@@ -153,31 +153,118 @@ test("Copy and Retry actions work on completed and failed replies", async () => 
   expect(app.texts()).toContain("Retried: 2");
 });
 
-test("an insert starts a new thinking process", async () => {
+for (const width of [1440, 390]) {
+  test(`an insert sits between the two processes, with its own time (${width}px)`, async () => {
+    const app = await open("./fixtures/live-reply.tsx", {
+      width,
+      height: 900,
+    });
+    await app.press("Insert arrived");
+    // The original bubble keeps only the original words.
+    expect(
+      app.shows("id:user-bubble >> text:Why does the model return 401?"),
+    ).toBe(true);
+    expect(app.shows("id:user-bubble >> text:Also check the key.")).toBe(false);
+    // The words, and the time they were sent, sit between the process they cut and the new one.
+    expect(app.shows("— Received your insert —")).toBe(false);
+    expect(app.shows("收到你插入的消息")).toBe(false);
+    expect(app.shows("id:steered-insert >> text:Also check the key.")).toBe(
+      true,
+    );
+    expect(app.shows("id:steered-insert-time")).toBe(true);
+    expect(app.shows("Process · 3 steps")).toBe(true);
+    expect(app.shows("Process · 2 steps")).toBe(true);
+    const earlier = app.layout("id:process-earlier")!;
+    const inserted = app.layout("id:steered-insert")!;
+    const live = app.layout("id:process-window")!;
+    const time = app.layout("id:steered-insert-time")!;
+    expect(earlier.y).toBeLessThan(inserted.y);
+    expect(inserted.y + inserted.height).toBeLessThanOrEqual(live.y);
+    expect(time.y).toBeGreaterThanOrEqual(inserted.y);
+    expect(time.y + time.height).toBeLessThanOrEqual(
+      inserted.y + inserted.height,
+    );
+    expect(inserted.x).toBeGreaterThanOrEqual(0);
+    expect(inserted.x + inserted.width).toBeLessThanOrEqual(width);
+    expect(time.x).toBeGreaterThanOrEqual(0);
+    expect(time.x + time.width).toBeLessThanOrEqual(width);
+    // Stop stays on the process still at work.
+    expect(app.count("label:Stop")).toBe(1);
+    expect(app.shows("id:process-window >> label:Stop")).toBe(true);
+    expect(app.shows("id:process-earlier >> label:Stop")).toBe(false);
+    expect(app.texts().some((text) => text.includes(".env"))).toBe(true);
+    expect(app.shows(note)).toBe(false);
+    expect(app.texts().some((text) => text.includes("config.json"))).toBe(
+      false,
+    );
+    expect(app.shows("Check the key next.")).toBe(false);
+
+    await app.press("id:process-earlier >> label:Thinking process");
+    expect(app.shows(note)).toBe(true);
+    expect(app.texts().some((text) => text.includes("config.json"))).toBe(true);
+    expect(app.count("label:Stop")).toBe(1);
+
+    await app.press("Finish");
+    // The reply is over: the same order, and the original bubble still has none of it.
+    expect(app.shows("id:user-bubble >> text:Also check the key.")).toBe(false);
+    expect(app.shows("id:steered-insert >> text:Also check the key.")).toBe(
+      true,
+    );
+    const finished = app.texts();
+    const insertAt = finished.indexOf("Also check the key.");
+    expect(insertAt).toBeGreaterThan(finished.indexOf("Read config.json"));
+    expect(finished.indexOf("Read .env")).toBeGreaterThan(insertAt);
+  });
+}
+
+test("a second insert sits at its own boundary", async () => {
   const app = await open("./fixtures/live-reply.tsx", {
-    width: 1440,
+    width: 390,
     height: 900,
   });
-  await app.press("Insert arrived");
-  // The process underway folds, and what follows the insert is its own process.
-  expect(app.shows("— Received your insert —")).toBe(false);
-  expect(app.shows("Also check the key.")).toBe(false);
-  expect(app.shows("Process · 3 steps")).toBe(true);
-  expect(app.shows("Process · 2 steps")).toBe(true);
-  expect(app.shows("id:process-earlier")).toBe(true);
-  expect(app.shows("id:process-window")).toBe(true);
-  expect(app.enabled("Stop")).toBe(true);
-  // The new process is the one open: its call, not the steps from before the insert.
-  expect(app.texts().some((text) => text.includes(".env"))).toBe(true);
-  expect(app.shows(note)).toBe(false);
-  expect(app.texts().some((text) => text.includes("config.json"))).toBe(false);
-  expect(app.shows("Check the key next.")).toBe(false);
+  await app.press("Insert again");
+  expect(app.shows("id:user-bubble >> text:Also check the key.")).toBe(false);
+  expect(app.shows("id:user-bubble >> text:And the timeout.")).toBe(false);
+  expect(app.count("id:steered-insert")).toBe(2);
+  const texts = app.texts();
+  const first = texts.indexOf("Also check the key.");
+  const second = texts.indexOf("And the timeout.");
+  expect(first).toBeGreaterThan(texts.indexOf("Process · 3 steps"));
+  expect(second).toBeGreaterThan(first);
+  expect(texts.indexOf("Process · 1 step")).toBeGreaterThan(second);
+  expect(app.count("label:Stop")).toBe(1);
+  expect(app.shows("收到你插入的消息")).toBe(false);
 
-  // The process the insert left behind opens to the steps it already took.
-  await app.press("id:process-earlier >> label:Thinking process");
-  expect(app.shows(note)).toBe(true);
-  expect(app.texts().some((text) => text.includes("config.json"))).toBe(true);
-  expect(app.enabled("Stop")).toBe(true);
+  await app.press("Finish");
+  const done = app.texts();
+  const again = done.indexOf("Also check the key.");
+  const later = done.indexOf("And the timeout.");
+  expect(again).toBeGreaterThan(done.indexOf("Read config.json"));
+  expect(later).toBeGreaterThan(again);
+  expect(done.indexOf("Read .env")).toBeGreaterThan(again);
+  expect(done.indexOf("Read .env")).toBeLessThan(later);
+  expect(app.shows("id:user-bubble >> text:And the timeout.")).toBe(false);
+});
+
+test("an insert before any step sits in front of the first process", async () => {
+  const app = await open("./fixtures/live-reply.tsx", {
+    width: 390,
+    height: 900,
+  });
+  await app.press("Insert early");
+  expect(app.shows("id:user-bubble >> text:Hold on.")).toBe(false);
+  expect(app.shows("id:steered-insert >> text:Hold on.")).toBe(true);
+  expect(app.shows("Working…")).toBe(true);
+  const inserted = app.layout("id:steered-insert")!;
+  const live = app.layout("id:process-window")!;
+  expect(inserted.y + inserted.height).toBeLessThanOrEqual(live.y);
+  expect(app.count("label:Stop")).toBe(1);
+
+  await app.press("Finish");
+  expect(app.shows("id:steered-insert >> text:Hold on.")).toBe(true);
+  expect(app.shows("id:user-bubble >> text:Hold on.")).toBe(false);
+  const done = app.texts();
+  expect(done.indexOf("Hold on.")).toBeLessThan(done.indexOf("Thinking"));
 });
 
 test("a reply without tools streams directly in reply-answer with Stop header", async () => {
@@ -222,7 +309,7 @@ const panel = "label:Ada process";
 
 for (const [width, height] of [
   [1440, 900],
-  [1024, 768],
+  [1024, 1400],
   [390, 844],
 ] as const) {
   test(`"View more" opens the reply's run in the run panel, live, not in place (${width}px)`, async () => {
@@ -274,11 +361,21 @@ for (const [width, height] of [
 test("an insert is not lost in the panel", async () => {
   const app = await open("./fixtures/live-reply.tsx", {
     width: 1440,
-    height: 900,
+    height: 1600,
   });
   await app.press("Insert arrived");
   await app.press("label:View more");
   // The run panel draws what the user inserted as it was written.
+  expect(app.shows("Also check the key.")).toBe(true);
+  await app.press(app.shows("label:Close") ? "label:Close" : "label:Back");
+  await app.waitUntil(() => !app.shows(panel));
+  await app.press("Finish");
+  await app.press("Reload");
+  // The insert left two processes, each with the same label. The first one's
+  // "View more" opens the saved run, which still has the inserted words.
+  await app.press("label:What this turn did >> nth=0");
+  await app.press("label:View more");
+  expect(app.shows(panel)).toBe(true);
   expect(app.shows("Also check the key.")).toBe(true);
 });
 

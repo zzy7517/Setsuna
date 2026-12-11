@@ -182,7 +182,7 @@ export function Plugins(props: {
                   alignItems: "center",
                   justifyContent: "center",
                   paddingHorizontal: space[12],
-                  backgroundColor: tab() === item() ? c().button : undefined,
+                  backgroundColor: tab() === item() ? c().ink : undefined,
                   cursor: "pointer",
                 }}
               >

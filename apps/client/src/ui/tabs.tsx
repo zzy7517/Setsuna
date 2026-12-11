@@ -220,10 +220,11 @@ export function Segmented<T extends string>(props: {
               style={{
                 ...row,
                 paddingHorizontal: props.paddingHorizontal ?? space[8],
+                // The chosen segment is the palette's ink, not its brand (DESIGN §3).
                 backgroundColor: active()
                   ? props.subtle
                     ? c().canvas
-                    : c().button
+                    : c().ink
                   : undefined,
                 cursor: option().disabled ? "default" : "pointer",
                 ...hoverFade(),

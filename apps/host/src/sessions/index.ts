@@ -396,6 +396,16 @@ export function disallowedToolsFor(
 }
 
 /**
+ * What an open still sends: the effort level, and the agent's instructions. A runtime can refuse
+ * one of them only by answering so (`UnsupportedOptionError`, naming it), and the open is tried
+ * again with that one left out (`#startSession`).
+ */
+interface Kept {
+  effort: boolean;
+  appendSystemPrompt: boolean;
+}
+
+/**
  * A runtime session that is open: one turn at a time. What the runtime says is folded into rows
  * as it arrives and handed to `onCommit`; the turn's end is what `prompt` waits for.
  */
@@ -1894,10 +1904,10 @@ export class Sessions {
       tools,
     );
     let record = first;
-    let session: Session;
+    let started: { session: Session; instructed: boolean };
     try {
       try {
-        session = await this.#startSession(
+        started = await this.#startSession(
           runtime,
           installation,
           options,
@@ -1920,7 +1930,7 @@ export class Sessions {
           askEffort,
           tools,
         );
-        session = await this.#startSession(
+        started = await this.#startSession(
           runtime,
           installation,
           afresh,
@@ -1934,11 +1944,12 @@ export class Sessions {
       await tools?.close().catch(() => undefined);
       throw error;
     }
+    const { session } = started;
     const live = new Live({
       record,
       session,
       resumed: record.nativeId !== null,
-      instructed: options.instructed,
+      instructed: started.instructed,
       warn: this.#warn,
       onCommit: (open, rows, fold, seq) =>
         this.#append(open.record, rows, fold, seq),
@@ -1992,7 +2003,7 @@ export class Sessions {
     effort: string | undefined,
     tools: TaskToolServer | undefined,
   ): {
-    build: (withEffort: boolean) => SessionOptions;
+    build: (kept: Kept) => SessionOptions;
     instructed: boolean;
     /** Whether a prompt on this runtime may carry images. */
     images: boolean;
@@ -2005,22 +2016,31 @@ export class Sessions {
         `a session on ${runtime.brand?.name ?? runtime.id} cannot be given the host's tools`,
       );
     const instructions = agent.instructions.trim();
+    // A runtime that declares a continued session keeps the instructions it was opened with is
+    // not told them again: some refuse the repeat, and what is saved stays in effect.
+    const keeps =
+      runtime.resumedSessionOptions?.appendSystemPrompt?.omitted === "saved";
     const instructed =
-      instructions !== "" && refused.appendSystemPrompt === undefined;
+      instructions !== "" &&
+      refused.appendSystemPrompt === undefined &&
+      (record.nativeId === null || !keeps);
     const label = refused.name === undefined ? sessionName(name) : undefined;
     return {
       instructed,
       images: declaredImages(runtime, installation),
-      build: (withEffort) => {
+      build: (kept) => {
         const model = modelForLaunch(record.model, agent.model);
         return {
           cwd: record.cwd,
           ...(model === null ? {} : { model }),
-          ...(withEffort && effort !== undefined ? { effort } : {}),
+          ...(kept.effort && effort !== undefined ? { effort } : {}),
           ...(record.nativeId === null ? {} : { resume: record.nativeId }),
           // Told on every open, continued or not: a continued conversation that is not told keeps
-          // the words only until its next compaction, and then forgets them.
-          ...(instructed ? { appendSystemPrompt: instructions } : {}),
+          // the words only until its next compaction, and then forgets them — unless the runtime
+          // declares the saved ones stay (`keeps`), or answered that it would not take them.
+          ...(kept.appendSystemPrompt && instructed
+            ? { appendSystemPrompt: instructions }
+            : {}),
           ...(label === undefined ? {} : { name: label }),
           ...(tools === undefined ? {} : { mcpServers: [tools.server] }),
           ...(disallowed === undefined ? {} : { disallowedTools: disallowed }),
@@ -2029,34 +2049,67 @@ export class Sessions {
     };
   }
 
+  /**
+   * The runtime session this record opens, with what the runtime took of it: an option refused at
+   * open is left out and the open tried again, once per option, so that a runtime that says so
+   * only in its answer does not fail the turn. What the agent's instructions cost is in
+   * `instructed`: a turn opened without them says them itself (`Sessions.run`).
+   */
   async #startSession(
     runtime: Runtime,
     installation: AvailableInstallation,
-    options: { build: (withEffort: boolean) => SessionOptions },
+    options: {
+      build: (kept: Kept) => SessionOptions;
+      /** Whether the instructions were this open's to give at all. */
+      instructed: boolean;
+    },
     effort: string | undefined,
     record: SessionRecord,
-  ): Promise<Session> {
+  ): Promise<{ session: Session; instructed: boolean }> {
     // On an SSH machine the session is the machine's, opened for this record of it by name.
     const open =
       runtime instanceof ThinRuntime
         ? (built: SessionOptions) =>
             runtime.runtimes.open(runtime, installation, built, record.id)
         : (built: SessionOptions) => runtime.session(installation, built);
-    try {
-      return await open(options.build(true));
-    } catch (error) {
-      // The model does not take the level (its list was stale, or it said nothing): the turn runs
-      // on the model's own default rather than not at all.
-      const refusedEffort =
-        effort !== undefined &&
-        (error instanceof UnsupportedOptionError
-          ? error.option === "effort"
-          : error instanceof Error && error.message.includes(effort));
-      if (!refusedEffort) throw error;
-      this.#warn(
-        `[sessions] ${record.runtime} would not take effort ${effort}; the session opens on the model's default`,
-      );
-      return await open(options.build(false));
+    const kept: Kept = { effort: true, appendSystemPrompt: true };
+    for (;;) {
+      try {
+        return {
+          session: await open(options.build(kept)),
+          instructed: options.instructed && kept.appendSystemPrompt,
+        };
+      } catch (error) {
+        // The model does not take the level (its list was stale, or it said nothing): the turn runs
+        // on the model's own default rather than not at all.
+        const refusedEffort =
+          kept.effort &&
+          effort !== undefined &&
+          (error instanceof UnsupportedOptionError
+            ? error.option === "effort"
+            : error instanceof Error && error.message.includes(effort));
+        if (refusedEffort) {
+          kept.effort = false;
+          this.#warn(
+            `[sessions] ${record.runtime} would not take effort ${effort}; the session opens on the model's default`,
+          );
+          continue;
+        }
+        // The instructions a runtime would not be given twice: a continued session keeps the ones
+        // it was opened with, and a new one is told them in the turn's words instead.
+        const refusedInstructions =
+          kept.appendSystemPrompt &&
+          options.instructed &&
+          error instanceof UnsupportedOptionError &&
+          error.option === "appendSystemPrompt";
+        if (!refusedInstructions) throw error;
+        kept.appendSystemPrompt = false;
+        this.#warn(
+          record.nativeId === null
+            ? `[sessions] ${record.runtime} would not take the agent's instructions; the turn says them itself`
+            : `[sessions] ${record.runtime} would not take the agent's instructions again; it keeps the ones it was opened with`,
+        );
+      }
     }
   }
 

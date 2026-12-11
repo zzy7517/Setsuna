@@ -1,5 +1,5 @@
 import { View } from "nsh";
-import { colors, focusRing, Label, row } from "../components";
+import { chosenEdge, colors, focusRing, Label, row } from "../components";
 import { AgentFace } from "../components/agent-face";
 import { avatar, space } from "../components/tokens";
 import { uiText, useText } from "../i18n";
@@ -37,12 +37,13 @@ export function CaptainCard(props: {
       style={{
         minHeight: cardHeight,
         flexShrink: 0,
-        paddingHorizontal: space[16],
+        paddingRight: space[16],
         paddingVertical: space[8],
         gap: space[2],
         borderBottomWidth: 1,
         borderColor: c().border,
         backgroundColor: props.selected ? c().selected : "transparent",
+        ...chosenEdge(c(), Boolean(props.selected), space[16]),
         cursor: "pointer",
       }}
     >

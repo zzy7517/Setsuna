@@ -8,6 +8,7 @@ import { useFocusArea } from "../app/focus-areas";
 import { paneWidth } from "../app/pane-width";
 import {
   ActionItem,
+  chosenEdge,
   colors,
   focusRing,
   Icon,
@@ -36,6 +37,7 @@ import type { InboxItemView } from "@eta/client-contracts";
 import { showToast, undoMs } from "../components/toast";
 import { inboxOpenUnread } from "../services/inbox-trail";
 import { chatUnreadTotal, formatUnread, unreadCap } from "../services/unread";
+import { UnreadPill } from "../ui";
 import { CaptainCard, RailCaptain } from "./captain";
 import { InboxSection } from "./inbox-section";
 import { ChatList } from "./chat-list";
@@ -53,8 +55,6 @@ const itemHeight = {
 } as const;
 /** Five tabs across a phone. */
 const phoneItemWidth = "20%";
-/** An unread count over a rail or tab icon. */
-const badgeHeight = 16;
 const footerHeight = 36;
 /** Negative right margin to align a centered icon-only button's glyph with `space[16]`. */
 const collapseButtonRightInset = -(control.md - icon.md) / 2;
@@ -109,8 +109,10 @@ export function NavItem(props: {
   /** How many are unread behind this destination, past the cap the way the badge writes it
    * (`99+`); the count's digits roll to a new one in place (`RollingNumber`). */
   const counting = () => props.count ?? 0;
-  const countVariant = () => (wide() ? "small" : "caption");
-  const countTone = () => (wide() ? "ink" : "buttonInk");
+  /** What the row keeps to the left of its content, the chosen row's edge taken out of it
+   * (`chosenEdge`). */
+  const inset = () =>
+    props.flush ? space[16] : props.compact ? space[12] : space[8];
   return (
     <View
       {...picker}
@@ -134,18 +136,16 @@ export function NavItem(props: {
             : itemHeight.rail,
         width: phone() ? phoneItemWidth : "100%",
         flexShrink: 0,
-        paddingHorizontal: wide()
-          ? props.flush
-            ? space[16]
-            : props.compact
-              ? space[12]
-              : space[8]
-          : 0,
+        // A row (the wide sidebar) keeps the room of the chosen row's edge; a cell over an
+        // icon (the rail, a phone's tab) has none to keep.
+        ...(wide() ? { paddingRight: inset() } : { paddingHorizontal: 0 }),
         ...(props.flush === "bottom"
           ? { borderBottomWidth: 1, borderColor: c().border }
           : props.flush === "top"
             ? { borderTopWidth: 1, borderColor: c().border }
             : {}),
+        // After the rule above, which colours every side of the row, the left one too.
+        ...(wide() ? chosenEdge(c(), props.selected, inset()) : {}),
         gap: wide() ? (props.compact ? space[4] : space[8]) : space[4],
         backgroundColor:
           props.selected && !phone() ? c().selected : "transparent",
@@ -174,44 +174,46 @@ export function NavItem(props: {
       >
         {text(props.item[1])}
       </Label>
+      {/* In a row the count is a number at the row's end; over an icon it is the unread pill,
+          on the brand (`ui/badge.tsx`). */}
       <If when={counting() > 0}>
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "center",
-            flexShrink: 0,
-            ...(wide()
-              ? {}
-              : {
-                  position: "absolute",
-                  height: badgeHeight,
-                  minWidth: badgeHeight,
-                  paddingHorizontal: space[2],
-                  top: phone() ? 8 : 4,
-                  left: phone() ? "56%" : "62%",
-                  borderRadius: radius.pill,
-                  backgroundColor: phone() ? c().blue : c().button,
-                }),
-          }}
+        <If
+          when={wide()}
+          else={
+            <UnreadPill
+              testID={`sidebar-nav-count-${props.item[0]}`}
+              count={counting()}
+              roll
+              style={{
+                position: "absolute",
+                top: phone() ? 8 : 4,
+                left: phone() ? "56%" : "62%",
+              }}
+            />
+          }
         >
-          <If
-            when={counting() > unreadCap}
-            else={
-              <RollingNumber
-                value={counting()}
-                variant={countVariant()}
-                tone={countTone()}
-              />
-            }
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "center",
+              flexShrink: 0,
+            }}
           >
-            {/* Past the cap the badge is written, not counted (`99+`): the digits roll up to it,
-                and the cap itself is one word. */}
-            <Label variant={countVariant()} tone={countTone()}>
-              {formatUnread(counting())}
-            </Label>
-          </If>
-        </View>
+            <If
+              when={counting() > unreadCap}
+              else={
+                <RollingNumber value={counting()} variant="small" tone="ink" />
+              }
+            >
+              {/* Past the cap the count is written, not counted (`99+`): the digits roll up to
+                  it, and the cap itself is one word. */}
+              <Label variant="small" tone="ink">
+                {formatUnread(counting())}
+              </Label>
+            </If>
+          </View>
+        </If>
       </If>
     </View>
   );

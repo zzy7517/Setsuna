@@ -2,6 +2,7 @@ import type { BoardTaskStatus, InboxItemView } from "@eta/client-contracts";
 import type { Point } from "nsh";
 import { signal, View } from "nsh";
 import {
+  chosenEdge,
   SmoothScroll,
   colors,
   focusRing,
@@ -119,10 +120,10 @@ export function InboxSection(props: {
           ...row,
           flexShrink: 0,
           height: headerHeight,
-          paddingLeft: space[12],
           paddingRight: space[8],
           gap: space[4],
           backgroundColor: props.selected ? c().selected : "transparent",
+          ...chosenEdge(c(), props.selected, space[12]),
         }}
       >
         <View
@@ -216,12 +217,12 @@ export function InboxSection(props: {
                         style={{
                           ...row,
                           height: rowHeight,
-                          paddingLeft: space[12],
                           paddingRight: space[8],
                           gap: space[8],
                           backgroundColor: current()
                             ? c().selected
                             : "transparent",
+                          ...chosenEdge(c(), current(), space[12]),
                           cursor: "pointer",
                         }}
                       >

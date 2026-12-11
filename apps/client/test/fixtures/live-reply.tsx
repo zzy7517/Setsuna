@@ -89,6 +89,41 @@ const steered = [
   row(7, { role: "assistant", content: [{ type: "text", text: answer }] }),
 ];
 
+/** An insert before the run has taken a step. */
+const early = [
+  row(1, { role: "user", content: "Why does the model return 401?" }),
+  row(2, { role: "user", content: "Hold on." }),
+];
+
+/** Two inserts, each cutting the process where it arrived. */
+const twice = [
+  ...opened,
+  row(4, { role: "user", content: "Also check the key." }),
+  row(5, {
+    role: "assistant",
+    content: [
+      { type: "thinking", thinking: "Check the key next." },
+      {
+        type: "toolCall",
+        id: "t2",
+        name: "read",
+        arguments: { path: ".env" },
+      },
+    ],
+  }),
+  row(6, {
+    role: "toolResult",
+    toolCallId: "t2",
+    content: [{ type: "text", text: "KEY=present" }],
+    isError: false,
+  }),
+  row(7, { role: "user", content: "And the timeout." }),
+  row(8, {
+    role: "assistant",
+    content: [{ type: "thinking", thinking: "The timeout is 30s." }],
+  }),
+];
+
 /**
  * The session between two runs: the turn before the reply's, whole, and nothing of the reply's.
  * The host says a reply is working before the runtime has taken its briefing, and says where the
@@ -224,6 +259,86 @@ function kept(ending: Ending): Partial<MessageView> {
   };
 }
 
+const tool2 = {
+  id: "t2",
+  name: "read",
+  input: { path: ".env" },
+  output: "KEY=present",
+  status: "completed" as const,
+};
+
+/** What the row keeps once a steered run ends: the insert stays where it cut. */
+function steeredKept(): Partial<MessageView> {
+  return {
+    status: "done",
+    text: answer,
+    data: {
+      activity: [...activity, tool2],
+      process: [
+        { type: "thinking", text: thought },
+        { type: "text", text: note },
+        { type: "tool", id: "t1" },
+        { type: "steer" },
+        { type: "thinking", text: "Check the key next." },
+        { type: "tool", id: "t2" },
+      ],
+    },
+  };
+}
+
+function twiceKept(): Partial<MessageView> {
+  return {
+    status: "done",
+    text: answer,
+    data: {
+      activity: [...activity, tool2],
+      process: [
+        { type: "thinking", text: thought },
+        { type: "text", text: note },
+        { type: "tool", id: "t1" },
+        { type: "steer" },
+        { type: "thinking", text: "Check the key next." },
+        { type: "tool", id: "t2" },
+        { type: "steer" },
+        { type: "thinking", text: "The timeout is 30s." },
+      ],
+    },
+  };
+}
+
+function earlyKept(): Partial<MessageView> {
+  return {
+    status: "done",
+    text: answer,
+    data: {
+      process: [{ type: "steer" }, { type: "thinking", text: thought }],
+    },
+  };
+}
+
+const sentAt = Date.UTC(2026, 10, 21, 9, 41);
+
+function insertMessage(id: string, text: string, seq: number): MessageView {
+  return {
+    id,
+    conversationId: "group",
+    seq,
+    kind: "message",
+    author: "user",
+    agentId: null,
+    text,
+    thinking: "",
+    status: "done",
+    revision: 1,
+    mentions: ["ada"],
+    rootMessageId: "user-1",
+    replyToId: null,
+    data: { into: "user-1", joined: ["ada"], woke: [] },
+    createdAt: sentAt + seq,
+    updatedAt: sentAt + seq,
+  };
+}
+
 function Fixture() {
   const host = createHost();
   host.address.set({ origin: "http://example.invalid" });
@@ -242,6 +357,8 @@ function Fixture() {
   const sessionMode = signal<
     | "working"
     | "steered"
+    | "early"
+    | "twice"
     | "runningTool"
     | "plain"
     | "waiting"
@@ -257,6 +374,7 @@ function Fixture() {
   /** What the view's stream holds; nothing once the run's words are rows. */
   const stream = signal<AgentMessage | undefined>(undefined);
   const retried = signal(0);
+  const inserts = signal<MessageView[]>([]);
   /** Rows the run wrote after the fixture's own. */
   const later = signal<ViewMessageRow[]>([]);
   const reloaded = signal(false);
@@ -264,6 +382,10 @@ function Fixture() {
     switch (sessionMode()) {
       case "steered":
         return steered;
+      case "early":
+        return early;
+      case "twice":
+        return twice;
       case "runningTool":
         return runningTool;
       case "plain":
@@ -326,7 +448,33 @@ function Fixture() {
     data: runFrom() === undefined ? {} : { runFrom: runFrom() },
     createdAt: at,
     updatedAt: at,
-    ...(atWork() ? {} : saved(ending())),
+    ...(atWork()
+      ? {}
+      : sessionMode() === "steered"
+        ? steeredKept()
+        : sessionMode() === "twice"
+          ? twiceKept()
+          : sessionMode() === "early"
+            ? earlyKept()
+            : saved(ending())),
+  });
+  const prompt = (): MessageView => ({
+    id: "user-1",
+    conversationId: "group",
+    seq: 1,
+    kind: "message",
+    author: "user",
+    agentId: null,
+    text: "Why does the model return 401?",
+    thinking: "",
+    status: "done",
+    revision: 1,
+    mentions: [],
+    rootMessageId: null,
+    replyToId: null,
+    data: {},
+    createdAt: at,
+    updatedAt: at,
   });
   const members = (): MemberView[] => [
     {
@@ -341,25 +489,8 @@ function Fixture() {
     <Palette.Provider value={() => palette(colorScheme())}>
       <Host.Provider value={host}>
         <View>
-          <Message
-            item={item()}
-            additions={[]}
-            canInsert={false}
-            onInsert={() => {}}
-            phone={windowSize().width < 600}
-            members={members()}
-            onWidgetDraft={() => {}}
-            onTask={() => {}}
-            onRetry={() => retried.update((n) => n + 1)}
-            onReadDraft={() => {}}
-            registerAction={() => () => {}}
-          />
-          <View testID="below-message">
-            <Label>{`Retried: ${retried()}`}</Label>
-          </View>
-          <If when={stopCalls().length}>
-            <Label>{stopCalls().join("\n")}</Label>
-          </If>
+          {/* The controls stay above the reply. A second process makes the reply taller than the
+           * viewport these tests open, and a button below it would no longer be pressable. */}
           <Button
             label="Start waiting"
             onPress={() => {
@@ -429,6 +560,38 @@ function Fixture() {
             label="Insert arrived"
             onPress={() => {
               sessionMode.set("steered");
+              inserts.set([insertMessage("ins-1", "Also check the key.", 3)]);
+              host.state.update((state) => ({
+                ...state,
+                targets: {
+                  ...state.targets,
+                  "sessions.s-ada": sessionTarget(),
+                },
+              }));
+            }}
+          />
+          <Button
+            label="Insert early"
+            onPress={() => {
+              sessionMode.set("early");
+              inserts.set([insertMessage("ins-early", "Hold on.", 2)]);
+              host.state.update((state) => ({
+                ...state,
+                targets: {
+                  ...state.targets,
+                  "sessions.s-ada": sessionTarget(),
+                },
+              }));
+            }}
+          />
+          <Button
+            label="Insert again"
+            onPress={() => {
+              sessionMode.set("twice");
+              inserts.set([
+                insertMessage("ins-1", "Also check the key.", 3),
+                insertMessage("ins-2", "And the timeout.", 4),
+              ]);
               host.state.update((state) => ({
                 ...state,
                 targets: {
@@ -547,6 +710,38 @@ function Fixture() {
               });
             }}
           />
+          <Message
+            item={prompt()}
+            additions={[]}
+            canInsert={false}
+            onInsert={() => {}}
+            phone={windowSize().width < 600}
+            members={members()}
+            onWidgetDraft={() => {}}
+            onTask={() => {}}
+            onReadDraft={() => {}}
+            registerAction={() => () => {}}
+          />
+          <Message
+            item={item()}
+            additions={[]}
+            inserts={inserts()}
+            canInsert={false}
+            onInsert={() => {}}
+            phone={windowSize().width < 600}
+            members={members()}
+            onWidgetDraft={() => {}}
+            onTask={() => {}}
+            onRetry={() => retried.update((n) => n + 1)}
+            onReadDraft={() => {}}
+            registerAction={() => () => {}}
+          />
+          <View testID="below-message">
+            <Label>{`Retried: ${retried()}`}</Label>
+          </View>
+          <If when={stopCalls().length}>
+            <Label>{stopCalls().join("\n")}</Label>
+          </If>
           <NotificationHost />
         </View>
       </Host.Provider>

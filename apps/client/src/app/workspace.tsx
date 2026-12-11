@@ -1,6 +1,8 @@
 import type {
   AgentView,
   CaptainResults,
+  ConversationResults,
+  MachineView,
   ProvidersView,
 } from "@eta/client-contracts";
 import type { ViewRef } from "nsh";
@@ -24,11 +26,16 @@ import {
 } from "nsh";
 import { BackHandler } from "nsh/mobile";
 import { colors, fill, grow, keyboardShown, row, sizes } from "../components";
+import { showToast } from "../components/toast";
 import { CommandPalette } from "../components/command-palette";
 import { useModels } from "../components/model-select";
 import { fade, fadeIn, motion, passing, pushed } from "../components/motion";
 import { ChatList } from "../navigation/chat-list";
-import { chatListTab, type ChatListKind } from "../navigation/chat-list-tab";
+import {
+  chatListTab,
+  setChatListTab,
+  type ChatListKind,
+} from "../navigation/chat-list-tab";
 import { createFocusAreas, FocusAreas } from "./focus-areas";
 import { chatColumnCap } from "../pages/tasks/reading-column";
 import { desktopSidebarCollapsed } from "./appearance-preferences";
@@ -44,6 +51,11 @@ import { ConversationEmpty } from "../pages/chat/conversation-empty";
 import { Pending } from "../pages/chat/pending";
 import { ReconnectingBanner } from "../pages/connection/reconnecting-banner";
 import { More } from "../pages/more";
+import {
+  lastChatAgent,
+  rememberChatAgent,
+} from "../pages/chat/last-chat-agent";
+import { directChatArgs, planDirectChat } from "../pages/chat/start-chat";
 import { NewGroup } from "../pages/new-group";
 import { Onboard } from "../pages/onboarding";
 import { PhoneHostSetup } from "../pages/onboarding/phone-host-setup";
@@ -51,6 +63,7 @@ import { Plugins } from "../pages/plugins/plugins";
 import { Projects } from "../pages/projects/projects";
 import { PullRequests } from "../pages/pull-requests";
 import { Routines } from "../pages/routines/routines";
+import { AgentEditor } from "../pages/settings/agents/editor";
 import { Settings } from "../pages/settings/settings";
 import { NewTask } from "../pages/tasks/new-task";
 import { TaskDetail } from "../pages/tasks/task-detail";
@@ -63,6 +76,7 @@ import { TemplateGallery } from "../pages/templates/gallery";
 import { requestedTemplate } from "../pages/templates/link";
 import { uiText, useText } from "../i18n";
 import { useFeatures } from "../services/features";
+import { machineRefusalText } from "../services/machine-refusal";
 import { follow, useHost } from "../services/host";
 import { dismissTop, topDismissable } from "../ui/behaviors";
 import { backAction } from "./back";
@@ -251,12 +265,108 @@ export function Workspace(props: {
     mobileOpen.set(shown);
   }
   const newGroup = signal(false);
-  /** Which scene the dialog opens on: a chat, or a group chat. */
-  const newGroupScene = signal<ChatListKind>("chat");
-  /** The project a chat is made in from its page; nothing from the sidebar. */
+  /** Which scene the dialog opens on: a group chat. A chat no longer opens this dialog. */
+  const newGroupScene = signal<ChatListKind>("group");
+  /** The project a group chat is made in from its page; nothing from the sidebar. */
   const newGroupProject = signal<string | undefined>(undefined);
+  /** A direct chat waiting on the agent list (or the machine list) before it can pick someone. */
+  const pendingDirect = signal<{ projectId?: string } | undefined>(undefined);
+  /** No agent on this machine: the creator, and the chat opens once the agent exists. */
+  const chatCreator = signal<
+    { machineId?: string; projectId?: string } | undefined
+  >(undefined);
+  const startingChat = signal(false);
+  function directInput(projectId?: string) {
+    const project = projectId
+      ? host.projects().find((entry) => entry.id === projectId)
+      : undefined;
+    const primaryId = host
+      .list<MachineView>("machines")
+      .find((one) => one.kind === "primary")?.id;
+    const known = (name: string) =>
+      host.state().targets[name] !== undefined ||
+      Boolean(host.state().missing[name]);
+    const machinesKnown =
+      host.state().ops.length > 0 && !host.can("machines.rename")
+        ? true
+        : known("machines");
+    return planDirectChat({
+      agents: host.people(),
+      rememberedId: lastChatAgent(),
+      projectMachineId: project?.machineId,
+      primaryId,
+      agentsKnown: known("agents"),
+      machinesKnown,
+    });
+  }
+  function beginDirect(agentId: string, projectId?: string) {
+    if (startingChat()) return;
+    if (host.state().ops.length > 0 && !host.can("conversations.create")) {
+      showToast({ title: uiText("groupsReadOnly"), tone: "red" });
+      return;
+    }
+    startingChat.set(true);
+    void finishDirect(agentId, projectId);
+  }
+  async function finishDirect(agentId: string, projectId?: string) {
+    try {
+      const created = await host.call<ConversationResults["create"]>(
+        "conversations",
+        "create",
+        directChatArgs(agentId, projectId),
+      );
+      rememberChatAgent(agentId);
+      setChatListTab("chat");
+      open(created.conversation.id);
+    } catch (problem) {
+      showToast({
+        title: uiText("chatDidNotOpen"),
+        body:
+          machineRefusalText(problem, host.names) ??
+          (problem instanceof Error ? problem.message : String(problem)),
+        tone: "red",
+      });
+    } finally {
+      startingChat.set(false);
+    }
+  }
+  function openDirectChat(projectId?: string) {
+    if (startingChat() || chatCreator()) return;
+    const plan = directInput(projectId);
+    if (plan.kind === "wait") {
+      pendingDirect.set({ projectId });
+      return;
+    }
+    pendingDirect.set(undefined);
+    if (plan.kind === "need-agent") {
+      chatCreator.set({ machineId: plan.machineId, projectId });
+      return;
+    }
+    beginDirect(plan.agentId, projectId);
+  }
+  // A click that landed before the agent list arrived tries again once it has.
+  effect(() => {
+    const pending = pendingDirect();
+    if (!pending) return;
+    host.state();
+    host.people();
+    const plan = directInput(pending.projectId);
+    if (plan.kind === "wait") return;
+    const projectId = pending.projectId;
+    untracked(() => {
+      pendingDirect.set(undefined);
+      if (plan.kind === "need-agent")
+        chatCreator.set({ machineId: plan.machineId, projectId });
+      else beginDirect(plan.agentId, projectId);
+    });
+  });
   function beginNew(scene: ChatListKind, projectId?: string) {
-    newGroupScene.set(scene);
+    // A chat skips the wizard: one member, the default agent, and straight into the conversation.
+    if (scene === "chat") {
+      openDirectChat(projectId);
+      return;
+    }
+    newGroupScene.set("group");
     newGroupProject.set(projectId);
     newGroup.set(true);
   }
@@ -945,6 +1055,25 @@ export function Workspace(props: {
                 showSettings("Model services");
               }}
             />
+          </If>
+          <If when={chatCreator()}>
+            {(pending) => (
+              <AgentEditor
+                phone={phone()}
+                tablet={props.layout === "tablet"}
+                machineId={pending().machineId}
+                onClose={() => chatCreator.set(undefined)}
+                onModelServices={() => {
+                  chatCreator.set(undefined);
+                  showSettings("Model services");
+                }}
+                onCreated={(agent) => {
+                  const projectId = chatCreator()?.projectId;
+                  chatCreator.set(undefined);
+                  beginDirect(agent.id, projectId);
+                }}
+              />
+            )}
           </If>
           <If when={templateGallery() !== undefined}>
             <TemplateGallery

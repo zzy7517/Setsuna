@@ -154,6 +154,63 @@ export function indexInserts(messages: MessageView[]) {
       lastAgentReply.set(message.agentId, message);
     }
   }
+  // A steer stays in the round it joined. Its words are drawn on the reply they cut, between
+  // that reply's processes, in the order the steers arrived — not back inside the anchor bubble.
+  const processInserts = new Map<string, MessageView[]>();
+  const bubble = new Map<string, MessageView[]>();
+  const steerAgents = (message: MessageView): string[] | undefined => {
+    const joined = stringList(message.data.joined);
+    if (joined.length > 0) return joined;
+    return message.mentions.length > 0 ? message.mentions : undefined;
+  };
+  const preferReply = (
+    current: MessageView,
+    next: MessageView,
+    insertSeq: number,
+  ): MessageView => {
+    const currentPrior = current.seq < insertSeq;
+    const nextPrior = next.seq < insertSeq;
+    if (nextPrior !== currentPrior) return nextPrior ? next : current;
+    if (nextPrior) return next.seq > current.seq ? next : current;
+    return next.seq < current.seq ? next : current;
+  };
+  for (const [anchorId, list] of additions) {
+    const kept: MessageView[] = [];
+    for (const insert of list) {
+      const agents = steerAgents(insert);
+      const chosen = new Map<string, MessageView>();
+      for (const reply of messages) {
+        if (reply.author !== "agent" || reply.kind !== "message") continue;
+        if (agents !== undefined && !agents.includes(reply.agentId ?? ""))
+          continue;
+        const anchored =
+          reply.id === anchorId || resolveReplyAnchor(reply) === anchorId;
+        if (!anchored) continue;
+        const key = reply.agentId ?? reply.id;
+        const current = chosen.get(key);
+        chosen.set(
+          key,
+          current === undefined
+            ? reply
+            : preferReply(current, reply, insert.seq),
+        );
+      }
+      if (chosen.size === 0) {
+        kept.push(insert);
+        continue;
+      }
+      for (const reply of chosen.values()) {
+        const bucket = processInserts.get(reply.id) ?? [];
+        bucket.push(insert);
+        processInserts.set(reply.id, bucket);
+      }
+    }
+    if (kept.length > 0) bubble.set(anchorId, kept);
+  }
+  for (const list of processInserts.values())
+    list.sort(
+      (a, b) => a.seq - b.seq || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    );
   const recipients = new Map<string, string[]>();
   for (const message of rows) {
     if (
@@ -168,7 +225,15 @@ export function indexInserts(messages: MessageView[]) {
       recipients.set(anchorId, ids);
     }
   }
-  return { rows, additions, recipients };
+  return { rows, additions: bubble, processInserts, recipients };
+}
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter(
+        (id): id is string => typeof id === "string" && id.length > 0,
+      )
+    : [];
 }
 
 /**

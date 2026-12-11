@@ -4,6 +4,7 @@ import type { Layout } from "../components";
 import { View } from "nsh";
 import {
   Button,
+  chosenEdge,
   colors,
   focusRing,
   Label,
@@ -16,8 +17,8 @@ import { hoverFade } from "../components/motion";
 import { avatar, control, opacity, space, weight } from "../components/tokens";
 import { uiText } from "../i18n";
 import { relativeTime, useHost } from "../services/host";
-import { formatUnread, unreadCap } from "../services/unread";
-import { Badge } from "../ui";
+import { formatUnread } from "../services/unread";
+import { UnreadPill } from "../ui";
 import { RailEntry } from "./rail-controls";
 
 const groupRowHeight = { phone: 64, regular: 52 } as const;
@@ -67,11 +68,6 @@ export function GroupRow(props: {
   const archived = () => !!props.restore;
   const unread = () =>
     archived() ? undefined : formatUnread(props.group.unread);
-  /** The digits that roll: a count written as it is (`99+` for more) is not a number to roll. */
-  const rolled = () =>
-    archived() || props.group.unread > unreadCap
-      ? undefined
-      : props.group.unread;
   const titleWeight = () =>
     unread() ? weight.strong : phone() ? weight.medium : weight.regular;
   const people = () => props.group.participants.slice(0, 3);
@@ -108,13 +104,18 @@ export function GroupRow(props: {
       style={{
         minHeight: phone() ? groupRowHeight.phone : groupRowHeight.regular,
         flexShrink: 0,
-        paddingLeft: space[16],
         paddingRight: phone() ? space[12] : space[16],
         paddingTop: phone() ? 0 : space[8],
         paddingBottom: phone() ? 0 : space[8],
         gap: phone() ? space[12] : space[2],
         borderBottomWidth: 1,
         borderColor: c().border,
+        // Beside the timeline (the sidebar, the tablet's list) the chosen chat keeps the room
+        // of its edge, coloured after the rule above, which colours every side of the row; on a
+        // phone the list is a page and has no edge.
+        ...(phone()
+          ? { paddingLeft: space[16] }
+          : chosenEdge(c(), props.selected && !archived(), space[16])),
         cursor: archived()
           ? "default"
           : props.drag?.enabled()
@@ -162,15 +163,12 @@ export function GroupRow(props: {
             <>
               <If when={unread()}>
                 {(mark) => (
-                  <View testID={`unread-${props.group.id}`}>
-                    {/* The count rolls where it stands: its digits to a new one in place. */}
-                    <Badge
-                      label={mark()}
-                      count={rolled()}
-                      tone="blue"
-                      size="caption"
-                    />
-                  </View>
+                  <UnreadPill
+                    testID={`unread-${props.group.id}`}
+                    count={props.group.unread}
+                    roll
+                    label={mark()}
+                  />
                 )}
               </If>
               <Label
@@ -206,14 +204,12 @@ export function GroupRow(props: {
           </Label>
           <If when={unread()}>
             {(mark) => (
-              <View testID={`unread-${props.group.id}`}>
-                <Badge
-                  label={mark()}
-                  count={rolled()}
-                  tone="blue"
-                  size="caption"
-                />
-              </View>
+              <UnreadPill
+                testID={`unread-${props.group.id}`}
+                count={props.group.unread}
+                roll
+                label={mark()}
+              />
             )}
           </If>
           <If

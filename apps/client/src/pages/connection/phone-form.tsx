@@ -97,7 +97,7 @@ export function PhoneConnectionForm(props: {
                   minHeight: control.touch,
                   paddingVertical: space[12],
                   paddingHorizontal: space[12],
-                  backgroundColor: c().button,
+                  backgroundColor: c().ink,
                 }}
               >
                 <Label tone="buttonInk" style={{ flex: 1, minWidth: 0 }}>

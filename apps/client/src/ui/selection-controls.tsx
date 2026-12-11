@@ -55,6 +55,8 @@ export function CheckControl(props: {
       style={props.style}
       hoverStyle={props.hoverStyle}
       focusVisibleStyle={focusRing(c(), "inset")}
+      // A ticked box is the palette's ink, not its brand: the brand shows in three places
+      // (DESIGN §3) and a control is not one of them.
       indicatorStyle={{
         width: props.size,
         height: props.size,
@@ -65,7 +67,7 @@ export function CheckControl(props: {
         backgroundColor: props.outlineOnly
           ? "transparent"
           : props.checked
-            ? c().button
+            ? c().ink
             : c().canvas,
         alignItems: "center",
         justifyContent: "center",
@@ -122,9 +124,9 @@ export function ToggleSwitch(props: {
         // drawn on its way across rather than landing at the far end.
         justifyContent: "flex-start",
         borderWidth: 1,
-        borderColor: props.checked ? c().button : c().strong,
+        borderColor: props.checked ? c().ink : c().strong,
         borderRadius: radius.pill,
-        backgroundColor: props.checked ? c().button : c().canvas,
+        backgroundColor: props.checked ? c().ink : c().canvas,
         ...checkFade("background-color, border-color"),
       }}
       thumbStyle={{
