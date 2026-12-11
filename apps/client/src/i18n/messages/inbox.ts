@@ -50,6 +50,7 @@ export const inboxMessages = {
   inboxLineCreated: ["New task", "新任务"],
   inboxLineDraft: ["Draft", "草稿"],
   inboxLineBy: ["{{name}}, {{action}}", "{{name}}，{{action}}"],
+  inboxLineIn: ["{{action}} · {{name}}", "{{action}} · {{name}}"],
   inboxFold: ["Collapse", "折起"],
   inboxExpand: ["Expand", "展开"],
   inboxShowMore: ["Show {{count}} more", "再显示 {{count}} 条"],

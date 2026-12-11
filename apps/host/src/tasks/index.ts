@@ -832,6 +832,7 @@ export class Tasks {
         id: entry.id,
         kind: entry.kind,
         actor: entry.actor.kind,
+        agentId: entry.actor.agentId,
         body: entry.body,
         data: entry.data,
         at: entry.createdAt,

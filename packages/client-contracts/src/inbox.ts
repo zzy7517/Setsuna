@@ -91,6 +91,8 @@ export interface InboxItemView {
   number: number | null;
   detail: string;
   status: string | null;
+  /** The agent whose action the row is about (it may have been deleted since); null when the
+   * action was not an agent's, and on a host from before it was sent. */
   actorAgentId: string | null;
   conversationId: string | null;
   messageId: string | null;

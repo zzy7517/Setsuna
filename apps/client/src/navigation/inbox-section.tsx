@@ -54,10 +54,12 @@ export function InboxSection(props: {
     return head;
   };
   const hidden = () => openRows().length - visible().length;
-  const actorName = (id: string | null) =>
-    id === null
-      ? ""
-      : (host.people().find((agent) => agent.id === id)?.name ?? "");
+  const secondLine = (item: InboxItemView) =>
+    inboxSecondLine(
+      item,
+      host.agent(item.actorAgentId)?.name ?? "",
+      host.conversation(item.conversationId)?.name ?? "",
+    );
 
   function openRow(item: InboxItemView) {
     if (item.unread && !item.archived)
@@ -163,8 +165,7 @@ export function InboxSection(props: {
             >
               <Each of={visible()} key={(item) => item.id}>
                 {(item) => {
-                  const line = () =>
-                    inboxSecondLine(item(), actorName(item().actorAgentId));
+                  const line = () => secondLine(item());
                   const current = () =>
                     props.taskId !== "" && item().taskId === props.taskId;
                   return (

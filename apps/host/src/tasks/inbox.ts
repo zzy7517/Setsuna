@@ -20,6 +20,8 @@ export interface InboxActivity {
   id: string;
   kind: string;
   actor: "user" | "agent" | "system";
+  /** The agent, when the actor is one. It may have been deleted since. */
+  agentId: string | null;
   body: string | null;
   data: Record<string, unknown>;
   at: number;
@@ -117,7 +119,8 @@ function noteOf(
     title: task.title,
     number: task.number,
     status: task.status,
-    actorAgentId: null as string | null,
+    // Whose action the row is: an agent's, or nobody's (the system's own change, a draft).
+    actorAgentId: activity.actor === "agent" ? activity.agentId : null,
     conversationId: task.conversationId,
     messageId: null as string | null,
     at: activity.at,

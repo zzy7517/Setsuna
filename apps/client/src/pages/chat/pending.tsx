@@ -274,11 +274,11 @@ export function Pending(props: {
     return item.number == null ? item.title : `#${item.number} ${item.title}`;
   }
   function detailOf(item: InboxItemView) {
-    const name = item.actorAgentId
-      ? (host.people().find((agent) => agent.id === item.actorAgentId)?.name ??
-        "")
-      : "";
-    return inboxSecondLine(item, name).text;
+    return inboxSecondLine(
+      item,
+      host.agent(item.actorAgentId)?.name ?? "",
+      host.conversation(item.conversationId)?.name ?? "",
+    ).text;
   }
   function Nothing() {
     const empty =

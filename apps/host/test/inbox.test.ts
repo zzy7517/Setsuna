@@ -45,6 +45,7 @@ function activity(
     id,
     kind,
     actor,
+    agentId: extra.agentId ?? null,
     body: extra.body ?? null,
     data: extra.data ?? {},
     at,
@@ -280,6 +281,51 @@ describe("the inbox table", () => {
     expect(back?.held).toBe(1);
     expect(back?.surfacedAt).toBe(now + 1000);
     expect(inbox.list("open", undefined, now + 1000)[0]?.id).toBe("t1");
+  });
+
+  it("says whose action the row is, and nobody's when it was not an agent's", () => {
+    const inbox = open();
+    inbox.sync(
+      task({
+        activities: [
+          activity("c", "created", "agent", now, { agentId: "ada" }),
+        ],
+      }),
+      now,
+    );
+    expect(inbox.list("open", undefined, now)[0]?.actorAgentId).toBe("ada");
+    // The latest event is the system's own: the row is nobody's now.
+    inbox.sync(
+      task({
+        status: "blocked",
+        activities: [
+          activity("c", "created", "agent", now, { agentId: "ada" }),
+          activity("b", "status", "system", now + 1, {
+            data: { status: "blocked", reason: "dependency_cancelled" },
+          }),
+        ],
+      }),
+      now + 1,
+    );
+    expect(inbox.list("open", undefined, now + 1)[0]?.actorAgentId).toBeNull();
+    // And an agent's again after that.
+    inbox.sync(
+      task({
+        status: "blocked",
+        activities: [
+          activity("c", "created", "agent", now, { agentId: "ada" }),
+          activity("b", "status", "system", now + 1, {
+            data: { status: "blocked", reason: "dependency_cancelled" },
+          }),
+          activity("n", "comment", "agent", now + 2, {
+            agentId: "bo",
+            body: "waiting on the other one",
+          }),
+        ],
+      }),
+      now + 2,
+    );
+    expect(inbox.list("open", undefined, now + 2)[0]?.actorAgentId).toBe("bo");
   });
 
   it("archives the row when the task is accepted, and a later event opens a new unread one", () => {
