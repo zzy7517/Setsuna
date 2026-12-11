@@ -2,6 +2,7 @@ import type {
   AgentView,
   CaptainResults,
   ConversationResults,
+  InboxItemView,
   MachineView,
   ProvidersView,
 } from "@eta/client-contracts";
@@ -26,6 +27,7 @@ import {
 } from "nsh";
 import { BackHandler } from "nsh/mobile";
 import { colors, fill, grow, keyboardShown, row, sizes } from "../components";
+import { Island } from "../components/island";
 import { showToast } from "../components/toast";
 import { CommandPalette } from "../components/command-palette";
 import { useModels } from "../components/model-select";
@@ -1136,6 +1138,16 @@ export function Workspace(props: {
               );
             }}
           </If>
+          <Island
+            phone={phone()}
+            questions={() => host.pending()}
+            inbox={() => host.list<InboxItemView>("inbox", "items")}
+            tasks={() => host.tasks()}
+            onOpenConversation={open}
+            onOpenTask={openTask}
+            onOpenInbox={() => navigate("pending")}
+            onOpenTasks={showTasksPage}
+          />
           <Attention onOpenConversation={open} onOpenTask={openTask} />
           <CommandPalette
             open={palette()}

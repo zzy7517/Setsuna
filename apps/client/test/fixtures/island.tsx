@@ -1,0 +1,96 @@
+import type {
+  BoardTaskView,
+  InboxItemView,
+  InteractionView,
+} from "@eta/client-contracts";
+import { mount, signal, Text, UrlScheme, View } from "nsh";
+import { Island } from "../../src/components/island";
+
+/*
+ * The line at the top of the window (docs/DESIGN.md §17), drawn from data as the host sends it,
+ * picked by the opening URL:
+ * eta://fixture/busy   a question, a row for the person to review, and one task running;
+ * eta://fixture/quiet  nothing waits and nothing runs.
+ *
+ * A press writes what it opened under the line, so a test reads the press and not the component's
+ * own state.
+ */
+
+const now = 1_000_000;
+
+const question: InteractionView = {
+  id: "q1",
+  sessionId: "session-1",
+  questionId: "tool-1",
+  agentId: "ada",
+  conversationId: "chat-1",
+  replyId: null,
+  prompt: "Which changelog?",
+  options: ["Keep it", "Cut it"],
+  multi: false,
+  status: "pending",
+  answer: null,
+  revision: 1,
+  createdAt: now - 500,
+  updatedAt: now - 500,
+};
+
+const reviewRow: InboxItemView = {
+  id: "row-1",
+  taskId: "task-9",
+  kind: "review",
+  unread: true,
+  archived: false,
+  snoozeUntil: null,
+  held: 0,
+  woke: null,
+  title: "Row r1",
+  number: 7,
+  detail: "",
+  status: null,
+  actorAgentId: "ada",
+  conversationId: "chat-1",
+  messageId: null,
+  at: now - 1_000,
+};
+
+const runningTask: BoardTaskView = {
+  id: "task-11",
+  number: 11,
+  title: "Write the island",
+  status: "in_progress",
+  createdBy: { kind: "agent", agentId: "ada" },
+  assigneeAgentId: null,
+  conversationId: "chat-1",
+  runStatus: "running",
+  runStartedAt: now - 100,
+  comments: 0,
+  createdAt: 0,
+  updatedAt: now - 100,
+};
+
+const quiet = UrlScheme.url()?.replace("eta://fixture/", "") === "quiet";
+const questions = () => (quiet ? [] : [question]);
+const rows = () => (quiet ? [] : [reviewRow]);
+const tasks = () => (quiet ? [] : [runningTask]);
+
+function App() {
+  const opened = signal("");
+  return (
+    <View style={{ flex: 1 }}>
+      <Island
+        phone={false}
+        questions={questions}
+        inbox={rows}
+        tasks={tasks}
+        onOpenConversation={(id) => opened.set(`conversation ${id}`)}
+        onOpenTask={(id) => opened.set(`task ${id}`)}
+        onOpenInbox={() => opened.set("inbox")}
+        onOpenTasks={() => opened.set("tasks")}
+      />
+      <Text>{opened()}</Text>
+    </View>
+  );
+}
+
+mount(() => <App />);
