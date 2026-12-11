@@ -1,0 +1,24 @@
+apps/client/src/pages/tasks/usage.tsx
+  s_24a49c1422cada::t_d34ab9395135a6 64-83
+apps/client/src/pages/tasks/usage-section.tsx
+  s_24a49c1422cada::t_fa9605fa09b568 180,185,189-199
+  s_24a49c1422cada::t_1fd6a4c8df121b 22
+apps/client/src/i18n/messages/usage.ts
+  s_24a49c1422cada::t_41ed310f55f10b 70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fe8d2a252fca1003e1344dd1f7f274ccf58b85f3",
+  "prompts": {},
+  "sessions": {
+    "s_24a49c1422cada": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f4288e9a-aafe-49ab-8994-12327e1ace5a",
+        "model": "zhipu/glm-5.4:high"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
