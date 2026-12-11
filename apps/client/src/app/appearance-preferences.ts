@@ -1,7 +1,7 @@
-import type { Flavor, PaletteId } from "../components/palettes";
+import type { PaletteId } from "../components/palettes";
 import type { ChatWidth, Theme } from "../pages/settings/appearance";
 import { setColorScheme, signal, Storage } from "nsh";
-import { flavors, paletteIds } from "../components/palettes";
+import { paletteIds } from "../components/palettes";
 import { isLocalId } from "../components/local-themes";
 const themeKey = "eta.appearance";
 
@@ -13,13 +13,10 @@ const fontsKey = "eta.appearance.fonts";
 
 const paletteKey = "eta.appearance.palette";
 
-const flavorKey = "eta.appearance.flavor";
-
 export function createAppearancePreferences() {
   const theme = signal<Theme>("system");
   const chatRail = signal(false);
   const paletteId = signal<PaletteId>("default");
-  const flavor = signal<Flavor>("mocha");
   void Storage.getItem(paletteKey)
     .then((stored) => {
       // A theme of the user's own is kept by its id; which one that is, the device says later.
@@ -28,19 +25,9 @@ export function createAppearancePreferences() {
         paletteId.set(stored as (typeof paletteIds)[number]);
     })
     .catch(() => {});
-  void Storage.getItem(flavorKey)
-    .then((stored) => {
-      const name = flavors.find((candidate) => candidate === stored);
-      if (name) flavor.set(name);
-    })
-    .catch(() => {});
   function changePalette(next: PaletteId) {
     paletteId.set(next);
     void Storage.setItem(paletteKey, next).catch(() => {});
-  }
-  function changeFlavor(next: Flavor) {
-    flavor.set(next);
-    void Storage.setItem(flavorKey, next).catch(() => {});
   }
   const fonts = signal({ interface: "", mono: "" });
   void Storage.getItem(chatRailKey)
@@ -104,10 +91,8 @@ export function createAppearancePreferences() {
     chatWidth,
     chatRail,
     paletteId,
-    flavor,
     changeTheme,
     changePalette,
-    changeFlavor,
     changeFonts,
     changeChatWidth,
     changeChatRail,

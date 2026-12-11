@@ -30,7 +30,7 @@ test("a page is grey text in the regular weight, with no art and one button", as
   const app = await page();
   const title = app.spanStyle("text:No notes yet");
   expect(title.fontWeight).toBe(400);
-  expect(title.color).toBe("#66666fff");
+  expect(title.color).toBe("#586472ff");
   expect(app.shows("text:Make one; each note keeps its own history.")).toBe(
     true,
   );
@@ -38,7 +38,7 @@ test("a page is grey text in the regular weight, with no art and one button", as
   expect(app.count("id:page >> label:First way out")).toBe(1);
   expect(app.count("id:page >> label:Second way out")).toBe(0);
   expect(app.viewStyle("id:page >> label:First way out")?.backgroundColor).toBe(
-    "#18181bff",
+    "#121a24ff",
   );
   // The button is under the text, centred with it.
   const text = box(app, "id:page");
@@ -75,7 +75,7 @@ test("a card and a row are quiet cards with a hairline, their one button at the 
       app.spanStyle(
         `id:${which} >> text:${which === "card" ? "No sources yet" : "No hosts yet"}`,
       ).color,
-    ).toBe("#66666fff");
+    ).toBe("#586472ff");
     expect(button.x).toBeGreaterThan(first.x + first.width);
     expect(
       Math.abs(button.y + button.height / 2 - (card.y + card.height / 2)),
@@ -93,7 +93,7 @@ test("a failure keeps an ink title, Retry and Details; a row keeps Retry", async
   await app.press("label:Set failed");
   await app.waitFor("id:page >> text:Notes didn't load");
   expect(app.spanStyle("id:page >> text:Notes didn't load").color).toBe(
-    "#09090bff",
+    "#0e141bff",
   );
   expect(app.count("id:page >> label:First way out")).toBe(0);
   await app.press("id:page >> label:Retry");
@@ -105,7 +105,7 @@ test("a failure keeps an ink title, Retry and Details; a row keeps Retry", async
   // The row failed too: an ink title and Retry, no second button.
   await app.waitFor("id:row >> text:Notes didn't load");
   expect(app.spanStyle("id:row >> text:Notes didn't load").color).toBe(
-    "#09090bff",
+    "#0e141bff",
   );
   expect(app.count("id:row >> label:Retry")).toBe(1);
   await app.press("id:row >> label:Retry");
@@ -116,7 +116,7 @@ test("Empty on its own is grey text centred over what is put under it", async ()
   const app = await page();
   const style = app.spanStyle("text:Nothing here");
   expect(style.fontWeight).toBe(400);
-  expect(style.color).toBe("#66666fff");
+  expect(style.color).toBe("#586472ff");
   const room = box(app, "id:bare");
   const title = box(app, "text:Nothing here");
   const under = box(app, "text:One button at most");

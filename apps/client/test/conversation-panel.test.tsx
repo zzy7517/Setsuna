@@ -1,6 +1,7 @@
 import type { App } from "nsh/test";
 import { expect, open, test } from "nsh/test";
 import { faceColor } from "../src/components/face-color";
+import { palette } from "../src/components/theme";
 
 // A conversation's panel (docs/DESIGN.md §2, the conversation page): the group's state on top,
 // the Activity tab in the middle, a waiting question answered at the bottom; and the window's keys
@@ -68,7 +69,7 @@ test("the Activity tab says what happened, newest first, a member's name in the 
   // The time each line happened is said at its right end.
   expect(app.texts()).toContain("18m");
   const name = app.spanStyle("id:panel-activity >> text:Lin >> nth=0");
-  expect(name.color).toBe(`${faceColor("lin", "#ffffff")}ff`);
+  expect(name.color).toBe(`${faceColor("lin", palette("light").canvas)}ff`);
 });
 
 test("in Chinese the lines read in Chinese", async () => {

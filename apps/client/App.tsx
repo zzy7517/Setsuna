@@ -102,10 +102,8 @@ function App() {
     chatWidth,
     chatRail,
     paletteId,
-    flavor,
     changeTheme,
     changePalette,
-    changeFlavor,
     changeFonts,
     changeChatWidth,
     changeChatRail,
@@ -239,7 +237,7 @@ function App() {
         () => {},
       );
   });
-  const c = () => palette(colorScheme(), paletteId(), flavor());
+  const c = () => palette(colorScheme(), paletteId());
   return (
     <LanguageSettings.Provider value={language}>
       <ElementPicking.Provider value={elementPicker}>
@@ -288,8 +286,6 @@ function App() {
                             onTheme={changeTheme}
                             paletteId={paletteId()}
                             onPalette={changePalette}
-                            flavor={flavor()}
-                            onFlavor={changeFlavor}
                             chatWidth={chatWidth()}
                             onChatWidth={changeChatWidth}
                             chatRail={chatRail()}

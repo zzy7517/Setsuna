@@ -43,7 +43,7 @@ test("the empty page is grey text in the regular weight, one line under it, one 
   await app.waitFor("text:No tasks yet");
   const title = app.spanStyle("text:No tasks yet");
   expect(title.fontWeight).toBe(400);
-  expect(title.color).toBe("#66666fff");
+  expect(title.color).toBe("#586472ff");
   // The one thing the button beside it does not say (DESIGN §13: short, pointing at what to do).
   expect(
     app.shows(

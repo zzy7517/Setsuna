@@ -55,7 +55,7 @@ async function page(
     clock: {},
     storage,
   });
-  await app.waitFor("text:Chosen: dark default mocha");
+  await app.waitFor("text:Chosen: dark default");
   return app;
 }
 
@@ -77,52 +77,39 @@ test("the color modes are three windows, and choosing one tells the app", async 
   expect(app.shows("label:Light")).toBe(true);
   expect(app.shows("label:Dark")).toBe(true);
   await app.press("label:Light");
-  await app.waitFor("text:Chosen: light default mocha");
+  await app.waitFor("text:Chosen: light default");
   await app.press("label:System");
-  await app.waitFor("text:Chosen: system default mocha");
+  await app.waitFor("text:Chosen: system default");
 });
 
-test("the themes are tiles, the built-in ones first, and choosing one tells the app", async () => {
+test("the themes are two tiles, the app's own first, and choosing one tells the app", async () => {
   const app = await page();
-  for (const name of [
-    "Default",
-    "Catppuccin",
-    "Dracula",
-    "Nord",
-    "Gruvbox",
-    "Tokyo Night",
-    "Solarized",
-    "Rosé Pine",
-    "One",
-  ])
-    expect(app.shows(`label:${name}`)).toBe(true);
-  expect(below(app, "One", "Default")).toBe(true);
-  await app.press("label:Nord");
-  await app.waitFor("text:Chosen: dark nord mocha");
-  // Catppuccin has a flavor to choose, under the tiles; the others have nothing to say.
-  expect(app.shows("label:Dark flavor")).toBe(false);
-  await app.press("label:Catppuccin");
-  await app.waitFor("text:Chosen: dark catppuccin mocha");
-  expect(app.shows("label:Dark flavor")).toBe(true);
-  await app.press("label:Dark flavor");
-  await app.press("label:Frappé");
-  await app.waitFor("text:Chosen: dark catppuccin frappe");
+  // Two and no more: the app's own, and the greys.
+  expect(app.shows("label:Snow")).toBe(true);
+  expect(app.shows("label:Mono")).toBe(true);
+  expect(below(app, "Mono", "Snow")).toBe(true);
+  for (const gone of ["Catppuccin", "Dracula", "Nord", "Gruvbox", "Rosé Pine"])
+    expect(app.shows(`label:${gone}`)).toBe(false);
+  await app.press("label:Mono");
+  await app.waitFor("text:Chosen: dark mono");
+  await app.press("label:Snow");
+  await app.waitFor("text:Chosen: dark default");
 });
 
 test("a theme of the user's own comes after the built-in ones, and is chosen by its id", async () => {
   const app = await page({ [storeKey]: JSON.stringify(own) });
   await app.waitFor("label:Dusk");
-  expect(below(app, "Dusk", "One")).toBe(true);
+  expect(below(app, "Dusk", "Mono")).toBe(true);
   expect(below(app, "Day", "Dusk")).toBe(true);
   // A theme with one set says so on its tile, and once chosen, which set the other mode draws.
   expect(app.texts()).toContain("Light only");
   await app.press("label:Dusk");
-  await app.waitFor("text:Chosen: dark local:local-dusk mocha");
+  await app.waitFor("text:Chosen: dark local:local-dusk");
   expect(app.texts()).not.toContain(
     "This theme has no dark set, so dark mode is drawn with its light set.",
   );
   await app.press("label:Day");
-  await app.waitFor("text:Chosen: dark local:local-day mocha");
+  await app.waitFor("text:Chosen: dark local:local-day");
   expect(app.texts()).toContain(
     "This theme has no dark set, so dark mode is drawn with its light set.",
   );
@@ -132,12 +119,12 @@ test("removing a theme of the user's own takes it off the list, with a toast to 
   const app = await page({ [storeKey]: JSON.stringify(own) });
   await app.waitFor("label:Dusk");
   await app.press("label:Dusk");
-  await app.waitFor("text:Chosen: dark local:local-dusk mocha");
+  await app.waitFor("text:Chosen: dark local:local-dusk");
   // The chosen theme's tile is the first with a Remove button at hand: its own.
   await app.press("label:Dusk >> label:Remove theme");
   await app.waitUntil(() => !app.shows("label:Dusk"));
   // What was chosen went with it: the app's own theme is drawn again.
-  await app.waitFor("text:Chosen: dark default mocha");
+  await app.waitFor("text:Chosen: dark default");
   expect(app.texts()).toContain("Removed theme “Dusk”");
   await app.press("id:toast >> label:Undo");
   await app.waitFor("label:Dusk");
@@ -150,7 +137,7 @@ test("the theme file is shown to copy, and the dialog closes", async () => {
   const app = await page();
   await app.press("label:Export theme");
   await app.waitFor("text:Export theme");
-  expect(app.texts().some((t) => t.includes('"base": "#ffffff"'))).toBe(true);
+  expect(app.texts().some((t) => t.includes('"base": "#fafbfd"'))).toBe(true);
   // The dialog's own close is the way out.
   await app.press("label:Close");
   expect(app.count("text:Export theme")).toBe(1);
@@ -180,7 +167,7 @@ test("the page says the same in Chinese, and on a phone", async () => {
   expect(app.shows("label:跟随系统")).toBe(true);
   expect(app.shows("label:浅色")).toBe(true);
   expect(app.shows("label:深色")).toBe(true);
-  expect(app.shows("label:默认")).toBe(true);
+  expect(app.shows("label:雪")).toBe(true);
   expect(app.texts()).toContain("主题");
   expect(app.texts()).toContain("导入主题");
   expect(app.texts()).toContain("导出主题");
@@ -188,5 +175,5 @@ test("the page says the same in Chinese, and on a phone", async () => {
   expect(app.texts()).toContain("聊天");
   expect(app.texts()).toContain("窗口窄时，几个选项看起来可能一样。");
   await app.press("label:浅色");
-  await app.waitFor("text:Chosen: light default mocha");
+  await app.waitFor("text:Chosen: light default");
 });

@@ -94,7 +94,7 @@ const shadowLight: ShadowSet = {
   ],
 };
 
-/** Dark ground (`#111113`): a tighter black contact shadow plus a deeper ambient wash. */
+/** Dark ground (`#101820`): a tighter black contact shadow plus a deeper ambient wash. */
 const shadowDark: ShadowSet = {
   card: [
     { x: 0, y: 1, blur: 2, color: "#00000080" },

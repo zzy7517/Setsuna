@@ -160,8 +160,6 @@ function Fixture() {
                 onTheme={() => {}}
                 paletteId="default"
                 onPalette={() => {}}
-                flavor="mocha"
-                onFlavor={() => {}}
                 chatWidth="standard"
                 onChatWidth={() => {}}
                 chatRail={false}

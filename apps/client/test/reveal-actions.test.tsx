@@ -1,5 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { faceColor } from "../src/components/face-color";
+import { palette } from "../src/components/theme";
 import { weight } from "../src/components/tokens";
 import { revealed } from "../src/pages/chat/reveal";
 
@@ -110,7 +111,7 @@ test("a member's name is drawn in the hue of its face, at the row's weight, with
     locale: "en-US",
   });
   const name = app.spanStyle("text:Ada");
-  expect(name.color).toBe(`${faceColor("ada", "#ffffff")}ff`);
+  expect(name.color).toBe(`${faceColor("ada", palette("light").canvas)}ff`);
   expect(name.fontWeight).toBe(weight.medium);
   // The time: a caption in the muted colour, not in capitals.
   const time = app.spanStyle("id:reply-meta >> text:Nov 21 9:30 AM");

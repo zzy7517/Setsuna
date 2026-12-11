@@ -329,8 +329,6 @@ function Fixture() {
             onTheme={noop}
             paletteId="default"
             onPalette={noop}
-            flavor="mocha"
-            onFlavor={noop}
             chatWidth="standard"
             onChatWidth={noop}
             chatRail={false}
@@ -353,10 +351,8 @@ function Fixture() {
           chatWidth="standard"
           chatRail
           paletteId="default"
-          flavor="mocha"
           onTheme={noop}
           onPalette={noop}
-          onFlavor={noop}
           onChatWidth={noop}
           onChatRail={noop}
           onFonts={noop}

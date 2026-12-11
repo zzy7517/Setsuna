@@ -6,7 +6,7 @@ import type {
   TimelineSection,
 } from "@eta/client-contracts";
 import type { Layout } from "../../src/components";
-import type { Flavor, PaletteId } from "../../src/components/palettes";
+import type { PaletteId } from "../../src/components/palettes";
 import type { ChatWidth } from "../../src/pages/settings/appearance";
 import { mount, setColorScheme, signal, UrlScheme, windowSize } from "nsh";
 import { Workspace } from "../../src/app/workspace";
@@ -195,7 +195,6 @@ function Fixture() {
   const theme = signal<"system" | "light" | "dark">(initialTheme);
   const chatRail = signal(false);
   const paletteId = signal<PaletteId>("default");
-  const flavor = signal<Flavor>("mocha");
   const fonts = signal({ interface: "", mono: "" });
   const pictureMode = createPictureMode();
   const attachmentFiles = createAttachmentFiles(host);
@@ -206,8 +205,7 @@ function Fixture() {
       : windowSize().width < 1200
         ? "tablet"
         : "desktop";
-  const c = () =>
-    palette(theme() === "dark" ? "dark" : "light", paletteId(), flavor());
+  const c = () => palette(theme() === "dark" ? "dark" : "light", paletteId());
 
   return (
     <Host.Provider value={host}>
@@ -226,8 +224,6 @@ function Fixture() {
                     }}
                     paletteId={paletteId()}
                     onPalette={paletteId.set}
-                    flavor={flavor()}
-                    onFlavor={flavor.set}
                     chatWidth={chatWidth()}
                     onChatWidth={chatWidth.set}
                     chatRail={chatRail()}

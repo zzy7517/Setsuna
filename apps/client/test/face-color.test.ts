@@ -1,6 +1,7 @@
 import { _layout } from "blobatar";
 import { expect, test } from "nsh/test";
 import { faceColor, readableHue } from "../src/components/face-color";
+import { palette } from "../src/components/theme";
 
 // A member's name takes the hue of its face, at a lightness that reads on the canvas of either
 // theme (docs/DESIGN.md §17, member names' colour).
@@ -39,8 +40,8 @@ const hue = (hex: string) => {
   return (h * 60 + 360) % 360;
 };
 
-const light = "#ffffff";
-const dark = "#111113";
+const light = palette("light").canvas;
+const dark = palette("dark").canvas;
 const seeds = [
   "ada",
   "lin",

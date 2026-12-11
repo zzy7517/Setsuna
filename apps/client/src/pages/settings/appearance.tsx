@@ -1,10 +1,6 @@
 import type { JSX } from "nsh";
 import type { LocalTheme } from "../../components/local-themes";
-import type {
-  BuiltInPaletteId,
-  Flavor,
-  PaletteId,
-} from "../../components/palettes";
+import type { BuiltInPaletteId, PaletteId } from "../../components/palettes";
 import { effect, signal, View } from "nsh";
 import {
   ActionItem,
@@ -27,7 +23,7 @@ import {
   removeLocalTheme,
   themeFile,
 } from "../../components/local-themes";
-import { flavors, ofSet, paletteIds } from "../../components/palettes";
+import { ofSet, paletteIds } from "../../components/palettes";
 import { showToast, undoMs } from "../../components/toast";
 import { ToggleSwitch } from "../../components/toggle-switch";
 import { control, icon, radius, space } from "../../components/tokens";
@@ -67,14 +63,7 @@ const widthLabels = {
 export type ChatWidth = keyof typeof widthLabels;
 const paletteLabels = {
   default: "paletteDefault",
-  catppuccin: "paletteCatppuccin",
-  dracula: "paletteDracula",
-  nord: "paletteNord",
-  gruvbox: "paletteGruvbox",
-  tokyoNight: "paletteTokyoNight",
-  solarized: "paletteSolarized",
-  rosePine: "paletteRosePine",
-  one: "paletteOne",
+  mono: "paletteMono",
 } as const;
 /** A font's field: a font's name is short, and the line under its name wants the rest. */
 const fontFieldWidth = 144;
@@ -84,19 +73,11 @@ const tileWidth = 124;
 const phoneTileWidth = 156;
 /** How tall the box holding an exported theme's file is, to scroll in. */
 const fileBoxHeight = 160;
-const flavorNames = {
-  frappe: "Frappé",
-  macchiato: "Macchiato",
-  mocha: "Mocha",
-} as const;
-
 export interface AppearanceProps {
   theme: Theme;
   onTheme: (mode: Theme) => void;
   paletteId: PaletteId;
   onPalette: (id: PaletteId) => void;
-  flavor: Flavor;
-  onFlavor: (flavor: Flavor) => void;
   chatWidth: ChatWidth;
   onChatWidth: (width: ChatWidth) => void;
   chatRail: boolean;
@@ -317,8 +298,8 @@ export function Appearance(props: AppearanceProps & { phone: boolean }) {
   /** The theme whose file is shown, to copy or send. */
   const exporting = signal<LocalTheme | undefined>(undefined);
   const phone = props.phone;
-  const light = () => palette("light", props.paletteId, props.flavor);
-  const dark = () => palette("dark", props.paletteId, props.flavor);
+  const light = () => palette("light", props.paletteId);
+  const dark = () => palette("dark", props.paletteId);
   const chosenLocal = () => localTheme(props.paletteId);
   /** The theme chosen now, as a file carries it: a user's own as it is, a built-in one read
    * back from what the app draws for it. */
@@ -379,7 +360,7 @@ export function Appearance(props: AppearanceProps & { phone: boolean }) {
     const built = paletteIds.map((id) => (
       <ThemeTile
         label={text(paletteLabels[id])}
-        swatches={palette("dark", id, props.flavor)}
+        swatches={palette("dark", id)}
         selected={props.paletteId === id}
         phone={phone}
         removeLabel={text("themeRemove")}
@@ -485,27 +466,6 @@ export function Appearance(props: AppearanceProps & { phone: boolean }) {
           )}
         </If>
       </View>
-      <If when={props.paletteId === "catppuccin"}>
-        <SettingGroup>
-          <SettingRow name={text("flavor")} wide>
-            <ActionMenu
-              label={text("flavor")}
-              value={flavorNames[props.flavor]}
-              triggerStyle={settingTriggerStyle()}
-            >
-              <Each of={flavors}>
-                {(name) => (
-                  <ActionItem
-                    label={flavorNames[name()]}
-                    checked={name() === props.flavor}
-                    onSelect={() => props.onFlavor(name())}
-                  />
-                )}
-              </Each>
-            </ActionMenu>
-          </SettingRow>
-        </SettingGroup>
-      </If>
       <If when={language}>
         {(setting) => (
           <SettingGroup>

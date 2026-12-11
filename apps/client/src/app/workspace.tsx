@@ -7,7 +7,7 @@ import type { ViewRef } from "nsh";
 import type { PaletteCommand } from "../components/command-palette";
 import type { Layout } from "../components";
 import type { MotionFrom } from "../components/motion";
-import type { Flavor, PaletteId } from "../components/palettes";
+import type { PaletteId } from "../components/palettes";
 import type { Page } from "../navigation/routes";
 import type { ChatWidth, Theme } from "../pages/settings/appearance";
 import type { SettingsSection } from "../pages/settings/overview";
@@ -76,8 +76,6 @@ export function Workspace(props: {
   onTheme: (mode: Theme) => void;
   paletteId: PaletteId;
   onPalette: (id: PaletteId) => void;
-  flavor: Flavor;
-  onFlavor: (flavor: Flavor) => void;
   chatWidth: ChatWidth;
   onChatWidth: (width: ChatWidth) => void;
   chatRail: boolean;
@@ -915,8 +913,6 @@ export function Workspace(props: {
                     onTheme={props.onTheme}
                     paletteId={props.paletteId}
                     onPalette={props.onPalette}
-                    flavor={props.flavor}
-                    onFlavor={props.onFlavor}
                     chatWidth={props.chatWidth}
                     onChatWidth={props.onChatWidth}
                     chatRail={props.chatRail}

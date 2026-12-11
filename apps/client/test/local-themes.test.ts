@@ -1,4 +1,4 @@
-import { themes } from "@eta/client-contracts/themes";
+import type { ThemeColors } from "@eta/client-contracts/themes";
 import { expect, test } from "nsh/test";
 import { paletteIds } from "../src/components/palettes";
 import { ofSet } from "../src/components/palettes";
@@ -36,7 +36,7 @@ const set = (fill: string) =>
       "lavender",
       "pink",
     ].map((role) => [role, fill]),
-  );
+  ) as unknown as ThemeColors;
 
 test("a theme file is read: a name, and the sets it has", () => {
   const read = parseThemeFile(
@@ -107,7 +107,7 @@ test("a built-in palette read back into a theme draws the same palette", () => {
   // not name keep the palette's own, so the ones it does name must come out as they went in.
   for (const id of paletteIds) {
     for (const mode of ["light", "dark"] as const) {
-      const drawn = palette(mode, id, "mocha");
+      const drawn = palette(mode, id);
       const back = ofSet(rolesOf(drawn), mode);
       for (const key of [
         "canvas",
@@ -128,17 +128,10 @@ test("a built-in palette read back into a theme draws the same palette", () => {
         expect(back[key].toLowerCase()).toBe(drawn[key].toLowerCase());
     }
   }
-  // A shared theme's file is its table, and reads back to the palette it makes.
-  const dracula = themes.dracula;
-  const read = parseThemeFile(
-    JSON.stringify({
-      name: "Dracula",
-      light: dracula.light,
-      dark: dracula.dark,
-    }),
-  );
-  expect("theme" in read && read.theme?.light).toEqual(dracula.light);
-  expect(ofSet(dracula.dark, "dark").canvas).toBe(
-    palette("dark", "dracula").canvas,
-  );
+  // A theme's own file is its table, and reads back to the palette it draws: what one device
+  // exports arrives on another as data.
+  const own = { name: "Dusk", light: set("#faf3dd"), dark: set("#1f1d2e") };
+  const read = parseThemeFile(JSON.stringify(own));
+  expect("theme" in read && read.theme?.light).toEqual(own.light);
+  expect(ofSet(own.dark, "dark").canvas).toBe("#1f1d2e");
 });

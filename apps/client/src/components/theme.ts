@@ -1,6 +1,6 @@
 import type { TextStyle, ViewStyle } from "nsh";
-import { catppuccin, localPalette, shared } from "./palettes";
-import type { Flavor, PaletteId } from "./palettes";
+import { localPalette } from "./palettes";
+import type { PaletteId } from "./palettes";
 import type { DensityName } from "./tokens";
 import { context } from "nsh";
 import geist from "../../assets/Geist-Regular.woff2";
@@ -12,111 +12,182 @@ import "../../assets/Geist-Medium.woff2";
 import "../../assets/Geist-SemiBold.woff2";
 import jetbrains from "../../assets/JetBrainsMono-Regular.woff2";
 import "../../assets/JetBrainsMono-Bold.woff2";
-import { isLocalId } from "./local-themes";
 import { densities, focus } from "./tokens";
 
+/**
+ * The app's own palette, light and dark, taken from the icon: a winter sky's white, the blue its
+ * shadows go, and ink-black hair. The page is the sky lit (`canvas`), the shell around it is the
+ * sky in shadow one step colder and darker (`surface`), and the text is the ink (`ink`). Nothing
+ * is tinted for decoration: the hue is in the ground, and the only colours that mean anything are
+ * the four states. `mono` is the same table with the hue taken out.
+ */
 export const light = {
-  canvas: "#ffffff",
-  surface: "#f3f3f4",
-  selected: "#ebebee",
+  canvas: "#fafbfd",
+  surface: "#e8edf4",
+  selected: "#dce4ee",
   /** The line of a focused or chosen thing: the box being typed in, the selected chip. Never a
    * resting line (that is `border`). */
-  ink: "#09090b",
-  muted: "#66666f",
-  mutedInk: "#3f3f46",
-  faint: "#71717a",
+  ink: "#0e141b",
+  muted: "#586472",
+  mutedInk: "#2c3742",
+  faint: "#78848f",
   /** The resting line of a container: a box, a row, a chip. One line round the surfaces of a group,
    * so they read as one column and not as unrelated boxes. */
-  border: "#e4e4e7",
+  border: "#dbe2eb",
   /** The line of a hovered container, or of a small control (a checkbox square, an icon button).
    * Never a resting container's line: one step darker at rest makes that box the odd one out of
    * its group. */
-  strong: "#d4d4d8",
-  button: "#18181b",
+  strong: "#c2cbd7",
+  button: "#121a24",
   buttonInk: "#ffffff",
-  blue: "#006cb5",
-  blueFill: "#e0eff8",
-  green: "#008035",
-  greenFill: "#e8f2eb",
+  blue: "#1d6ea8",
+  blueFill: "#e4edf5",
+  green: "#256f4a",
+  greenFill: "#e5eeec",
   /** The design's state-warning: a warning's border, mark or line of text. */
-  warning: "#a46700",
+  warning: "#8a5c0b",
   /** The design's state-warning-ink: text on or beside a warning. */
-  warningInk: "#955a00",
+  warningInk: "#7d5408",
   /** The ground of a warning (a status chip, a draft that lost its connection). */
-  warningFill: "#f7efdf",
+  warningFill: "#f0ece5",
   /** The border of a warning bar (state-warning at 40%). */
-  warningLine: "#c3700066",
-  red: "#c61623",
-  redFill: "#fce9eb",
+  warningLine: "#b07a2a66",
+  red: "#b02631",
+  redFill: "#f3e6e9",
   /** The design's --color-ring: the keyboard focus ring. */
-  ring: "#71717a",
+  ring: "#5c6875",
   /** A row's ground between `canvas` and `selected`: hovered or pressed in a list. */
-  selectedSoft: "#ebebee80",
+  selectedSoft: "#dce4ee80",
   /** The design's --color-overlay: the foreground at 3%, a faint wash over a part. */
-  overlay: "#09090b08",
+  overlay: "#0e141b08",
   /** The scrim of a desktop dialog (12%). */
   scrim: "#0000001e",
   /** The foreground at 16%: the scrim of phone sheets, tablet drawers and
    * tablet dialogs. Desktop dialogs use `scrim`. */
-  sheetScrim: "#11111129",
+  sheetScrim: "#0e141b29",
   /** The design's --color-highlight: what a search matched, marked. */
-  highlight: "#fae8a2",
+  highlight: "#d3e3f5",
 };
 
+/** The same palette at night: the sky after dark, which is a blue-black and not a grey one. */
 const dark: typeof light = {
-  canvas: "#111113",
-  surface: "#0c0c0e",
-  selected: "#26262a",
-  ink: "#fafafa",
-  muted: "#a1a1aa",
-  mutedInk: "#d4d4d8",
-  faint: "#85858f",
+  canvas: "#101820",
+  surface: "#0a1016",
+  selected: "#1d2833",
+  ink: "#eaf0f6",
+  muted: "#93a1ae",
+  mutedInk: "#c4ceda",
+  faint: "#6c7a88",
   border: "#ffffff1a",
-  strong: "#3f3f46",
-  button: "#fafafa",
-  buttonInk: "#18181b",
-  blue: "#65b7f0",
-  blueFill: "#132a3b",
-  green: "#52bb81",
-  greenFill: "#16291e",
-  warning: "#e0aa53",
-  warningInk: "#de9300",
-  warningFill: "#302618",
-  warningLine: "#de930066",
-  red: "#ff6874",
-  redFill: "#3a1d21",
-  ring: "#71717b",
-  selectedSoft: "#26262a80",
-  overlay: "#fafafa08",
+  strong: "#33404d",
+  button: "#eaf0f6",
+  buttonInk: "#101820",
+  blue: "#5fa8db",
+  blueFill: "#1d3244",
+  green: "#57b98c",
+  greenFill: "#1d3437",
+  warning: "#dcae62",
+  warningInk: "#d89b3a",
+  warningFill: "#2f2e24",
+  warningLine: "#d89b3a66",
+  red: "#f26e78",
+  redFill: "#3a2830",
+  ring: "#7a8794",
+  selectedSoft: "#1d283380",
+  overlay: "#eaf0f608",
   scrim: "#00000048",
-  sheetScrim: "#0a0a0a99",
-  highlight: "#635418",
+  sheetScrim: "#0a101699",
+  highlight: "#1e3a56",
 };
+
+/**
+ * The plain palette: black, white and the greys between them, with no hue in any of the three,
+ * and the four states the interface has always used. For whoever wants the palette to get out of
+ * the way; it is the whole of the "black and white" one.
+ */
+const monoLight: typeof light = {
+  canvas: "#ffffff",
+  surface: "#f4f4f4",
+  selected: "#e9e9e9",
+  ink: "#000000",
+  muted: "#666666",
+  mutedInk: "#333333",
+  faint: "#777777",
+  border: "#e4e4e4",
+  strong: "#cccccc",
+  button: "#000000",
+  buttonInk: "#ffffff",
+  blue: "#006cb5",
+  blueFill: "#e6f1f8",
+  green: "#067a3d",
+  greenFill: "#e7f2ec",
+  warning: "#8f5900",
+  warningInk: "#804f00",
+  warningFill: "#f1ede3",
+  warningLine: "#8f590066",
+  red: "#b81f2b",
+  redFill: "#f4e7e9",
+  ring: "#767676",
+  selectedSoft: "#e9e9e980",
+  overlay: "#00000008",
+  scrim: "#0000001e",
+  sheetScrim: "#00000029",
+  highlight: "#f5e6a8",
+};
+
+/** The same, at night: the page a hair above black, the shell black itself. */
+const monoDark: typeof light = {
+  canvas: "#0a0a0a",
+  surface: "#000000",
+  selected: "#1c1c1c",
+  ink: "#ffffff",
+  muted: "#a1a1a1",
+  mutedInk: "#d4d4d4",
+  faint: "#858585",
+  border: "#ffffff1a",
+  strong: "#3d3d3d",
+  button: "#ffffff",
+  buttonInk: "#000000",
+  blue: "#6fb8f0",
+  blueFill: "#152430",
+  green: "#57c08a",
+  greenFill: "#14261c",
+  warning: "#e3b15e",
+  warningInk: "#de9300",
+  warningFill: "#2b2519",
+  warningLine: "#de930066",
+  red: "#ff6b77",
+  redFill: "#33191d",
+  ring: "#7a7a7a",
+  selectedSoft: "#1c1c1c80",
+  overlay: "#ffffff08",
+  scrim: "#00000048",
+  sheetScrim: "#00000099",
+  highlight: "#4a3f14",
+};
+
+export const mono = { light: monoLight, dark: monoDark };
 
 export const Palette = context<() => typeof light>(() => light);
 
 /**
- * The colors of `mode` in a palette: `default` is the app's own; Catppuccin is Latte in light and
- * the chosen `flavor` in dark; the other palettes have one light and one dark; a theme of the
- * user's own (`local:…`) has what its file gave, its one set drawn for both modes when it has
+ * The colors of `mode` in a palette: `default` is the app's own and `mono` its greys; a theme of
+ * the user's own (`local:…`) has what its file gave, its one set drawn for both modes when it has
  * but one, and the app's own until the device has said what it is.
  */
 export const palette = (
   mode: "light" | "dark",
   paletteId: PaletteId = "default",
-  flavor: Flavor = "mocha",
 ) =>
-  paletteId === "catppuccin"
+  paletteId === "mono"
     ? mode === "dark"
-      ? catppuccin.dark[flavor]
-      : catppuccin.light
+      ? mono.dark
+      : mono.light
     : paletteId === "default"
       ? mode === "dark"
         ? dark
         : light
-      : isLocalId(paletteId)
-        ? (localPalette(paletteId, mode) ?? (mode === "dark" ? dark : light))
-        : shared[paletteId][mode];
+      : (localPalette(paletteId, mode) ?? (mode === "dark" ? dark : light));
 
 export function colors() {
   return Palette();

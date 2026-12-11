@@ -46,7 +46,7 @@ for (const [name, width, height] of sizes)
       if (scenario === "empty") {
         const title = app.spanStyle(`${messages} >> ${content}`);
         expect(title.fontWeight).toBe(400);
-        expect(title.color).toBe("#66666fff");
+        expect(title.color).toBe("#586472ff");
       }
     });
 

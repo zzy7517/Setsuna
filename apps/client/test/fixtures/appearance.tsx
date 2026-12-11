@@ -1,4 +1,4 @@
-import type { Flavor, PaletteId } from "../../src/components/palettes";
+import type { PaletteId } from "../../src/components/palettes";
 import type { ChatWidth, Theme } from "../../src/pages/settings/appearance";
 import { mount, signal, Storage, Text, View } from "nsh";
 import { NotificationHost } from "../../src/components/notifications";
@@ -26,13 +26,12 @@ function Fixture(props: { phone: boolean }) {
   }));
   const theme = signal<Theme>("dark");
   const paletteId = signal<PaletteId>("default");
-  const flavor = signal<Flavor>("mocha");
   const noop = () => {};
   return (
     <Host.Provider value={host}>
       <PictureModes.Provider value={createPictureMode()}>
         <View style={{ flex: 1 }}>
-          <Text>{`Chosen: ${theme()} ${paletteId()} ${flavor()}`}</Text>
+          <Text>{`Chosen: ${theme()} ${paletteId()}`}</Text>
           <View style={{ width: props.phone ? 390 : 544, flex: 1 }}>
             <Appearance
               phone={props.phone}
@@ -40,8 +39,6 @@ function Fixture(props: { phone: boolean }) {
               onTheme={theme.set}
               paletteId={paletteId()}
               onPalette={paletteId.set}
-              flavor={flavor()}
-              onFlavor={flavor.set}
               chatWidth={"standard" as ChatWidth}
               onChatWidth={noop}
               chatRail={false}

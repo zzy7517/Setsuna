@@ -179,7 +179,7 @@ test("empty state renders on desktop and tablet when zero plans exist", async ()
   // Grey text in the regular weight, with no art (DESIGN §13).
   const title = desktop.spanStyle("text:No plans yet");
   expect(title.fontWeight).toBe(400);
-  expect(title.color).toBe("#66666fff");
+  expect(title.color).toBe("#586472ff");
   expect(desktop.shows("label:Tidy the changelog")).toBe(false);
 
   const tablet = await open_(820);

@@ -63,8 +63,6 @@ function Fixture() {
           onTheme={noop}
           paletteId="default"
           onPalette={noop}
-          flavor="mocha"
-          onFlavor={noop}
           chatWidth="wide"
           onChatWidth={noop}
           chatRail={false}
