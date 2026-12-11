@@ -20,7 +20,8 @@ const sizes = [
 
 const states = [
   ["loading", skeleton],
-  ["empty", "text:No messages yet"],
+  // A chat of one, before anything is said, names who it is with.
+  ["empty", "text:Chat with Agent"],
   ["short", "text:Pong."],
 ] as const;
 
@@ -41,12 +42,10 @@ for (const [name, width, height] of sizes)
       expect(app.shows(`${messages} >> ${skeleton}`)).toBe(
         scenario === "loading",
       );
-      // Nothing here yet is grey text in the regular weight, with no art (DESIGN §13), in every
-      // layout.
+      // The empty chat's heading is the name, in the strong weight, in every layout.
       if (scenario === "empty") {
         const title = app.spanStyle(`${messages} >> ${content}`);
-        expect(title.fontWeight).toBe(400);
-        expect(title.color).toBe("#586472ff");
+        expect(title.fontWeight).toBe(600);
       }
     });
 

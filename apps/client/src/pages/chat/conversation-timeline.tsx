@@ -22,11 +22,19 @@ import {
   MessagesSkeleton,
   row,
 } from "../../components";
+import { AgentFace } from "../../components/agent-face";
 import { EmptyState } from "../../components/empty-state";
 import { settled, shownWhile } from "../../components/pending";
 import { animateFollow, wheelScroll } from "../../components/scroll-follow";
 import { Spinner } from "../../components/spinner";
-import { control, icon, opacity, space } from "../../components/tokens";
+import {
+  avatar,
+  control,
+  icon,
+  opacity,
+  space,
+  weight,
+} from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
 import { draftFocus } from "../../services/inbox-trail";
@@ -404,25 +412,29 @@ export function ConversationTimeline(props: {
               </View>
             </If>
           )}
-          empty={() => (
-            <EmptyState
-              size="page"
-              status="empty"
-              loading={null}
-              error={null}
-              empty={
-                props.captain
-                  ? {
-                      title: uiText("noCaptainMessagesYet"),
-                      description: uiText("noCaptainMessagesYetHint"),
-                    }
-                  : {
-                      title: uiText("noMessagesYet"),
-                      description: uiText("noMessagesYetHint"),
-                    }
-              }
-            />
-          )}
+          empty={() =>
+            !props.captain && props.members.length === 1 ? (
+              <ChatGreeting agentId={props.members[0]!.agentId} />
+            ) : (
+              <EmptyState
+                size="page"
+                status="empty"
+                loading={null}
+                error={null}
+                empty={
+                  props.captain
+                    ? {
+                        title: uiText("noCaptainMessagesYet"),
+                        description: uiText("noCaptainMessagesYetHint"),
+                      }
+                    : {
+                        title: uiText("noMessagesYet"),
+                        description: uiText("noMessagesYetHint"),
+                      }
+                }
+              />
+            )
+          }
         >
           {(message) => {
             const row = (
@@ -564,6 +576,35 @@ export function ConversationTimeline(props: {
         </If>
       </View>
     </If>
+  );
+}
+
+/**
+ * An empty chat of one member, before anything is said: the agent's face and who the chat is
+ * with. There is no opener to suggest — an agent has no conversation-starter field.
+ */
+function ChatGreeting(props: { agentId: string }) {
+  const host = useHost();
+  const name = () => host.agent(props.agentId)?.name ?? uiText("agent");
+  return (
+    <View
+      style={{
+        alignItems: "center",
+        justifyContent: "center",
+        gap: space[12],
+        paddingVertical: space[48],
+        paddingHorizontal: space[24],
+      }}
+    >
+      <AgentFace id={props.agentId} size={avatar.xl} />
+      <Label
+        variant="subtitle"
+        weight={weight.strong}
+        style={{ textAlign: "center" }}
+      >
+        {uiText("chatWithAgent", { name: name() })}
+      </Label>
+    </View>
   );
 }
 

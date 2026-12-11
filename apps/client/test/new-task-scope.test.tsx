@@ -33,6 +33,52 @@ test("picking a group keeps every agent on this machine as an executor", async (
   expect(args.tasks[0].assignee).toBe("lin");
 });
 
+test("a chat of one member is not a place a task can be filed, even when it is open", async () => {
+  const app = await open(fixture, {
+    platform: "macos",
+    width: 1280,
+    height: 800,
+    locale: "en-US",
+    urlScheme: "eta://fixture/from-solo",
+  });
+  await app.waitFor("label:In >> text:Not set");
+  await app.press("label:In");
+  await app.waitFor("label:Design");
+  expect(app.shows("label:Solo notes")).toBe(false);
+  await app.press("label:None");
+
+  await app.type("label:Title", "Not in the solo chat");
+  await app.press("label:Create");
+  await app.waitUntil(() => created(app) !== "");
+  const args = JSON.parse(created(app).slice("Calls: tasks.create ".length));
+  expect(args.conversationId).toBeUndefined();
+});
+
+test("In is a clearable pill, and on a phone the pills sit above Create", async () => {
+  const app = await open(fixture, {
+    platform: "ios",
+    width: 390,
+    height: 844,
+    locale: "en-US",
+    urlScheme: "eta://fixture/phone",
+  });
+  await app.waitFor("label:In >> text:Not set");
+  await app.press("label:In");
+  await app.waitFor("label:Design");
+  await app.press("label:Design");
+  await app.waitFor("label:Clear conversation");
+  await app.press("label:Clear conversation");
+  await app.waitFor("label:In >> text:Not set");
+
+  const create = app.layout("label:Create");
+  for (const name of ["Start", "Executor", "In", "Waits for", "Project"]) {
+    const pill = app.layout(`label:${name}`);
+    expect(pill).toBeTruthy();
+    expect(create).toBeTruthy();
+    expect(pill!.y + pill!.height).toBeLessThanOrEqual(create!.y + 1);
+  }
+});
+
 test("picking a parent task keeps every agent on this machine as an executor", async () => {
   const app = await open(fixture, {
     platform: "macos",

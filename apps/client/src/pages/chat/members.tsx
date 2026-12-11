@@ -64,6 +64,15 @@ export function StewardMenu(props: {
   conversationId: string;
   members: MemberView[];
   current?: string | null;
+  /**
+   * `seat` is the header button. `line` is the row above an empty chat's composer: who answers,
+   * and a way to hand the seat to someone else before the first message.
+   */
+  appearance?: "seat" | "line";
+  /** A phone's line gives the switch a finger-sized target. */
+  phone?: boolean;
+  /** After the seat moves to an agent: the empty chat remembers who it was opened with. */
+  onChosen?: (agentId: string) => void;
 }) {
   const host = useHost();
   const c = colors();
@@ -84,6 +93,7 @@ export function StewardMenu(props: {
       )
       .then(() => {
         if (turn !== currentTurn) return;
+        if (agentId) props.onChosen?.(agentId);
         setTimeout(() => {
           if (turn === currentTurn) pending.set(undefined);
         }, 1500);
@@ -145,6 +155,11 @@ export function StewardMenu(props: {
   const hovered = signal(false);
   const open = signal(false);
   const tone = () => (hovered() || open() ? "ink" : "muted");
+  const line = () => props.appearance === "line";
+  /** Who answers a chat of one, even before a steward is named: its only member. */
+  const answering = () => activeSteward() ?? props.members[0]?.agentId;
+  const answeringName = () => host.agent(answering())?.name ?? uiText("agent");
+  const lineHeight = () => (props.phone ? control.touch : control.lg);
   return (
     <MenuFrame
       scroll
@@ -156,40 +171,86 @@ export function StewardMenu(props: {
         backgroundColor: c().canvas,
       }}
       trigger={
-        <View
-          accessibilityLabel={uiText("steward2")}
-          hitSlop={touchScreen ? (control.touch - control.sm) / 2 : undefined}
-          onMouseEnter={() => hovered.set(canHover)}
-          onMouseLeave={() => hovered.set(false)}
-          hoverStyle={canHover ? { borderColor: c().strong } : undefined}
-          expandedStyle={{ borderColor: c().strong }}
-          focusVisibleStyle={focusRing(c())}
-          style={{
-            ...row,
-            height: control.sm,
-            gap: space[4],
-            paddingHorizontal: space[8],
-            borderWidth: 1,
-            borderRadius: radius.md,
-            borderColor: open() ? c().strong : c().border,
-            flexShrink: 1,
-            minWidth: 0,
-            cursor: "pointer",
-          }}
-        >
-          <If when={activeSteward()}>
-            <AgentFace id={activeSteward()} size={avatar.sm} />
-          </If>
-          <Label
-            variant="small"
-            tone={tone()}
-            lines={1}
-            style={{ flexShrink: 1 }}
+        line() ? (
+          <View
+            style={{
+              ...row,
+              alignItems: "center",
+              gap: space[8],
+              minWidth: 0,
+              flexShrink: 1,
+            }}
           >
-            {host.agent(activeSteward())?.name ?? uiText("steward2")}
-          </Label>
-          <Icon name="down" size={icon.sm} tone={tone()} />
-        </View>
+            <Label
+              variant="small"
+              tone="muted"
+              lines={1}
+              style={{ flexShrink: 1, minWidth: 0 }}
+            >
+              {uiText("answeredBy", { name: answeringName() })}
+            </Label>
+            <View
+              accessibilityLabel={uiText("switchAgent")}
+              onMouseEnter={() => hovered.set(canHover)}
+              onMouseLeave={() => hovered.set(false)}
+              hoverStyle={canHover ? { borderColor: c().strong } : undefined}
+              expandedStyle={{ borderColor: c().strong }}
+              focusVisibleStyle={focusRing(c())}
+              style={{
+                ...row,
+                height: lineHeight(),
+                minWidth: lineHeight(),
+                flexShrink: 0,
+                alignItems: "center",
+                justifyContent: "center",
+                paddingHorizontal: space[12],
+                borderWidth: 1,
+                borderRadius: radius.pill,
+                borderColor: open() ? c().strong : c().border,
+                cursor: "pointer",
+              }}
+            >
+              <Label variant="small" lines={1}>
+                {uiText("switchAgent")}
+              </Label>
+            </View>
+          </View>
+        ) : (
+          <View
+            accessibilityLabel={uiText("steward2")}
+            hitSlop={touchScreen ? (control.touch - control.sm) / 2 : undefined}
+            onMouseEnter={() => hovered.set(canHover)}
+            onMouseLeave={() => hovered.set(false)}
+            hoverStyle={canHover ? { borderColor: c().strong } : undefined}
+            expandedStyle={{ borderColor: c().strong }}
+            focusVisibleStyle={focusRing(c())}
+            style={{
+              ...row,
+              height: control.sm,
+              gap: space[4],
+              paddingHorizontal: space[8],
+              borderWidth: 1,
+              borderRadius: radius.md,
+              borderColor: open() ? c().strong : c().border,
+              flexShrink: 1,
+              minWidth: 0,
+              cursor: "pointer",
+            }}
+          >
+            <If when={activeSteward()}>
+              <AgentFace id={activeSteward()} size={avatar.sm} />
+            </If>
+            <Label
+              variant="small"
+              tone={tone()}
+              lines={1}
+              style={{ flexShrink: 1 }}
+            >
+              {host.agent(activeSteward())?.name ?? uiText("steward2")}
+            </Label>
+            <Icon name="down" size={icon.sm} tone={tone()} />
+          </View>
+        )
       }
     >
       <Each of={choices()} key={(id) => id}>
