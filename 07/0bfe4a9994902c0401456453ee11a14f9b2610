@@ -1,0 +1,117 @@
+apps/client/src/i18n/messages/chat.ts
+  h_7d719833ef4700 496-501
+apps/client/test/fixtures/file-saving.tsx
+  h_7d719833ef4700 1-10,12-43
+  s_76af4b8dd781b7::t_78bf8ccd94adda 11
+apps/client/test/fixtures/market-sources-host.tsx
+  h_7d719833ef4700 72-74,91,93-95,113-119
+apps/client/src/services/file-saver.tsx
+  h_7d719833ef4700 11,14,159-168,173-177,198,236-239,241
+  h_7d719833ef4700 169
+  s_76af4b8dd781b7::t_86a8a8bd83bff5 12,15,38,170-172,189,199,210,216,240,248
+apps/client/test/file-saving.test.tsx
+  h_7d719833ef4700 1-25
+README.md
+  h_7d719833ef4700 102
+  s_a1af025f0257ed::t_7b3cfab7a9cc81 33,69,120,140,155
+apps/client/test/market-sources.test.tsx
+  h_7d719833ef4700 14,22,30
+apps/client/test/add-project-host.test.tsx
+  h_7d719833ef4700 282-286,298-299,329-330,352-353,358
+apps/client/test/quote-overlay.test.tsx
+  h_7d719833ef4700 35
+apps/client/test/fixtures/add-project.tsx
+  h_7d719833ef4700 2-11,28-47
+apps/client/src/components/eta-editor/plugins/rich-text.ts
+  h_7d719833ef4700 120-122
+apps/client/test/fixtures/quote-overlay.tsx
+  h_7d719833ef4700 32,68
+VENDORED.md
+  h_7d719833ef4700 26-27,432
+  s_76af4b8dd781b7::t_04b76bf1495530 106,144-145,149,153-155,176-187
+scripts/nsh.mjs
+  h_7d719833ef4700 29,40,44,48,53-56
+apps/client/test/composio-market.test.tsx
+  h_7d719833ef4700 154-157
+apps/client/src/services/attachment-files.tsx
+  h_7d719833ef4700 12-14,61-64
+  s_76af4b8dd781b7::t_4cff8d896f042b 8
+apps/client/test/pictures.test.tsx
+  h_7d719833ef4700 30-37,61,87,106,128,155
+apps/client/test/fixtures/ui-behaviors.tsx
+  h_7d719833ef4700 58-59
+apps/client/test/composer.test.tsx
+  h_7d719833ef4700 265-266,277-278
+docs/font-candidates.md
+  h_7d719833ef4700 85,93
+apps/client/test/external-agents.test.tsx
+  h_7d719833ef4700 121-124
+apps/client/nsh.json
+  h_7d719833ef4700 75-76
+  s_76af4b8dd781b7::t_b3ac4cf3ac0cb0 23,33,38
+apps/client/test/fixtures/composio-market.tsx
+  h_7d719833ef4700 138-147
+apps/client/test/fixtures/task-question.tsx
+  s_76af4b8dd781b7::t_aa77a0998a71e7 139
+apps/client/test/fixtures/task-live-runs.tsx
+  s_76af4b8dd781b7::t_f49e1fdff5a331 159
+apps/client/src/pages/chat/conversation-info.tsx
+  s_76af4b8dd781b7::t_483a632096e89d 1-2,4,17,37,39,58,81-99,102-133,136-143,147-188
+scripts/client-assets.mjs
+  s_76af4b8dd781b7::t_e9dbd0c2f7caa3 17,119
+apps/client/test/fixtures/panel-subtasks.tsx
+  s_76af4b8dd781b7::t_4054e14bab79d7 2
+apps/client/src/pages/tasks/activity.tsx
+  s_76af4b8dd781b7::t_405c0105100d89 341-342,364-367,369-370,372
+apps/client/src/pages/chat/conversation-panel.tsx
+  s_76af4b8dd781b7::t_2858211892bd45 37,78-80,112,242-267,269-285,287-291,293-319
+apps/client/src/pages/chat/conversation-timeline.tsx
+  s_76af4b8dd781b7::t_0d959a5ec746fb 1
+apps/client/src/pages/chat/conversation.tsx
+  s_76af4b8dd781b7::t_a87f516ad2da65 1078
+apps/client/src/pages/chat/message.tsx
+  s_76af4b8dd781b7::t_679ff77bfa8f38 82
+apps/client/src/pages/chat/panel-task.tsx
+  s_76af4b8dd781b7::t_fa0faaf7d4bea6 1
+apps/client/src/services/features.ts
+  s_76af4b8dd781b7::t_97afc2fe5d547d 63-64
+apps/client/src/ui/menu.tsx
+  s_76af4b8dd781b7::t_555ee8d364212e 61
+apps/client/test/context-empty-padding.test.tsx
+  s_76af4b8dd781b7::t_326cb756a88a95 29,35
+apps/client/test/fixtures/context-empty-padding.tsx
+  s_76af4b8dd781b7::t_88a07d1a3121df 2
+apps/client/test/task-thread.test.tsx
+  s_76af4b8dd781b7::t_4b90a5046631dc 126,133-135,138,182,196,208
+docs/DESIGN.md
+  s_76af4b8dd781b7::t_56519e66497a93 86,383-413,441,465
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "070bfe4a9994902c0401456453ee11a14f9b2610",
+  "prompts": {},
+  "humans": {
+    "h_7d719833ef4700": {
+      "author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  },
+  "sessions": {
+    "s_76af4b8dd781b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e3e65643-ded7-4b36-a05e-c1c45054dbeb",
+        "model": "zhipu/glm-5.4"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    },
+    "s_a1af025f0257ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-ac0cd93182f7a7719",
+        "model": "unknown"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
