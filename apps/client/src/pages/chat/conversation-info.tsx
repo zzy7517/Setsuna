@@ -1,8 +1,7 @@
-import type { ArtifactView, MemberView } from "@eta/client-contracts";
-import type { JSX, Signal } from "nsh";
+import type { MemberView } from "@eta/client-contracts";
+import type { JSX } from "nsh";
 import type { TextVariant } from "../../components";
-import type { ArtifactFilters } from "./artifacts/filter";
-import { signal, View } from "nsh";
+import { View } from "nsh";
 import {
   Caption,
   colors,
@@ -15,7 +14,7 @@ import {
 import { AgentFace } from "../../components/agent-face";
 import { useContextUsage } from "../../components/context-ring";
 import { EmptyState } from "../../components/empty-state";
-import { BackButton, CloseButton } from "../../components/navigation-buttons";
+import { CloseButton } from "../../components/navigation-buttons";
 import { StatusDot } from "../../components/status-dot";
 import {
   avatar,
@@ -30,19 +29,14 @@ import { useHost } from "../../services/host";
 import { useFeatures } from "../../services/features";
 import { useLoadState } from "../../services/load-status";
 import { statusName, TaskGlyph } from "../tasks/status";
-import { ArtifactBrowser } from "./artifacts/conversation-artifacts";
-import { RECENT, recentArtifacts } from "./artifacts/filter";
 import { memberStatus } from "./member-status";
-import { messageTime } from "./message-time";
 import { SubtaskProgress, SubtaskToggle } from "./panel-tasks";
 import { needingYou, setParentOpen, taskRoots, treeRows } from "./panel-tree";
-import { ViewAll } from "./section-heading";
 
 /**
- * A phone's conversation info sheet: members, tasks and the latest artifacts in one list; "View
- * all" turns the sheet into the group's whole Artifacts list (search, filter, pages).
+ * A phone's conversation info sheet: the group's members and its tasks in one list.
  */
-/** A task's row, and a row with a second line (an artifact, a member). */
+/** A task's row, and a row with a second line (a member). */
 const rowHeight = { task: 48, twoLine: 52 } as const;
 /** An empty section's card, in from the edge as the rows are, with room above and below it. */
 const infoEmpty = {
@@ -59,20 +53,14 @@ export function PhoneConversationInfo(props: {
   onClose: () => void;
   onInspect: (value: { id: string; session: string }) => void;
   onTask: (id: string) => void;
-  onArtifact: (artifact: ArtifactView) => void;
-  artifactFilters: Signal<ArtifactFilters>;
 }) {
   const host = useHost();
-  // The tasks and the artifacts sections are drawn where the host has them, and only then asked for.
+  // The tasks are drawn where the host has them, and only then asked for.
   const features = useFeatures();
   const tasksLoad = useLoadState({
     targets: () => (features.tasks() ? ["tasks"] : []),
   });
-  const artifactsLoad = useLoadState({
-    targets: () => (features.artifacts() ? ["artifacts"] : []),
-  });
   const c = colors();
-  const allArtifacts = signal(false);
   const tasks = () =>
     host
       .tasks()
@@ -89,221 +77,116 @@ export function PhoneConversationInfo(props: {
       ),
     };
   };
-  const artifacts = () =>
-    host.artifacts().filter((artifact) => artifact.conversationId === props.id);
   return (
-    <If when={!allArtifacts()} else={<AllArtifacts />}>
-      <View style={grow}>
-        <View
-          style={{
-            ...row,
-            height: control.touch,
-            paddingLeft: space[16],
-            paddingRight: space[8],
-            flexShrink: 0,
-          }}
-        >
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Label weight={weight.strong} lines={1}>
-              {props.name}
-            </Label>
-            <Each of={props.projects} key={(one) => one}>
-              {(one) => (
-                <Label variant="caption" tone="muted" lines={1}>
-                  {one()}
-                </Label>
-              )}
-            </Each>
-          </View>
-          <CloseButton
-            size={control.lg}
-            iconSize={icon.md}
-            onPress={props.onClose}
-          />
-        </View>
-        <SmoothScroll style={grow} scrollbar={false}>
-          <Section
-            label={uiText("members")}
-            count={props.members.length}
-            first
-          />
-          <Each of={props.members} key={(member) => member.agentId}>
-            {(member) => (
-              <MemberRow
-                member={member()}
-                onInspect={(session) =>
-                  props.onInspect({ id: member().agentId, session })
-                }
-              />
+    <View style={grow}>
+      <View
+        style={{
+          ...row,
+          height: control.touch,
+          paddingLeft: space[16],
+          paddingRight: space[8],
+          flexShrink: 0,
+        }}
+      >
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Label weight={weight.strong} lines={1}>
+            {props.name}
+          </Label>
+          <Each of={props.projects} key={(one) => one}>
+            {(one) => (
+              <Label variant="caption" tone="muted" lines={1}>
+                {one()}
+              </Label>
             )}
           </Each>
-          <If when={!props.members.length}>
+        </View>
+        <CloseButton
+          size={control.lg}
+          iconSize={icon.md}
+          onPress={props.onClose}
+        />
+      </View>
+      <SmoothScroll style={grow} scrollbar={false}>
+        <Section label={uiText("members")} count={props.members.length} first />
+        <Each of={props.members} key={(member) => member.agentId}>
+          {(member) => (
+            <MemberRow
+              member={member()}
+              onInspect={(session) =>
+                props.onInspect({ id: member().agentId, session })
+              }
+            />
+          )}
+        </Each>
+        <If when={!props.members.length}>
+          <EmptyState
+            size="row"
+            status="empty"
+            loading={null}
+            error={null}
+            empty={{ title: uiText("noMembersYet") }}
+            style={infoEmpty}
+          />
+        </If>
+        <If when={features.tasks()}>
+          <Section label={uiText("tasks2")} count={tree().count} />
+          <If when={!tree().rows.length}>
             <EmptyState
               size="row"
-              status="empty"
-              loading={null}
-              error={null}
-              empty={{ title: uiText("noMembersYet") }}
+              status={tasksLoad.shown()}
+              loading={uiText("loadingTasks")}
+              error={{
+                title: uiText("tasksDidNotLoad"),
+                retry: tasksLoad.retry,
+                retrying: tasksLoad.retrying(),
+              }}
+              empty={{ title: uiText("noTasksYet") }}
               style={infoEmpty}
             />
           </If>
-          <If when={features.tasks()}>
-            <Section label={uiText("tasks2")} count={tree().count} />
-            <If when={!tree().rows.length}>
-              <EmptyState
-                size="row"
-                status={tasksLoad.shown()}
-                loading={uiText("loadingTasks")}
-                error={{
-                  title: uiText("tasksDidNotLoad"),
-                  retry: tasksLoad.retry,
-                  retrying: tasksLoad.retrying(),
-                }}
-                empty={{ title: uiText("noTasksYet") }}
-                style={infoEmpty}
-              />
-            </If>
-            <Each of={tree().rows} key={(entry) => entry.task.id}>
-              {(entry) => (
-                <InfoRow
-                  height={rowHeight.task}
-                  // Under the parent's title: its mark and the row's gap, a step per level.
-                  indent={entry().depth * (icon.md + space[12])}
-                  title={`#${entry().task.number} ${entry().task.title}`}
-                  detail={
-                    entry().depth ? statusName(entry().task.status) : undefined
-                  }
-                  onPress={() => props.onTask(entry().task.id)}
-                  trailing={
-                    entry().parent ? (
-                      <>
-                        <If
-                          when={
-                            !entry().open &&
-                            needingYou(entry().task, host.tasks())
-                          }
-                        >
-                          <StatusDot color={c().warning} />
-                        </If>
-                        <SubtaskProgress task={entry().task} />
-                        <SubtaskToggle
-                          task={entry().task}
-                          open={entry().open}
-                          size={control.touch}
-                          onToggle={() =>
-                            setParentOpen(entry().task.id, !entry().open)
-                          }
-                        />
-                      </>
-                    ) : undefined
-                  }
-                >
-                  <TaskGlyph status={entry().task.status} size={icon.md} />
-                </InfoRow>
-              )}
-            </Each>
-          </If>
-          <If when={features.artifacts()}>
-            <Section label={uiText("chatArtifacts")} count={artifacts().length}>
-              <If when={artifacts().length > RECENT}>
-                <View style={{ flex: 1 }} />
-                <ViewAll
-                  label={uiText("artifactsViewAll")}
-                  phone
-                  onPress={() => allArtifacts.set(true)}
-                />
-              </If>
-            </Section>
-            <Each
-              of={recentArtifacts(artifacts())}
-              key={(artifact) => artifact.id}
-            >
-              {(artifact) => (
-                <InfoRow
-                  height={rowHeight.twoLine}
-                  title={artifact().title}
-                  detail={[
-                    host.agent(artifact().publisherAgentId ?? "")?.name,
-                    artifact().versions[0] &&
-                      `v${artifact().versions[0]!.number}`,
-                    messageTime(artifact().updatedAt, true),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                  onPress={() => props.onArtifact(artifact())}
-                >
-                  <Icon name="artifact" size={icon.md} />
-                </InfoRow>
-              )}
-            </Each>
-            <If when={!artifacts().length}>
-              <EmptyState
-                size="card"
-                status={artifactsLoad.shown()}
-                loading={uiText("artifactsLoading")}
-                error={{
-                  title: uiText("artifactLoadError"),
-                  retry: artifactsLoad.retry,
-                  retrying: artifactsLoad.retrying(),
-                }}
-                empty={{
-                  title: uiText("noArtifactsYet"),
-                  description: uiText("artifactsEmptyHelp"),
-                }}
-                style={{
-                  paddingHorizontal: space[16],
-                  paddingVertical: space[12],
-                }}
-              />
-            </If>
-          </If>
-        </SmoothScroll>
-      </View>
-    </If>
+          <Each of={tree().rows} key={(entry) => entry.task.id}>
+            {(entry) => (
+              <InfoRow
+                height={rowHeight.task}
+                // Under the parent's title: its mark and the row's gap, a step per level.
+                indent={entry().depth * (icon.md + space[12])}
+                title={`#${entry().task.number} ${entry().task.title}`}
+                detail={
+                  entry().depth ? statusName(entry().task.status) : undefined
+                }
+                onPress={() => props.onTask(entry().task.id)}
+                trailing={
+                  entry().parent ? (
+                    <>
+                      <If
+                        when={
+                          !entry().open &&
+                          needingYou(entry().task, host.tasks())
+                        }
+                      >
+                        <StatusDot color={c().warning} />
+                      </If>
+                      <SubtaskProgress task={entry().task} />
+                      <SubtaskToggle
+                        task={entry().task}
+                        open={entry().open}
+                        size={control.touch}
+                        onToggle={() =>
+                          setParentOpen(entry().task.id, !entry().open)
+                        }
+                      />
+                    </>
+                  ) : undefined
+                }
+              >
+                <TaskGlyph status={entry().task.status} size={icon.md} />
+              </InfoRow>
+            )}
+          </Each>
+        </If>
+      </SmoothScroll>
+    </View>
   );
-
-  function AllArtifacts() {
-    return (
-      <View style={grow}>
-        <View
-          style={{
-            ...row,
-            height: control.touch,
-            gap: space[4],
-            paddingLeft: space[4],
-            paddingRight: space[8],
-            flexShrink: 0,
-            borderBottomWidth: 1,
-            borderColor: c().border,
-          }}
-        >
-          <BackButton
-            size={control.lg}
-            iconSize={icon.md}
-            onPress={() => allArtifacts.set(false)}
-          />
-          <Label weight={weight.strong} lines={1}>
-            {uiText("chatArtifacts")}
-          </Label>
-          <Label variant="small" tone="muted" style={{ flex: 1 }}>
-            {artifacts().length}
-          </Label>
-          <CloseButton
-            size={control.lg}
-            iconSize={icon.md}
-            onPress={props.onClose}
-          />
-        </View>
-        <ArtifactBrowser
-          artifacts={artifacts()}
-          filters={props.artifactFilters}
-          phone
-          onOpen={props.onArtifact}
-          onTask={props.onTask}
-        />
-      </View>
-    );
-  }
 
   function Section(section: {
     label: string;

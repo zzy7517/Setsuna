@@ -136,13 +136,7 @@ function Fixture() {
             />
           }
         >
-          <PanelTask
-            id="t1"
-            layout="desktop"
-            onClose={noop}
-            onTask={noop}
-            onArtifact={noop}
-          />
+          <PanelTask id="t1" layout="desktop" onClose={noop} onTask={noop} />
         </If>
       </View>
     </Host.Provider>

@@ -207,7 +207,6 @@ function Fixture() {
           onInsertClose={noop}
           insertPanel={() => <View />}
           onTask={noop}
-          onArtifact={noop}
           onWidgetDraft={noop}
           onQuote={noop}
         />

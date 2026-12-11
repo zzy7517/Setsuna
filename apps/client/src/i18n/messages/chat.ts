@@ -48,7 +48,6 @@ export const chatMessages = {
     "连接已断开，正在重连…",
   ],
   chatContext: ["Context", "上下文"],
-  chatArtifacts: ["Artifacts", "产物"],
   chatActivity: ["Activity", "动态"],
   groupStatusWorking: ["{{names}} working", "{{names}} 在跑"],
   groupStatusQuiet: ["Nothing running", "没有在跑的"],

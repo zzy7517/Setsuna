@@ -348,7 +348,6 @@ function Fixture() {
             onInsert={() => {}}
             phone={windowSize().width < 600}
             members={members()}
-            onArtifact={() => {}}
             onWidgetDraft={() => {}}
             onTask={() => {}}
             onRetry={() => retried.update((n) => n + 1)}

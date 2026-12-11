@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { initWasm, Resvg } from "@resvg/resvg-wasm";
 
@@ -116,17 +116,7 @@ export async function writeAssets(root) {
   const client = join(root, "apps", "client");
   const assets = join(client, "assets");
   const fromClient = createRequire(join(client, "package.json"));
-  const copied = [
-    [fromClient.resolve("jsqr"), "qr-decoder.txt"],
-    [
-      join(
-        dirname(fromClient.resolve("html2canvas-pro")),
-        "html2canvas-pro.min.js",
-      ),
-      "artifact-pdf-renderer.txt",
-    ],
-    [fromClient.resolve("es-module-lexer/js"), "artifact-pdf-module-lexer.txt"],
-  ];
+  const copied = [[fromClient.resolve("jsqr"), "qr-decoder.txt"]];
   for (const [from, name] of copied) copyFileSync(from, join(assets, name));
   await writeIcons(client);
 }

@@ -47,7 +47,6 @@ function Fixture() {
           onInsert={() => {}}
           phone
           members={[]}
-          onArtifact={() => {}}
           onWidgetDraft={() => {}}
           onTask={() => {}}
           onReadDraft={() => {}}

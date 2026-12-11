@@ -1,8 +1,4 @@
-import type {
-  ArtifactView,
-  MemberView,
-  MessageView,
-} from "@eta/client-contracts";
+import type { MemberView, MessageView } from "@eta/client-contracts";
 import type { JSX, ListRef, ViewRef } from "nsh";
 import type { DeliveryActions } from "./composer-delivery";
 import { isCaptainOutcome } from "@eta/client-contracts";
@@ -88,7 +84,6 @@ export function ConversationTimeline(props: {
   insertPanel: () => JSX.Element;
   onTask: (id: string) => void;
   onPending?: () => void;
-  onArtifact: (artifact: ArtifactView, version?: number) => void;
   onWidgetDraft: (conversationId: string, text: string) => void;
   /** Hands out the function that scrolls to the row of a question's reply. */
   revealer?: (reveal: (replyId: string | null) => void) => void;
@@ -454,7 +449,6 @@ export function ConversationTimeline(props: {
                   members={props.members}
                   onTask={props.onTask}
                   onPending={props.onPending}
-                  onArtifact={props.onArtifact}
                   onWidgetDraft={(text) =>
                     props.onWidgetDraft(message().conversationId, text)
                   }

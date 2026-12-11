@@ -249,9 +249,6 @@ export function TabletOverview(props: {
                 createdBy={item().createdBy}
                 onLog={(run) => props.state.log.set(run)}
                 onTask={props.onTask}
-                onArtifact={(artifact, version) =>
-                  props.state.artifact.set({ artifact, version })
-                }
               />
             </View>
           </View>

@@ -107,7 +107,6 @@ function Fixture() {
           onInsert={() => {}}
           phone={false}
           members={[{ agentId: OPUS, status: "idle" }] as never[]}
-          onArtifact={() => {}}
           onWidgetDraft={() => {}}
           onTask={() => {}}
           onReadDraft={() => {}}

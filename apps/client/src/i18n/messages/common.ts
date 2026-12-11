@@ -18,7 +18,6 @@ export const commonMessages = {
   approve: ["Approve", "批准"],
   archive: ["Archive", "归档"],
   archived: ["Archived {{length}}", "已归档 {{length}}"],
-  artifacts: ["Artifacts {{length}}", "产物 {{length}}"],
   back: ["Back", "返回"],
   cancel: ["Cancel", "取消"],
   openingCaptain: ["Opening Captain…", "正在打开 Captain…"],

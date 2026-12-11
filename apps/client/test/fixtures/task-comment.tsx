@@ -331,7 +331,6 @@ function Fixture(props: {
                 layout={layout()}
                 onClose={noop}
                 onTask={noop}
-                onArtifact={noop}
               />
             </View>
           }

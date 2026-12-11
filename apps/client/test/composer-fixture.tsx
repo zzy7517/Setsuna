@@ -69,7 +69,6 @@ function SteerTranscript(props: {
             }
             phone={props.phone}
             members={props.members}
-            onArtifact={() => {}}
             onWidgetDraft={() => {}}
             onTask={() => {}}
             onReadDraft={() => {}}

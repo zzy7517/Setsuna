@@ -1,5 +1,5 @@
 import type { BoardTaskView } from "@eta/client-contracts";
-import { mount, signal, Storage, View, windowSize } from "nsh";
+import { mount, Storage, View, windowSize } from "nsh";
 import { PhoneConversationInfo } from "../../src/pages/chat/conversation-info";
 import { ContextTasks, TasksTab } from "../../src/pages/chat/panel-tasks";
 import { createHost, Host } from "../../src/services/host";
@@ -90,8 +90,6 @@ function Fixture(props: { surface: string }) {
             onClose={() => {}}
             onInspect={() => {}}
             onTask={() => {}}
-            onArtifact={() => {}}
-            artifactFilters={signal({}) as never}
           />
         </If>
       </View>
