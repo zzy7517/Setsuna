@@ -11,6 +11,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
@@ -37,7 +38,22 @@ async function writeIcons(client) {
   const macos = join(out, "macos.png");
   const ios = join(out, "ios.png");
   const square = join(assets, "Yuki-Logo.png");
-  if ([macos, ios, square].every(existsSync)) return;
+  const platePath = join(assets, logo);
+  // A logo that changed after the icons were written has to be drawn again. The
+  // files being present is not enough: the Dock icon is this PNG, not the SVG.
+  const older = (file, than) =>
+    !existsSync(file) ||
+    statSync(file).mtimeMs < statSync(than).mtimeMs;
+  if (
+    existsSync(square) &&
+    existsSync(macos) &&
+    existsSync(ios) &&
+    !older(macos, platePath) &&
+    !older(macos, square) &&
+    !older(ios, platePath) &&
+    !older(ios, square)
+  )
+    return;
   await initWasm(
     readFileSync(
       createRequire(import.meta.url).resolve("@resvg/resvg-wasm/index_bg.wasm"),
@@ -52,16 +68,16 @@ async function writeIcons(client) {
     `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}"><image href="data:image/png;base64,${Buffer.from(png).toString("base64")}" x="${at}" y="${at}" width="${side}" height="${side}"/></svg>`;
   const offset = (size - inset) / 2;
   mkdirSync(out, { recursive: true });
-  const plate = readFileSync(join(assets, logo), "utf8");
+  const plate = readFileSync(platePath, "utf8");
   if (!existsSync(square)) writeFileSync(square, render(plate).asPng());
-  if (!existsSync(macos))
+  if (older(macos, square))
     writeFileSync(
       macos,
       render(image(readFileSync(square), offset, inset)).asPng(),
     );
   // The plate's own corner radius, as the logo says it.
   const radius = /<rect[^>]*\brx="(\d+)"/.exec(plate)?.[1];
-  if (!existsSync(ios))
+  if (older(ios, square))
     writeFileSync(
       ios,
       opaque(

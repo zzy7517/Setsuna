@@ -40,6 +40,7 @@ import { CaptainCard, RailCaptain } from "./captain";
 import { InboxSection } from "./inbox-section";
 import { ChatList } from "./chat-list";
 import { RailButton } from "./rail-controls";
+import logo from "../../assets/Yuki-Logo.png";
 
 /** A destination: a row in the wide sidebar, a cell in the tablet rail, a tab on a phone (the
  * tab bar's height inside its top border). */
@@ -57,28 +58,23 @@ const badgeHeight = 16;
 const footerHeight = 36;
 /** Negative right margin to align a centered icon-only button's glyph with `space[16]`. */
 const collapseButtonRightInset = -(control.md - icon.md) / 2;
-/** The mark beside the name: as tall as the name's capitals, which is what a wordmark's mark is. */
-const markSize = space[12];
+/** The portrait beside the name. A face does not read at the old ring's 12px. */
+const markSize = space[24];
 
-/**
- * Yuki's mark as the wordmark draws it: the ring with an opening and the point in the opening
- * of `assets/Yuki-Logo.svg` (the program's icon), without its plate and in one colour, as the
- * icons are drawn (an image from a path). The box is the mark's own: 1190 around the ring's
- * centre, where the round ends of the ring reach. A moment is a point on a circle that does not
- * close.
- */
-function Mark(props: { size: number; color: string; testID?: string }) {
-  const src = () =>
-    `data:image/svg+xml,${encodeURIComponent(
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="405 405 1190 1190"><circle cx="1000" cy="1000" r="520" fill="none" stroke="${props.color}" stroke-width="150" stroke-linecap="round" stroke-dasharray="2380 887"/><circle cx="1341" cy="608" r="125" fill="${props.color}"/></svg>`,
-    )}`;
+/** The same picture as the application icon (`assets/Yuki-Logo.png`), clipped to a circle. */
+function Mark(props: { size: number; testID?: string }) {
   return (
     <Image
       testID={props.testID}
-      src={src()}
+      src={logo}
       fadeDuration={0}
       accessibilityElementsHidden
-      style={{ width: props.size, height: props.size, flexShrink: 0 }}
+      style={{
+        width: props.size,
+        height: props.size,
+        flexShrink: 0,
+        borderRadius: radius.pill,
+      }}
     />
   );
 }
@@ -320,7 +316,7 @@ export function DesktopSidebar(
               accessibilityLabel={PRODUCT}
               style={{ ...row, alignItems: "center", gap: space[8] }}
             >
-              <Mark size={markSize} color={c().ink} testID="sidebar-mark" />
+              <Mark size={markSize} testID="sidebar-mark" />
               <Label variant="subtitle" weight={weight.strong} tone="ink">
                 {PRODUCT}
               </Label>
