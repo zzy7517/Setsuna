@@ -337,8 +337,10 @@ export class TaskBoard {
     return chosen.map((task) => {
       const view = viewOf(task, graph);
       if (this.#deps.usageBrief !== undefined) {
-        view.usage = this.#deps.usageBrief(task.id, false);
-        view.usageWithSubtasks = this.#deps.usageBrief(task.id, true);
+        const own = this.#deps.usageBrief(task.id, false);
+        const withSub = this.#deps.usageBrief(task.id, true);
+        if (own !== null) view.usage = own;
+        if (withSub !== null) view.usageWithSubtasks = withSub;
       }
       return view;
     });
