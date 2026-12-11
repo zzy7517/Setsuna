@@ -1,0 +1,37 @@
+apps/client/src/pages/tasks/reading-column.ts
+  s_3377925d22b1fe::t_a2cfc3f4048ad2 1-71
+apps/client/test/reading-column.test.ts
+  s_3377925d22b1fe::t_343b1bcf48a9fa 1-51
+apps/client/src/pages/tasks/task-page-scroll.tsx
+  s_3377925d22b1fe::t_a85d2b73c56905 3-6,19-22,28-38,52-54,56,72-77,87,93-111,114,116-126,128-130,134-140,142-170
+apps/client/src/app/appearance-preferences.ts
+  s_24a49c1422cada::t_5080cb0f4bafc1 10-34,84,86,105
+apps/client/src/i18n/messages/tasks.ts
+  s_3377925d22b1fe::t_c70ac5ac21066f 362
+apps/client/test/task-page.test.tsx
+  s_24a49c1422cada::t_16b7e4f5fcc4bd 138-213
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "65a8d8f7a2d8b961c26457ff13ab63188e186643",
+  "prompts": {},
+  "sessions": {
+    "s_24a49c1422cada": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f4288e9a-aafe-49ab-8994-12327e1ace5a",
+        "model": "zhipu/glm-5.4:high"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    },
+    "s_3377925d22b1fe": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "08cb8eea-5fd9-4235-9734-c0ad867363c8",
+        "model": "unknown"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
