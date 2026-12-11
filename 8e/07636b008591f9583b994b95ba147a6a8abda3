@@ -1,0 +1,26 @@
+docs/DESIGN.md
+  s_76af4b8dd781b7::t_41c37cfa0f6c58 281
+apps/client/src/app/back.ts
+  s_76af4b8dd781b7::t_4df943457157a8 35-37
+  s_76af4b8dd781b7::t_7d24cef3657094 23
+apps/client/src/app/workspace.tsx
+  s_76af4b8dd781b7::t_42af0473f57371 368-370
+apps/client/test/back-action.test.ts
+  s_76af4b8dd781b7::t_e59bb3eb996497 45-52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8e07636b008591f9583b994b95ba147a6a8abda3",
+  "prompts": {},
+  "sessions": {
+    "s_76af4b8dd781b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e3e65643-ded7-4b36-a05e-c1c45054dbeb",
+        "model": "zhipu/glm-5.4"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
