@@ -1,0 +1,28 @@
+apps/client/test/fixtures/artifact-toolbar.tsx
+  s_76af4b8dd781b7::t_a4584c3376d07a 1-3,11-26,29-43,46-73
+  s_76af4b8dd781b7::t_4cb4d1d06ee9bf 4-10
+  s_76af4b8dd781b7::t_203891c2c93a26 44-45
+  s_76af4b8dd781b7::t_e49e7d462d6330 27-28
+apps/client/test/file-saving.test.tsx
+  s_76af4b8dd781b7::t_a0278e15d3dd9a 40,42
+  s_76af4b8dd781b7::t_1322641ddf314c 26-39,41,43-62
+apps/client/src/pages/chat/artifacts/toolbar.tsx
+  s_76af4b8dd781b7::t_87d8d743acc1ac 16
+  s_76af4b8dd781b7::t_1de165d2c8a7eb 153-166
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3a278cacd6e50fc838606c4774a0e5b6aad2cc09",
+  "prompts": {},
+  "sessions": {
+    "s_76af4b8dd781b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e3e65643-ded7-4b36-a05e-c1c45054dbeb",
+        "model": "zhipu/glm-5.4"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
