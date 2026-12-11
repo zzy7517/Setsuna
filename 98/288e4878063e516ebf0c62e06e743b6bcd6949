@@ -1,0 +1,24 @@
+apps/client/src/pages/chat/composer.tsx
+  s_76af4b8dd781b7::t_cde106cf4613ef 599
+apps/client/test/composer.test.tsx
+  s_76af4b8dd781b7::t_f51e2421806bde 265-266,277-278
+apps/client/src/pages/chat/held-messages.tsx
+  s_76af4b8dd781b7::t_48ad82382d59d8 65-71
+  s_76af4b8dd781b7::t_8589906bfe259d 98,102-104,111
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "98288e4878063e516ebf0c62e06e743b6bcd6949",
+  "prompts": {},
+  "sessions": {
+    "s_76af4b8dd781b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e3e65643-ded7-4b36-a05e-c1c45054dbeb",
+        "model": "zhipu/glm-5.4"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}

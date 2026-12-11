@@ -1,0 +1,43 @@
+apps/client/src/pages/tasks/inbox-actions.tsx
+  s_76af4b8dd781b7::t_e7461db1520a5d 23-27,55
+apps/client/test/fixtures/inbox-navigation.tsx
+  s_76af4b8dd781b7::t_d4b83b018a9add 136-137,142
+  s_76af4b8dd781b7::t_da934a4947a323 1-6,9,12-135,138-141,143-154,170-176
+  s_76af4b8dd781b7::t_2afa888beb818d 7-8,155-169
+  s_76af4b8dd781b7::t_e80be4aa5298f8 10-11
+apps/client/test/inbox-navigation.test.tsx
+  s_76af4b8dd781b7::t_5ae0395c70489f 1-5,8-14,20,28,30-32,34,36,38-40,42-45,47-50,56,58,60,63,66-67,71,73,92,101-103,105,107-111,113-114,117
+  s_76af4b8dd781b7::t_732354f6e99319 15-16,118-119
+  s_76af4b8dd781b7::t_655bf0e3312e0a 6-7,17-19,22-27,29,33,51-52,55,57,62,68-70,75-91,93-100,104,112,115-116
+  s_76af4b8dd781b7::t_392d5e0471e9f5 21,35,37,41,46,53-54,59,61,64-65,72,74,106
+docs/DESIGN.md
+  s_76af4b8dd781b7::t_3120fa1b91f32c 281
+apps/client/src/pages/tasks/top-bar.tsx
+  s_76af4b8dd781b7::t_6979a85f71413e 28-30,51-52
+apps/client/src/app/workspace.tsx
+  s_76af4b8dd781b7::t_a72063d5bd305c 210-214,217-220
+  s_76af4b8dd781b7::t_c68585a5fafddf 165-186,188-190,209,215
+  s_76af4b8dd781b7::t_d355537e409ee7 806
+apps/client/src/i18n/messages/tasks.ts
+  s_76af4b8dd781b7::t_fd81eee57510e1 551
+apps/client/src/pages/tasks/task-detail.tsx
+  s_76af4b8dd781b7::t_6410afd1037897 246-247
+  s_76af4b8dd781b7::t_9ddd8a78ad7b87 254-258
+  s_76af4b8dd781b7::t_cee49780105bca 27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d0338f1f9170303d135d8351262e4b5ad952f9dd",
+  "prompts": {},
+  "sessions": {
+    "s_76af4b8dd781b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e3e65643-ded7-4b36-a05e-c1c45054dbeb",
+        "model": "zhipu/glm-5.4"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
