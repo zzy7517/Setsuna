@@ -1,0 +1,142 @@
+apps/client/src/app/appearance-preferences.ts
+  h_7d719833ef4700 10-34,84,86,105
+apps/client/src/app/workspace.tsx
+  h_7d719833ef4700 4-5,29,34-38,40-41,54-58,66,79,129-131,139,268-270,272-362,364-369,1059-1077
+apps/client/src/components/built-in-palettes.ts
+  h_7d719833ef4700 1-746
+apps/client/src/components/download-progress.tsx
+  h_7d719833ef4700 26
+apps/client/src/components/index.ts
+  h_7d719833ef4700 21
+apps/client/src/components/palettes.ts
+  h_7d719833ef4700 2,4,7-28,49-54,71,105-112
+apps/client/src/components/theme.ts
+  h_7d719833ef4700 3-4,16,23-24,45-48,91,127,159,183-185,191,200-202,221-238
+apps/client/src/i18n/index.ts
+  h_7d719833ef4700 65-79
+apps/client/src/i18n/messages/conversations.ts
+  h_7d719833ef4700 64-67
+apps/client/src/i18n/messages/tasks.ts
+  h_7d719833ef4700 167-173,367
+apps/client/src/navigation/captain.tsx
+  h_7d719833ef4700 2,40,46
+apps/client/src/navigation/chat-list-rows.tsx
+  h_7d719833ef4700 7,20-21,113-118,166-171,207-212
+apps/client/src/navigation/inbox-section.tsx
+  h_7d719833ef4700 5,126,225
+apps/client/src/navigation/phone-tabs.tsx
+  h_7d719833ef4700 8,13,15,93-94,102
+apps/client/src/navigation/rail-controls.tsx
+  h_7d719833ef4700 8,68-70,78,144-147
+apps/client/src/navigation/sidebar.tsx
+  h_7d719833ef4700 11,40,112-115,139-141,147-148,177-178,180-193,195-201,203-216
+apps/client/src/pages/chat/approvals.tsx
+  h_7d719833ef4700 496,500
+apps/client/src/pages/chat/conversation-timeline.tsx
+  h_7d719833ef4700 25,30-37,65-66,415-437,450,582-610
+apps/client/src/pages/chat/conversation.tsx
+  h_7d719833ef4700 76,915,1007-1034
+apps/client/src/pages/chat/insert-message.tsx
+  h_7d719833ef4700 157-213,228-236
+apps/client/src/pages/chat/last-chat-agent.ts
+  h_7d719833ef4700 1-33
+apps/client/src/pages/chat/members.tsx
+  h_7d719833ef4700 67-75,96,158-162,174-182,184-253
+apps/client/src/pages/chat/message.tsx
+  h_7d719833ef4700 13,73,276-278,280-373,376-402,408-411,413,433,464,475,537,550-551,670-682,982,1315,1318-1319,1321-1322,1327-1357,1498
+apps/client/src/pages/chat/process-segments.ts
+  h_7d719833ef4700 35-82
+apps/client/src/pages/chat/run/member-run.tsx
+  h_7d719833ef4700 72-83,124-125,220
+apps/client/src/pages/chat/start-chat.ts
+  h_7d719833ef4700 1-95
+apps/client/src/pages/connection/phone-form.tsx
+  h_7d719833ef4700 100
+apps/client/src/pages/onboarding/persona-step.tsx
+  h_7d719833ef4700 186,191
+apps/client/src/pages/plugins/plugins.tsx
+  h_7d719833ef4700 185
+apps/client/src/pages/routines/editor.tsx
+  h_7d719833ef4700 608
+apps/client/src/pages/routines/run-report.tsx
+  h_7d719833ef4700 179
+apps/client/src/pages/settings/appearance.tsx
+  h_7d719833ef4700 67-79,83,234-236,242,265,382
+apps/client/src/pages/settings/theme-file.ts
+  h_7d719833ef4700 46,65
+apps/client/src/pages/tasks/new-task.tsx
+  h_7d719833ef4700 18,24,26-27,33-34,48,53,55-62,66,68,71-82,84-85,111,121-139,145-146,159-160,182-185,227-262,264-266,268-284,286-369,371-378,394-406,408-450
+apps/client/src/pages/tasks/reading-column.ts
+  h_7d719833ef4700 1-71
+apps/client/src/pages/tasks/tablet-overview.tsx
+  h_7d719833ef4700 76-80,82
+apps/client/src/pages/tasks/task-overview.tsx
+  h_7d719833ef4700 10-15,75-80,84-88,419-425,427-440,444,446-451,454-515,519-521,524-529,531-548,551-657,659-683,685-686,688-693,696-697,699,796-800,802,808
+apps/client/src/pages/tasks/task-page-scroll.tsx
+  h_7d719833ef4700 3-6,19-22,28-38,52-54,56,72-77,87,93-111,114,116-126,128-130,134-140,142-170
+apps/client/src/pages/tasks/task-place.ts
+  h_7d719833ef4700 1-24
+apps/client/src/pages/tasks/view-menu.tsx
+  h_7d719833ef4700 174-175
+apps/client/src/ui/badge.tsx
+  h_7d719833ef4700 8,140-196
+apps/client/src/ui/button.tsx
+  h_7d719833ef4700 134,136,139
+apps/client/src/ui/index.ts
+  h_7d719833ef4700 1
+apps/client/src/ui/selection-controls.tsx
+  h_7d719833ef4700 58-59,70,127,129
+apps/client/src/ui/tabs.tsx
+  h_7d719833ef4700 223,227
+apps/client/test/appearance.test.tsx
+  h_7d719833ef4700 39-40,85,87-106,109-129,138-140,143-144,157-159,161-162,165,167,170,208-210
+apps/client/test/brand.test.tsx
+  h_7d719833ef4700 1-53
+apps/client/test/conversation-layout.test.tsx
+  h_7d719833ef4700 23-24,45,48,114-116,122-133,156,162,166-171
+apps/client/test/empty-chat.test.tsx
+  h_7d719833ef4700 1-48
+apps/client/test/fixtures/brand.tsx
+  h_7d719833ef4700 1-55
+apps/client/test/fixtures/empty-chat.tsx
+  h_7d719833ef4700 1-156
+apps/client/test/fixtures/live-reply.tsx
+  h_7d719833ef4700 92-126,262-341,360-361,377,385-388,451-477,492-493,563-594,713-744
+apps/client/test/fixtures/new-task-scope.tsx
+  h_7d719833ef4700 2,19,30-38,73,94-104
+apps/client/test/insert-message.test.ts
+  h_7d719833ef4700 49-53,55-56,114-118,120-121,163,170-171,219-220,224,239-243,245-246,273-274,279-282,329-330,335-385
+apps/client/test/live-reply.test.tsx
+  h_7d719833ef4700 156-220,222,225-236,238-267,312,364,370-379
+apps/client/test/local-themes.test.ts
+  h_7d719833ef4700 126
+apps/client/test/new-task-scope.test.tsx
+  h_7d719833ef4700 36-81
+apps/client/test/palettes.test.tsx
+  h_7d719833ef4700 5-26,45,48,57-135
+apps/client/test/process-segments.test.ts
+  h_7d719833ef4700 3-6,69-124
+apps/client/test/reading-column.test.ts
+  h_7d719833ef4700 1-51
+apps/client/test/start-chat.test.ts
+  h_7d719833ef4700 1-109
+apps/client/test/task-page.test.tsx
+  h_7d719833ef4700 138-213
+apps/host/src/sessions/index.ts
+  h_7d719833ef4700 399-408,1922,1925,1948,1962,1967,2021,2034-2037,2039-2041,2046,2051,2054-2058,2067-2072,2076-2080,2083,2090-2127
+apps/host/test/session-resume.test.ts
+  h_7d719833ef4700 1-355
+docs/DESIGN.md
+  h_7d719833ef4700 4-5,48,64,83,96,111,124-125,127,130,132,210,224,545
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "53885c731eb44e8a2a82096036c3a70b1ee4fd19",
+  "prompts": {},
+  "humans": {
+    "h_7d719833ef4700": {
+      "author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
