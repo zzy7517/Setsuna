@@ -494,6 +494,12 @@ export const chatMessages = {
   fileSaved: ["Saved {{name}}", "已保存 {{name}}"],
   saving: ["saving…", "正在保存…"],
   fileSaveFailed: ["Couldn't save {{name}}", "无法保存 {{name}}"],
+  // The share sheet left `nsh` with 0.9 (it is `nsh-extra`'s now, which this app does not
+  // install), so a phone has nowhere to put a file it saved.
+  fileSaveUnavailable: [
+    "Saving files isn't available on a phone or a tablet",
+    "手机和平板上不能保存文件",
+  ],
   pictureUnnamed: ["image", "图片"],
   screenshotNamed: ["Screenshot {{index}}", "截图 {{index}}"],
   // A system row, in the reader's language: the same sentences as apps/mobile and the TUI.

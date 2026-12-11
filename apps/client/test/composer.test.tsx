@@ -262,7 +262,8 @@ test("a queued message the host had already handed on stays out of the box", asy
   await app.press("label:Hand it on");
   await app.press("label:Pull back into the box: earlier");
   await app.waitFor("text:Ada already read this one");
-  await app.keyboard.press("enter");
+  // A press leaves the keyboard with what it pressed (nsh 0.9): the button sends, not ⏎.
+  await app.press("label:Send");
   await app.waitFor(sent(["alpha", "current", "steer", []]));
 });
 
@@ -273,7 +274,8 @@ test("a queued message can be deleted from the queue without entering the box", 
   expect(app.shows("label:Queued message: earlier")).toBe(true);
   await app.press("label:Delete this one: earlier");
   await app.waitUntil(() => !app.shows("label:Queued message: earlier"));
-  await app.keyboard.press("enter");
+  // The queue's buttons keep the keyboard, so the box's own Send button sends (nsh 0.9).
+  await app.press("label:Send");
   await app.waitFor(sent(["alpha", "draft", "steer", []]));
 });
 

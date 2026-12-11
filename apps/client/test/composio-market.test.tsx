@@ -151,6 +151,10 @@ test("it stops asking when the market is left", async () => {
   );
   await app.clock!.runFor(3000);
   expect(polls(app)).toBeGreaterThan(0);
+  // The toolkit's detail is open over the market, and nsh 0.9 refuses a press on a view it
+  // covers: Escape closes it, as a press beside it would.
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("label:Re-authenticate"));
   await app.press("label:Leave");
   const asked = polls(app);
   await app.clock!.runFor(30_000);

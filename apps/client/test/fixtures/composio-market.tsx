@@ -131,14 +131,20 @@ export function openMarket(
         <View style={{ flex: 1 }}>
           <Label>{log().join(" ")}</Label>
           <Label>{"polls:" + polls()}</Label>
-          <If when={options.leavable}>
-            <Button label="Leave" onPress={() => shown.set(false)} />
-          </If>
           <If when={shown()}>
             <Market
               onSettings={() => {}}
               layout="desktop"
-              tabs={() => <Label>tabs</Label>}
+              // The market covers the window, and nsh 0.9 refuses a press on a view it covers:
+              // the way out goes in the market's own bar, where a finger reaches it.
+              tabs={() => (
+                <View style={{ flexDirection: "row", gap: 8 }}>
+                  <Label>tabs</Label>
+                  <If when={options.leavable}>
+                    <Button label="Leave" onPress={() => shown.set(false)} />
+                  </If>
+                </View>
+              )}
               open={async (url) => {
                 log.update((all) => [...all, "opened:" + url]);
               }}

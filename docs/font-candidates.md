@@ -82,7 +82,7 @@ woff2，去掉 hinting。首屏基数是不带字体时的 2.92 MB；nsh 的打�
 - 连字在裁剪后仍在：Maple、更纱的常用字子集里 `=>`、`!=` 照样连。
 - 界面的 600 落在哪个面：带 Bold 的候选都是 Bold，没有合成加粗；霞鹜文楷是 Medium 加合成加粗。只带拉丁时中文由系统字体按 600 取，例如苹果平台取苹方的 Semibold，和拉丁的 Bold 粗细略有差别。
 
-## nsh 的行为（0.7.1）
+## nsh 的行为（0.9.0）
 
 以下出自 longbridge/nsh 在该版本的源码和文档 https://nsh.dev/docs/fonts。原生端的结论来自读源码，没有实机验证。
 
@@ -90,7 +90,7 @@ woff2，去掉 hinting。首屏基数是不带字体时的 2.92 MB；nsh 的打�
   - 总说明：`crates/nsh-core/src/style.rs`；网页：`crates/nsh-platform-web/src/text/css.rs`，会原样转成 CSS 列表并在后面追加 nsh 自己的系统字体栈（含 PingFang SC、Noto Sans SC、Microsoft YaHei）；iOS 与 macOS：`nsh-platform-ios`、`nsh-platform-macos` 的 `text.rs`；Windows、Linux 同样是主字体加回落链。
   - Android 只取第一个有的家族：`nsh-platform-android` 的 `TextLayouts.java`。
 - **缺的字形逐个回落到系统字体**，所以「只带拉丁加系统中文字体」可以跨端用。Android 上只有应用自己登记的字体才会成为自定义回落，中文来自系统通用回落，且要 Android 10 及以上。
-- **连字关不掉。** 没有 `fontFeatureSettings`，`fontVariant` 只认 small caps 和数字样式。不想要连字只能选没有连字的字体，或裁剪时去掉 calt（算修改）。
+- **连字能关了（0.9 起）。** `fontFeatureSettings` 收 CSS 的 OpenType 特性（`"calt"`、`"liga 0"` 之类），`fontVariant` 仍是 small caps 和数字样式。0.7.1 时没有它，只能选没有连字的字体，或裁剪时去掉 calt（算修改）。
 - **可变字体只有网页端有效。** 网页按 wght 轴区间登记；原生端没有读变化轴的代码，按源码推断只用默认实例。
 - **没有内置的切片办法。** 登记 font 时不带 unicode range；所有 `import` 的字体在任何文字被量之前全部读完，所以把字体切片不会推迟任何字节。
 - **可行但没搭过原型的绕法**：首屏只 `import` 拉丁文件，首帧之后用 `registerFont("asset:/…")` 把中文字体登记成第二个家族，放进字体栈第二位（文档的「Registering a font while the app runs」）。代价是字体到达时文字会重排一次。

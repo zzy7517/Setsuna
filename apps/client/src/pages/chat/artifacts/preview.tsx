@@ -37,7 +37,7 @@ import { readResponseBytes } from "../../../services/attachment-files";
 import { useHost } from "../../../services/host";
 import { problemText } from "../../../services/problem-text";
 import { CopyButton } from "../../../ui";
-import { createArtifactFileSaver } from "./file";
+import { canSaveFiles, createArtifactFileSaver } from "./file";
 import { ArtifactPdfPreview, ArtifactPdfResourcesError } from "./pdf-preview";
 
 import { ArtifactToolbar } from "./toolbar";
@@ -77,9 +77,10 @@ export function ArtifactPreview(props: {
    *   in an opaque origin all the same.
    * - `render` (HarmonyOS): the app fetches the page and renders it in its own document.
    *
-   * Export PDF: the desktops run `print()` in the page (the system's print dialog). The phones'
-   * web views print nothing, so there the app's own renderer (`ArtifactPdfPreview`) rasterizes the
-   * page: always mounted in `render`, and in `direct` only while an export runs, under the page.
+   * Export PDF: the browser asks the frame to print itself, the desktops run `print()` in the page
+   * (the system's print dialog). Phones and pads have Export and Download off: their web views
+   * print nothing, and the file the renderer (`ArtifactPdfPreview`) would rasterize has no share
+   * sheet to be handed to (nsh 0.9's is `nsh-extra`'s — see `canSaveFiles`).
    */
   const mode: "frame" | "direct" | "render" =
     platform.os === "web"
@@ -454,7 +455,7 @@ export function ArtifactPreview(props: {
         <If when={url()}>
           <ActionItem label={uiText("openInBrowser")} onSelect={openPreview} />
         </If>
-        <If when={item()}>
+        <If when={Boolean(item()) && canSaveFiles()}>
           <ActionItem
             label={uiText(downloading() ? "downloading" : "download")}
             disabled={downloading() || exportingPdf()}
@@ -489,6 +490,7 @@ export function ArtifactPreview(props: {
         shared={Boolean(item()?.shareUrl)}
         sharing={busy()}
         exportDisabled={
+          !canSaveFiles() ||
           !url() ||
           (mode === "render" && !pdfCapture()) ||
           exportingPdf() ||

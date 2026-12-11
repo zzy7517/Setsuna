@@ -1,5 +1,14 @@
 import type { Layout } from "../../src/components";
-import { mount, signal, Text, UrlScheme, View, windowSize } from "nsh";
+import {
+  effect,
+  keymap,
+  mount,
+  signal,
+  Text,
+  UrlScheme,
+  View,
+  windowSize,
+} from "nsh";
 import { Button, Screen } from "../../src/components";
 import { NotificationHost } from "../../src/components/notifications";
 import { AddProjectDialog } from "../../src/pages/projects/add/add-project-dialog";
@@ -16,6 +25,26 @@ function Fixture() {
   const variant = UrlScheme.url() ?? "";
   const { host, calls } = placesFakeHost(variant);
   const started = signal(false);
+  // With "drops" in the URL: the connection of `lab` taken down (D) and brought back (R). Keys,
+  // not buttons: the dialog the app opens covers the window, and nsh 0.9 refuses a press on a
+  // view it covers, as a finger there would not reach one.
+  effect(() => {
+    if (!variant.includes("drops")) return;
+    const drop = keymap.bind(
+      "d",
+      () => void host.call("sshHosts", "disconnect", { hostId: "s-lab" }),
+      { when: "always" },
+    );
+    const raise = keymap.bind(
+      "r",
+      () => void host.call("sshHosts", "connect", { hostId: "s-lab" }),
+      { when: "always" },
+    );
+    return () => {
+      drop();
+      raise();
+    };
+  });
   const added = signal<string[]>([]);
   const width = windowSize().width;
   const layout = (): Layout =>
@@ -35,21 +64,6 @@ function Fixture() {
             onAdded={onAdded}
           />
           <Button label="Add a project" onPress={() => started.set(true)} />
-          {/* With "drops" in the URL: the connection of `lab` taken down and brought back. */}
-          <If when={variant.includes("drops")}>
-            <Button
-              label="Drop lab"
-              onPress={() =>
-                void host.call("sshHosts", "disconnect", { hostId: "s-lab" })
-              }
-            />
-            <Button
-              label="Raise lab"
-              onPress={() =>
-                void host.call("sshHosts", "connect", { hostId: "s-lab" })
-              }
-            />
-          </If>
           <Text>{`Added: ${added().join(",")}`}</Text>
         </View>
       </Screen.Provider>

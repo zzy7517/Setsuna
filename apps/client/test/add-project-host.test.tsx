@@ -279,7 +279,11 @@ test("in Chinese the connection is drawn in the host's words too", async () => {
 });
 
 test("a way the menu opened on a host that is not up waits for the connection on the start, then goes on to the way by itself", async () => {
-  const app = await page("eta://fixture/host-prompt");
+  // A host whose connection takes a while and asks nothing, on the test's own clock: a step
+  // settles what the app is doing (nsh 0.9), so only the clock says when the connection is up.
+  const app = await page("eta://fixture/host-connect-slow", 1440, {
+    clock: {},
+  });
   await app.press("label:Add project");
   await app.press("label:Project host");
   await app.press("label:box");
@@ -291,9 +295,8 @@ test("a way the menu opened on a host that is not up waits for the connection on
   // Nothing is asked of the host before it is up.
   expect(app.shows("label:Home")).toBe(false);
   expect(count(app, "places.list")).toBe(0);
-  await app.waitFor("text:SSH key passphrase");
-  await app.type("label:Passphrase for /home/dev/.ssh/id_box", "open sesame");
-  await app.press("label:Unlock");
+  // Up: the way pressed goes on to the folder by itself.
+  await app.clock!.runFor(2000);
   await app.waitUntil(() => count(app, "places.list") === 1);
   expect(args(app, "places.list")).toEqual({ machineId: "m-box", files: true });
   expect(app.texts()).toContain("Opens as a project on box · ~");
@@ -323,7 +326,8 @@ test("a host disconnected while the panel is on it offers the way to connect it,
   await app.press("label:Host");
   await app.press("label:lab");
   await app.waitUntil(() => !app.shows("label:lab"));
-  await app.press("label:Drop lab");
+  // D drops `lab`'s connection, as the fixture's key does: a button would be under the dialog.
+  await app.keyboard.press("d");
   await app.waitUntil(() => count(app, "sshHosts.disconnect") === 1);
   await app.waitFor("text:Connect to lab to add a project on it");
   // Not a dead end: the panel's own button connects it.
@@ -345,12 +349,13 @@ test("when a host's connection comes back, a folder that could not be listed is 
   await app.waitUntil(() => !app.shows("label:lab"));
   await app.press("label:Browse folder…");
   await app.waitFor("label:proj");
-  await app.press("label:Drop lab");
+  // D drops `lab`'s connection, as the fixture's key does: a button would be under the dialog.
+  await app.keyboard.press("d");
   await app.waitUntil(() => count(app, "sshHosts.disconnect") === 1);
   await app.press("label:proj");
   await app.waitFor("text:This machine is offline.");
   expect(app.shows("label:x")).toBe(false);
-  await app.press("label:Raise lab");
+  await app.keyboard.press("r");
   await app.waitUntil(() => count(app, "sshHosts.connect") === 1);
   // Listed again by itself once the connection is up: nothing was pressed for it.
   await app.waitFor("label:x");

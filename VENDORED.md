@@ -23,8 +23,8 @@ reported as not available rather than failing a session later.
 
 ## nsh — longbridge/nsh, Apache-2.0
 
-Not vendored either: the client is an nsh application, built with the nsh CLI (`0.7.1`, the
-version eta's client is built with). On Linux x64 a new checkout has it fetched from its release
+Not vendored either: the client is an nsh application, built with the nsh CLI (`0.9.0`, the
+current release; eta's client was written for `0.7.1`). On Linux x64 a new checkout has it fetched from its release
 into `.tools/` and checked against a pinned checksum (`scripts/nsh.mjs`); elsewhere it is
 installed as nsh's own instructions say.
 
@@ -419,7 +419,7 @@ header says which.
 
 eta's scripts need bun; these do the same work in Node, for a checkout with pnpm alone:
 
-- `scripts/nsh.mjs` ← `scripts/nsh-client.ts`: the pinned nsh CLI (`0.7.1`), run natively where it
+- `scripts/nsh.mjs` ← `scripts/nsh-client.ts`: the pinned nsh CLI (`0.9.0`), run natively where it
   runs and in a container where the system's C library is older than nsh's Linux binary needs,
   fetched from nsh's release where its checksum is pinned here. The web target is what Yuki
   uses; the staging eta's script does for native packages (icons by platform, signing,
