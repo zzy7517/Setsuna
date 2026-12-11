@@ -1,7 +1,7 @@
 import type { BoardTaskDetail } from "@eta/client-contracts";
 import type { TaskDetailState } from "./task-detail-state";
 import { View } from "nsh";
-import { colors, grow, Icon, Label, row, SmoothScroll } from "../../components";
+import { colors, grow, Icon, Label, row } from "../../components";
 import { useAgentMentions } from "../../services/agent-mentions";
 import { chatText, shownMentions } from "../../components/eta-editor";
 import { propertyHeight } from "../../components/rail-section";
@@ -30,6 +30,7 @@ import {
   RunLine,
   TitleInPlace,
 } from "./task-overview";
+import { TaskPageScroll } from "./task-page-scroll";
 import { TaskUsageSection } from "./usage-section";
 
 /**
@@ -72,7 +73,7 @@ export function TabletOverview(props: {
           : "mutedInk";
   return (
     <View style={grow}>
-      <SmoothScroll style={grow} scrollbar={false}>
+      <TaskPageScroll taskId={item().id} scrollbar={false}>
         <View
           style={{
             width: "100%",
@@ -253,7 +254,7 @@ export function TabletOverview(props: {
             </View>
           </View>
         </View>
-      </SmoothScroll>
+      </TaskPageScroll>
       <View
         style={{
           width: "100%",

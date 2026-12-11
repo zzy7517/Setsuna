@@ -24,7 +24,6 @@ import { TaskDetailMissing } from "./task-detail-missing";
 import { createTaskDetailState } from "./task-detail-state";
 import { TaskCommentBox, TaskReviewActions } from "./task-fields";
 import { TaskOverview } from "./task-overview";
-import { InboxTaskBar, openedFromInbox } from "./inbox-actions";
 import { TaskTopBar } from "./top-bar";
 
 /** The task's ⋯ menu and its rows. */
@@ -38,11 +37,6 @@ export function TaskDetail(props: {
   onClose: () => void;
   /** Opens a task related to this one: over it, with a way back to it. */
   onTask: (id: string) => void;
-  /**
-   * Opens the next task in the inbox in this one's place. Without it `onTask` is used, and each
-   * task handled on the way stays on the way back.
-   */
-  onNext?: (id: string) => void;
 }) {
   const host = useHost();
   const c = colors();
@@ -243,31 +237,17 @@ export function TaskDetail(props: {
           </Header>
         }
       >
-        {/* The way back is named for the list it returns to: the inbox for a task opened from its
-        rows, since closing that one goes back there. */}
         <TaskTopBar
           number={task()?.number}
           inset={space[16]}
           touch
           background="canvas"
           onBack={props.onClose}
-          back={
-            openedFromInbox(props.id)
-              ? { label: uiText("pending"), hint: uiText("backToInbox") }
-              : undefined
-          }
         >
           <If when={task()}>
             <MoreTrigger onPress={() => more.set(true)} />
           </If>
         </TaskTopBar>
-      </If>
-      <If when={task()}>
-        <InboxTaskBar
-          taskId={props.id}
-          onTask={props.onNext ?? props.onTask}
-          onClose={props.onClose}
-        />
       </If>
       <If
         when={state.gone() || !shown() ? undefined : task()}

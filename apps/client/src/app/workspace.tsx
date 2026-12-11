@@ -52,7 +52,10 @@ import { Routines } from "../pages/routines/routines";
 import { Settings } from "../pages/settings/settings";
 import { NewTask } from "../pages/tasks/new-task";
 import { TaskDetail } from "../pages/tasks/task-detail";
-import { TaskWorkspace } from "../pages/tasks/task-workspace";
+import {
+  TaskWorkspace,
+  taskPaneListWidth,
+} from "../pages/tasks/task-workspace";
 import { openAgentChat } from "../pages/templates/agent-chat";
 import { TemplateGallery } from "../pages/templates/gallery";
 import { requestedTemplate } from "../pages/templates/link";
@@ -163,7 +166,8 @@ export function Workspace(props: {
   const taskLayer = () => phone() && !ownTasks();
   const taskBackStack: string[] = [];
   /** Whether the inbox's own list is on the page: every layout but a desktop sidebar that is
-   * expanded, whose section keeps the rows in view wherever the page has gone. */
+   * expanded, whose section keeps the rows in view wherever the page has gone. A tablet keeps
+   * that list beside the open task, so it counts too. */
   const inboxOnPage = () => props.layout !== "desktop" || collapsed();
   /** The tasks page in place of the page that is up. The page is set here rather than by
    * `navigate`, which closes the open task and clears the inbox trail first. */
@@ -175,19 +179,32 @@ export function Workspace(props: {
     mobileOpen.set(false);
     link("tasks");
   }
-  /** A row of the inbox's sidebar section opens the task page the task list already uses,
-   * wherever the page has gone: the section keeps its rows in view there. Docked in a
-   * conversation's panel the task has no inbox bar, and covering the page under with another copy
-   * of it read as a separate page. */
+  /** A row of the inbox opens the task page the task list already uses. On a tablet the inbox
+   * list stays beside that page, with the row marked. Elsewhere the tasks page replaces the one
+   * that was up: covering it with another copy read as a separate page. */
   function openOnTaskPage(id: string) {
     if (!id) return;
-    if (features.tasks()) showTasksPage();
+    if (features.tasks() && props.layout === "tablet") {
+      settings.set(undefined);
+      settingsPush.settle();
+      chatPush.settle();
+      page.set("pending");
+      mobileOpen.set(false);
+      link("pending");
+    } else if (features.tasks()) showTasksPage();
     openTask(id);
   }
   function openTask(id: string) {
     // A task opened while the inbox page is up goes to the task page, whatever opened it (one of
     // its rows, the palette, a banner): the page the task list uses, not a layer over the inbox.
-    if (id && page() === "pending" && features.tasks()) showTasksPage();
+    // A tablet is the exception: the list stays beside the task.
+    if (
+      id &&
+      page() === "pending" &&
+      features.tasks() &&
+      props.layout !== "tablet"
+    )
+      showTasksPage();
     if (!id || !(inboxTrail() ?? []).includes(id)) inboxTrail.set(null);
     taskBackStack.length = 0;
     const was = task();
@@ -208,6 +225,7 @@ export function Workspace(props: {
     const next = taskBackStack.pop() ?? "";
     // A task opened from the inbox, closed on the page that keeps its own tasks, goes back to the
     // inbox when the inbox's list is the page's, as closing one did when it opened over the list.
+    // A tablet never left that list: closing just clears the task beside it.
     const toInbox =
       !next &&
       ownTasks() &&
@@ -802,13 +820,46 @@ export function Workspace(props: {
                 />
               </If>
               <If when={page() === "pending"}>
-                <Pending
-                  layout={props.layout}
-                  listInSidebar={props.layout === "desktop" && !collapsed()}
-                  onTask={openTask}
-                  onRoutines={showRoutine}
-                  onConversation={open}
-                />
+                <View style={{ ...row, ...grow, alignItems: "stretch" }}>
+                  <View
+                    style={
+                      props.layout === "tablet" && task() && features.tasks()
+                        ? {
+                            width: taskPaneListWidth,
+                            flexShrink: 0,
+                            borderRightWidth: 1,
+                            borderColor: c().border,
+                          }
+                        : grow
+                    }
+                  >
+                    <Pending
+                      layout={props.layout}
+                      taskId={task()}
+                      beside={
+                        props.layout === "tablet" &&
+                        !!task() &&
+                        features.tasks()
+                      }
+                      listInSidebar={props.layout === "desktop" && !collapsed()}
+                      onTask={openOnTaskPage}
+                      onRoutines={showRoutine}
+                      onConversation={open}
+                    />
+                  </View>
+                  <If
+                    when={
+                      props.layout === "tablet" && !!task() && features.tasks()
+                    }
+                  >
+                    <TaskDetail
+                      id={task()}
+                      layout="tablet"
+                      onClose={closeTask}
+                      onTask={openRelatedTask}
+                    />
+                  </If>
+                </View>
               </If>
               <If when={page() === "more"}>
                 <More
@@ -934,7 +985,10 @@ export function Workspace(props: {
             when={
               (task() || taskPush.leaving()) &&
               !ownTasks() &&
-              (phone() || page() === "pending")
+              // A tablet draws the task beside the inbox list. A phone, and a
+              // desktop still on the inbox, draws it over the page under it.
+              (phone() || page() === "pending") &&
+              !(props.layout === "tablet" && features.tasks())
             }
           >
             {() => {
@@ -954,7 +1008,6 @@ export function Workspace(props: {
                         layout={props.layout}
                         onClose={closeTask}
                         onTask={openRelatedTask}
-                        onNext={openTask}
                       />
                     )}
                   </Each>

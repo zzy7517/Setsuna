@@ -164,6 +164,10 @@ export function Pending(props: {
   /** The desktop sidebar is expanded, so its section may list the rows and the page only asks
    * which one to open (see `rowsInSidebar`). */
   listInSidebar?: boolean;
+  /** The task open beside this list, so its row stays marked. */
+  taskId?: string;
+  /** The list is the narrow column beside that task: the kind filter stays out of it. */
+  beside?: boolean;
 }) {
   const host = useHost();
   const c = colors();
@@ -468,183 +472,191 @@ export function Pending(props: {
           />
         </ActionMenu>
       </Header>
-      <View
-        style={{
-          ...row,
-          gap: space[8],
-          paddingHorizontal: space[12],
-          paddingBottom: space[8],
-        }}
-      >
-        <ActionMenu
-          label={uiText("inboxAllKinds")}
-          value={
-            kind() === ""
-              ? uiText("inboxAllKinds")
-              : uiText(KIND_LABEL[kind() as InboxItemKind])
-          }
-          popupWidth={menuWidth}
-          triggerStyle={{ height: control.touch }}
+      <If when={!props.beside}>
+        <View
+          style={{
+            ...row,
+            gap: space[8],
+            paddingHorizontal: space[12],
+            paddingBottom: space[8],
+          }}
         >
-          <ActionItem
+          <ActionMenu
             label={uiText("inboxAllKinds")}
-            checked={kind() === ""}
-            onSelect={() => kind.set("")}
-          />
-          <Each of={KINDS}>
-            {(one) => (
-              <ActionItem
-                label={uiText(KIND_LABEL[one()])}
-                checked={kind() === one()}
-                onSelect={() => kind.set(one())}
-              />
-            )}
-          </Each>
-        </ActionMenu>
-      </View>
+            value={
+              kind() === ""
+                ? uiText("inboxAllKinds")
+                : uiText(KIND_LABEL[kind() as InboxItemKind])
+            }
+            popupWidth={menuWidth}
+            triggerStyle={{ height: control.touch }}
+          >
+            <ActionItem
+              label={uiText("inboxAllKinds")}
+              checked={kind() === ""}
+              onSelect={() => kind.set("")}
+            />
+            <Each of={KINDS}>
+              {(one) => (
+                <ActionItem
+                  label={uiText(KIND_LABEL[one()])}
+                  checked={kind() === one()}
+                  onSelect={() => kind.set(one())}
+                />
+              )}
+            </Each>
+          </ActionMenu>
+        </View>
+      </If>
       <If
         when={!rowsInSidebar() && listed() > 0}
         else={rowsInSidebar() ? beside : <Nothing />}
       >
         <SmoothScroll style={grow}>
           <Each of={rows()} key={(item) => item.id}>
-            {(item, index) => (
-              <View
-                role="button"
-                accessibilityLabel={titleOf(item())}
-                onPress={() => openRow(item())}
-                onContextMenu={(event) =>
-                  menu.set({ id: item().id, at: event.position })
-                }
-                onLongPress={(event) =>
-                  menu.set({ id: item().id, at: event.position })
-                }
-                onMouseEnter={() => hovered.set(item().id)}
-                onMouseLeave={() => hovered.set("")}
-                hoverStyle={{ backgroundColor: c().selected }}
-                style={{
-                  ...row,
-                  minHeight: rowHeight,
-                  paddingLeft: space[16],
-                  paddingRight: space[12],
-                  gap: space[12],
-                  borderTopWidth: index() === 0 ? 1 : 0,
-                  borderBottomWidth: 1,
-                  borderColor: c().border,
-                  backgroundColor:
-                    item().taskId && justCompleted(item().taskId!)
-                      ? c().greenFill
-                      : undefined,
-                  cursor: "pointer",
-                  ...hoverFade(),
-                }}
-              >
+            {(item, index) => {
+              const current = () =>
+                (props.taskId ?? "") !== "" && item().taskId === props.taskId;
+              return (
                 <View
+                  role="button"
+                  accessibilityLabel={titleOf(item())}
+                  accessibilityState={{ selected: current() }}
+                  onPress={() => openRow(item())}
+                  onContextMenu={(event) =>
+                    menu.set({ id: item().id, at: event.position })
+                  }
+                  onLongPress={(event) =>
+                    menu.set({ id: item().id, at: event.position })
+                  }
+                  onMouseEnter={() => hovered.set(item().id)}
+                  onMouseLeave={() => hovered.set("")}
+                  hoverStyle={{ backgroundColor: c().selected }}
                   style={{
-                    width: control.md,
-                    alignItems: "center",
-                    flexShrink: 0,
+                    ...row,
+                    minHeight: rowHeight,
+                    paddingLeft: space[16],
+                    paddingRight: space[12],
+                    gap: space[12],
+                    borderTopWidth: index() === 0 ? 1 : 0,
+                    borderBottomWidth: 1,
+                    borderColor: c().border,
+                    backgroundColor: current()
+                      ? c().selected
+                      : item().taskId && justCompleted(item().taskId!)
+                        ? c().greenFill
+                        : undefined,
+                    cursor: "pointer",
+                    ...hoverFade(),
                   }}
                 >
-                  <If when={item().status}>
-                    <TaskGlyph
-                      status={item().status as BoardTaskStatus}
-                      size={icon.md}
-                    />
-                  </If>
-                  <If when={!item().status && item().actorAgentId}>
-                    <AgentFace id={item().actorAgentId} size={avatar.md} />
-                  </If>
-                  <If when={!item().status && !item().actorAgentId}>
-                    <Icon name="tasks" size={icon.lg} />
-                  </If>
-                </View>
-                <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
-                  <Label
-                    weight={item().unread ? weight.strong : weight.regular}
-                    lines={1}
-                  >
-                    {titleOf(item())}
-                  </Label>
-                  <Label variant="caption" tone="muted" lines={1}>
-                    {detailOf(item())}
-                  </Label>
-                </View>
-                <If when={!phone() && hovered() === item().id}>
-                  <Button
-                    label={uiText("inboxOpen")}
-                    icon="arrowRight"
-                    iconOnly
-                    tone="ghost"
-                    size={control.touch}
-                    onPress={() => openRow(item())}
-                  />
-                  <Button
-                    label={uiText(
-                      item().unread ? "inboxMarkRead" : "inboxMarkUnread",
-                    )}
-                    icon="check"
-                    iconOnly
-                    tone="ghost"
-                    size={control.touch}
-                    onPress={() => void mark([item().id], !item().unread)}
-                  />
-                  <Button
-                    label={uiText(
-                      item().archived ? "inboxUnarchive" : "inboxArchive",
-                    )}
-                    icon="archive"
-                    iconOnly
-                    tone="ghost"
-                    size={control.touch}
-                    onPress={() =>
-                      void (item().archived
-                        ? call("unarchive", { ids: [item().id] })
-                        : archive([item().id]))
-                    }
-                  />
-                  <ActionMenu
-                    label={uiText("inboxSnooze")}
-                    icon="bell"
-                    iconSize={icon.sm}
-                    popupWidth={menuWidth}
-                    triggerStyle={{
-                      height: control.touch,
-                      minWidth: control.touch,
+                  <View
+                    style={{
+                      width: control.md,
+                      alignItems: "center",
+                      flexShrink: 0,
                     }}
                   >
-                    <Each of={SNOOZE}>
-                      {(choice) => (
-                        <ActionItem
-                          label={uiText(choice()[1])}
-                          onSelect={() =>
-                            void snooze([item().id], snoozeUntil(choice()[0]))
-                          }
-                        />
-                      )}
-                    </Each>
-                    <ActionItem
-                      label={uiText("inboxSnoozeCustom")}
-                      onSelect={() => customFor.set(item().id)}
+                    <If when={item().status}>
+                      <TaskGlyph
+                        status={item().status as BoardTaskStatus}
+                        size={icon.md}
+                      />
+                    </If>
+                    <If when={!item().status && item().actorAgentId}>
+                      <AgentFace id={item().actorAgentId} size={avatar.md} />
+                    </If>
+                    <If when={!item().status && !item().actorAgentId}>
+                      <Icon name="tasks" size={icon.lg} />
+                    </If>
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0, gap: space[2] }}>
+                    <Label
+                      weight={item().unread ? weight.strong : weight.regular}
+                      lines={1}
+                    >
+                      {titleOf(item())}
+                    </Label>
+                    <Label variant="caption" tone="muted" lines={1}>
+                      {detailOf(item())}
+                    </Label>
+                  </View>
+                  <If when={!phone() && hovered() === item().id}>
+                    <Button
+                      label={uiText("inboxOpen")}
+                      icon="arrowRight"
+                      iconOnly
+                      tone="ghost"
+                      size={control.touch}
+                      onPress={() => openRow(item())}
                     />
-                  </ActionMenu>
-                </If>
-                <If when={phone() || hovered() !== item().id}>
-                  <If when={item().unread}>
-                    <StatusDot color={c().blue} />
+                    <Button
+                      label={uiText(
+                        item().unread ? "inboxMarkRead" : "inboxMarkUnread",
+                      )}
+                      icon="check"
+                      iconOnly
+                      tone="ghost"
+                      size={control.touch}
+                      onPress={() => void mark([item().id], !item().unread)}
+                    />
+                    <Button
+                      label={uiText(
+                        item().archived ? "inboxUnarchive" : "inboxArchive",
+                      )}
+                      icon="archive"
+                      iconOnly
+                      tone="ghost"
+                      size={control.touch}
+                      onPress={() =>
+                        void (item().archived
+                          ? call("unarchive", { ids: [item().id] })
+                          : archive([item().id]))
+                      }
+                    />
+                    <ActionMenu
+                      label={uiText("inboxSnooze")}
+                      icon="bell"
+                      iconSize={icon.sm}
+                      popupWidth={menuWidth}
+                      triggerStyle={{
+                        height: control.touch,
+                        minWidth: control.touch,
+                      }}
+                    >
+                      <Each of={SNOOZE}>
+                        {(choice) => (
+                          <ActionItem
+                            label={uiText(choice()[1])}
+                            onSelect={() =>
+                              void snooze([item().id], snoozeUntil(choice()[0]))
+                            }
+                          />
+                        )}
+                      </Each>
+                      <ActionItem
+                        label={uiText("inboxSnoozeCustom")}
+                        onSelect={() => customFor.set(item().id)}
+                      />
+                    </ActionMenu>
                   </If>
-                  <Label
-                    variant="caption"
-                    tone="muted"
-                    lines={1}
-                    style={{ textAlign: "right", flexShrink: 0 }}
-                  >
-                    {relativeTime(item().at)}
-                  </Label>
-                </If>
-                <RowChevron />
-              </View>
-            )}
+                  <If when={phone() || hovered() !== item().id}>
+                    <If when={item().unread}>
+                      <StatusDot color={c().blue} />
+                    </If>
+                    <Label
+                      variant="caption"
+                      tone="muted"
+                      lines={1}
+                      style={{ textAlign: "right", flexShrink: 0 }}
+                    >
+                      {relativeTime(item().at)}
+                    </Label>
+                  </If>
+                  <RowChevron />
+                </View>
+              );
+            }}
           </Each>
           {proposalsAndReports}
         </SmoothScroll>

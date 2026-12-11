@@ -19,7 +19,6 @@ import {
   Label,
   PaneHandle,
   row,
-  SmoothScroll,
   textFaces,
   textStyle,
 } from "../../components";
@@ -68,6 +67,7 @@ import {
 } from "./page-bits";
 import { TabletOverview } from "./tablet-overview";
 import { TaskCommentBox, TaskFields, TaskRail } from "./task-fields";
+import { TaskPageScroll } from "./task-page-scroll";
 import { PhoneRunTokens, TaskUsageSection } from "./usage-section";
 
 /** How wide the overview's column runs: a parent's and a task's in the side layout, and the
@@ -405,7 +405,7 @@ function DesktopOverview(props: {
   const standing = () => standingOf(item(), executor());
   return (
     <View style={{ ...row, ...grow, alignItems: "stretch" }}>
-      <SmoothScroll style={grow}>
+      <TaskPageScroll taskId={item().id}>
         <View
           style={{
             width: "100%",
@@ -609,7 +609,7 @@ function DesktopOverview(props: {
             </View>
           </View>
         </View>
-      </SmoothScroll>
+      </TaskPageScroll>
       <View
         style={{
           width: paneWidth("task"),
@@ -706,7 +706,7 @@ export function TaskOverview(props: {
         }
       >
         <View style={{ ...row, ...grow, alignItems: "stretch" }}>
-          <SmoothScroll style={grow} scrollbar={false}>
+          <TaskPageScroll taskId={item().id} scrollbar={false}>
             <View
               style={{
                 paddingHorizontal: phone() ? space[16] : space[20],
@@ -1026,7 +1026,7 @@ export function TaskOverview(props: {
                 <TaskFields item={item()} state={props.state} />
               </If>
             </View>
-          </SmoothScroll>
+          </TaskPageScroll>
         </View>
       </If>
     </If>

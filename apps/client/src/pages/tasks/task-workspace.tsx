@@ -4,8 +4,9 @@ import { colors, fill, grow, row } from "../../components";
 import { pushed } from "../../components/motion";
 import { TaskDetail } from "./task-detail";
 import { Tasks } from "./tasks";
-/** The task list beside an open task on a tablet. */
-const listWidth = 300;
+
+/** The list beside an open task on a tablet. */
+export const taskPaneListWidth = 300;
 
 export function TaskWorkspace(props: {
   layout: Layout;
@@ -53,7 +54,6 @@ export function TaskWorkspace(props: {
       layout={props.layout}
       onClose={close}
       onTask={related}
-      onNext={open}
     />
   );
   return (
@@ -62,7 +62,7 @@ export function TaskWorkspace(props: {
         style={
           props.taskId && props.layout === "tablet"
             ? {
-                width: listWidth,
+                width: taskPaneListWidth,
                 flexShrink: 0,
                 borderRightWidth: 1,
                 borderColor: c().border,
