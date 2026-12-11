@@ -1,0 +1,21 @@
+apps/host/src/sessions/index.ts
+  s_c36797ef85ffd7::t_0a73668513ea88 398-407,1907,1910,1933,1947,1952,2006,2019-2022,2024-2026,2031,2036,2039-2043,2052-2057,2061-2065,2068,2075-2112
+apps/host/test/session-resume.test.ts
+  s_c36797ef85ffd7::t_d850b24a86d9e8 1-355
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "253c836aa511225156578a9a91e320655461b527",
+  "prompts": {},
+  "sessions": {
+    "s_c36797ef85ffd7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4c33ce67-ad9b-4300-b221-fe6cf4306c1c",
+        "model": "zhipu/glm-5.4:high"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
