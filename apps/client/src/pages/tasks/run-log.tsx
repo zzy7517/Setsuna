@@ -2,14 +2,23 @@ import type {
   BoardTaskDetail,
   MachineView,
   TaskRunView,
+  TaskUsageView,
 } from "@eta/client-contracts";
 import type { Layout } from "../../components";
 import { cleanup, effect, signal, View } from "nsh";
 import { Button, colors, grow, Label, row } from "../../components";
-import { space } from "../../components/tokens";
+import { space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { follow, useHost } from "../../services/host";
 import { problemText } from "../../services/problem-text";
+import { taskMoment } from "./facts";
+import { useRunBlocks } from "./run-blocks";
+import {
+  rememberStepFilter,
+  rememberedStepFilter,
+  runOutcome,
+} from "./run-fold";
+import { tokens } from "./usage";
 import { useSshHosts } from "../../services/ssh-hosts";
 import {
   MachineLinkNote,
@@ -149,6 +158,7 @@ function runState(run: TaskRunView): string {
     case "completed":
       return uiText("taskRunDone");
     case "failed":
+      return uiText("failed");
     case "interrupted":
       return uiText("taskRunStopped");
     case "queued":
@@ -156,6 +166,202 @@ function runState(run: TaskRunView): string {
     default:
       return uiText("taskRunRunning");
   }
+}
+
+function triggerOf(run: TaskRunView): string {
+  if (run.queueReason === "task_busy") return uiText("runTriggerBusy");
+  if (run.queueReason === "waiting_deps") return uiText("runTriggerDeps");
+  if (run.queueReason === "machine_offline") return uiText("runTriggerOffline");
+  if (run.continuesRunId) return uiText("runTriggerComment");
+  return uiText("runTriggerStarted");
+}
+
+/** Who ran it, how it was started, how long, and this run's tokens, plus the facts behind an info mark. */
+function RunFacts(props: {
+  run: TaskRunView;
+  taskId?: string;
+  branch?: string | null;
+  agentId: string;
+  executor: string;
+  nextRunAt?: number;
+}) {
+  const host = useHost();
+  const c = colors();
+  const open = signal(false);
+  const now = runClock(() => activeTaskRun(props.run));
+  follow(() => (props.taskId ? `tasks.${props.taskId}` : undefined));
+  const { blocks, loaded } = useRunBlocks(
+    () => props.run,
+    () => props.nextRunAt,
+  );
+  const usage = () =>
+    props.taskId
+      ? host
+          .section<TaskUsageView>(`tasks.${props.taskId}`, "usage")
+          ?.runs.find((entry) => entry.runId === props.run.id)
+      : undefined;
+  const usageText = () => {
+    const run = usage();
+    if (!run) return "";
+    if (!run.tokens) return uiText("runNoUsage");
+    return uiText("runUsageTokens", { count: tokens(run.tokens.total) });
+  };
+  const outcome = () =>
+    props.run.sessionId && loaded() ? runOutcome(blocks()) : undefined;
+  const agent = () => host.agent(props.run.agentId ?? props.agentId);
+  const facts = () => {
+    const lines: { label: string; value: string; mono?: boolean }[] = [];
+    const runtime = agent()?.runtime;
+    if (runtime)
+      lines.push({ label: uiText("runInfoRuntime"), value: runtime });
+    const model = usage()?.models[0];
+    const provider =
+      model?.provider ||
+      (agent()?.model?.includes(":") ? agent()!.model!.split(":")[0]! : "");
+    if (provider)
+      lines.push({ label: uiText("runInfoProvider"), value: provider });
+    const modelName = model?.model || agent()?.model || "";
+    if (modelName)
+      lines.push({
+        label: uiText("runInfoModel"),
+        value: modelName,
+        mono: true,
+      });
+    if (props.run.workspace)
+      lines.push({
+        label: uiText("runInfoWorkdir"),
+        value: props.run.workspace,
+        mono: true,
+      });
+    if (props.branch)
+      lines.push({
+        label: uiText("runInfoBranch"),
+        value: props.branch,
+        mono: true,
+      });
+    lines.push({
+      label: uiText("runInfoCreated"),
+      value: taskMoment(props.run.createdAt),
+    });
+    if (props.run.startedAt)
+      lines.push({
+        label: uiText("runInfoStarted"),
+        value: taskMoment(props.run.startedAt),
+      });
+    if (
+      (props.run.status === "failed" || props.run.status === "interrupted") &&
+      props.run.error
+    )
+      lines.push({
+        label: uiText("runInfoReason"),
+        value: problemText(props.run.error),
+      });
+    return lines;
+  };
+  const showOutcome = () => {
+    const result = outcome();
+    return (
+      !!result && (result.files > 0 || result.commands > 0 || !!props.branch)
+    );
+  };
+  return (
+    <View
+      testID="run-identity"
+      style={{
+        gap: space[8],
+        paddingHorizontal: space[16],
+        paddingVertical: space[12],
+        borderBottomWidth: 1,
+        borderColor: c().border,
+      }}
+    >
+      <View
+        style={{
+          ...row,
+          alignItems: "center",
+          gap: space[8],
+          flexWrap: "wrap",
+        }}
+      >
+        <Label variant="small" weight={weight.strong}>
+          {runState(props.run)}
+        </Label>
+        <Label variant="small">{props.executor}</Label>
+        <Label variant="caption" tone="muted">
+          {triggerOf(props.run)}
+        </Label>
+        <Label variant="caption" tone="muted">
+          {runElapsed(props.run, now())}
+        </Label>
+        <If when={usageText()}>
+          <Label variant="caption" tone="muted">
+            {usageText()}
+          </Label>
+        </If>
+        <Button
+          icon="info"
+          iconOnly
+          tone="ghost"
+          label={uiText("runDetails")}
+          tooltip={uiText("runDetails")}
+          onPress={() => open.set(!open())}
+        />
+      </View>
+      <If when={open()}>
+        <View style={{ gap: space[4] }}>
+          <Each of={facts()} key={(fact) => fact.label}>
+            {(fact) => (
+              <View style={{ ...row, gap: space[8], minWidth: 0 }}>
+                <Label variant="caption" tone="muted">
+                  {fact().label}
+                </Label>
+                <Label
+                  variant="caption"
+                  mono={fact().mono}
+                  lines={1}
+                  style={{ flex: 1, minWidth: 0 }}
+                >
+                  {fact().value}
+                </Label>
+              </View>
+            )}
+          </Each>
+        </View>
+      </If>
+      <If when={showOutcome()}>
+        <View
+          testID="run-outcome"
+          style={{ ...row, gap: space[12], flexWrap: "wrap" }}
+        >
+          <If when={(outcome()?.files ?? 0) > 0}>
+            <Label variant="caption">
+              {uiText("runFilesChanged", { count: outcome()!.files })}
+            </Label>
+          </If>
+          <If
+            when={outcome()?.added !== null && outcome()?.added !== undefined}
+          >
+            <Label variant="caption" tone="muted">
+              {uiText("runLineDelta", {
+                added: outcome()!.added ?? 0,
+                removed: outcome()!.removed ?? 0,
+              })}
+            </Label>
+          </If>
+          <If when={(outcome()?.commands ?? 0) > 0}>
+            <Label variant="caption">
+              {uiText("runCommands", { count: outcome()!.commands })}
+            </Label>
+          </If>
+          <If when={props.branch}>
+            <Label variant="caption" mono lines={1}>
+              {props.branch}
+            </Label>
+          </If>
+        </View>
+      </If>
+    </View>
+  );
 }
 
 export function TaskRunLog(props: {
@@ -170,11 +376,30 @@ export function TaskRunLog(props: {
   stopping: boolean;
   onStop: () => void;
   onClose: () => void;
+  /** The task whose usage this run belongs to. */
+  taskId?: string;
+  /** The task worktree's branch, when it has one. */
+  branch?: string | null;
 }) {
   const c = colors();
   const phone = () => props.layout === "phone";
   const host = useHost();
   follow(() => "machines");
+  const savedFilter = rememberedStepFilter(props.run.id);
+  const stepQuery = signal(savedFilter.query);
+  const stepKind = signal(savedFilter.kind);
+  let seenRun = props.run.id;
+  effect(() => {
+    const id = props.run.id;
+    if (id !== seenRun) {
+      seenRun = id;
+      const next = rememberedStepFilter(id);
+      stepQuery.set(next.query);
+      stepKind.set(next.kind);
+      return;
+    }
+    rememberStepFilter(id, stepQuery(), stepKind());
+  });
   const machine = () =>
     host
       .list<MachineView>("machines")
@@ -213,6 +438,14 @@ export function TaskRunLog(props: {
           <MachineLinkNote link={one()} what={machineLinkWhat(props.run)} />
         )}
       </If>
+      <RunFacts
+        run={props.run}
+        taskId={props.taskId}
+        branch={props.branch}
+        agentId={props.agentId}
+        executor={props.executor}
+        nextRunAt={props.nextRunAt}
+      />
       <If
         when={props.run.sessionId}
         else={
@@ -235,6 +468,10 @@ export function TaskRunLog(props: {
             meta={phone() ? undefined : meta()}
             nextRunAt={props.nextRunAt}
             phone={phone()}
+            stepQuery={() => stepQuery()}
+            stepKind={() => stepKind()}
+            onStepQuery={stepQuery.set}
+            onStepKind={stepKind.set}
             onClose={props.onClose}
           />
         )}

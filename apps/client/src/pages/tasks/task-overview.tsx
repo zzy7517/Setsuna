@@ -636,23 +636,18 @@ function DesktopOverview(props: {
                 <TaskUsageSection item={item()} layout="desktop" />
                 <View style={{ gap: space[8] }}>
                   <PartTitle title={uiText("activity")} />
-                  <View
-                    style={{
-                      ...cardStyle(),
-                      paddingHorizontal: space[20],
-                      paddingTop: space[8],
-                      paddingBottom: space[12],
-                    }}
-                  >
-                    <TaskActivity
-                      heading="bare"
-                      entries={activity()}
-                      runs={item().runs}
-                      createdBy={item().createdBy}
-                      onLog={(run) => props.state.log.set(run)}
-                      onTask={props.onTask}
-                    />
-                  </View>
+                  <TaskActivity
+                    heading="bare"
+                    entries={activity()}
+                    runs={item().runs}
+                    createdBy={item().createdBy}
+                    taskId={item().id}
+                    executorId={
+                      item().assigneeAgentId ?? item().createdBy.agentId
+                    }
+                    onLog={(run) => props.state.log.set(run)}
+                    onTask={props.onTask}
+                  />
                 </View>
               </View>
             </View>
@@ -1094,22 +1089,18 @@ export function TaskOverview(props: {
               </If>
               <View style={{ gap: space[8] }}>
                 <PartTitle title={uiText("activity")} />
-                <View
-                  style={{
-                    ...cardStyle(),
-                    paddingHorizontal: phone() ? space[12] : space[16],
-                    paddingVertical: space[8],
-                  }}
-                >
-                  <TaskActivity
-                    heading="bare"
-                    entries={activity()}
-                    runs={item().runs}
-                    createdBy={item().createdBy}
-                    onLog={(run) => log.set(run)}
-                    onTask={props.onTask}
-                  />
-                </View>
+                <TaskActivity
+                  heading="bare"
+                  entries={activity()}
+                  runs={item().runs}
+                  createdBy={item().createdBy}
+                  taskId={item().id}
+                  executorId={
+                    item().assigneeAgentId ?? item().createdBy.agentId
+                  }
+                  onLog={(run) => log.set(run)}
+                  onTask={props.onTask}
+                />
               </View>
               <If when={!phone()}>
                 <TaskCommentBox state={props.state} />
