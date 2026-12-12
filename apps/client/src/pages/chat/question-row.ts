@@ -10,7 +10,7 @@ export function questionRowIndex(
 }
 
 /** Where a question came from, when the client can take the user there. */
-export type QuestionSource =
+type QuestionSource =
   | { kind: "row"; index: number }
   | { kind: "task"; taskId: string };
 

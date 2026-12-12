@@ -101,7 +101,7 @@ function weight(said: string | null, coding: string): number | undefined {
 export type Site = (request: Request) => Promise<Response | undefined>;
 
 /** The files the messages carry, as the port serves them: the module that keeps them. */
-export interface SiteAttachments {
+interface SiteAttachments {
   read(
     id: string,
   ): Promise<{ attachment: AttachmentView; path: string } | undefined>;

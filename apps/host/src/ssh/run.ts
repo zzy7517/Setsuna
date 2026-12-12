@@ -312,7 +312,7 @@ export function configArgs(alias: string, options: SshOptions): string[] {
 }
 
 /** What a run ended in, when it is not an answer. */
-export type SshTrouble =
+type SshTrouble =
   /** The program is not there. */
   | { kind: "no_ssh" }
   /** Stopped: its time ran out. */
@@ -356,7 +356,7 @@ export function failureOfRun(
 
 /** A child of ours and how it ended. */
 /** What becomes of a child of ours when it ends, and how it is stopped: the part every child has. */
-export interface Watched {
+interface Watched {
   /** What it printed when it ends, however it ended; nothing is thrown. */
   done: Promise<SshRun>;
   /** Whether it ended already. */
@@ -579,9 +579,7 @@ function stop(child: ChildProcess): void {
 }
 
 /** ssh's words in English, whatever the machine's language, and where it is to ask, when it may. */
-export function sshEnvironment(
-  asking: AskpassEnv | undefined,
-): NodeJS.ProcessEnv {
+function sshEnvironment(asking: AskpassEnv | undefined): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: "C", LANG: "C" };
   if (asking !== undefined) {
     // OpenSSH 8.4 asks through `SSH_ASKPASS` wherever `force` says; before it, when a display

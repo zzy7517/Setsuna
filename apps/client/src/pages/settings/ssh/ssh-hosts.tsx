@@ -118,7 +118,7 @@ function StatusWord(props: {
  * shown, or it forgotten. On a host that reaches its hosts for a command at a time there is
  * no connection to show: the row says what the last connection came to, and offers the test.
  */
-export function SshHostRow(props: {
+function SshHostRow(props: {
   item: SshHostView;
   keeps: boolean;
   phone: boolean;
@@ -440,7 +440,7 @@ export function SshHostRow(props: {
  * the sessions there go on, the projects leave and the groups and tasks stay — and how many
  * projects left once it has (the count is the host's, known only then).
  */
-export function RemoveSshHost(props: {
+function RemoveSshHost(props: {
   item: SshHostView;
   phone: boolean;
   onClose: () => void;

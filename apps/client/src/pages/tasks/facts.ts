@@ -47,7 +47,7 @@ export function taskDay(at: number) {
  * running, so its run does not restart the clock. A host older than `runStartedAt` only says when
  * the task last moved, which a run's start does (and a comment during the run, too).
  */
-export function runningFor(task: BoardTaskView) {
+function runningFor(task: BoardTaskView) {
   const since = task.runStartedAt ?? task.updatedAt;
   const minutes = Math.max(
     1,
@@ -62,10 +62,7 @@ export function runningFor(task: BoardTaskView) {
 }
 
 /** What a card's line of a run asks of the host: the executor's machine, and how it is named. */
-export type RunLineHost = Pick<
-  ReturnType<typeof createHost>,
-  "agent" | "names"
->;
+type RunLineHost = Pick<ReturnType<typeof createHost>, "agent" | "names">;
 
 /**
  * Whether a task's run is under way by what the host says of it: one it says nothing of (a host

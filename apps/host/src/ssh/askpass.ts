@@ -25,7 +25,7 @@ import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import { shellQuote, type AskpassEnv } from "./run";
 
-export type PromptKind = SshCredentialPrompt["kind"];
+type PromptKind = SshCredentialPrompt["kind"];
 
 /** The most of a question that is read: ssh's own are short. */
 const MAX_QUESTION = 4096;
@@ -77,7 +77,7 @@ export interface Channel {
   close(): void;
 }
 
-export interface AskpassOptions {
+interface AskpassOptions {
   /**
    * The host's private directory under the data directory, where the helper and the sockets go.
    * Undefined when it is not the user's alone: then nothing is asked, and ssh runs in batch

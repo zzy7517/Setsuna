@@ -83,7 +83,7 @@ function recordOf(row: Row): ProjectRecord {
 }
 
 /** The path as a person reads it: short under the home, itself elsewhere. */
-export function displayPath(path: string, home: string): string {
+function displayPath(path: string, home: string): string {
   const under = relative(home, path);
   if (under === "") return "~";
   // Outside the home (or on another drive) there is nothing to shorten.
@@ -106,7 +106,7 @@ export function remoteKey(raw: string, os: string | null | undefined): string {
 }
 
 /** What a project's tasks say of it: how many are on the board, how many of those are done, and when one last moved. */
-export interface TaskFacts {
+interface TaskFacts {
   total: number;
   done: number;
   /** When a task of the project last changed; null when it has none. */
@@ -176,7 +176,7 @@ const factsOf = (row: Row | undefined): TaskFacts =>
           row.last === null || row.last === undefined ? null : Number(row.last),
       };
 
-export interface ProjectsOptions {
+interface ProjectsOptions {
   home?: string;
   now?: () => number;
   /** The git program directories are asked of; a test hands in a scripted one. */

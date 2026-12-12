@@ -107,7 +107,7 @@ export interface Machine {
  * Whether a file is on the machine as what it is named by: the machine's own hash of it is the
  * one given, or, where it cannot hash, its size is the one given.
  */
-export function isThere(
+function isThere(
   machine: Machine,
   name: string,
   sha256: string,
@@ -136,7 +136,7 @@ export interface Deployed {
  * this computer said of it is for the Details of the host alone (`said`): the sentence is a
  * page's, naming no code, program or path.
  */
-export class DeployFailure extends Refusal {
+class DeployFailure extends Refusal {
   readonly failure: SshFailure;
   /** What was said of it, as it came; null when nothing was. */
   readonly said: string | null;
@@ -147,7 +147,7 @@ export class DeployFailure extends Refusal {
   }
 }
 
-export interface DeployOptions {
+interface DeployOptions {
   /** The built program, built when it is not or when its sources are newer. */
   readonly bundle: () => Promise<RemoteBundle>;
   readonly node: NodeOptions;
@@ -215,7 +215,7 @@ const FENCE = "@@yuki@@";
  * Whether `remote` (a shell word) is already a file of this many bytes. Prints the path when it
  * is, and `absent` when it is not: a file of the same size is not written again.
  */
-export function sameSizeScript(remote: string, bytes: number): string {
+function sameSizeScript(remote: string, bytes: number): string {
   return [
     `printf '%s\\n' ${shellQuote(FENCE)}`,
     `f=${remote}`,
@@ -230,11 +230,7 @@ export function sameSizeScript(remote: string, bytes: number): string {
  * name: a transfer cut short leaves nothing under it. The first line after the fence is the check
  * (`sha256`, or `bytes=` where the machine has no `sha256sum`); the last is the path.
  */
-export function transferScript(
-  remote: string,
-  bytes: number,
-  sha256: string,
-): string {
+function transferScript(remote: string, bytes: number, sha256: string): string {
   return [
     `printf '%s\\n' ${shellQuote(FENCE)}`,
     `f=${remote}`,
@@ -262,7 +258,7 @@ export interface Transfer {
  * Write `bytes` through the connection to `remote`, checking them before they take the name.
  * The caller reads `said`: this does not decide that the transfer went.
  */
-export async function writeThrough(
+async function writeThrough(
   link: LinkAccess,
   remote: string,
   bytes: Buffer,

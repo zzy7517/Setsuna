@@ -24,7 +24,7 @@ interface Happening {
   id: string;
   at: number;
 }
-export type ActivityEvent = Happening &
+type ActivityEvent = Happening &
   (
     | {
         kind: "turnStarted" | "turnEnded" | "turnFailed" | "turnStopped";
@@ -268,7 +268,7 @@ export function GroupStatus(props: {
 }
 
 /** How many of a group's tasks have their page asked for: the ones touched last. */
-export const followedTasks = 8;
+const followedTasks = 8;
 
 /**
  * The Activity tab: what happened in the group, newest first. A line goes to where it happened:

@@ -72,7 +72,7 @@ import { restored, SessionContext, type ContextSaved } from "./context";
 import { emptyUsage, Fold, type RunEnd } from "./fold";
 
 /** Rows of a transcript a client is sent; older ones are paged for with `sessions.history`. */
-export const TRANSCRIPT_WINDOW = 200;
+const TRANSCRIPT_WINDOW = 200;
 
 /** A picture is sent with a transcript up to this size; past it the view fetches it. */
 const INLINE_IMAGE_CHARS = 200_000;
@@ -986,7 +986,7 @@ export class Live {
 }
 
 /** What `sessions.history` answers: a page of the transcript, oldest first. */
-export interface SessionHistory {
+interface SessionHistory {
   session: string;
   rows: ViewMessageRow[];
   hasMore?: boolean;

@@ -331,7 +331,7 @@ function indexesOf(value: unknown, what: string): number[] | undefined {
   return value as number[];
 }
 
-export interface TasksDeps {
+interface TasksDeps {
   store: Store;
   wire: Wire;
   agents: Agents;

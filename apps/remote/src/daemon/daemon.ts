@@ -116,7 +116,7 @@ export interface DaemonEnd {
   readonly why: string;
 }
 
-export const CAPABILITIES = [
+const CAPABILITIES = [
   "session.start",
   "session.attach",
   "session.control",

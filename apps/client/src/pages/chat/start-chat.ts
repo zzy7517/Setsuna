@@ -2,7 +2,7 @@ import type { AgentMachineRef } from "../../services/agent-machine";
 import { agentsOnMachine } from "../../services/agent-machine";
 
 /** An agent a new chat can be handed to: a name to sort by, and where it runs. */
-export interface DirectAgent extends AgentMachineRef {
+interface DirectAgent extends AgentMachineRef {
   id: string;
   name: string;
 }
@@ -29,7 +29,7 @@ export function pickDefaultAgent<T extends DirectAgent>(
 }
 
 /** This computer when the chat names no project; the project's machine when it does. */
-export function directChatScope(
+function directChatScope(
   projectMachineId: string | undefined,
   primaryId: string | undefined,
 ): { machineId: string | undefined; primaryId: string | undefined } {
@@ -39,7 +39,7 @@ export function directChatScope(
   };
 }
 
-export type DirectChatPlan =
+type DirectChatPlan =
   | { kind: "wait" }
   | { kind: "create"; agentId: string }
   | { kind: "need-agent"; machineId: string | undefined };

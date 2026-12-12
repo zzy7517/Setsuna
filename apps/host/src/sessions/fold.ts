@@ -58,7 +58,7 @@ export type ChildStep =
  * What a root call's tool result carries beside its content; absent when there is nothing. Plain
  * JSON, because it is stored with the row.
  */
-export type ToolResultDetails = {
+type ToolResultDetails = {
   exitCode?: number | null;
   children?: ChildStep[];
 };

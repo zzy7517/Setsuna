@@ -12,7 +12,7 @@ import type { Row, Store } from "../store";
 
 export type InboxKind = InboxItemKind;
 
-export type InboxView = "open" | "unread" | "archived" | "snoozed" | "all";
+type InboxView = "open" | "unread" | "archived" | "snoozed" | "all";
 
 export type { InboxItemView };
 
@@ -40,7 +40,7 @@ export interface InboxTaskFacts {
   activities: readonly InboxActivity[];
 }
 
-export interface InboxNote {
+interface InboxNote {
   id: string;
   taskId: string | null;
   kind: InboxKind;
@@ -56,7 +56,7 @@ export interface InboxNote {
   at: number;
 }
 
-export type InboxDecision =
+type InboxDecision =
   | { type: "none" }
   | { type: "archive" }
   | { type: "note"; note: InboxNote };

@@ -25,7 +25,7 @@ import {
 } from "./store";
 import { openTelegram, sendTelegram, type ChannelSession } from "./telegram";
 
-export interface ChannelEngine {
+interface ChannelEngine {
   send(input: {
     conversationId: string;
     text: string;

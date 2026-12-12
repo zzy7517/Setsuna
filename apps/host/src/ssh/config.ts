@@ -71,10 +71,7 @@ export function configWorld(home: string): ConfigWorld {
 }
 
 /** Where `~` is in the config: the home given, as OpenSSH expands it to the passwd entry's. */
-export function resolveSshConfigHomePath(
-  filepath: string,
-  home: string,
-): string {
+function resolveSshConfigHomePath(filepath: string, home: string): string {
   if (filepath === "~") return home;
   if (filepath.startsWith("~/") || filepath.startsWith("~\\"))
     return join(
@@ -99,7 +96,7 @@ export const normalizeSshConfigAlias = (
  * alias per pattern. A pattern with a wildcard, or a negated one, names no alias of its own:
  * its block is skipped, and the aliases a wildcard would match are ssh's to know.
  */
-export function parseSshConfig(content: string, home: string): SshConfigHost[] {
+function parseSshConfig(content: string, home: string): SshConfigHost[] {
   const hosts: SshConfigHost[] = [];
   let current: SshConfigHost[] = [];
 
@@ -252,7 +249,7 @@ interface IncludeContext {
  * files it names. A file that is not there, not a regular file, too large, or already being
  * read (a cycle), contributes nothing.
  */
-export function expandSshConfigIncludes(
+function expandSshConfigIncludes(
   configPath: string,
   world: ConfigWorld,
 ): string {
@@ -511,7 +508,7 @@ export function loadSshConfig(
 /* ---------------------------------------------------------------- ssh -G */
 
 /** What `ssh -G` says of an alias: the few things a host record keeps, and what a connection is to make of the host's key. */
-export interface SshResolvedConfig {
+interface SshResolvedConfig {
   hostname: string;
   user: string;
   port: number;
@@ -606,7 +603,7 @@ const TOKEN_SOURCES: Record<string, TokenSource> = {
 };
 
 /** `ssh -G` prints IdentityFile `%x` and `${NAME}` raw (OpenSSH expands them at connect time), e.g. `%d/key.pem`. */
-export function expandIdentityFileTokens(
+function expandIdentityFileTokens(
   value: string,
   resolved: ReadonlyMap<string, string>,
   world: ConfigWorld,

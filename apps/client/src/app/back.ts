@@ -6,7 +6,7 @@ import type { SettingsSection } from "../pages/settings/overview";
  * handler in the workspace only carries the action out, so the order of the layers can be read
  * and tested without a running app.
  */
-export type BackAction =
+type BackAction =
   | { kind: "dismiss-overlay" }
   | { kind: "close-settings"; section: SettingsSection }
   | { kind: "close-task" }

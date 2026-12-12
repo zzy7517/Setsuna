@@ -39,7 +39,7 @@ const CLOSED_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 /** How often discovery + refresh run on their own. */
 const HOURLY_MS = 60 * 60 * 1000;
 
-export interface DiscoveredPullRequest {
+interface DiscoveredPullRequest {
   repo: string;
   number: number;
   title: string;
@@ -48,7 +48,7 @@ export interface DiscoveredPullRequest {
   state: OpenPullRequestState;
 }
 
-export interface PullRequestStatus {
+interface PullRequestStatus {
   state: OpenPullRequestState;
   title: string;
   body: string | null;
@@ -60,7 +60,7 @@ export const pullRequestId = (repo: string, number: number): string =>
   `${repo}#${number}`;
 
 /** Normalize GitHub's state words to the ones the store keeps. */
-export function normalizePrState(raw: unknown): OpenPullRequestState | null {
+function normalizePrState(raw: unknown): OpenPullRequestState | null {
   if (typeof raw !== "string") return null;
   const upper = raw.trim().toUpperCase();
   if (upper === "OPEN" || upper === "MERGED" || upper === "CLOSED")
@@ -237,7 +237,7 @@ export function openPullRequestsOnly(
 
 /* ------------------------------------------------------------------ running gh / git */
 
-export interface CommandResult {
+interface CommandResult {
   code: number;
   stdout: string;
   stderr: string;
@@ -316,7 +316,7 @@ const viewOf = (row: PrRow): OpenPullRequestView => ({
 
 /* ------------------------------------------------------------------ the tracker */
 
-export interface OpenPullRequestsDeps {
+interface OpenPullRequestsDeps {
   store: Store;
   /** Every task, archived or not: a worktree path is what discovery asks. */
   tasks: () => readonly TaskRecord[];

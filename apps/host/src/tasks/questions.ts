@@ -57,7 +57,7 @@ export interface Asked {
   multi?: boolean | undefined;
 }
 
-export interface TaskQuestionDeps {
+interface TaskQuestionDeps {
   store: Store;
   board: Pick<
     TaskBoard,

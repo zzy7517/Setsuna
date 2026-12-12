@@ -47,7 +47,7 @@ export interface AgentRecord {
 export type AgentSnapshot = Readonly<AgentRecord>;
 
 /** What a validated create or update asks for, every field settled. */
-export interface AgentDraft {
+interface AgentDraft {
   name: string;
   instructions: string;
   persona: string;

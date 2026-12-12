@@ -3,7 +3,7 @@ import { setLocale } from "nsh/i18n";
 import { clientMessages } from "./messages";
 
 export const languageChoices = ["system", "zh", "en"] as const;
-export type LanguagePreference = (typeof languageChoices)[number];
+type LanguagePreference = (typeof languageChoices)[number];
 type Language = Exclude<LanguagePreference, "system">;
 
 const messages = {

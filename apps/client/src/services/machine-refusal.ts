@@ -5,7 +5,7 @@ import { localizedText, uiText } from "../i18n";
  * One of the third phase's refusals (`product.ts`), for what is asked of a machine other than
  * this computer: what the host named, by id, each possibly left out.
  */
-export type MachineRefusal =
+type MachineRefusal =
   | { code: "agent_other_machine"; agentId?: string; machineId?: string }
   | { code: "project_other_machine"; projectId?: string; machineId?: string }
   | { code: "machine_offline"; machineId?: string }
@@ -63,7 +63,7 @@ export function machineRefusal(problem: unknown): MachineRefusal | undefined {
 }
 
 /** An agent as its refusal needs it: its name, and the machine it is on. */
-export interface RefusalAgent {
+interface RefusalAgent {
   name: string;
   /** As the third phase counts it: this computer for an agent that says nothing. */
   machineId: string | undefined;

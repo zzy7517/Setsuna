@@ -78,7 +78,7 @@ export interface ConversationToolsHook {
   ): Promise<TaskToolServer | undefined>;
 }
 
-export interface ProductDeps {
+interface ProductDeps {
   store: Store;
   wire: Wire;
   agents: Agents;

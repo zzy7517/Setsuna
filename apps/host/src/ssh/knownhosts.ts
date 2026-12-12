@@ -36,7 +36,7 @@ const DEFAULT_USER_FILES: readonly string[] = [
 ];
 
 /** How a route comes to ssh, as its own `ssh -G` says of it. */
-export interface RouteConfig {
+interface RouteConfig {
   /** The name ssh connects to: the config's for an alias; empty when ssh could not say. */
   hostname: string;
   port: number;

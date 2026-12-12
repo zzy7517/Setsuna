@@ -73,7 +73,7 @@ interface EmptyFailure extends EmptyContent {
   problem?: unknown;
 }
 
-export interface EmptyStateProps {
+interface EmptyStateProps {
   size: EmptySize;
   status: EmptyStatus;
   /** While the content is on its way: the region's skeleton, or a line of text (rows and menus).

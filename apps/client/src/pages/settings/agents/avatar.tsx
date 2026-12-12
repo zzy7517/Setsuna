@@ -196,7 +196,7 @@ export function createAvatarDraw(agentId: string) {
   };
 }
 
-export type AvatarDraw = ReturnType<typeof createAvatarDraw>;
+type AvatarDraw = ReturnType<typeof createAvatarDraw>;
 
 /**
  * The General tab's avatar row: the large face, the button that draws another, and the faces it

@@ -28,7 +28,7 @@ interface Baseline {
   filter?: string | undefined;
 }
 
-export interface StateSenderOptions {
+interface StateSenderOptions {
   /** Look one target's state up. Undefined means the target shows nothing (any more). */
   snapshot: (target: string) => StateSnapshot | undefined;
   /** Diagnostics: a push for a target nobody has. */
@@ -36,7 +36,7 @@ export interface StateSenderOptions {
 }
 
 /** One frame, and the socket it is for. The sender decides; the pipe delivers. */
-export interface AddressedFrame {
+interface AddressedFrame {
   socketId: number;
   frame: ServerFrame;
 }

@@ -145,7 +145,7 @@ export const sizes = {
 export type DensityName = "compact" | "regular";
 
 /** What a component takes by default in each density, when its caller says nothing. */
-export interface DensityDefaults {
+interface DensityDefaults {
   /** A `Label`'s role. */
   text: TextVariant;
   /** A `Button`'s height and the size of its icon. */

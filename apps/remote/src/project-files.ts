@@ -18,7 +18,7 @@ export const MAX_FILES = 5000;
 export const MAX_LOOKED = 40_000;
 
 /** Never walked into for a file list: what a project holds without being it. */
-export const SKIPPED: ReadonlySet<string> = new Set([
+const SKIPPED: ReadonlySet<string> = new Set([
   "node_modules",
   ".git",
   ".hg",
@@ -54,7 +54,7 @@ export interface ProjectFilesOp {
 }
 
 /** What a walk needs of a filesystem; what cannot be read is skipped. */
-export interface ProjectFilesFs {
+interface ProjectFilesFs {
   /** The names in a directory. */
   readdir(path: string): Promise<string[]>;
   /** Whether a path is a directory (a link to one is, as `stat` follows it). */

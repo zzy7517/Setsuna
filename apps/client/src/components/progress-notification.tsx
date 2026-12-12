@@ -37,7 +37,7 @@ interface ProgressCount {
   total: number;
 }
 
-export interface ProgressOptions {
+interface ProgressOptions {
   /** Stable identifier; starting with an existing id replaces that card. */
   id?: string;
   /** Leading icon while running (defaults to `"download"`). */

@@ -82,7 +82,7 @@ import { Refusal } from "../wire";
 import { RemoteProgram, RemoteRefusal } from "./remote";
 
 /** What the machine says of a runtime (`runtime.inventory`): its declarations and what it found installed. */
-export interface Inventory {
+interface Inventory {
   readonly id: string;
   readonly brand: RuntimeBrand;
   readonly execution: "process" | "in_process" | null;
@@ -128,7 +128,7 @@ export interface Started {
 }
 
 /** What `session.attach` answers: the same of a session the host takes up again, and how far its records were replayed. */
-export interface Attached {
+interface Attached {
   readonly sessionId: string;
   readonly hostId: string;
   readonly runtimeId: string;
@@ -145,7 +145,7 @@ export interface Attached {
 }
 
 /** What `session.members` answers. */
-export interface MembersReply {
+interface MembersReply {
   readonly resources?: SessionResources | { error: string } | null;
   readonly contextBreakdown?: ContextBreakdown | { error: string } | null;
   readonly nativeSessionFile?: string | { error: string } | null;
@@ -161,7 +161,7 @@ export interface MembersReply {
 }
 
 /** A session the daemon has, as `daemon.status` says of it. */
-export interface RemoteSessionStatus {
+interface RemoteSessionStatus {
   readonly sessionId: string;
   readonly hostId: string;
   readonly runtimeId: string;
@@ -177,7 +177,7 @@ export interface RemoteSessionStatus {
 }
 
 /** The daemon no longer has the records after `afterSeq`: the host must open the conversation again, not resume. */
-export class GapError extends Error {
+class GapError extends Error {
   constructor(
     readonly sessionId: string,
     readonly afterSeq: number,
@@ -200,7 +200,7 @@ export function offline(machineId: string): Refusal {
 }
 
 /** What oar threw on the machine, rebuilt here as the class it was: the words are oar's own, and the data carries what the class knows. */
-export function rebuildRemoteError(error: RemoteRefusal): Error {
+function rebuildRemoteError(error: RemoteRefusal): Error {
   const data = (error.data ?? {}) as Record<string, unknown>;
   switch (data.kind) {
     case "unsupported_option": {

@@ -54,7 +54,7 @@ const ASK_MS = 15_000;
 const gitEnvironment = (): NodeJS.ProcessEnv => gitEnv(process.env);
 
 /** Git failed: by its own exit code (a number), or before it could answer (`ENOENT`, `ETIMEDOUT`). */
-export interface GitError extends Error {
+interface GitError extends Error {
   code: number | string;
   stderr: string;
 }

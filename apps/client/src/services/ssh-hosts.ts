@@ -43,7 +43,7 @@ export function useSshPrompt(): () => SshCredentialPrompt | undefined {
 export type SshTone = "green" | "warning" | "red";
 
 /** What a row says of an SSH host's connection, and what its button does. */
-export interface SshStatus {
+interface SshStatus {
   /** The status word; nothing while the host is simply not connected (orca draws none). */
   word: string | undefined;
   tone: SshTone | undefined;
@@ -198,7 +198,7 @@ export function sshVerbLabel(verb: SshStatus["verb"]): string {
 }
 
 /** What is being done to bring a connection up, in the host's own stage. */
-export function sshStageLine(
+function sshStageLine(
   stage: NonNullable<SshHostView["connection"]>["stage"],
   name: string,
 ): string | undefined {
@@ -244,7 +244,7 @@ export const sshUp = (host: SshHostView) =>
   host.connection?.status === "connected";
 
 /** How the remote program stands on a connected host, as a row says of it. */
-export interface SshProgramNote {
+interface SshProgramNote {
   tone: "warning" | "muted";
   /** Yuki's own sentence; what came of it is the host's, under it. */
   title: string;
@@ -279,7 +279,7 @@ export function sshProgramDetail(host: SshHostView): string | undefined {
 }
 
 /** What a person types for a host, read as orca's form reads it (`ssh-target-draft.ts`). */
-export interface SshTarget {
+interface SshTarget {
   host: string;
   username?: string;
   port?: number;
@@ -349,10 +349,10 @@ export function sshHostOf(
 }
 
 /** What the last connection said: `untested`, `ok`, or `failed`. */
-export type SshTestTone = "untested" | "ok" | "failed";
+type SshTestTone = "untested" | "ok" | "failed";
 
 /** What the last connection said, as a row's status lane shows it. */
-export function sshTestStatus(host: SshHostView): {
+function sshTestStatus(host: SshHostView): {
   label: string;
   tone: SshTestTone;
   at: number | undefined;

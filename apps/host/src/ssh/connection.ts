@@ -126,7 +126,7 @@ const KEPT: ReadonlySet<SshConnectionStatus> = new Set([
 export const MASTER = "m-";
 
 /** What a connection's keeper needs of the host (`hosts.ts`). */
-export interface LinkDeps {
+interface LinkDeps {
   store: Store;
   program(): string;
   options: SshOptions;

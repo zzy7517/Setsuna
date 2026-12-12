@@ -70,7 +70,7 @@ export function createNotificationPreferences() {
   };
 }
 
-export type NotificationPreferencesValue = ReturnType<
+type NotificationPreferencesValue = ReturnType<
   typeof createNotificationPreferences
 >;
 

@@ -27,7 +27,7 @@ export type GroupSectionName = "working" | "archived";
  * count and the moment of the newest. `runs` places the group under working; asks and reviews
  * are counted the same way and do not place it.
  */
-export interface GroupAttention {
+interface GroupAttention {
   /** Questions waiting for an answer: an agent's `ask_user`, an approval, a Captain proposal. */
   asks?: { count: number; newest: number };
   /** Tasks of the group waiting to be checked, or for a decision on a cancelled dependency. */
@@ -36,11 +36,11 @@ export interface GroupAttention {
   runs?: { count: number; newest: number };
 }
 
-export type GroupAttentionMap = ReadonlyMap<string, GroupAttention>;
+type GroupAttentionMap = ReadonlyMap<string, GroupAttention>;
 
 /** A reply in flight in the conversation, before it ends: the member is at work, or waits for
  * the user while its reply stands open. */
-export function replyInFlight(status: MemberStatus): boolean {
+function replyInFlight(status: MemberStatus): boolean {
   return (
     status === "queued" ||
     status === "working" ||
@@ -109,7 +109,7 @@ export function groupAttention(
 }
 
 /** The live groups as the sidebar draws them: a working heading, then one untitled list. */
-export interface SectionedGroups {
+interface SectionedGroups {
   /** A member is replying, or a task of the group is still running. Newest activity first. */
   working: ConversationSummary[];
   /** Every other live group, in the order `mode` says. Drawn under no heading. */

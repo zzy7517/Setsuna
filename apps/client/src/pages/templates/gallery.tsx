@@ -39,7 +39,7 @@ const galleryListWidth = 300;
 /** The phone's bar with its Back, over the list or a template. */
 const phoneBarHeight = 48;
 
-export interface TemplateGalleryProps {
+interface TemplateGalleryProps {
   phone: boolean;
   /** The template to open on, instead of the first in the list. */
   initialId?: string;

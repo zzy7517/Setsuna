@@ -119,7 +119,7 @@ export interface SshHostRecord {
 }
 
 /** What a host said of itself, once connected. */
-export interface RemoteFacts {
+interface RemoteFacts {
   home: string;
   /** `uname -s`, lower-cased: `linux`, `darwin`, ... */
   os: string;
@@ -141,7 +141,7 @@ export type RemoteHostOptions = {
   readonly remote?: Omit<RemoteOptions, "sha256">;
 };
 
-export type SshHostsOptions = SshOptions & {
+type SshHostsOptions = SshOptions & {
   /** Where `~/.ssh/config` is read: the user's `~/.ssh` unless a test says another. */
   configDir?: string | undefined;
   now?: (() => number) | undefined;

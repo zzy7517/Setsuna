@@ -2,11 +2,7 @@ import type { AgentResults, AgentRuntimeInfo } from "@eta/client-contracts";
 import type { useHost } from "../../../services/host";
 
 /** Why a runtime cannot be picked, in a few words. */
-export type RuntimeReason =
-  | "unauthenticated"
-  | "missing"
-  | "timeout"
-  | "failed";
+type RuntimeReason = "unauthenticated" | "missing" | "timeout" | "failed";
 
 /**
  * Why a runtime cannot be picked, or undefined when it can. The probe's own words (a stack of

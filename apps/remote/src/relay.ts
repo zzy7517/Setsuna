@@ -23,7 +23,7 @@ import { createConnection, type Socket } from "node:net";
 import { encodeFrame, FrameType, SENTINEL, SENTINEL_REFUSED } from "./protocol";
 import { paths, ownProcess, safeRead, type Paths } from "./self";
 
-export interface RelayOptions {
+interface RelayOptions {
   readonly paths?: Paths;
   /** How long to wait for the daemon's socket. */
   readonly timeoutMs?: number;
@@ -59,7 +59,7 @@ const living = (pid: number): boolean => {
 };
 
 /** What the relay ended in. */
-export type RelayEnd =
+type RelayEnd =
   | { readonly why: "stdin ended"; readonly code: 0 }
   | { readonly why: "daemon closed"; readonly code: 0 }
   | { readonly why: string; readonly code: 1 }

@@ -19,7 +19,7 @@ function remember(item: MachineView) {
   before.update((all) => ({ ...all, [item.id]: item.version }));
 }
 
-export type MachineUpdateState = "updating" | "updated" | "failed";
+type MachineUpdateState = "updating" | "updated" | "failed";
 
 export function useMachineUpdate(item: () => MachineView) {
   const host = useHost();

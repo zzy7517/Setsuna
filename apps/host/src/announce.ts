@@ -5,7 +5,7 @@
 import { networkInterfaces } from "node:os";
 
 /** An address other machines reach this one on, and the network interface it belongs to. */
-export interface LanAddress {
+interface LanAddress {
   name: string;
   address: string;
 }

@@ -1,5 +1,5 @@
 /** A conversation as the new-task form decides whether it can hold a task. */
-export interface TaskPlace {
+interface TaskPlace {
   kind: string;
   archived: boolean;
   projectId: string;
