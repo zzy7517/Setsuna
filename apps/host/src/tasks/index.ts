@@ -26,6 +26,7 @@ import type { Runtime } from "@botiverse/oar";
 import type {
   InboxResponse,
   InboxResults,
+  InteractionView,
   InboxSections,
   PullRequestSections,
   PullRequestsScanResult,
@@ -349,6 +350,19 @@ export interface TasksDeps {
    */
   turnOf?:
     | ((agentId: string, conversationId: string) => string | undefined)
+    | undefined;
+  /** Questions a direct chat's runtime is waiting on, shown with a task's (`conversations/engine.ts`). */
+  chatQuestions?: (() => InteractionView[]) | undefined;
+  /**
+   * Answer one of those. Undefined when `id` is not one of them, and the task questions take it.
+   */
+  answerChat?:
+    | ((
+        id: string,
+        response: InboxResponse,
+      ) => Promise<
+        { interaction: InteractionView; answered: boolean } | undefined
+      >)
     | undefined;
   settings: Settings;
   warn: (message: string) => void;
@@ -1072,7 +1086,10 @@ export class Tasks {
         wire,
         "inbox",
         {
-          list: (): InboxSections["list"] => this.#questions.list(),
+          list: (): InboxSections["list"] => [
+            ...(this.#deps.chatQuestions?.() ?? []),
+            ...this.#questions.list(),
+          ],
           approvals: (): InboxSections["approvals"] => ({ tools: [] }),
           items: (): InboxSections["items"] => this.#inbox.list("all"),
         },
@@ -1570,11 +1587,13 @@ export class Tasks {
         wire,
         "inbox",
         "answer",
-        async (args): Promise<InboxResults["answer"]> =>
-          await this.#questions.answer(
-            args.string("id"),
-            responseOf(args.raw("response")),
-          ),
+        async (args): Promise<InboxResults["answer"]> => {
+          const id = args.string("id");
+          const response = responseOf(args.raw("response"));
+          const chat = await this.#deps.answerChat?.(id, response);
+          if (chat !== undefined) return chat;
+          return await this.#questions.answer(id, response);
+        },
       ),
       op(wire, "inbox", "markRead", (args): InboxResults["markRead"] => ({
         ids: this.#touchInbox(

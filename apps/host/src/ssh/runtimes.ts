@@ -47,11 +47,16 @@ import {
   type AuthStatus,
   type AuthStatusOptions,
   type AvailableInstallation,
+  type CompactionOutcome,
+  type CommandEntry,
+  type ControlOutcome,
   type ControlResult,
   type ContextBreakdown,
   type Cursor,
+  type GoalSetOptions,
   type InventoryReader,
   type InventoryResult,
+  type SkillEntry,
   type InstallationProbeOptions,
   type InstallationSnapshot,
   type InputOptions,
@@ -109,7 +114,16 @@ export interface Members {
   readonly withdraw: boolean;
   readonly stopTask: boolean;
   readonly compact: boolean;
+  /**
+   * The daemon's control op `compact` exists. Older daemons advertise `compact` from the session
+   * member and reject the op, so a host calls it only when this is set.
+   */
+  readonly compactControl?: boolean;
   readonly answerQuestion: boolean;
+  /** The session was opened with native goals. */
+  readonly goal?: boolean;
+  /** The daemon's control ops `goalSet`, `goalRead` and `goalClear` exist. */
+  readonly goalControl?: boolean;
   readonly resources: boolean;
   readonly contextBreakdown: boolean;
   readonly nativeSessionFile: boolean;
@@ -556,8 +570,34 @@ function idsOf(line: string): (number | string)[] {
 
 /** One remote runtime, as thin as the `Runtime` contract allows. */
 export class ThinRuntime implements Runtime {
-  readonly skills: InventoryReader<never> = unsupported;
-  readonly commands: InventoryReader<never> = unsupported;
+  /** The machine's own command or skill list. An older daemon, or a failed ask, is unsupported. */
+  readonly #catalog =
+    <T>(kind: "commands" | "skills"): InventoryReader<T> =>
+    async (installation, options) => {
+      try {
+        return await this.runtimes.rpc<InventoryResult<T>>(
+          `runtime.${kind}`,
+          {
+            runtimeId: this.id,
+            installation,
+            ...(options?.cwd === undefined ? {} : { cwd: options.cwd }),
+          },
+          120_000,
+        );
+      } catch (error) {
+        return {
+          kind: "unsupported",
+          code: "transport_unavailable",
+          reason:
+            error instanceof Error
+              ? error.message
+              : "the machine did not return this list",
+        };
+      }
+    };
+
+  readonly skills: InventoryReader<SkillEntry> = this.#catalog("skills");
+  readonly commands: InventoryReader<CommandEntry> = this.#catalog("commands");
   readonly mcpServers: InventoryReader<never> = unsupported;
   readonly tools: InventoryReader<never> = unsupported;
 
@@ -1189,8 +1229,7 @@ function sealMirror(
     });
   const { members: has } = started;
   // `compact` and `answerQuestion` answer with an outcome of their own, not with a record pair:
-  // they take the machine's answer as it is (the fourth step's finding). `compact` is not carried:
-  // the host calls none of these.
+  // they take the machine's answer as it is (the fourth step's finding).
   return sealSession({
     id: mirror.sessionId,
     capabilities: started.capabilities,
@@ -1214,6 +1253,56 @@ function sealMirror(
       ? {
           stopTask: async (taskId: string) =>
             await control("stopTask", { value: taskId }),
+        }
+      : {}),
+    ...(has.compact && has.compactControl
+      ? {
+          compact: async (): Promise<CompactionOutcome> =>
+            await runtimes.rpc<CompactionOutcome>("session.control", {
+              sessionId: mirror.sessionId,
+              op: "compact",
+              args: {},
+              clientOperationId: randomUUID(),
+              payloadFingerprint: createHash("sha256")
+                .update(JSON.stringify({ op: "compact", args: {} }))
+                .digest("hex"),
+            }),
+        }
+      : {}),
+    ...(has.goal && has.goalControl
+      ? {
+          goal: {
+            set: async (options: GoalSetOptions) =>
+              await runtimes.rpc<ControlOutcome>("session.control", {
+                sessionId: mirror.sessionId,
+                op: "goalSet",
+                args: { options },
+                clientOperationId: randomUUID(),
+                payloadFingerprint: createHash("sha256")
+                  .update(JSON.stringify({ op: "goalSet", args: { options } }))
+                  .digest("hex"),
+              }),
+            read: async () =>
+              await runtimes.rpc<ControlOutcome>("session.control", {
+                sessionId: mirror.sessionId,
+                op: "goalRead",
+                args: {},
+                clientOperationId: randomUUID(),
+                payloadFingerprint: createHash("sha256")
+                  .update(JSON.stringify({ op: "goalRead", args: {} }))
+                  .digest("hex"),
+              }),
+            clear: async () =>
+              await runtimes.rpc<ControlOutcome>("session.control", {
+                sessionId: mirror.sessionId,
+                op: "goalClear",
+                args: {},
+                clientOperationId: randomUUID(),
+                payloadFingerprint: createHash("sha256")
+                  .update(JSON.stringify({ op: "goalClear", args: {} }))
+                  .digest("hex"),
+              }),
+          },
         }
       : {}),
     ...(has.answerQuestion

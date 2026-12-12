@@ -23,7 +23,7 @@ import type {
   ProjectView,
   ThinkingLevel,
 } from "@eta/client-contracts";
-import { isThinkingLevel } from "@eta/client-contracts";
+import { isThinkingLevel, parseChatAnswer } from "@eta/client-contracts";
 import { PathRules } from "@eta/places";
 import { mkdir, readFile, readdir, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, posix } from "node:path";
@@ -31,6 +31,7 @@ import { Agents, type AgentSnapshot } from "./agents";
 import { Attachments } from "./attachments";
 import type { Args } from "./wire";
 import { type Engine, Engine as EngineClass } from "./conversations/engine";
+import { slashCatalog } from "./conversations/slash";
 import { RESTART_TEXT } from "./conversations/store";
 import { Views } from "./conversations/views";
 import { createRepository } from "./git";
@@ -237,6 +238,7 @@ export function registerProduct(deps: ProductDeps): Product {
       online: (machineId) => ssh.online(machineId),
     },
     onReply: (reply, conversation) => deliver?.(reply, conversation),
+    onAsks: () => wire.pushNow("inbox"),
   });
   const channels = registerChannels({
     store,
@@ -301,6 +303,8 @@ export function registerProduct(deps: ProductDeps): Product {
         .active(conversationId)
         .filter((row) => row.author === "agent" && row.agentId === agentId)
         .at(-1)?.id,
+    chatQuestions: () => engine.pendingAsks(),
+    answerChat: (id, response) => engine.answerListed(id, response),
     // A run's result goes where the task came from, in the executor's name (`tasks/runner.ts`).
     post: (input) => {
       const row = engine.timeline.append({
@@ -983,12 +987,24 @@ export function registerProduct(deps: ProductDeps): Product {
         attachments: args.strings("attachments"),
       });
     }),
-    // Nothing is ever held back from a timeline here (see the engine's `send`), so there is
-    // nothing to take back; the client asks only about a row it is told is held.
-    op(wire, "conversations", "recall", (args) => ({
+    // A message the runtime is still holding for a later turn (`Session.queue`) can be taken
+    // back until that turn starts. Anything else has already been said.
+    op(wire, "conversations", "recall", async (args) => ({
       conversationId: args.string("conversationId"),
-      recalled: false,
+      recalled: await engine.recall(
+        args.string("conversationId"),
+        args.string("messageId"),
+      ),
     })),
+    // A one-seat chat can take a queued message back and deliver it into the turn under way.
+    op(wire, "conversations", "deliverNow", async (args) => {
+      const conversationId = args.string("conversationId");
+      const landed = await engine.deliverNow(
+        conversationId,
+        args.string("messageId"),
+      );
+      return { conversationId, landed, delivered: landed !== "rejected" };
+    }),
     op(wire, "conversations", "stop", (args) => ({
       stopped: engine.stop(
         args.string("conversationId"),
@@ -1004,9 +1020,71 @@ export function registerProduct(deps: ProductDeps): Product {
       }),
     ),
     // Every member starts over with an empty context: a new session on its runtime at its next wake.
+    op(
+      wire,
+      "conversations",
+      "commands",
+      async (args) => {
+        const id = args.string("conversationId");
+        const conversation = engine.conversations.require(id);
+        const members = engine.conversations.participants(id);
+        // The slash list is the one person's agent. A group does not get it.
+        if (members.length !== 1) return { commands: [] };
+        const agentId =
+          conversation.stewardId !== null &&
+          members.some((member) => member.agentId === conversation.stewardId)
+            ? conversation.stewardId
+            : members[0]?.agentId;
+        const agent = agentId === undefined ? undefined : agents.get(agentId);
+        const project = projects.get(conversation.projectId);
+        const runtime =
+          agent === undefined
+            ? undefined
+            : agent.machineId !== null &&
+                ssh.byMachine(agent.machineId) !== undefined
+              ? ssh.runtimes(agent.machineId).get(agent.runtime)
+              : runtimes.seats.get(agent.runtime)?.runtime;
+        if (runtime === undefined || project === undefined)
+          return { commands: [] };
+        try {
+          const found = await runtime.installation?.();
+          if (found?.kind !== "available") return { commands: [] };
+          const scope = { cwd: project.path };
+          const [listed, skills] = await Promise.all([
+            runtime.commands(found, scope),
+            runtime.skills(found, scope),
+          ]);
+          return {
+            commands: slashCatalog(
+              listed.kind === "ok" ? listed.items : [],
+              skills.kind === "ok" ? skills.items : [],
+            ),
+          };
+        } catch {
+          return { commands: [] };
+        }
+      },
+      { unordered: true },
+    ),
     op(wire, "conversations", "resetContext", async (args) => ({
       cleared: await engine.resetContext(args.string("conversationId")),
     })),
+    // A direct chat's runtime asked the person (`data.ask`). The answer goes to the runtime
+    // through `Session.answerQuestion`, and the turn goes on.
+    op(wire, "conversations", "answerAsk", async (args) => {
+      const answer = parseChatAnswer(args.raw("answer"));
+      if (answer === undefined)
+        throw new Refusal(
+          "bad_answer",
+          "an answer is a choice, some text, or a decline",
+        );
+      return await engine.answerAsk({
+        conversationId: args.string("conversationId"),
+        messageId: args.string("messageId"),
+        requestId: args.string("requestId"),
+        answer,
+      });
+    }),
     // Edit a user message, drop what came after it, and re-run from there.
     op(wire, "conversations", "rewind", async (args) =>
       engine.rewind({
@@ -1103,6 +1181,52 @@ export function registerProduct(deps: ProductDeps): Product {
   const sessionOf = (args: Args): SessionRecord =>
     sessions.require(args.string("session"));
   offs.push(
+    op(wire, "sessions", "setGoal", async (args) => {
+      const budget = args.optionalInteger("tokenBudget");
+      return {
+        set: await sessions.setGoal(sessionOf(args).id, {
+          objective: args.string("objective"),
+          status: args.optionalString("status"),
+          ...(budget === undefined ? {} : { tokenBudget: budget }),
+        }),
+      };
+    }),
+    op(wire, "sessions", "clearGoal", async (args) => ({
+      cleared: await sessions.clearGoal(sessionOf(args).id),
+    })),
+    op(
+      wire,
+      "sessions",
+      "resources",
+      async (args) => ({
+        resources: await sessions.resources(sessionOf(args).id),
+      }),
+      { unordered: true },
+    ),
+    op(
+      wire,
+      "sessions",
+      "nativeFile",
+      async (args) => ({
+        path: await sessions.nativeFile(sessionOf(args).id),
+      }),
+      { unordered: true },
+    ),
+    op(wire, "sessions", "stopTask", async (args) => ({
+      stopped: await sessions.stopTask(
+        sessionOf(args).id,
+        args.string("taskId"),
+      ),
+    })),
+    op(
+      wire,
+      "sessions",
+      "breakdown",
+      async (args) => ({
+        breakdown: await sessions.breakdown(sessionOf(args).id),
+      }),
+      { unordered: true },
+    ),
     op(wire, "sessions", "resync", (args) => {
       const record = sessionOf(args);
       wire.pushNow(`sessions.${record.id}`);

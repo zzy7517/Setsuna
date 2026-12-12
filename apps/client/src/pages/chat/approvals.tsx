@@ -540,6 +540,11 @@ export function flashQuestion(id: string) {
   flashTimer = setTimeout(() => flashing.set(""), 1200);
 }
 
+/** Whether a jump just lit this question's card. */
+export function questionLit(id: string): boolean {
+  return flashing() === id;
+}
+
 function QuestionCard(props: { item: InteractionView; keys?: boolean }) {
   const host = useHost();
   const c = colors();

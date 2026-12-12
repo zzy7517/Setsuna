@@ -333,7 +333,7 @@ export function Conversation(props: {
                   members: memberViews,
                   steward: stewardId(),
                   mentions: item.mentions,
-                  mode: "steer",
+                  mode: item.mode === "queue" ? "queue" : "steer",
                 }),
               }),
         ),

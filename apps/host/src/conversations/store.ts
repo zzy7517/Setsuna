@@ -841,6 +841,34 @@ export class Timeline {
     );
   }
 
+  /** This row and its replies are the conversation's tail, so nothing later would be lost with them. */
+  coversTail(id: string): boolean {
+    const message = this.get(id);
+    if (message === undefined) return false;
+    const replies = this.repliesTo(id);
+    const top = Math.max(message.seq, ...replies.map((reply) => reply.seq));
+    const last = this.#store.value<number>(
+      "SELECT last_seq FROM conversation WHERE id = ?",
+      message.conversationId,
+    );
+    return last === top;
+  }
+
+  /**
+   * Delete this row and every row after it, when together they are the tail of the conversation.
+   * False when a later row is not one of them: nothing is removed.
+   */
+  dropTail(id: string): boolean {
+    const message = this.get(id);
+    if (message === undefined) return false;
+    if (!this.coversTail(id)) return false;
+    this.deleteAfter(
+      message.conversationId,
+      this.previousSeq(message.conversationId, message.seq),
+    );
+    return this.get(id) === undefined;
+  }
+
   /**
    * Drop every row after `seq` in the conversation, and pull `last_seq` (and `read_seq`) back to
    * what remains. Returns how many rows went. A rewind keeps the prompt at `seq` and clears what

@@ -13,6 +13,7 @@
  * section and not every conversation.
  */
 import type { CallFrame } from "@eta/client-wire-proto";
+import type { ChatAnswer } from "./ask";
 import type { ThinkingLevel } from "./data";
 import type { DaemonInstall } from "./link";
 
@@ -350,7 +351,8 @@ export interface MessageView {
    * failed with (`restart`, `run_failed`, `unavailable`, `gone`) and, like any reply that ran,
    * the `activity` of its tool calls (`ToolActivity[]`, absent when it made none) and the
    * `process` they were steps of (`ProcessStep[]`, absent from rows written before it); a
-   * `task_draft` row has `TaskDraftData` and a `task_card` row has `TaskCardData`.
+   * `task_draft` row has `TaskDraftData` and a `task_card` row has `TaskCardData`. A reply
+   * the runtime has asked the person about (`waiting_for_input`) has `ask` (`ChatAsk`).
    */
   data: Record<string, unknown>;
   createdAt: number;
@@ -1299,6 +1301,7 @@ export interface ProjectResults {
 export const CONVERSATION_ACTIONS = [
   "create",
   "recall",
+  "deliverNow",
   "update",
   "invite",
   "remove",
@@ -1307,6 +1310,8 @@ export const CONVERSATION_ACTIONS = [
   "rewind",
   "retract",
   "resetContext",
+  "commands",
+  "answerAsk",
   "stop",
   "read",
   "history",
@@ -1346,6 +1351,11 @@ export interface ConversationArgs {
    * picked it up, and the words are in the conversation now.
    */
   recall: { conversationId: string; messageId: string };
+  /**
+   * A one-seat chat: take this queued message back and deliver it now. A group answers
+   * `rejected`. `queued` means it is still waiting for the turn under way.
+   */
+  deliverNow: { conversationId: string; messageId: string };
   update: {
     conversationId: string;
     name?: string;
@@ -1440,6 +1450,18 @@ export interface ConversationArgs {
   };
   /** Start every member over with a clean session, adding a `context_cleared` timeline divider. */
   resetContext: { conversationId: string };
+  /** Slash names for a one-seat chat: the agent's commands, plus skills a person can run. A group gets none. */
+  commands: { conversationId: string };
+  /**
+   * Answer a question the runtime asked during a direct chat's turn (`data.ask` on the reply).
+   * False when that question is no longer waiting.
+   */
+  answerAsk: {
+    conversationId: string;
+    messageId: string;
+    requestId: string;
+    answer: ChatAnswer;
+  };
   /** Moves the user's read mark forward to `seq` (never back, never past the newest row). */
   read: { conversationId: string; seq: number };
   /** The page of rows before `beforeSeq` (the newest when omitted), oldest first. */
@@ -1508,7 +1530,16 @@ export interface ConversationResults {
   rewind: SendResult;
   retract: { retracted: boolean; message?: MessageView };
   resetContext: { cleared: number };
+  answerAsk: { answered: boolean };
   recall: { conversationId: string; recalled: boolean };
+  deliverNow: {
+    conversationId: string;
+    delivered: boolean;
+    landed: "steered" | "prompted" | "queued" | "rejected";
+  };
+  commands: {
+    commands: { name: string; description?: string; argumentHint?: string }[];
+  };
   stop: { stopped: MessageView[] };
   read: { conversation: ConversationSummary };
   history: HistoryResult;
