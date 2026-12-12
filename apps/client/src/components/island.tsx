@@ -181,6 +181,8 @@ export function Island(props: {
   tasks: () => readonly BoardTaskView[];
   /** The task the page under the line has open: it is not said to have stopped over its own page. */
   watching?: () => string;
+  /** The host is answering. A line that was away takes the board as it now is, silently. */
+  connected?: () => boolean;
   onOpenConversation: (id: string) => void;
   onOpenTask: (id: string) => void;
   onOpenInbox: () => void;
@@ -193,16 +195,24 @@ export function Island(props: {
   /** The runs that stopped a moment ago; each leaves the line after `islandDoneDwell`. */
   const finished = signal<IslandDone[]>([]);
   let wasRunning: readonly BoardTaskView[] = [];
+  let wasLive = true;
   effect(() => {
     const tasks = props.tasks();
+    const live = props.connected?.() ?? true;
     untracked(() => {
-      const just = islandFinished({
-        was: wasRunning,
-        tasks,
-        watching: props.watching?.() ?? null,
-        at: Date.now(),
-      });
+      // A line that was away comes back to a board where several runs stopped at once: those are
+      // not news, they are what the person missed. It takes the board as it now is, silently.
+      const just =
+        live && wasLive
+          ? islandFinished({
+              was: wasRunning,
+              tasks,
+              watching: props.watching?.() ?? null,
+              at: Date.now(),
+            })
+          : [];
       wasRunning = tasks;
+      wasLive = live;
       if (!just.length) return;
       finished.update((all) => [...just, ...all]);
       setTimeout(() => {

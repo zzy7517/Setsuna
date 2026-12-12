@@ -1144,6 +1144,7 @@ export function Workspace(props: {
             inbox={() => host.list<InboxItemView>("inbox", "items")}
             tasks={() => host.tasks()}
             watching={() => task()}
+            connected={() => host.state().status === "open"}
             onOpenConversation={open}
             onOpenTask={openTask}
             onOpenInbox={() => navigate("pending")}

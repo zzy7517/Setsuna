@@ -137,3 +137,21 @@ test("a task whose page is open is not said to have finished over it", async () 
     false,
   );
 });
+
+test("a line that was away comes back without replaying what stopped meanwhile", async () => {
+  const app = await open(fixture, {
+    width: 1024,
+    height: 700,
+    locale: "en-US",
+    urlScheme: "eta://fixture/finishing",
+  });
+  await app.waitFor("id:island-capsule");
+  await app.press("label:Lose the host");
+  await app.press("label:Finish the run");
+  await app.press("label:Reconnect");
+  // What happened while it was away is what the person missed, not news to be announced.
+  await app.waitUntil(() => !app.shows("id:island-capsule"));
+  expect(app.texts().some((text) => text.includes("just finished"))).toBe(
+    false,
+  );
+});
