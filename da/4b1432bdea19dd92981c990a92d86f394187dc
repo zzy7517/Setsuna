@@ -1,0 +1,30 @@
+apps/client/src/components/pixelbot.ts
+  s_aa98bc3c504536::t_da13453e9443e7 1-50
+  s_aa98bc3c504536::t_88cc718b7f8a9b 51-53
+apps/client/src/components/agent-face-motion.tsx
+  s_aa98bc3c504536::t_db97769bea4fca 1,4-7,14,17
+apps/client/src/components/agent-face.tsx
+  s_aa98bc3c504536::t_a80c12d1df5eb7 10,29-33,68-69
+apps/client/src/components/face-color.ts
+  s_aa98bc3c504536::t_e90304194a47a8 1,6-10,18,97,99,101-103
+apps/client/test/agent-face-motion.test.tsx
+  s_aa98bc3c504536::t_352582d250a900 3-4
+apps/client/test/face-color.test.ts
+  s_aa98bc3c504536::t_a88790db028f40 3,79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "da4b1432bdea19dd92981c990a92d86f394187dc",
+  "prompts": {},
+  "sessions": {
+    "s_aa98bc3c504536": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d5336a3d-2dba-45ce-8c62-3df84e6e04d0",
+        "model": "unknown"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
