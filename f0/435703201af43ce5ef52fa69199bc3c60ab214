@@ -1,0 +1,22 @@
+apps/client/src/pages/chat/pending.tsx
+  h_7d719833ef4700 727-737
+apps/client/src/pages/tasks/activity.tsx
+  h_7d719833ef4700 414-416,898,902-908
+apps/client/src/pages/tasks/run-row.tsx
+  h_7d719833ef4700 61-62,137,173-178,202
+apps/host/src/tasks/inbox.ts
+  h_7d719833ef4700 520-522
+apps/host/test/inbox.test.ts
+  h_7d719833ef4700 8,33-35,230-232,424-426
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f0435703201af43ce5ef52fa69199bc3c60ab214",
+  "prompts": {},
+  "humans": {
+    "h_7d719833ef4700": {
+      "author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
