@@ -54,7 +54,7 @@ export interface Usage {
     total: number;
   };
 }
-export type StopReason =
+type StopReason =
   | "pending"
   | "stop"
   | "length"
@@ -71,7 +71,7 @@ export type JsonValue =
   | {
       [key: string]: JsonValue;
     };
-export interface DeferredHandle {
+interface DeferredHandle {
   provider: string;
   modelId: string;
   api: string;
@@ -147,7 +147,7 @@ export type ThinkingLevel =
   | "ultra";
 
 /** A compaction summary standing in for the history it replaced. */
-export interface CompactionSummaryMessage {
+interface CompactionSummaryMessage {
   role: "compactionSummary";
   summary: string;
   tokensBefore: number;
@@ -155,7 +155,7 @@ export interface CompactionSummaryMessage {
 }
 
 /** A branch summary standing in for the branch it replaced. */
-export interface BranchSummaryMessage {
+interface BranchSummaryMessage {
   role: "branchSummary";
   summary: string;
   fromId: string | null;
@@ -163,7 +163,7 @@ export interface BranchSummaryMessage {
 }
 
 /** Extensible interface for custom app messages (declaration merging). */
-export interface CustomAgentMessages {
+interface CustomAgentMessages {
   compactionSummary: CompactionSummaryMessage;
   branchSummary: BranchSummaryMessage;
 }
@@ -206,7 +206,7 @@ export interface AskPayload {
   multi?: boolean;
 }
 
-export interface AssistantMessageDiagnostic {
+interface AssistantMessageDiagnostic {
   type: string;
   timestamp: number;
   error?: {

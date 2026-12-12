@@ -10,7 +10,7 @@ export interface SkillTarget {
 }
 
 /** Sent only by the primary, after checking its project/machine records. */
-export interface SkillFileLocation {
+interface SkillFileLocation {
   home: string;
   scope: "personal" | "project";
   projectPath?: string;
@@ -27,7 +27,7 @@ export interface SkillSummary extends SkillFileEntry {
   writable: boolean;
   diagnostics: string[];
 }
-export interface SkillDirectory {
+interface SkillDirectory {
   entries: SkillFileEntry[];
   next: number | null;
 }
@@ -55,7 +55,7 @@ export type SkillFileContent =
       size: number;
     }
   | { kind: "unsupported"; size: number; reason: string };
-export interface SkillDeletePlan {
+interface SkillDeletePlan {
   root: string;
   path: string;
   name: string;
@@ -65,7 +65,7 @@ export interface SkillDeletePlan {
   count: number;
   version: string;
 }
-export interface SkillFileArgs {
+interface SkillFileArgs {
   list: { offset?: number };
   open: { skill: string };
   directory: { detail: string; path: string; offset?: number };

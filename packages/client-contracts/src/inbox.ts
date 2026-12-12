@@ -16,7 +16,7 @@
  * (or the user answered with `none`); `expired` means the wait ended some other way: its deadline
  * passed, or the process that asked it restarted.
  */
-export type InteractionStatus = "pending" | "answered" | "canceled" | "expired";
+type InteractionStatus = "pending" | "answered" | "canceled" | "expired";
 
 /** What the user says to a question; the shape a session's ask channel takes. */
 export type InboxResponse =
@@ -52,7 +52,7 @@ export interface InteractionView {
 }
 
 /** The tool names that ask the user before they run. */
-export interface ApprovalList {
+interface ApprovalList {
   tools: string[];
 }
 

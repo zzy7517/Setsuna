@@ -95,7 +95,7 @@ export interface RunOutcome {
 }
 
 /** One assistant message's tokens, as its runtime reported them. */
-export interface RunMessageUsage {
+interface RunMessageUsage {
   /** When the message was written. */
   at: number;
   provider: string;
@@ -106,7 +106,7 @@ export interface RunMessageUsage {
 }
 
 /** Tokens, split the way eta counts them: cache reads and writes beside `input`, not in it. */
-export interface TokenCounts {
+interface TokenCounts {
   input: number;
   output: number;
   cacheRead: number;
@@ -115,7 +115,7 @@ export interface TokenCounts {
   reasoning?: number;
 }
 
-export interface RunFailureView {
+interface RunFailureView {
   code: string;
   provider?: string | undefined;
   modelId?: string | undefined;

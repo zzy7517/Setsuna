@@ -70,7 +70,7 @@ const MAX_TASKS = 8;
  * eta-old's scoring, kept as it was: consecutive hits and word boundaries are what make one
  * candidate obviously right, and a candidate that misses any character scores -1.
  */
-export function fuzzyScore(query: string, target: string): number {
+function fuzzyScore(query: string, target: string): number {
   const q = query.toLowerCase();
   const t = target.toLowerCase();
   let qi = 0;
@@ -95,9 +95,7 @@ export function fuzzyScore(query: string, target: string): number {
  * `\s` or a CJK punctuation mark before the `@` — Chinese has no spaces, so `，@` is a mention too,
  * and a rule that only knows about spaces would make the feature English-only.
  */
-export function mentionAt(
-  text: string,
-): { query: string; start: number } | null {
+function mentionAt(text: string): { query: string; start: number } | null {
   const match = /(?:^|[\s，。！？、；：,.!?;:])@([^\s@]*)$/.exec(text);
   if (match === null) return null;
   const query = match[1] ?? "";
@@ -111,7 +109,7 @@ export function mentionAt(
  * prose. The query runs to the next space or `#`, so typing a second hash starts a fresh query
  * instead of joining the first (`##` is nobody's task number, so it opens nothing).
  */
-export function hashAt(text: string): { query: string; start: number } | null {
+function hashAt(text: string): { query: string; start: number } | null {
   const match = /(?:^|[\s，。！？、；：,.!?;:])#([^\s#]*)$/.exec(text);
   if (match === null) return null;
   const query = match[1] ?? "";

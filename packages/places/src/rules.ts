@@ -17,7 +17,7 @@ import type {
 import { posix, win32 } from "node:path";
 import isValidFilename from "valid-filename";
 
-export type PathModule = typeof posix;
+type PathModule = typeof posix;
 
 export function pathModule(flavor: PathFlavor): PathModule {
   return flavor === "win32" ? win32 : posix;

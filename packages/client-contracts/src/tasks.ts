@@ -40,7 +40,7 @@ export const TASK_STATUSES = [
 export type BoardTaskStatus = (typeof TASK_STATUSES)[number];
 
 /** Where the executor works: a git worktree of its own, or the project's directory itself. */
-export const TASK_WORKSPACE_MODES = ["worktree", "local"] as const;
+const TASK_WORKSPACE_MODES = ["worktree", "local"] as const;
 
 /**
  * Where a worktree starts: a branch name or commit, as the agent that proposed the task wrote it
@@ -51,7 +51,7 @@ export type TaskBaseBranch = string | null;
 export type TaskWorkspaceMode = (typeof TASK_WORKSPACE_MODES)[number];
 
 /** A run is active while it starts or works; the rest are over. */
-export const TASK_RUN_STATUSES = [
+const TASK_RUN_STATUSES = [
   "queued",
   "starting",
   "running",
@@ -79,7 +79,7 @@ export type CommentDelivery = (typeof COMMENT_DELIVERIES)[number];
  * Why a queued run waits: the task's previous run, the tasks it depends on (`dependsOn` says which
  * are not resolved yet), or the machine being away.
  */
-export const TASK_QUEUE_REASONS = [
+const TASK_QUEUE_REASONS = [
   "task_busy",
   "waiting_deps",
   "machine_offline",
@@ -254,8 +254,7 @@ export const DEFAULT_TASK_ARCHIVE_DAYS: TaskArchiveDays = 7;
 
 /** What a draft nobody decided on is made into when its wait runs out: a task, or nothing. */
 export const TASK_DRAFT_TIMEOUT_ACTIONS = ["accept", "discard"] as const;
-export type TaskDraftTimeoutAction =
-  (typeof TASK_DRAFT_TIMEOUT_ACTIONS)[number];
+type TaskDraftTimeoutAction = (typeof TASK_DRAFT_TIMEOUT_ACTIONS)[number];
 /** How many minutes a draft may wait, as the setting offers. */
 export const TASK_DRAFT_TIMEOUT_MINUTES = {
   min: 1,
@@ -291,7 +290,7 @@ export interface TaskBoardSettings {
 }
 
 /** The newest version of an artifact published for a task. */
-export interface TaskArtifactRef {
+interface TaskArtifactRef {
   artifactId: string;
   title: string;
   version: number;
@@ -428,7 +427,7 @@ export type TaskActivityKind =
   | "unarchived";
 
 /** What a `dependency` entry's `data` says, when it says it (see `TaskActivityKind`). */
-export interface TaskDependencyEntry {
+interface TaskDependencyEntry {
   action:
     | "added"
     | "removed"
@@ -472,7 +471,7 @@ export function dependencyEntry(
 }
 
 /** A task at the other end of a graph entry, as the entry names it. */
-export interface TaskEntryRef {
+interface TaskEntryRef {
   number: number;
   /** Its id; null for an entry written before the host kept it, which only names the number. */
   taskId: string | null;
@@ -492,7 +491,7 @@ const entryRef = (value: unknown): TaskEntryRef | null => {
 };
 
 /** What a `parent` entry's `data` says: the parent it left, the one it went under, and why. */
-export interface TaskParentEntry {
+interface TaskParentEntry {
   from: TaskEntryRef | null;
   to: TaskEntryRef | null;
   /** It left `from` because `from` was deleted. */
@@ -510,7 +509,7 @@ export function parentEntry(
 }
 
 /** What a `subtask` entry's `data` says (see `TaskActivityKind`). */
-export type TaskSubtaskEntry =
+type TaskSubtaskEntry =
   | { action: "added" | "removed" | "deleted"; task: TaskEntryRef }
   | { action: "all_cancelled" };
 
@@ -536,7 +535,7 @@ export function subtaskEntry(
  * stopped to do it (`stoppedRuns`), and, for a subtask put away with its parent, that parent
  * (`with`).
  */
-export interface TaskArchivedEntry {
+interface TaskArchivedEntry {
   by: string;
   reason: "stale" | "manual";
   days: number | null;
@@ -564,7 +563,7 @@ export function archivedEntry(
  * (`cause`: `comment`, `status`, `run_started`, …), or `manual` when someone restored it, and the
  * parent it came back with (`with`).
  */
-export interface TaskUnarchivedEntry {
+interface TaskUnarchivedEntry {
   cause: TaskActivityKind | "manual";
   with: TaskEntryRef | null;
 }
@@ -595,7 +594,7 @@ export interface TaskActivityView {
 /* ------------------------------------------------------------------ timeline rows */
 
 /** The statuses a draft may propose: made and started, or made and kept for later. */
-export const TASK_DRAFT_STATUSES = ["todo", "backlog"] as const;
+const TASK_DRAFT_STATUSES = ["todo", "backlog"] as const;
 export type TaskDraftStatus = (typeof TASK_DRAFT_STATUSES)[number];
 
 /** What a draft proposes, reading a draft written before it could say as `todo`. */
@@ -725,7 +724,7 @@ export interface TaskDetailSections {
 
 /* ------------------------------------------------------------------ steps */
 
-export const TASK_STEP_STATUSES = [
+const TASK_STEP_STATUSES = [
   "pending",
   "in_progress",
   "completed",

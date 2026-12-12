@@ -31,14 +31,14 @@ export const SESSION_ACTIONS = [
   "thinkingLevel",
   "queueRemove",
 ] as const;
-export type SessionAction = (typeof SESSION_ACTIONS)[number];
+type SessionAction = (typeof SESSION_ACTIONS)[number];
 
 export interface PromptImage {
   mime: string;
   dataBase64: string;
 }
 
-export interface PromptInput {
+interface PromptInput {
   text: string;
   mode?: "queue" | "steer" | undefined;
   images?: PromptImage[] | undefined;
@@ -52,7 +52,7 @@ export interface PromptInput {
 }
 
 /** The actions this target has. One list, so the wire and the plugin cannot disagree. */
-export const PROVIDER_ACTIONS = [
+const PROVIDER_ACTIONS = [
   "save",
   "delete",
   "setNetwork",
@@ -65,13 +65,13 @@ export const PROVIDER_ACTIONS = [
   "readBalance",
 ] as const;
 
-export interface CreateSessionInput {
+interface CreateSessionInput {
   cwd?: string;
   title?: string;
   persona?: string;
   model?: string;
 }
-export interface ForkSessionInput {
+interface ForkSessionInput {
   entryId?: string;
   position?: "at" | "before";
   title?: string;
@@ -82,7 +82,7 @@ interface Session {
 }
 
 /** Valid requests from a client. The server still validates untrusted JSON at runtime. */
-export interface SessionArgs {
+interface SessionArgs {
   create: CreateSessionInput;
   delete: Session;
   focus: Session;
@@ -141,8 +141,8 @@ export type SessionCall = {
   };
 }[SessionAction];
 
-export type ProviderAction = (typeof PROVIDER_ACTIONS)[number];
-export interface ProviderInput {
+type ProviderAction = (typeof PROVIDER_ACTIONS)[number];
+interface ProviderInput {
   id: string;
   name?: string;
   kind?: import("./providers").ProviderKind;
@@ -152,17 +152,17 @@ export interface ProviderInput {
   headers?: import("./types").ProviderHeaders | null;
   models: import("./types").EtaModelConfig[];
 }
-export interface BalanceLine {
+interface BalanceLine {
   currency: "CNY" | "USD";
   available: string;
 }
 
-export interface MonthlyUsage {
+interface MonthlyUsage {
   usedPercent: number;
   resetsAt?: string;
 }
 
-export type SourceSummary =
+type SourceSummary =
   | {
       source: "provider";
       id: string;
@@ -192,7 +192,7 @@ export interface SourceSummariesVisit {
 
 export type SourceSummaryEvent = SourceSummariesVisit & SourceSummaryUpdate;
 
-export interface ProviderArgs {
+interface ProviderArgs {
   readBalance: { id: string; refresh?: boolean };
   save: { revision: string; provider: ProviderInput };
   delete: { revision: string; id: string };

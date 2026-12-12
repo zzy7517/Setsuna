@@ -46,7 +46,7 @@ export function lineCount(text: string): number {
 }
 
 /** Whether pasted text folds into a block (`LONG_PASTE`, lines counted by `lineCount`). */
-export function isLongText(text: string): boolean {
+function isLongText(text: string): boolean {
   return (
     lineCount(text) > LONG_PASTE.lines || charCount(text) > LONG_PASTE.chars
   );
@@ -58,7 +58,7 @@ export function normalizeNewlines(text: string): string {
 }
 
 /** A file on the clipboard: what the rules need of it. */
-export interface ClipboardFile {
+interface ClipboardFile {
   name: string;
   type: string;
 }

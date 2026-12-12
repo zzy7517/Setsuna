@@ -15,7 +15,7 @@ import type { PasteRange } from "./composer-draft";
 import { DOC_NODES, normalizeNewlines } from "./composer-doc";
 
 /** The rich document's node and mark names (nsh's StarterKit, Tiptap's names). */
-export const RICH_NODES = {
+const RICH_NODES = {
   heading: "heading",
   blockquote: "blockquote",
   bulletList: "bulletList",
@@ -28,7 +28,7 @@ export const RICH_NODES = {
   hardBreak: "hardBreak",
 } as const;
 
-export const RICH_MARKS = {
+const RICH_MARKS = {
   bold: "bold",
   italic: "italic",
   strike: "strike",
@@ -37,10 +37,10 @@ export const RICH_MARKS = {
 } as const;
 
 /** The deepest heading the editor has: `####` and deeper read as this level. */
-export const MAX_HEADING = 3;
+const MAX_HEADING = 3;
 
 /** How a block's words are written: as typed, or with Markdown's characters escaped. */
-export type Escaping = "raw" | "escaped";
+type Escaping = "raw" | "escaped";
 
 interface Mark {
   type: string;
@@ -805,7 +805,7 @@ export function restoreDoc(parsed: DocNode, stands: readonly Stand[]): DocNode {
 }
 
 /** A document reduced to what its Markdown keeps, to compare two (`sameDoc`). */
-export function comparable(doc: DocNode): unknown {
+function comparable(doc: DocNode): unknown {
   const inline = (nodes: DocNode[]): unknown[] =>
     merge(
       nodes.flatMap((node): DocNode[] => {

@@ -27,7 +27,7 @@ export type DraftPart =
       size: number;
     };
 export type Draft = DraftPart[];
-export type FilePart = Extract<DraftPart, { type: "file" }>;
+type FilePart = Extract<DraftPart, { type: "file" }>;
 
 export function charCount(text: string) {
   let n = 0;
@@ -36,7 +36,7 @@ export function charCount(text: string) {
 }
 
 /** The draft's text, blocks of pasted text included: what is sent. Files are not text. */
-export function draftText(draft: Draft) {
+function draftText(draft: Draft) {
   return draft.map((p) => (p.type === "file" ? "" : p.text)).join("");
 }
 

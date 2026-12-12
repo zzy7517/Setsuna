@@ -66,7 +66,7 @@ export interface PlaceFailure {
 }
 
 /** What `gh` on the machine can do: search the account's repositories, or nothing at all. */
-export type GhState = "ready" | "signed_out" | "missing";
+type GhState = "ready" | "signed_out" | "missing";
 
 /** What a machine can do with places, so a client can grey out what it cannot. */
 export interface PlaceCapabilities {
@@ -162,7 +162,7 @@ export interface CloneProgress {
   percent: number | null;
 }
 
-export type CloneStatus = "running" | "done" | "failed" | "cancelled";
+type CloneStatus = "running" | "done" | "failed" | "cancelled";
 
 /** A clone a machine is doing or has done, as the host keeps it for a while. */
 export interface CloneView {

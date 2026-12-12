@@ -8,9 +8,9 @@
  * hand back.
  */
 
-export type McpTransport = "stdio" | "http" | "sse";
-export type McpLifecycleKind = "lazy" | "keep-alive" | "lazy-keep-alive";
-export type McpConnectionState =
+type McpTransport = "stdio" | "http" | "sse";
+type McpLifecycleKind = "lazy" | "keep-alive" | "lazy-keep-alive";
+type McpConnectionState =
   | "connected"
   | "cached"
   | "not-connected"
@@ -18,7 +18,7 @@ export type McpConnectionState =
   | "needs-auth"
   | "disabled";
 /** `none`: the server needs no sign-in; `needs_login`: it does, and nobody has (or it expired). */
-export type McpAuthState = "none" | "signed_in" | "needs_login";
+type McpAuthState = "none" | "signed_in" | "needs_login";
 
 export interface McpServerView {
   agentId: string;

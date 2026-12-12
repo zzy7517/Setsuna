@@ -36,7 +36,7 @@ export interface FlowMachine {
   browse?: boolean;
 }
 
-export type MethodId = "search" | "browse" | "github" | "new";
+type MethodId = "search" | "browse" | "github" | "new";
 
 interface Base {
   activeIndex: number;
@@ -46,7 +46,7 @@ interface Base {
   busy: boolean;
 }
 
-export type FlowPage =
+type FlowPage =
   | ({ kind: "machine"; query: string } & Base)
   | ({ kind: "method"; machineId: string; query: string } & Base)
   | ({ kind: "search"; machineId: string; query: string } & Base)
@@ -78,7 +78,7 @@ interface Draft {
   activeIndex: number;
 }
 
-export interface FlowState {
+interface FlowState {
   machines: FlowMachine[];
   pages: FlowPage[];
   /** What was typed and where the selection was, by page identity (`pageKey`). */
@@ -88,7 +88,7 @@ export interface FlowState {
 const base: Base = { activeIndex: 0, error: null, busy: false };
 
 /** Who a page is: the same page opened again for the same thing finds its draft. */
-export function pageKey(page: FlowPage): string {
+function pageKey(page: FlowPage): string {
   switch (page.kind) {
     case "machine":
       return "machine";
@@ -365,7 +365,7 @@ export function chooseNewParent(state: FlowState, parent: PlaceRef): FlowState {
 
 /* ------------------------------------------------------------------ options */
 
-export interface MachineOption {
+interface MachineOption {
   machine: FlowMachine;
   /** Why it cannot be chosen. */
   closed: "ssh" | "offline" | undefined;
@@ -395,7 +395,7 @@ export function machineOptions(
  * - `local_only` (Yuki's): the machine's folders can be walked and no more; searching,
  *   cloning and making a directory are for this machine alone.
  */
-export type MethodNote =
+type MethodNote =
   | "checking"
   | "no_git"
   | "paste_only"
@@ -403,7 +403,7 @@ export type MethodNote =
   | "native"
   | "local_only";
 
-export interface MethodOption {
+interface MethodOption {
   id: MethodId;
   disabled: boolean;
   note: MethodNote | undefined;

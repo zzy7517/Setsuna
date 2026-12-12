@@ -69,8 +69,8 @@ export interface AgentView {
   updatedAt: number;
 }
 
-export type MachineKind = "primary" | "daemon" | "ssh";
-export type MachineStatus = "online" | "offline" | "pending";
+type MachineKind = "primary" | "daemon" | "ssh";
+type MachineStatus = "online" | "offline" | "pending";
 
 /**
  * A computer sessions can run on: the primary, or a machine that runs the daemon. A daemon is
@@ -108,7 +108,7 @@ export interface MachineView {
   build: "current" | "outdated" | "updating" | null;
 }
 
-export type ProjectKind = "project" | "agent_home";
+type ProjectKind = "project" | "agent_home";
 
 /**
  * The most a project's description may hold: a host refuses a longer one (`description_too_long`,
@@ -160,7 +160,7 @@ export interface ProjectView {
  * A private chat is a group of one (`agentOnlyChat`), not a kind of its own: the table's CHECK has
  * allowed only `group` and `captain` since migration 0061 rewrote every `direct` row.
  */
-export type ConversationKind = "group" | "captain";
+type ConversationKind = "group" | "captain";
 
 /**
  * Whether a conversation is one agent's own chat: a group whose only member is that agent.
@@ -382,14 +382,14 @@ export interface ConversationSections {
 /* ------------------------------------------------------------------ agents */
 
 /** The actions this target has. One list, so the wire and the plugin cannot disagree. */
-export const AGENT_ACTIONS = [
+const AGENT_ACTIONS = [
   "create",
   "update",
   "delete",
   "runtimes",
   "runtimeAccount",
 ] as const;
-export type AgentAction = (typeof AGENT_ACTIONS)[number];
+type AgentAction = (typeof AGENT_ACTIONS)[number];
 
 /**
  * What can answer for an agent. `eta` is eta's own loop on eta's models; the others are agent
@@ -409,7 +409,7 @@ export const AGENT_RUNTIMES = [
   "vibe",
 ] as const;
 /** The built-in runtimes: eta's own loop and the ones reached through oar. */
-export type BuiltinAgentRuntime = (typeof AGENT_RUNTIMES)[number];
+type BuiltinAgentRuntime = (typeof AGENT_RUNTIMES)[number];
 /**
  * A runtime id. Beyond the built-in ones, every ACP agent the host's `acp.json` lists is a
  * runtime of its own, `acp.<id>`.
@@ -553,7 +553,7 @@ export interface AgentFields {
  */
 
 /** Valid requests from a client. The server still validates untrusted JSON at runtime. */
-export interface AgentArgs {
+interface AgentArgs {
   /**
    * Makes the agent, its workspace directory and its home project, on `machineId`'s machine.
    * Refused with `machine_offline` for an SSH host that is not up, and `runtime_not_on_machine`.
@@ -611,7 +611,7 @@ export interface MachineRemovePreview {
   activeReplies: number;
 }
 
-export interface MachineRemoveResult {
+interface MachineRemoveResult {
   machineId: string;
   removedAgents: string[];
   removedProjects: string[];
@@ -631,7 +631,7 @@ export interface MachineInstallView {
 }
 
 /** A node of the tailnet, as `machines.discover` shows it. */
-export interface TailnetPeerView {
+interface TailnetPeerView {
   /** Tailscale's stable node id. */
   node: string;
   name: string;
@@ -689,7 +689,7 @@ export interface SshFailure {
 }
 
 /** The last time the host was asked to connect. */
-export interface SshHostTest {
+interface SshHostTest {
   at: number;
   ok: boolean;
   failure: SshFailure | null;
@@ -904,7 +904,7 @@ export interface SshHostResults {
 /* ------------------------------------------------------------------ upgrade */
 
 /** Where a running upgrade is, in order. Until `stopping` the host goes on serving. */
-export const UPGRADE_PHASES = [
+const UPGRADE_PHASES = [
   "starting",
   "downloading",
   "waiting",
@@ -921,7 +921,7 @@ export type UpgradePhase = (typeof UPGRADE_PHASES)[number];
  * database, `broken` when going back failed too and the service needs a person, `lost` when the
  * process doing it died.
  */
-export const UPGRADE_STATES = [
+const UPGRADE_STATES = [
   "running",
   "done",
   "failed",
@@ -930,10 +930,10 @@ export const UPGRADE_STATES = [
   "cancelled",
   "lost",
 ] as const;
-export type UpgradeState = (typeof UPGRADE_STATES)[number];
+type UpgradeState = (typeof UPGRADE_STATES)[number];
 
-export const UPGRADE_BUSY_KINDS = ["task", "routine", "reply"] as const;
-export type UpgradeBusyKind = (typeof UPGRADE_BUSY_KINDS)[number];
+const UPGRADE_BUSY_KINDS = ["task", "routine", "reply"] as const;
+type UpgradeBusyKind = (typeof UPGRADE_BUSY_KINDS)[number];
 
 /** One thing a restart would stop. A task has its number; `name` is its title, or the routine's or conversation's name. */
 export interface UpgradeBusy {
@@ -967,7 +967,7 @@ export interface UpgradeStatusView {
 }
 
 /** Why this host cannot upgrade itself from the page. */
-export type UpgradeBlock =
+type UpgradeBlock =
   | "source"
   | "no-service"
   /** The same, on Windows, where installing the service takes an Administrator. */
@@ -975,10 +975,10 @@ export type UpgradeBlock =
   | "other-file";
 
 /** Who says where releases come from: the host's environment, the user's setting, or the build. */
-export type UpgradeUpstreamSource = "env" | "setting" | "build";
+type UpgradeUpstreamSource = "env" | "setting" | "build";
 
 /** The repository this host takes its releases from, which is whose code it would run. */
-export interface UpgradeUpstreamView {
+interface UpgradeUpstreamView {
   /** The one in use: `owner/name`, or an address. */
   label: string;
   source: UpgradeUpstreamSource;
@@ -989,7 +989,7 @@ export interface UpgradeUpstreamView {
 }
 
 /** Which token would read the upstream. The token itself never comes back from the host. */
-export interface UpgradeTokenView {
+interface UpgradeTokenView {
   /** The GitHub host it would go to; null for a server that only takes `ETA_RELEASES_TOKEN`. */
   host: string | null;
   /** Where it comes from: an environment variable, `gh`, or `Settings`; null with none. */
@@ -999,7 +999,7 @@ export interface UpgradeTokenView {
 }
 
 /** What a newer release says it brings: its notes as written (Markdown), and its page. */
-export interface UpgradeNotesView {
+interface UpgradeNotesView {
   /** The start of the release's body; a long one is cut, the page has it all. */
   text: string;
   /** Its page on the website; null where the server gives none. */
@@ -1142,7 +1142,7 @@ export interface ProjectResults {
 
 /* ------------------------------------------------------------------ conversations */
 
-export const CONVERSATION_ACTIONS = [
+const CONVERSATION_ACTIONS = [
   "create",
   "recall",
   "update",
@@ -1160,7 +1160,7 @@ export const CONVERSATION_ACTIONS = [
   "unattach",
   "attachment",
 ] as const;
-export type ConversationAction = (typeof CONVERSATION_ACTIONS)[number];
+type ConversationAction = (typeof CONVERSATION_ACTIONS)[number];
 
 export interface ConversationArgs {
   /**

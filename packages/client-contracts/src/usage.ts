@@ -14,11 +14,11 @@
  */
 
 /** The rolling windows an agent's usage is summed over, ending now. `30d` is the retention. */
-export const USAGE_WINDOWS = ["5h", "24h", "7d", "30d"] as const;
-export type UsageWindow = (typeof USAGE_WINDOWS)[number];
+const USAGE_WINDOWS = ["5h", "24h", "7d", "30d"] as const;
+type UsageWindow = (typeof USAGE_WINDOWS)[number];
 
 /** Counted, not measured: every generation adds one request and its tokens. */
-export interface UsageTotals {
+interface UsageTotals {
   /** Requests made, the failed and the stopped ones and every retry attempt included. */
   requests: number;
   /** Of those, the ones the provider answered with an error. */
@@ -35,7 +35,7 @@ export interface UsageTotals {
   cost: number;
 }
 
-export interface ModelUsage extends UsageTotals {
+interface ModelUsage extends UsageTotals {
   provider: string;
   model: string;
 }

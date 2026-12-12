@@ -102,7 +102,7 @@ export function displayContext(
   };
 }
 
-export interface ReportedTokens {
+interface ReportedTokens {
   value: number;
   coverage: "complete" | "partial";
 }

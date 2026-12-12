@@ -7,7 +7,7 @@ import { commandOf } from "./run";
 // changed), and a runtime that names its tools differently still says `command` or `file_path`.
 
 /** One file a call changed, as a unified diff. */
-export interface FilePatch {
+interface FilePatch {
   path: string;
   /** What happened to the file: a Codex change says add, delete or update. */
   change?: "add" | "delete" | "update" | undefined;
@@ -15,7 +15,7 @@ export interface FilePatch {
 }
 
 /** One planned step, from a to-do list a call wrote or a task tool's answer. */
-export interface PlanItem {
+interface PlanItem {
   content: string;
   status: string;
 }
@@ -34,7 +34,7 @@ export type ChildStep =
     }
   | { kind: "text"; text: string };
 
-export type ToolShape =
+type ToolShape =
   | { kind: "command"; command: string }
   | { kind: "patch"; files: FilePatch[] }
   | { kind: "write"; path: string; content: string }

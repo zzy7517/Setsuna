@@ -204,7 +204,7 @@ export function runBlocks(
  * Where the run in flight starts among its session's rows: after `runFrom`, or, when the row names
  * no place, after the last user message.
  */
-export function runStart(
+function runStart(
   rows: readonly ViewMessageRow[],
   runFrom: number | undefined,
 ): number {
@@ -375,7 +375,7 @@ function blocksFrom(
 }
 
 /** A run of calls to one tool, drawn as one row that opens to them. */
-export interface ToolGroup {
+interface ToolGroup {
   type: "group";
   id: string;
   name: string;

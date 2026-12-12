@@ -1,6 +1,6 @@
 import type { ConversationSummary, MessageView } from "./product";
 
-export const CAPTAIN_ASSIGNMENT_STATUSES = [
+const CAPTAIN_ASSIGNMENT_STATUSES = [
   "dispatched",
   "working",
   "completed",
@@ -8,10 +8,9 @@ export const CAPTAIN_ASSIGNMENT_STATUSES = [
   "blocked",
   "cancelled",
 ] as const;
-export type CaptainAssignmentStatus =
-  (typeof CAPTAIN_ASSIGNMENT_STATUSES)[number];
+type CaptainAssignmentStatus = (typeof CAPTAIN_ASSIGNMENT_STATUSES)[number];
 
-export const CAPTAIN_OPERATION_STATUSES = [
+const CAPTAIN_OPERATION_STATUSES = [
   "pending",
   "approved",
   "rejected",
@@ -19,17 +18,12 @@ export const CAPTAIN_OPERATION_STATUSES = [
   "failed",
   "expired",
 ] as const;
-export type CaptainOperationStatus =
-  (typeof CAPTAIN_OPERATION_STATUSES)[number];
+type CaptainOperationStatus = (typeof CAPTAIN_OPERATION_STATUSES)[number];
 
-export const CAPTAIN_PROMPT_KINDS = [
-  "instructions",
-  "persona",
-  "base",
-] as const;
-export type CaptainPromptKind = (typeof CAPTAIN_PROMPT_KINDS)[number];
+const CAPTAIN_PROMPT_KINDS = ["instructions", "persona", "base"] as const;
+type CaptainPromptKind = (typeof CAPTAIN_PROMPT_KINDS)[number];
 
-export interface CaptainIdentityView {
+interface CaptainIdentityView {
   agentId: string;
   name: string;
   home: string;
@@ -48,7 +42,7 @@ export interface CaptainIdentitySection extends CaptainIdentityView {
   conversation: ConversationSummary | null;
 }
 
-export interface CaptainAssignmentTargetView {
+interface CaptainAssignmentTargetView {
   id: string;
   agentId: string;
   replyId: string | null;
@@ -56,7 +50,7 @@ export interface CaptainAssignmentTargetView {
   taskCount: number;
 }
 
-export interface CaptainAssignmentView {
+interface CaptainAssignmentView {
   id: string;
   conversationId: string;
   messageId: string;
@@ -89,10 +83,10 @@ export interface CaptainOperationView {
  */
 
 /** The `event` of the system row that draws a proposal as a card. */
-export const CAPTAIN_PROPOSAL_EVENT = "captain_proposal";
+const CAPTAIN_PROPOSAL_EVENT = "captain_proposal";
 
 /** A proposal card's row, as `captainProposalOf` reads it. */
-export interface CaptainProposalRow<P = Record<string, unknown>> {
+interface CaptainProposalRow<P = Record<string, unknown>> {
   kind: string;
   operationId: string;
   proposal: P;
@@ -192,7 +186,7 @@ export function isCaptainReview(
   return open >= 0 && close > open;
 }
 
-export interface CaptainPromptVersionView {
+interface CaptainPromptVersionView {
   id: string;
   subjectId: string;
   kind: CaptainPromptKind;
@@ -202,14 +196,14 @@ export interface CaptainPromptVersionView {
   createdAt: number;
 }
 
-export interface CaptainSettingView {
+interface CaptainSettingView {
   key: string;
   value: unknown;
   version: number;
   updatedAt: number;
 }
 
-export interface CaptainMemoryPauseView {
+interface CaptainMemoryPauseView {
   scopeType: "conversation" | "task";
   scopeId: string;
   paused: boolean;

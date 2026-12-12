@@ -11,7 +11,7 @@ import type { PathFlavor, PlaceRef } from "./types";
 import { scorePathMatch } from "./match";
 import { isOpenablePath } from "./openable";
 
-export type Suggestion<T extends PlaceRef> =
+type Suggestion<T extends PlaceRef> =
   | { kind: "typed"; path: string }
   | { kind: "recent"; place: T }
   | { kind: "found"; place: T };
