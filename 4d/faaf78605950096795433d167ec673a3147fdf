@@ -1,0 +1,28 @@
+apps/client/src/components/agent-face.tsx
+  h_7d719833ef4700 12
+apps/client/src/pages/projects/add/add-project-menu.tsx
+  h_7d719833ef4700 223,267,302
+apps/client/src/pages/tasks/creator.tsx
+  h_7d719833ef4700 3,5
+apps/host/src/conversations/engine.ts
+  h_7d719833ef4700 445
+apps/host/src/ssh/connection.ts
+  h_7d719833ef4700 428
+apps/host/src/ssh/hosts.ts
+  h_7d719833ef4700 2004
+apps/host/src/ssh/runtimes.ts
+  h_7d719833ef4700 973,984,988,1002,1038
+apps/host/test/ssh-connection.test.ts
+  h_7d719833ef4700 1070
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4dfaaf78605950096795433d167ec673a3147fdf",
+  "prompts": {},
+  "humans": {
+    "h_7d719833ef4700": {
+      "author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
