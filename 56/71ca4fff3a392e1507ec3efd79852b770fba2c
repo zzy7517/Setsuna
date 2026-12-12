@@ -1,0 +1,22 @@
+apps/client/src/app/workspace.tsx
+  h_7d719833ef4700 1147
+apps/client/src/components/island.tsx
+  h_7d719833ef4700 184-185,198,201,203-213,215
+apps/client/test/fixtures/island.tsx
+  h_7d719833ef4700 91-92,110,116-128
+apps/client/test/island-card.test.tsx
+  h_7d719833ef4700 140-157
+docs/DESIGN.md
+  h_7d719833ef4700 545
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5671ca4fff3a392e1507ec3efd79852b770fba2c",
+  "prompts": {},
+  "humans": {
+    "h_7d719833ef4700": {
+      "author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
