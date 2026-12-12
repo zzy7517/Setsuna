@@ -36,6 +36,12 @@ export interface IslandRow {
   number: string;
   taskId: string | null;
   conversationId: string | null;
+  /**
+   * The row to land on when the chat opens: a question's reply, so the question card is on screen
+   * rather than somewhere above it (`services/inbox-trail.ts`'s `rowFocus`). Null when the row
+   * opens a task page instead.
+   */
+  messageId: string | null;
 }
 
 export interface IslandGroup {
@@ -187,6 +193,7 @@ function questionRow(question: InteractionView): IslandRow {
     number: "",
     taskId: null,
     conversationId: question.conversationId,
+    messageId: question.replyId,
   };
 }
 
@@ -221,6 +228,7 @@ export function islandView(input: {
         number: item.number === null ? "" : `#${item.number}`,
         taskId: item.taskId,
         conversationId: item.conversationId,
+        messageId: item.messageId,
       } satisfies IslandRow,
     ];
   });
@@ -238,6 +246,7 @@ export function islandView(input: {
           number: `#${task.number}`,
           taskId: task.id,
           conversationId: task.conversationId,
+          messageId: null,
         }) satisfies IslandRow,
     );
   // A task that waits on the person or for their review is said there, once; saying it finished as
@@ -258,6 +267,7 @@ export function islandView(input: {
           number: one.number,
           taskId: one.taskId,
           conversationId: null,
+          messageId: null,
         }) satisfies IslandRow,
     );
   const groups: IslandGroup[] = [];

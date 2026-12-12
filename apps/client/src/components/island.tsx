@@ -21,6 +21,7 @@ import {
 } from "../services/island";
 import { Button } from "../ui/button";
 import { Popover } from "../ui/popover";
+import { rowFocus } from "../services/inbox-trail";
 import { NotificationPreferences } from "../services/notification-preferences";
 import { screenInsets } from "./safe-area";
 import { StatusDot } from "./status-dot";
@@ -246,8 +247,14 @@ export function Island(props: {
   };
   const openRow = (line: IslandRow) => {
     open.set(false);
-    if (line.taskId) props.onOpenTask(line.taskId);
-    else if (line.conversationId) props.onOpenConversation(line.conversationId);
+    if (line.taskId) {
+      props.onOpenTask(line.taskId);
+      return;
+    }
+    if (!line.conversationId) return;
+    // A question lands on the reply it was asked in, as the inbox's own rows do.
+    if (line.messageId) rowFocus.set(line.messageId);
+    props.onOpenConversation(line.conversationId);
   };
   const width = () =>
     props.phone ? windowSize().width - space[24] : islandWidth;

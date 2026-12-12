@@ -37,7 +37,7 @@ import {
 } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
-import { draftFocus } from "../../services/inbox-trail";
+import { rowFocus } from "../../services/inbox-trail";
 import { useLoadState } from "../../services/load-status";
 import { Message } from "./message";
 import { questionRowIndex } from "./question-row";
@@ -255,11 +255,11 @@ export function ConversationTimeline(props: {
     } else if (!selected()) closeDraft();
   });
   effect(() => {
-    const id = draftFocus();
+    const id = rowFocus();
     if (!id) return;
     const index = rows().findIndex((row) => row.id === id);
     if (index < 0) return;
-    draftFocus.set(null);
+    rowFocus.set(null);
     setTimeout(
       () =>
         transcriptList?.scrollToIndex({

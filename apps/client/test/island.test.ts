@@ -191,6 +191,8 @@ test("a row that is a task's opens the task; a question with no task opens its c
   expect(view?.groups[0].rows[0]).toMatchObject({
     taskId: null,
     conversationId: "chat-1",
+    // The reply the question was asked in, so the chat opens on the question and not above it.
+    messageId: null,
   });
   expect(view?.groups[1].rows[0]).toMatchObject({
     taskId: "task-r1",
@@ -268,6 +270,7 @@ test("a row with nowhere to go is said, not offered", () => {
     number: "#7",
     taskId: "task-7",
     conversationId: "chat-1",
+    messageId: null,
     ...patch,
   });
   expect(islandRowOpens(line({ taskId: null, conversationId: null }))).toBe(
@@ -305,4 +308,15 @@ test("a task that waits on the person is said there, not said finished as well",
     ],
   });
   expect(both?.groups.map((group) => group.phase)).toEqual(["review", "done"]);
+});
+
+test("a question's row carries the reply it was asked in", () => {
+  const view = islandView({
+    ...idle,
+    questions: [{ ...question("q1"), replyId: "m-42" }],
+  });
+  expect(view?.groups[0].rows[0].messageId).toBe("m-42");
+  // A row that opens a task instead carries nothing to land on.
+  const review = islandView({ ...idle, inbox: [row("r1", "review")] });
+  expect(review?.groups[0].rows[0].messageId).toBeNull();
 });

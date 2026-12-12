@@ -6,6 +6,7 @@ import type {
 import { mount, signal, Text, UrlScheme, View } from "nsh";
 import { Button } from "../../src/components";
 import { Island } from "../../src/components/island";
+import { rowFocus } from "../../src/services/inbox-trail";
 import {
   createNotificationPreferences,
   NotificationPreferences,
@@ -30,7 +31,7 @@ const question: InteractionView = {
   questionId: "tool-1",
   agentId: "ada",
   conversationId: "chat-1",
-  replyId: null,
+  replyId: "m-42",
   prompt: "Which changelog?",
   options: ["Keep it", "Cut it"],
   multi: false,
@@ -125,6 +126,8 @@ function App() {
           {/* The switch is this device's and is read from storage, so it is said here to be waited on. */}
           <Text>{notes.island() ? "island on" : "island off"}</Text>
           <Text>{opened()}</Text>
+          {/* Where a chat should land: a question's reply, as the inbox's own rows leave it. */}
+          <Text>{rowFocus() ?? ""}</Text>
         </View>
       </View>
     </NotificationPreferences.Provider>

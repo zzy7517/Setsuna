@@ -155,3 +155,13 @@ test("a line that was away comes back without replaying what stopped meanwhile",
     false,
   );
 });
+
+test("a question opens its chat on the reply it was asked in", async () => {
+  const app = await island();
+  await app.press("id:island-capsule");
+  await app.waitFor("id:island-card");
+  await app.press("id:island-card >> label:Which changelog?");
+  await app.waitUntil(() => app.texts().includes("conversation chat-1"));
+  // The chat lands on the question itself, not on the top of the transcript.
+  expect(app.texts()).toContain("m-42");
+});
