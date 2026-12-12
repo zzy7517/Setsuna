@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { islandDoneDwell } from "../src/services/island";
 
 // The line at the top of the window (docs/DESIGN.md §17): what waits on the person and what is
 // running, in one press counting them, and the few newest of them one press further away.
@@ -74,4 +75,37 @@ test("the device's switch keeps the line away, and says so before it is drawn", 
   // The switch is read from storage a moment after the app opens.
   await app.waitFor("text:island off");
   expect(app.shows("id:island-capsule")).toBe(false);
+});
+
+test("a run that stops is said for a few seconds, then the line goes away", async () => {
+  const app = await open(fixture, {
+    width: 1024,
+    height: 700,
+    locale: "en-US",
+    urlScheme: "eta://fixture/finishing",
+    clock: {},
+  });
+  await app.waitFor("id:island-capsule");
+  expect(app.texts()).toContain("1 running");
+  await app.press("label:Finish the run");
+  await app.waitUntil(() => app.texts().includes("1 just finished"));
+  // Nothing waits and nothing runs any more: it is the only thing left to say.
+  expect(app.texts()).not.toContain("1 running");
+  await app.clock!.runFor(islandDoneDwell + 200);
+  await app.waitUntil(() => !app.shows("id:island-capsule"));
+});
+
+test("a phone keeps the line under its top bar, off the field a reply is typed in", async () => {
+  const app = await open(fixture, {
+    width: 390,
+    height: 844,
+    locale: "en-US",
+    urlScheme: "eta://fixture/phone",
+  });
+  await app.waitFor("id:island-capsule");
+  // Under the 48 of the bar and its own 8, not over the bottom where the composer stands.
+  expect(app.layout("id:island-capsule")!.y).toBeLessThan(200);
+  await app.press("id:island-capsule");
+  await app.waitFor("id:island-card");
+  expect(app.texts()).toContain("Which changelog?");
 });

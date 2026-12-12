@@ -4,6 +4,7 @@ import type {
   InteractionView,
 } from "@eta/client-contracts";
 import { mount, signal, Text, UrlScheme, View } from "nsh";
+import { Button } from "../../src/components";
 import { Island } from "../../src/components/island";
 import {
   createNotificationPreferences,
@@ -11,13 +12,14 @@ import {
 } from "../../src/services/notification-preferences";
 
 /*
- * The line at the top of the window (docs/DESIGN.md §17), drawn from data as the host sends it,
- * picked by the opening URL:
- * eta://fixture/busy   a question, a row for the person to review, and one task running;
- * eta://fixture/quiet  nothing waits and nothing runs.
+ * The island (docs/DESIGN.md §17), drawn from data as the host sends it, picked by the opening URL:
+ * eta://fixture/busy       a question, a row for the person to review, and one task running;
+ * eta://fixture/finishing  one task running and nothing else, to watch it stop;
+ * eta://fixture/phone      the same as busy, on a phone;
+ * eta://fixture/quiet      nothing waits and nothing runs.
  *
- * A press writes what it opened under the line, so a test reads the press and not the component's
- * own state.
+ * Pressing writes what it opened under the line, and "Finish the run" stops the running task, so a
+ * test reads the press and the moment rather than the component's own state.
  */
 
 const now = 1_000_000;
@@ -73,27 +75,39 @@ const runningTask: BoardTaskView = {
   updatedAt: now - 100,
 };
 
-const quiet = UrlScheme.url()?.replace("eta://fixture/", "") === "quiet";
-const questions = () => (quiet ? [] : [question]);
-const rows = () => (quiet ? [] : [reviewRow]);
-const tasks = () => (quiet ? [] : [runningTask]);
+const scenario = UrlScheme.url()?.replace("eta://fixture/", "") ?? "";
+const quiet = scenario === "quiet";
+const alone = scenario === "finishing";
+const questions = () => (quiet || alone ? [] : [question]);
+const rows = () => (quiet || alone ? [] : [reviewRow]);
+const starting = (): BoardTaskView[] => (quiet ? [] : [runningTask]);
 
 function App() {
   const notes = createNotificationPreferences();
   const opened = signal("");
+  const tasks = signal<BoardTaskView[]>(starting());
+  const finish = () =>
+    tasks.set(
+      tasks().map((one) => ({
+        ...one,
+        status: "in_review" as const,
+        runStatus: "completed" as const,
+      })),
+    );
   return (
     <NotificationPreferences.Provider value={notes}>
       <View style={{ flex: 1 }}>
         <Island
-          phone={false}
+          phone={scenario === "phone"}
           questions={questions}
           inbox={rows}
-          tasks={tasks}
+          tasks={() => tasks()}
           onOpenConversation={(id) => opened.set(`conversation ${id}`)}
           onOpenTask={(id) => opened.set(`task ${id}`)}
           onOpenInbox={() => opened.set("inbox")}
           onOpenTasks={() => opened.set("tasks")}
         />
+        <Button label="Finish the run" onPress={finish} />
         {/* The switch is this device's and is read from storage, so it is said here to be waited on. */}
         <Text>{notes.island() ? "island on" : "island off"}</Text>
         <Text>{opened()}</Text>

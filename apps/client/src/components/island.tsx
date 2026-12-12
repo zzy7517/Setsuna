@@ -4,13 +4,17 @@ import type {
   InteractionView,
 } from "@eta/client-contracts";
 import type { Accessor } from "nsh";
-import { signal, View } from "nsh";
+import { effect, signal, untracked, View, windowSize } from "nsh";
 import { uiText } from "../i18n";
 import {
+  islandDoneDwell,
+  islandFinished,
   islandGroupKey,
   islandKindKey,
   islandPhraseKey,
+  islandRowOpens,
   islandView,
+  type IslandDone,
   type IslandGroup,
   type IslandRow,
   type IslandView,
@@ -32,10 +36,11 @@ import {
   weight,
 } from "./tokens";
 
-// The island (docs/DESIGN.md §17): one line at the top of the window saying what waits for the
-// person and what is running, and — pressed — the few newest of those, each a press away from
-// where it lives. A desktop and tablet surface: a phone's top bar has no room for it (§17). It is
-// this device's, as the icon badge is: Settings › Notifications › the line at the top sends it away.
+// The island (docs/DESIGN.md §17): one line saying what waits for the person, what is running and
+// what just finished, and — pressed — the few newest of those, each a press away from where it
+// lives. It hangs under the top bar in every layout: a phone's bottom is the composer's, and a line
+// that covered the field a reply is typed in would be in the way. It is this device's, as the icon
+// badge is: Settings › Notifications › the line at the top sends it away.
 //
 // The rule it speaks from is `islandView`, which is a pure function of the host's own lists; this
 // file only draws it. Nothing here animates on its own: the popup's rise is `ui/popover.tsx`'s,
@@ -52,19 +57,21 @@ function IslandRowLine(props: {
   onPress: () => void;
 }) {
   const c = colors();
+  // A question from a bare session has no page of its own: the card says it without offering it.
+  const opens = () => islandRowOpens(props.row());
   return (
     <View
-      role="button"
-      accessibilityLabel={props.row().title}
-      onPress={props.onPress}
-      hoverStyle={{ backgroundColor: c().selected }}
-      focusVisibleStyle={focusRing(c())}
+      role={opens() ? "button" : undefined}
+      accessibilityLabel={opens() ? props.row().title : undefined}
+      onPress={opens() ? props.onPress : undefined}
+      hoverStyle={opens() ? { backgroundColor: c().selected } : undefined}
+      focusVisibleStyle={opens() ? focusRing(c()) : undefined}
       style={{
         ...row,
         gap: space[8],
         paddingVertical: space[8],
         paddingHorizontal: space[12],
-        cursor: "pointer",
+        cursor: opens() ? "pointer" : undefined,
       }}
     >
       <Label variant="small" lines={1} style={{ flex: 1, minWidth: 0 }}>
@@ -181,11 +188,30 @@ export function Island(props: {
   const insets = screenInsets();
   const notes = NotificationPreferences();
   const open = signal(false);
+  /** The runs that stopped a moment ago; each leaves the line after `islandDoneDwell`. */
+  const finished = signal<IslandDone[]>([]);
+  let wasRunning: readonly BoardTaskView[] = [];
+  effect(() => {
+    const tasks = props.tasks();
+    untracked(() => {
+      const just = islandFinished({ was: wasRunning, tasks, at: Date.now() });
+      wasRunning = tasks;
+      if (!just.length) return;
+      finished.update((all) => [...just, ...all]);
+      setTimeout(() => {
+        const at = Date.now();
+        finished.update((all) =>
+          all.filter((one) => one.at > at - islandDoneDwell),
+        );
+      }, islandDoneDwell + 50);
+    });
+  });
   const view = () =>
     islandView({
       questions: props.questions(),
       inbox: props.inbox(),
       tasks: props.tasks(),
+      done: finished(),
       now: Date.now(),
     });
   const phrases = () =>
@@ -199,15 +225,17 @@ export function Island(props: {
     const phase = view()?.lead.phase;
     if (phase === "needs-you") return c().red;
     if (phase === "review") return c().warning;
-    return c().blue;
+    return phase === "running" ? c().blue : c().green;
   };
   const openRow = (line: IslandRow) => {
     open.set(false);
     if (line.taskId) props.onOpenTask(line.taskId);
     else if (line.conversationId) props.onOpenConversation(line.conversationId);
   };
+  const width = () =>
+    props.phone ? windowSize().width - space[24] : islandWidth;
   return (
-    <If when={!props.phone && notes.island()}>
+    <If when={notes.island()}>
       <View
         testID="island"
         style={{
@@ -228,7 +256,7 @@ export function Island(props: {
               align="center"
               offset={space[4]}
               onOpenChange={(next) => open.set(next)}
-              popupStyle={{ width: islandWidth }}
+              popupStyle={{ width: width() }}
               trigger={
                 <View
                   testID="island-capsule"

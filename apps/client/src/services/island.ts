@@ -15,11 +15,17 @@ import { selectRows } from "./inbox/order";
 // running, because a person who is being waited on is the thing they cannot get to by waiting.
 
 /** The states the island speaks for, in the order it speaks for them. */
-export const islandPhases = ["needs-you", "review", "running"] as const;
+export const islandPhases = ["needs-you", "review", "running", "done"] as const;
 export type IslandPhase = (typeof islandPhases)[number];
 
 /** What a row is, so the row can say it in its own word ("To review", "In progress"). */
-export type IslandKind = "question" | "blocked" | "failed" | "review" | "task";
+export type IslandKind =
+  | "question"
+  | "blocked"
+  | "failed"
+  | "review"
+  | "task"
+  | "done";
 
 export interface IslandRow {
   id: string;
@@ -53,11 +59,29 @@ export interface IslandView {
 /** How many rows a group lists when the island is open; the rest are counted, not listed. */
 export const islandRowCap = 3;
 
+/**
+ * How long a run that just finished is still said (`islandDoneDwell`): long enough to be read
+ * after the eye comes back to the line, then it is gone and the line goes back to what waits.
+ */
+export const islandDoneDwell = 6000;
+
+/** A run that has just stopped: the line says it for `islandDoneDwell`, then forgets it. */
+export interface IslandDone {
+  id: string;
+  /** The task's number as it is written (`#12`). */
+  number: string;
+  title: string;
+  taskId: string;
+  /** When it stopped being under way. */
+  at: number;
+}
+
 /** The capsule's own word for each state, in the number it is about. */
 const phraseKeys = {
   "needs-you": "islandNeedsYou",
   review: "islandReview",
   running: "islandRunning",
+  done: "islandDone",
 } as const satisfies Record<IslandPhase, string>;
 
 export function islandPhraseKey(phase: IslandPhase) {
@@ -69,6 +93,7 @@ const groupKeys = {
   "needs-you": "islandWaitingOnYou",
   review: "islandForReview",
   running: "islandRunningNow",
+  done: "islandJustFinished",
 } as const satisfies Record<IslandPhase, string>;
 
 export function islandGroupKey(phase: IslandPhase) {
@@ -82,6 +107,7 @@ const kindKeys = {
   failed: "inboxKindFailed",
   review: "inboxKindReview",
   task: "taskInProgress",
+  done: "taskCompleted",
 } as const satisfies Record<IslandKind, string>;
 
 export function islandKindKey(kind: IslandKind) {
@@ -108,6 +134,46 @@ function byRecentRun(a: BoardTaskView, b: BoardTaskView): number {
   return at(b) - at(a) || b.number - a.number;
 }
 
+/**
+ * Whether a row has anywhere to go: a task's page, or the chat it was asked in. A question from a
+ * bare session has neither, so the card says it without dressing it as a way in (DESIGN §12).
+ */
+export function islandRowOpens(row: IslandRow): boolean {
+  return row.taskId !== null || row.conversationId !== null;
+}
+
+/**
+ * The runs that stopped being under way since the line last looked: `was` is what it was running
+ * before. A task that is gone from `tasks` (archived, deleted) is not one — there is nothing left
+ * to open. They are what the line says for `islandDoneDwell`.
+ */
+export function islandFinished(input: {
+  was: readonly BoardTaskView[];
+  tasks: readonly BoardTaskView[];
+  at: number;
+}): IslandDone[] {
+  const running = new Set(
+    input.tasks
+      .filter((task) => task.status === "in_progress" && !task.archivedAt)
+      .map((task) => task.id),
+  );
+  return input.was
+    .filter((task) => !running.has(task.id))
+    .flatMap((was) => {
+      const now = input.tasks.find((task) => task.id === was.id);
+      if (!now || now.archivedAt) return [];
+      return [
+        {
+          id: `done:${now.id}`,
+          number: `#${now.number}`,
+          title: now.title,
+          taskId: now.id,
+          at: input.at,
+        },
+      ];
+    });
+}
+
 function questionRow(question: InteractionView): IslandRow {
   return {
     id: `question:${question.id}`,
@@ -130,6 +196,8 @@ export function islandView(input: {
   questions: readonly InteractionView[];
   inbox: readonly InboxItemView[];
   tasks: readonly BoardTaskView[];
+  /** Runs that just stopped, said for `islandDoneDwell` and no longer (`islandFinished`). */
+  done?: readonly IslandDone[];
   now: number;
 }): IslandView | undefined {
   const asked = input.questions.map(questionRow);
@@ -167,6 +235,17 @@ export function islandView(input: {
           conversationId: task.conversationId,
         }) satisfies IslandRow,
     );
+  const finished = (input.done ?? []).map(
+    (one) =>
+      ({
+        id: one.id,
+        kind: "done",
+        title: one.title,
+        number: one.number,
+        taskId: one.taskId,
+        conversationId: null,
+      }) satisfies IslandRow,
+  );
   const groups: IslandGroup[] = [];
   const add = (phase: IslandPhase, rows: readonly IslandRow[]) => {
     if (!rows.length) return;
@@ -179,6 +258,7 @@ export function islandView(input: {
   add("needs-you", waiting);
   add("review", reviewing);
   add("running", running);
+  add("done", finished);
   const [lead] = groups;
   if (!lead) return undefined;
   return {

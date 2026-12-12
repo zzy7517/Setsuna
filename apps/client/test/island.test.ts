@@ -4,7 +4,14 @@ import type {
   InteractionView,
 } from "@eta/client-contracts";
 import { expect, test } from "nsh/test";
-import { islandRowCap, islandView } from "../src/services/island";
+import type { IslandRow } from "../src/services/island";
+import {
+  islandDoneDwell,
+  islandFinished,
+  islandRowCap,
+  islandRowOpens,
+  islandView,
+} from "../src/services/island";
 
 // The line at the top of the window (docs/DESIGN.md §17). What it says is a pure function of the
 // host's own lists, so the rules are read here without a window: what waits comes before what
@@ -189,4 +196,75 @@ test("a row that is a task's opens the task; a question with no task opens its c
     taskId: "task-r1",
     number: "#7",
   });
+});
+
+test("a run that stops is one thing said, and a task that is gone is not", () => {
+  const running = task(11, "in_progress", now - 100);
+  const stopped = task(11, "in_review", now - 100);
+  expect(islandFinished({ was: [running], tasks: [stopped], at: now })).toEqual(
+    [
+      {
+        id: "done:task-11",
+        number: "#11",
+        title: "Task 11",
+        taskId: "task-11",
+        at: now,
+      },
+    ],
+  );
+  // Still running is not finished, and a task taken off the board after it stopped has nowhere
+  // to send a press.
+  expect(islandFinished({ was: [running], tasks: [running], at: now })).toEqual(
+    [],
+  );
+  expect(islandFinished({ was: [running], tasks: [], at: now })).toEqual([]);
+  expect(
+    islandFinished({
+      was: [running],
+      tasks: [task(11, "in_review", now - 100, { archivedAt: now })],
+      at: now,
+    }),
+  ).toEqual([]);
+});
+
+test("what just finished is said last, and leads when nothing else is there", () => {
+  const done = [
+    {
+      id: "done:task-12",
+      number: "#12",
+      title: "Task 12",
+      taskId: "task-12",
+      at: now,
+    },
+  ];
+  const both = islandView({
+    ...idle,
+    tasks: [task(11, "in_progress", now - 100)],
+    done,
+  });
+  expect(both?.groups.map((group) => group.phase)).toEqual(["running", "done"]);
+  expect(both?.lead.phase).toBe("running");
+  // The line it is said for is the component's; the rule only knows what it was given.
+  expect(islandDoneDwell).toBeGreaterThan(0);
+  const only = islandView({ ...idle, done });
+  expect(only?.lead.phase).toBe("done");
+  expect(only?.groups[0].rows[0].kind).toBe("done");
+});
+
+test("a row with nowhere to go is said, not offered", () => {
+  const line = (patch: Partial<IslandRow>): IslandRow => ({
+    id: "row",
+    kind: "review",
+    title: "Row r1",
+    number: "#7",
+    taskId: "task-7",
+    conversationId: "chat-1",
+    ...patch,
+  });
+  expect(islandRowOpens(line({ taskId: null, conversationId: null }))).toBe(
+    false,
+  );
+  expect(islandRowOpens(line({}))).toBe(true);
+  // A question from a bare session: its chat is there, its task is not.
+  expect(islandRowOpens(line({ taskId: null }))).toBe(true);
 });
