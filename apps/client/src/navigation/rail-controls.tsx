@@ -1,10 +1,11 @@
 import type { JSX, Point, ViewRef, ViewStyle } from "nsh";
 import type { IconName } from "../components/icons";
 import { View } from "nsh";
-import { colors, focusRing, Icon, Label } from "../components";
+import { colors, focusRing, Label } from "../components";
 import { dotSize } from "../components/status-dot";
 import { control, icon, radius, space } from "../components/tokens";
 import { formatUnread } from "../services/unread";
+import { NavIcon } from "./explorer";
 import { UnreadPill } from "../ui";
 
 /** A rail destination: its icon over its caption. */
@@ -59,7 +60,7 @@ export function RailButton(props: {
           position: "relative",
         }}
       >
-        <Icon
+        <NavIcon
           name={props.icon}
           size={props.iconSize ?? icon.md}
           testID={props.iconTestID}

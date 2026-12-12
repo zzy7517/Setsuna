@@ -6,6 +6,7 @@ import {
   captionButton,
   captionStyle,
   classic,
+  classicEdge,
   corner,
   inputFace,
   windowEdge,
@@ -48,16 +49,21 @@ function ThemeWindow(props: { id: PaletteId; mode: "light" | "dark" }) {
             height: space[12],
             justifyContent: "flex-end",
             paddingRight: space[2],
+            gap: space[1],
           }}
         >
-          <View
-            style={{
-              ...captionButton(props.id, true),
-              width: space[8],
-              height: space[8],
-              borderRadius: space[1],
-            }}
-          />
+          <Each of={["minimize", "maximize", "close"]}>
+            {(action) => (
+              <View
+                style={{
+                  ...captionButton(props.id, action() === "close"),
+                  width: space[8],
+                  height: space[8],
+                  borderRadius: props.id === "xp" ? space[1] : 0,
+                }}
+              />
+            )}
+          </Each>
         </View>
       </If>
       <View style={{ flex: 1, flexDirection: "row" }}>
@@ -84,9 +90,17 @@ function ThemeWindow(props: { id: PaletteId; mode: "light" | "dark" }) {
             style={{
               height: space[12],
               justifyContent: "center",
-              borderLeftWidth: border.thick,
-              borderLeftColor: c().brand,
-              backgroundColor: c().selected,
+              ...(classic(props.id)
+                ? {
+                    ...classicEdge(true),
+                    marginHorizontal: space[4],
+                    backgroundColor: c().input,
+                  }
+                : {
+                    borderLeftWidth: border.thick,
+                    borderLeftColor: c().brand,
+                    backgroundColor: c().selected,
+                  }),
             }}
           >
             <View
@@ -107,6 +121,16 @@ function ThemeWindow(props: { id: PaletteId; mode: "light" | "dark" }) {
               borderRadius: small(),
             }}
           />
+          <If when={classic(props.id)}>
+            <View style={{ flex: 1 }} />
+            <View
+              style={{
+                ...classicEdge(true),
+                height: space[8],
+                marginHorizontal: space[4],
+              }}
+            />
+          </If>
         </View>
         <View style={{ flex: 1, padding: space[8], gap: space[4] }}>
           <View
@@ -115,7 +139,10 @@ function ThemeWindow(props: { id: PaletteId; mode: "light" | "dark" }) {
               width: bubbleWidth,
               height: space[12],
               marginBottom: space[4],
-              backgroundColor: c().selected,
+              backgroundColor: classic(props.id) ? c().input : c().selected,
+              ...(classic(props.id)
+                ? { borderWidth: border.hair, ...inputFace(props.id, c()) }
+                : {}),
               borderRadius: small(),
             }}
           />

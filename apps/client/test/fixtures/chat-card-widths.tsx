@@ -3,6 +3,7 @@ import type {
   BoardTaskView,
   ConversationSummary,
   MessageView,
+  ProjectView,
   TimelineSection,
 } from "@eta/client-contracts";
 import type { Layout } from "../../src/components";
@@ -164,6 +165,36 @@ function Fixture() {
   theme.set(initialTheme);
 
   const host = createHost();
+  const folders = parsed.searchParams.has("folders");
+  const project: ProjectView = {
+    id: "project",
+    name: "Yuki",
+    display: "Yuki",
+    path: "/dev/Yuki",
+    machineId: "local",
+    kind: "project",
+    ownerAgentId: null,
+    archived: false,
+    createdAt: 0,
+    updatedAt: 0,
+  };
+  const projects: ProjectView[] = [
+    project,
+    { ...project, id: "home", kind: "agent_home", ownerAgentId: "ada" },
+    { ...project, id: "archive", archived: true },
+  ];
+  const chats: ConversationSummary[] = [
+    { ...summary, name: "Yuki desktop", lastMessageAt: base.updatedAt },
+    { ...summary, id: "theme", name: "Windows themes", unread: 2 },
+    {
+      ...summary,
+      id: "review",
+      name: "Layout review",
+      projectIds: ["project", "home"],
+    },
+    { ...summary, id: "general", name: "Ada", projectId: "home" },
+    { ...summary, id: "archived", name: "Old discussion", archived: true },
+  ];
   const timeline: TimelineSection = { messages, hasMore: false, held: [] };
   host.state.update((state) => ({
     ...state,
@@ -171,8 +202,29 @@ function Fixture() {
     targets: {
       ...state.targets,
       agents: { sections: { list: [agent] }, revisions: {}, version: 0 },
+      ...(folders
+        ? {
+            projects: {
+              sections: { list: projects },
+              revisions: {},
+              version: 0,
+            },
+            inbox: { sections: { items: [] }, revisions: {}, version: 0 },
+            "conversations.theme": {
+              sections: {
+                timeline: {
+                  ...timeline,
+                  messages: messages.slice(0, 2),
+                  hasMore: true,
+                },
+              },
+              revisions: {},
+              version: 0,
+            },
+          }
+        : {}),
       conversations: {
-        sections: { list: [summary] },
+        sections: { list: folders ? chats : [summary] },
         revisions: {},
         version: 0,
       },

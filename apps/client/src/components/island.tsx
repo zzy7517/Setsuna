@@ -34,6 +34,7 @@ import {
   layer,
   radius,
   shadow,
+  sizes,
   space,
   weight,
 } from "./tokens";
@@ -265,18 +266,20 @@ export function Island(props: {
     <If when={notes.island()}>
       <View
         testID="island"
-        style={{
-          position: "absolute",
-          // Keep the status out of the conversation's toolbar when a caption is present.
-          top: inCaption()
-            ? (control.lg - control.sm) / 2
-            : insets().top + islandTop,
-          left: 0,
-          right: 0,
-          alignItems: "center",
-          zIndex: layer.island,
-          pointerEvents: "box-none",
-        }}
+        desktop={{ windowDrag: false }}
+        style={
+          inCaption()
+            ? { flexShrink: 0 }
+            : {
+                position: "absolute",
+                top: insets().top + islandTop,
+                left: 0,
+                right: 0,
+                alignItems: "center",
+                zIndex: layer.island,
+                pointerEvents: "box-none",
+              }
+        }
       >
         <If when={view()}>
           {(said) => (
@@ -306,7 +309,7 @@ export function Island(props: {
                   style={{
                     ...row,
                     gap: space[8],
-                    maxWidth: inCaption() ? windowSize().width / 2 : undefined,
+                    maxWidth: inCaption() ? islandWidth : undefined,
                     height: inCaption() ? control.sm : control.lg,
                     paddingHorizontal: inCaption() ? space[8] : space[12],
                     borderWidth: border.hair,
@@ -331,7 +334,12 @@ export function Island(props: {
                   <Label variant="small" weight={weight.medium} lines={1}>
                     {lead()}
                   </Label>
-                  <If when={rest()}>
+                  <If
+                    when={
+                      rest() &&
+                      (!inCaption() || windowSize().width >= sizes.wideListAt)
+                    }
+                  >
                     <Label
                       variant="small"
                       tone="muted"

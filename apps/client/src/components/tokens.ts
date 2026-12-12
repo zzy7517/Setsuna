@@ -187,6 +187,8 @@ export const focus = {
 export const sizes = {
   sidebar: 288,
   tabletList: 320,
+  /** Width that keeps a full conversation tree and its caption details visible. */
+  wideListAt: 960,
   rail: 64,
   panel: 400,
   header: 48,

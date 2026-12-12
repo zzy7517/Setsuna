@@ -6,13 +6,16 @@ import {
   SmoothScroll,
   colors,
   focusRing,
-  Icon,
   Label,
   row,
 } from "../components";
 import { AgentFace } from "../components/agent-face";
 import { StatusDot } from "../components/status-dot";
 import { icon, space, weight } from "../components/tokens";
+import { classic, Skin } from "../components/window-style";
+import { UnreadPill } from "../ui/badge";
+import { DisclosureMark } from "../ui/disclosure";
+import { NavIcon } from "./explorer";
 import { uiText, useText } from "../i18n";
 import { TaskGlyph } from "../pages/tasks/status";
 import { rowFocus, openFromInbox } from "../services/inbox-trail";
@@ -52,6 +55,9 @@ export function InboxSection(props: {
   const c = colors();
   const text = useText();
   const expanded = signal(false);
+  const skin = Skin();
+  const tree = () => classic(skin());
+  const limit = () => (tree() ? 3 : previewCount);
   const load = useLoadState({ targets: () => ["inbox"] });
   const items = () => host.list<InboxItemView>("inbox", "items");
   const now = () => Date.now();
@@ -70,12 +76,12 @@ export function InboxSection(props: {
     });
   const visible = () => {
     const all = rows();
-    if (expanded() || all.length <= previewCount) return all;
-    const head = all.slice(0, previewCount);
+    if (expanded() || all.length <= limit()) return all;
+    const head = all.slice(0, limit());
     // The task being looked at stays in view when new rows push it past the count.
     const current = all.find((item) => item.taskId === props.taskId);
     if (current && !head.some((item) => item.id === current.id))
-      return [...head.slice(0, previewCount - 1), current];
+      return [...head.slice(0, limit() - 1), current];
     return head;
   };
   const hidden = () => rows().length - visible().length;
@@ -111,18 +117,22 @@ export function InboxSection(props: {
     <View
       style={{
         flexShrink: 1,
-        minHeight: headerHeight + rowHeight,
+        minHeight:
+          tree() && (folded() || !items().length)
+            ? headerHeight
+            : headerHeight + rowHeight,
       }}
     >
       <View
         style={{
           ...row,
+          flexDirection: tree() ? "row-reverse" : "row",
           flexShrink: 0,
           height: headerHeight,
           paddingRight: space[8],
           gap: space[4],
           backgroundColor: props.selected ? c().selected : "transparent",
-          ...chosenEdge(c(), props.selected, space[12]),
+          ...chosenEdge(c(), props.selected, tree() ? space[8] : space[12]),
         }}
       >
         <View
@@ -141,7 +151,7 @@ export function InboxSection(props: {
             cursor: "pointer",
           }}
         >
-          <Icon
+          <NavIcon
             name="bell"
             size={icon.sm}
             tone="ink"
@@ -151,14 +161,27 @@ export function InboxSection(props: {
             {text("pending")}
           </Label>
           <If when={unread() > 0}>
-            <Label variant="small" tone="blue">
-              {formatUnread(unread())}
-            </Label>
+            <If
+              when={tree()}
+              else={
+                <Label variant="small" tone="blue">
+                  {formatUnread(unread())}
+                </Label>
+              }
+            >
+              <UnreadPill
+                count={unread()}
+                label={formatUnread(unread())}
+                roll
+              />
+            </If>
           </If>
         </View>
         <View
           role="button"
           accessibilityLabel={uiText(folded() ? "inboxExpand" : "inboxFold")}
+          accessibilityState={{ expanded: !folded() }}
+          focusVisibleStyle={focusRing(c())}
           onPress={() => inboxSectionFolded.set(!folded())}
           style={{
             width: icon.lg,
@@ -168,11 +191,7 @@ export function InboxSection(props: {
             cursor: "pointer",
           }}
         >
-          <Icon
-            name={folded() ? "right" : "down"}
-            size={icon.sm}
-            tone="muted"
-          />
+          <DisclosureMark open={!folded()} />
         </View>
       </View>
       <If when={!folded()}>
@@ -187,8 +206,8 @@ export function InboxSection(props: {
                   tone="muted"
                   style={{
                     flexShrink: 0,
-                    paddingHorizontal: space[12],
-                    paddingVertical: space[8],
+                    paddingHorizontal: tree() ? space[32] : space[12],
+                    paddingVertical: tree() ? space[4] : space[8],
                   }}
                 >
                   {uiText("inboxSectionEmpty")}
@@ -221,7 +240,11 @@ export function InboxSection(props: {
                           backgroundColor: current()
                             ? c().selected
                             : "transparent",
-                          ...chosenEdge(c(), current(), space[12]),
+                          ...chosenEdge(
+                            c(),
+                            current(),
+                            tree() ? space[32] : space[12],
+                          ),
                           cursor: "pointer",
                         }}
                       >
@@ -293,7 +316,7 @@ export function InboxSection(props: {
                   </Label>
                 </View>
               </If>
-              <If when={expanded() && rows().length > previewCount}>
+              <If when={expanded() && rows().length > limit()}>
                 <View
                   role="button"
                   onPress={() => expanded.set(false)}

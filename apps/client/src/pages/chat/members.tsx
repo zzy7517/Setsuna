@@ -65,10 +65,11 @@ export function StewardMenu(props: {
   members: MemberView[];
   current?: string | null;
   /**
-   * `seat` is the header button. `line` is the row above an empty chat's composer: who answers,
+   * `seat` is the transparent header button. `caption` sits on the blue title bar.
+   * `line` is the row above an empty chat's composer: who answers,
    * and a way to hand the seat to someone else before the first message.
    */
-  appearance?: "seat" | "line";
+  appearance?: "seat" | "caption" | "line";
   /** A phone's line gives the switch a finger-sized target. */
   phone?: boolean;
   /** After the seat moves to an agent: the empty chat remembers who it was opened with. */
@@ -234,6 +235,8 @@ export function StewardMenu(props: {
               borderWidth: 1,
               borderRadius: corner(skin(), "md"),
               borderColor: open() ? c().strong : c().border,
+              backgroundColor:
+                props.appearance === "caption" ? c().canvas : undefined,
               ...buttonFace(skin(), c(), false, open(), hovered()),
               flexShrink: 1,
               minWidth: 0,

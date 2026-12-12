@@ -6,7 +6,7 @@ import type { Point, ViewRef } from "nsh";
 import type { Layout } from "../components";
 import type { GroupSortMode } from "./group-sort";
 import type { GroupSectionName } from "./group-sections";
-import { effect, signal, View } from "nsh";
+import { computed, effect, signal, View } from "nsh";
 import {
   ActionItem,
   ActionMenu,
@@ -25,7 +25,8 @@ import {
 } from "../components";
 import { EmptyState } from "../components/empty-state";
 import { canHover } from "../components/menu";
-import { control, icon, space } from "../components/tokens";
+import { control, icon, space, weight } from "../components/tokens";
+import { classic, Skin } from "../components/window-style";
 import { uiText, useText } from "../i18n";
 import { useHost } from "../services/host";
 import { useLoadState } from "../services/load-status";
@@ -56,6 +57,7 @@ import {
   shownWhenFolded,
 } from "./group-sections";
 import { RailButton } from "./rail-controls";
+import { ExplorerStatus, NavIcon, projectFolders } from "./explorer";
 
 /** A phone's section heading over the list ("Groups"), and a section's own heading there. */
 const sectionHeight = 36;
@@ -73,7 +75,7 @@ const sectionLabels: Record<GroupSectionName, Parameters<typeof uiText>[0]> = {
  * The two lists: chats (one member) and group chats (two or more). A tab, not a heading, so the
  * two scenes are not one list.
  */
-function ListTabs(props: { height: number }) {
+function ListTabs(props: { height: number; explorer?: boolean }) {
   const text = useText();
   return (
     <Tabs
@@ -82,6 +84,7 @@ function ListTabs(props: { height: number }) {
         { value: "group", label: text("groupChats") },
       ]}
       value={chatListTab()}
+      variant={props.explorer ? "folder" : "underline"}
       labelVariant="small"
       boldActive
       onChange={setChatListTab}
@@ -91,7 +94,7 @@ function ListTabs(props: { height: number }) {
         minWidth: 0,
         borderBottomWidth: 0,
         paddingHorizontal: 0,
-        gap: space[16],
+        gap: props.explorer ? 0 : space[16],
       }}
     />
   );
@@ -107,6 +110,8 @@ function SectionHeading(props: {
   layout: Layout;
 }) {
   const c = colors();
+  const skin = Skin();
+  const tree = () => props.layout !== "phone" && classic(skin());
   const label = uiText(sectionLabels[props.section]);
   return (
     <Disclosure.Root
@@ -117,13 +122,18 @@ function SectionHeading(props: {
         label={`${label} ${props.count}`}
         style={{
           height: props.layout === "phone" ? sectionHeight : headingHeight,
-          paddingHorizontal: space[16],
+          paddingHorizontal: tree() ? space[12] : space[16],
           flexShrink: 0,
-          borderBottomWidth: 1,
+          borderBottomWidth: tree() ? 0 : 1,
           borderColor: c().border,
         }}
       >
-        <Caption text={label} style={grow} />
+        <If when={tree()} else={<Caption text={label} style={grow} />}>
+          <NavIcon name="folder" size={icon.md} />
+          <Label variant="small" weight={weight.strong} style={grow}>
+            {label}
+          </Label>
+        </If>
         <Label variant="caption" tone="muted">
           {props.count}
         </Label>
@@ -166,6 +176,9 @@ export function ChatList(
   const named = (id: string) =>
     host.conversations().find((group) => group.id === id);
   const phone = () => props.layout === "phone";
+  const skin = Skin();
+  const explorer = () => !phone() && classic(skin());
+  const captionTools = () => props.layout === "desktop" && explorer();
   /**
    * Opening a conversation, or its membership changing, shows the tab it belongs on. A later
    * choice of the other tab stays: this only moves when that conversation's kind changes.
@@ -209,7 +222,7 @@ export function ChatList(
     );
   };
   /** The live groups: who is at work, then everyone else in the sort's order. */
-  const placed = () =>
+  const placed = computed(() =>
     sectionGroups(
       live(),
       groupsSortMode(),
@@ -219,12 +232,18 @@ export function ChatList(
         host.tasks(),
         host.list<CaptainOperationView>("captain", "operations"),
       ),
-    );
+    ),
+  );
   const working = () => placed().working;
+  const shownWorking = computed(() =>
+    sectionFolded("working")
+      ? working().filter((group) => shownWhenFolded(group, props.selected))
+      : working(),
+  );
   /** The live groups that are not at work, under no heading. */
   const rest = () => placed().rest;
   /** The archived groups, the foot of the list, in the order the live ones read. */
-  const archived = () =>
+  const archived = computed(() =>
     arrangeGroups(
       host
         .conversations()
@@ -233,7 +252,8 @@ export function ChatList(
         ),
       groupsSortMode(),
       groupsOrder(),
-    );
+    ),
+  );
   const searchingNow = () => !!query().trim();
   /** Every row the list draws in its order: working, then the rest, or the search's few. */
   const listed = () => (searchingNow() ? matches() : [...working(), ...rest()]);
@@ -245,18 +265,14 @@ export function ChatList(
    */
   const draggable = () =>
     groupsSortMode() === "manual" && canHover && !searchingNow();
-  const drag = groupRowsDrag(
-    () => (searchingNow() ? [] : rest().map((group) => group.id)),
-    (id, to) =>
-      setGroupsOrder(
-        arrangeAfterDrop(
-          groupsOrder(),
-          rest().map((group) => group.id),
-          id,
-          to,
-        ),
-      ),
-  );
+  // A drop sorts the visible siblings. It never transfers a chat between projects.
+  function arrangeSiblings(siblings: () => ConversationSummary[]) {
+    const ids = () => siblings().map((group) => group.id);
+    return groupRowsDrag(ids, (id, to) =>
+      setGroupsOrder(arrangeAfterDrop(groupsOrder(), ids(), id, to)),
+    );
+  }
+  const flatDrag = arrangeSiblings(rest);
   /** Archives a group its menu named: at once unless a reply of a member stands open, which is
    * asked about first (`ArchiveGroup`), as stopping it cannot be taken back quietly. */
   const archive = (group: ConversationSummary) => {
@@ -310,7 +326,12 @@ export function ChatList(
    * drag. A choice closes the menu before it acts (`choose`): the menu's own closing waits on
    * its animation, and the row may be gone before that (archived at once), and come back.
    */
-  const rowOf = (group: () => ConversationSummary, dragged: boolean) => {
+  const rowOf = (
+    group: () => ConversationSummary,
+    dragged: boolean,
+    drag = flatDrag,
+    continues?: () => boolean,
+  ) => {
     const held = drag.gesture(group().id);
     const enabled = () => draggable() && dragged;
     const choose = (then: () => void) => () => {
@@ -321,6 +342,8 @@ export function ChatList(
       <GroupRow
         group={group()}
         layout={props.layout}
+        collapsed={explorer() && props.collapsed}
+        continues={continues?.()}
         selected={props.selected === group().id}
         onPress={() => props.onConversation(group().id)}
         onMenu={(at) => menu.set({ id: group().id, at })}
@@ -357,22 +380,83 @@ export function ChatList(
           count={working().length}
           layout={props.layout}
         />
-        <Each
-          of={
-            sectionFolded("working")
-              ? working().filter((group) =>
-                  shownWhenFolded(group, props.selected),
-                )
-              : working()
+        <Each of={shownWorking()} key={(group) => group.id}>
+          {(group, index) =>
+            rowOf(
+              group,
+              false,
+              flatDrag,
+              () => index() + 1 < shownWorking().length,
+            )
           }
-          key={(group) => group.id}
-        >
-          {(group) => rowOf(group, false)}
         </Each>
       </If>
-      <Each of={rest()} key={(group) => group.id}>
-        {(group) => rowOf(group, true)}
-      </Each>
+      <If
+        when={explorer()}
+        else={
+          <Each of={rest()} key={(group) => group.id}>
+            {(group) => rowOf(group, true)}
+          </Each>
+        }
+      >
+        <Each
+          of={projectFolders(rest(), host.projects())}
+          key={(folder) => folder.id}
+        >
+          {(folder) => {
+            const drag = arrangeSiblings(() => folder().groups);
+            const open = signal(true);
+            // Following a command-palette result reveals the selected branch.
+            let last = "";
+            effect(() => {
+              const selected = props.selected;
+              if (
+                last !== selected &&
+                folder().groups.some((g) => g.id === selected)
+              )
+                open.set(true);
+              last = selected;
+            });
+            return (
+              <Disclosure.Root open={open} onOpenChange={open.set}>
+                <Disclosure.Trigger
+                  label={`${folder().label} ${folder().groups.length}`}
+                  style={{
+                    height: headingHeight,
+                    paddingHorizontal: space[12],
+                    flexShrink: 0,
+                  }}
+                >
+                  <NavIcon name="folder" size={icon.md} />
+                  <Label
+                    variant="small"
+                    weight={weight.strong}
+                    lines={1}
+                    style={grow}
+                  >
+                    {folder().label}
+                  </Label>
+                  <Label variant="caption" tone="muted">
+                    {folder().groups.length}
+                  </Label>
+                </Disclosure.Trigger>
+                <Disclosure.Content style={{ flexShrink: 0 }}>
+                  <Each of={folder().groups} key={(group) => group.id}>
+                    {(group, index) =>
+                      rowOf(
+                        group,
+                        true,
+                        drag,
+                        () => index() + 1 < folder().groups.length,
+                      )
+                    }
+                  </Each>
+                </Disclosure.Content>
+              </Disclosure.Root>
+            );
+          }}
+        </Each>
+      </If>
       <If when={archived().length}>
         <SectionHeading
           section="archived"
@@ -381,10 +465,11 @@ export function ChatList(
         />
         <If when={!sectionFolded("archived")}>
           <Each of={archived()} key={(group) => group.id}>
-            {(group) => (
+            {(group, index) => (
               <GroupRow
                 group={group()}
                 layout={props.layout}
+                continues={index() + 1 < archived().length}
                 selected={false}
                 onPress={() => {}}
                 restore={{
@@ -467,59 +552,63 @@ export function ChatList(
             onChange={query.set}
           />
         </If>
-        <View
-          style={{
-            ...(phone() ? { flexShrink: 0 } : listHeader),
-            ...(!phone() ? { borderColor: c().border } : {}),
-            ...(props.collapsed
-              ? { justifyContent: "center", paddingHorizontal: 0 }
-              : {}),
-          }}
-        >
-          <If when={!phone()}>
-            <If
-              when={props.collapsed}
-              else={
-                <>
-                  <ListTabs height={headingHeight} />
-                  <View style={{ ...row, gap: space[4], flexShrink: 0 }}>
-                    {sortMenu()}
-                    <Button
-                      label={uiText("paletteOpen")}
-                      icon="search"
-                      iconOnly
-                      tone="ghost"
-                      size={control.sm}
-                      iconSize={icon.sm}
-                      iconTestID="sidebar-palette-icon"
-                      onPress={() => props.onPalette()}
-                    />
-                    <Button
-                      label={listCreateLabel()}
-                      icon="plus"
-                      iconOnly
-                      tone="ghost"
-                      size={control.sm}
-                      iconSize={icon.sm}
-                      iconTestID="sidebar-new-group-icon"
-                      onPress={() => props.onCreate()}
-                      style={{
-                        backgroundColor: "transparent",
-                        marginRight: newGroupButtonRightInset,
-                      }}
-                    />
-                  </View>
-                </>
-              }
-            >
-              <RailButton
-                label={listCreateLabel()}
-                icon="plus"
-                onPress={props.onCreate}
-              />
+        <If when={!props.collapsed || !captionTools()}>
+          <View
+            style={{
+              ...(phone() ? { flexShrink: 0 } : listHeader),
+              ...(!phone() ? { borderColor: c().border } : {}),
+              ...(props.collapsed
+                ? { justifyContent: "center", paddingHorizontal: 0 }
+                : {}),
+            }}
+          >
+            <If when={!phone()}>
+              <If
+                when={props.collapsed}
+                else={
+                  <>
+                    <ListTabs height={headingHeight} explorer={explorer()} />
+                    <View style={{ ...row, gap: space[4], flexShrink: 0 }}>
+                      {sortMenu()}
+                      <If when={!captionTools()}>
+                        <Button
+                          label={uiText("paletteOpen")}
+                          icon="search"
+                          iconOnly
+                          tone="ghost"
+                          size={control.sm}
+                          iconSize={icon.sm}
+                          iconTestID="sidebar-palette-icon"
+                          onPress={() => props.onPalette()}
+                        />
+                        <Button
+                          label={listCreateLabel()}
+                          icon="plus"
+                          iconOnly
+                          tone="ghost"
+                          size={control.sm}
+                          iconSize={icon.sm}
+                          iconTestID="sidebar-new-group-icon"
+                          onPress={() => props.onCreate()}
+                          style={{
+                            backgroundColor: "transparent",
+                            marginRight: newGroupButtonRightInset,
+                          }}
+                        />
+                      </If>
+                    </View>
+                  </>
+                }
+              >
+                <RailButton
+                  label={listCreateLabel()}
+                  icon="plus"
+                  onPress={props.onCreate}
+                />
+              </If>
             </If>
-          </If>
-        </View>
+          </View>
+        </If>
         <SmoothScroll style={grow} scrollbar={false}>
           <If when={phone()}>
             <View
@@ -607,6 +696,9 @@ export function ChatList(
             </If>
           </If>
         </SmoothScroll>
+        <If when={explorer() && !props.collapsed}>
+          <ExplorerStatus />
+        </If>
         <If when={named(renaming())}>
           {(group) => (
             <RenameGroup

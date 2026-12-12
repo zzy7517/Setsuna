@@ -2,6 +2,8 @@ import type { MotionSpec, ViewStyle } from "nsh";
 import { cleanup, createMotion, effect, reduceMotion, View } from "nsh";
 import { motion } from "./motion";
 import { border, radius, space } from "./tokens";
+import { Skin } from "./window-style";
+import { Screen } from "./theme";
 import { dotSize } from "../ui/badge";
 
 export { dotSize };
@@ -68,6 +70,8 @@ export function StatusDot(props: {
   /** The state failed or is blocked: a cross in the same colour, so it is not told by colour alone. */
   failed?: boolean;
 }) {
+  const skin = Skin();
+  const layout = Screen();
   const pulse = createMotion();
   const size = () => props.size ?? dotSize;
   const face = () =>
@@ -90,7 +94,7 @@ export function StatusDot(props: {
   const style = (): ViewStyle => ({
     width: size(),
     height: size(),
-    borderRadius: radius.pill,
+    borderRadius: layout() !== "phone" && skin() === "win98" ? 0 : radius.pill,
     backgroundColor: props.color,
     opacity: props.opacity ?? 1,
     flexShrink: 0,

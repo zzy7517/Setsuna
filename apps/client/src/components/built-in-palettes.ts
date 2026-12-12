@@ -39,9 +39,9 @@ const xp: PaletteSet = {
 // Classic's neutral button face, navy trim and bevels.
 const win98: PaletteSet = {
   light: {
-    base: "#d4d0c8",
+    base: "#c0c0c0",
     mantle: "#c0c0c0",
-    surface0: "#adc3d9",
+    surface0: "#dcdcdc",
     surface2: "#808080",
     overlay1: "#646464",
     overlay2: "#000080",

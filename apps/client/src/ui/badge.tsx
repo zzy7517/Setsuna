@@ -5,7 +5,7 @@ import { effect, reduceMotion, untracked, View } from "nsh";
 import { motion, passing } from "../components/motion";
 import { RollingNumber } from "../components/rolling-number";
 import { corner, Skin } from "../components/window-style";
-import { colors, row } from "../components/theme";
+import { colors, row, Screen } from "../components/theme";
 import { formatUnread, unreadCap } from "../services/unread";
 import { icon, radius, space } from "../components/tokens";
 import { Icon, Label } from "./text";
@@ -20,6 +20,8 @@ export function StatusDot(props: {
   opacity?: number;
   testID?: string;
 }) {
+  const skin = Skin();
+  const layout = Screen();
   return (
     <View
       testID={props.testID}
@@ -27,7 +29,8 @@ export function StatusDot(props: {
       style={{
         width: props.size ?? dotSize,
         height: props.size ?? dotSize,
-        borderRadius: radius.pill,
+        borderRadius:
+          layout() !== "phone" && skin() === "win98" ? 0 : radius.pill,
         backgroundColor: props.color,
         opacity: props.opacity ?? 1,
         flexShrink: 0,

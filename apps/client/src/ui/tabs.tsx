@@ -1,4 +1,4 @@
-import { classic, corner, Skin } from "../components/window-style";
+import { classic, classicEdge, corner, Skin } from "../components/window-style";
 import type { ViewStyle } from "nsh";
 import type { TextVariant } from "../components/theme";
 import { View } from "nsh";
@@ -16,13 +16,13 @@ interface TabOption<T extends string = string> {
 }
 
 /**
- * Underline or vertical sidebar tablist backed by `createRovingFocus` (single tab-stop,
+ * Underline, folder or vertical sidebar tablist backed by `createRovingFocus` (single tab-stop,
  * Arrow/Home/End keyboard navigation, focus-visible ring, `role="tablist"` + `role="tab"`).
  */
 export function Tabs<T extends string>(props: {
   options: readonly TabOption<T>[];
   value: T;
-  variant?: "underline" | "sidebar";
+  variant?: "underline" | "folder" | "sidebar";
   /** Equal-width tabs stretched across the bar (phone underline layout). */
   stretch?: boolean;
   labelVariant?: TextVariant;
@@ -31,6 +31,7 @@ export function Tabs<T extends string>(props: {
   onChange: (value: T) => void;
 }) {
   const c = colors();
+  const skin = Skin();
   const sidebar = () => props.variant === "sidebar";
   const roving = createRovingFocus<T>({
     orientation: props.variant === "sidebar" ? "vertical" : "horizontal",
@@ -88,7 +89,7 @@ export function Tabs<T extends string>(props: {
                 if (!option().disabled) props.onChange(option().value);
               }}
               hoverStyle={
-                sidebar() && !option().disabled
+                (sidebar() || props.variant === "folder") && !option().disabled
                   ? { backgroundColor: c().selected }
                   : undefined
               }
@@ -104,18 +105,34 @@ export function Tabs<T extends string>(props: {
                       ...hoverFade(),
                       ...chosenFade(active()),
                     }
-                  : {
-                      ...row,
-                      gap: space[4],
-                      ...(props.stretch
-                        ? { flex: 1, justifyContent: "center" }
-                        : {}),
-                      borderBottomWidth: border.thick,
-                      borderColor: active() ? c().ink : "transparent",
-                      cursor: option().disabled ? "default" : "pointer",
-                      ...hoverFade(),
-                      ...chosenFade(active()),
-                    }
+                  : props.variant === "folder"
+                    ? {
+                        ...row,
+                        ...classicEdge(false),
+                        marginTop: active() ? space[4] : space[8],
+                        paddingHorizontal: space[8],
+                        borderBottomWidth: 0,
+                        backgroundColor: active() ? c().canvas : c().surface,
+                        ...(skin() === "xp" && active()
+                          ? {
+                              borderTopWidth: border.thick,
+                              borderTopColor: c().ring,
+                            }
+                          : {}),
+                        cursor: option().disabled ? "default" : "pointer",
+                      }
+                    : {
+                        ...row,
+                        gap: space[4],
+                        ...(props.stretch
+                          ? { flex: 1, justifyContent: "center" }
+                          : {}),
+                        borderBottomWidth: border.thick,
+                        borderColor: active() ? c().ink : "transparent",
+                        cursor: option().disabled ? "default" : "pointer",
+                        ...hoverFade(),
+                        ...chosenFade(active()),
+                      }
               }
             >
               <Label
