@@ -9,6 +9,7 @@ interface Stored {
   system?: boolean;
   sound?: boolean;
   badge?: boolean;
+  island?: boolean;
   muted?: string[];
 }
 
@@ -17,6 +18,8 @@ export function createNotificationPreferences() {
   const sound = signal(false);
   // The icon badge is on until this device turns it off: it needs no prompt of its own.
   const badge = signal(true);
+  // The island too: it says nothing while nothing waits, so it is on until it is sent away.
+  const island = signal(true);
   const mutedIds = signal<readonly string[]>([]);
   let changed = false;
   void Storage.getItem(storageKey)
@@ -26,6 +29,7 @@ export function createNotificationPreferences() {
       if (typeof saved.system === "boolean") system.set(saved.system);
       if (typeof saved.sound === "boolean") sound.set(saved.sound);
       if (typeof saved.badge === "boolean") badge.set(saved.badge);
+      if (typeof saved.island === "boolean") island.set(saved.island);
       if (Array.isArray(saved.muted))
         mutedIds.set(saved.muted.filter((id) => typeof id === "string"));
     })
@@ -38,6 +42,7 @@ export function createNotificationPreferences() {
         system: system(),
         sound: sound(),
         badge: badge(),
+        island: island(),
         muted: mutedIds(),
       }),
     ).catch(() => {});
@@ -46,6 +51,11 @@ export function createNotificationPreferences() {
     system: () => system(),
     sound: () => sound(),
     badge: () => badge(),
+    /**
+     * The line at the top of the window (`components/island.tsx`). It is a surface of this device,
+     * as the badge is: the host's counts are the same everywhere, whether the line is drawn is not.
+     */
+    island: () => island(),
     setSystem(next: boolean) {
       system.set(next);
       persist();
@@ -56,6 +66,10 @@ export function createNotificationPreferences() {
     },
     setBadge(next: boolean) {
       badge.set(next);
+      persist();
+    },
+    setIsland(next: boolean) {
+      island.set(next);
       persist();
     },
     muted: (id: string) => mutedIds().includes(id),
@@ -79,9 +93,11 @@ export const NotificationPreferences = context<NotificationPreferencesValue>({
   system: () => false,
   sound: () => false,
   badge: () => true,
+  island: () => true,
   setSystem: () => {},
   setSound: () => {},
   setBadge: () => {},
+  setIsland: () => {},
   muted: () => false,
   setMuted: () => {},
 });

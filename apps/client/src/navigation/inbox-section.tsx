@@ -15,7 +15,7 @@ import { StatusDot } from "../components/status-dot";
 import { icon, space, weight } from "../components/tokens";
 import { uiText, useText } from "../i18n";
 import { TaskGlyph } from "../pages/tasks/status";
-import { draftFocus, openFromInbox } from "../services/inbox-trail";
+import { rowFocus, openFromInbox } from "../services/inbox-trail";
 import { inboxSecondLine } from "../services/inbox/detail";
 import { selectRows } from "../services/inbox/order";
 import { inboxQuery, inboxSectionFolded } from "../services/inbox/view";
@@ -91,7 +91,7 @@ export function InboxSection(props: {
     if (item.unread && !item.archived)
       void host.call("inbox", "markRead", { ids: [item.id], unread: false });
     if (item.kind === "draft" && item.conversationId) {
-      draftFocus.set(item.messageId);
+      rowFocus.set(item.messageId);
       props.onConversation(item.conversationId);
       return;
     }

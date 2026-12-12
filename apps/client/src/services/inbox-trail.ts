@@ -5,8 +5,11 @@ import { inInboxView } from "./inbox/order";
 /** Task ids in the order the inbox was showing when one of them was opened. */
 export const inboxTrail = signal<string[] | null>(null);
 
-/** A draft card to land on after its chat opens. Cleared once the timeline scrolls to it. */
-export const draftFocus = signal<string | null>(null);
+/**
+ * The row to land on after its chat opens: a draft's card, or the reply a question was asked in.
+ * Cleared once the timeline scrolls to it.
+ */
+export const rowFocus = signal<string | null>(null);
 
 const HOUR = 60 * 60 * 1000;
 
