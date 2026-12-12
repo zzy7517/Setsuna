@@ -9,6 +9,12 @@ import { border, radius } from "./tokens";
 export const Skin = context<() => PaletteId>(() => "default");
 export const classic = (skin: PaletteId) => skin === "xp" || skin === "win98";
 
+export function windowFont(skin: PaletteId) {
+  if (skin === "xp") return "Tahoma";
+  if (skin === "win98") return "MS Sans Serif";
+  return undefined;
+}
+
 type Faces = { interface: string; mono: string };
 // Appearance edits the user's own preferences, not the current window's fallback font.
 export const FontPreferences = context<() => Faces>(() => ({
@@ -23,9 +29,10 @@ export function WindowTheme(props: {
 }) {
   const faces = () => {
     const fonts = props.fonts();
-    const id = props.paletteId();
-    if (fonts.interface || !classic(id)) return fonts;
-    return { ...fonts, interface: id === "xp" ? "Tahoma" : "MS Sans Serif" };
+    const fallback = windowFont(props.paletteId());
+    return fonts.interface || !fallback
+      ? fonts
+      : { ...fonts, interface: fallback };
   };
   return (
     <Skin.Provider value={props.paletteId}>
@@ -36,9 +43,9 @@ export function WindowTheme(props: {
   );
 }
 
-export function corner(skin: PaletteId, size: "sm" | "md" | "lg" | "xl") {
+export function corner(skin: PaletteId, size: keyof typeof radius) {
   if (skin === "win98") return 0;
-  if (skin === "xp") return size === "md" ? radius.sm : 0;
+  if (skin === "xp") return size === "md" || size === "pill" ? radius.sm : 0;
   return radius[size];
 }
 
@@ -100,12 +107,19 @@ export function buttonFace(
   c: typeof light,
   primary: boolean,
   pressed = false,
+  hovered = false,
 ): ViewStyle {
   if (!classic(skin)) return {};
-  const base = primary ? c.brand : c.canvas;
-  if (skin === "win98") return bevel(base, pressed);
+  const face = primary ? c.brand : c.canvas;
+  if (skin === "win98") return bevel(face, pressed);
+  // Luna's opaque gradient covers the ordinary hover background.
+  const base =
+    hovered && !pressed
+      ? mix(primary ? black : white, face, primary ? 0.15 : 0.4)
+      : face;
   const top = mix(white, base, primary ? 0.12 : 0.5);
-  const bottom = mix(black, base, 0.09);
+  const bottom =
+    hovered && !primary && !pressed ? "#f5b731" : mix(black, base, 0.09);
   return {
     borderColor: primary ? c.brand : c.ring,
     backgroundImage: `linear-gradient(${pressed ? 0 : 180}deg, ${top}, ${base} 65%, ${bottom})`,
@@ -116,4 +130,17 @@ export function inputFace(skin: PaletteId, c: typeof light): ViewStyle {
   if (skin === "win98") return bevel(c.canvas, true);
   if (skin === "xp") return { borderColor: c.strong };
   return {};
+}
+
+/** Highlight the inner lip of the 98 recess without changing the text area's size. */
+export function inputFocus(skin: PaletteId, c: typeof light): ViewStyle {
+  if (skin === "win98") {
+    return {
+      outlineStyle: "solid",
+      outlineWidth: border.hair,
+      outlineOffset: -(border.thick + border.hair),
+      outlineColor: c.ring,
+    };
+  }
+  return { borderColor: skin === "xp" ? c.ring : c.ink };
 }

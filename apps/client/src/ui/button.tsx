@@ -151,7 +151,13 @@ export function Button(props: {
         cursor: props.disabled ? "default" : "pointer",
         ...press.fade(),
         ...(!ghost()
-          ? buttonFace(skin(), color(), primary(), !!props.selected)
+          ? buttonFace(
+              skin(),
+              color(),
+              primary(),
+              !!props.selected,
+              press.hovered(),
+            )
           : {}),
         ...props.style,
       }}

@@ -1,4 +1,4 @@
-import { corner, Skin } from "../components/window-style";
+import { corner, Skin, windowEdge } from "../components/window-style";
 import type { JSX, ViewStyle } from "nsh";
 import { reduceMotion } from "nsh";
 import { Popover as BasePopover } from "nsh/base";
@@ -39,8 +39,14 @@ export function Popover(props: {
         borderColor: c().border,
         borderRadius: corner(skin(), "lg"),
         backgroundColor: c().canvas,
-        boxShadow:
-          props.elevation === "popover" ? shadow().popover : shadow().float,
+        ...(skin() === "win98"
+          ? windowEdge(skin(), c())
+          : {
+              boxShadow:
+                props.elevation === "popover"
+                  ? shadow().popover
+                  : shadow().float,
+            }),
         ...props.popupStyle,
         ...rise().style,
       }}

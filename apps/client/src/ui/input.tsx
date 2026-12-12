@@ -1,4 +1,9 @@
-import { inputFace, corner, Skin } from "../components/window-style";
+import {
+  corner,
+  inputFace,
+  inputFocus,
+  Skin,
+} from "../components/window-style";
 import type { InputRef, JSX, TextStyle, ViewStyle } from "nsh";
 import { effect, reduceMotion, untracked, View } from "nsh";
 import { Input } from "nsh/base";
@@ -128,7 +133,11 @@ export function Field(
       onChange={({ value }) => props.onChange(value)}
       onSubmit={() => props.onSubmit?.()}
       onBlur={props.onBlur}
-      focusStyle={{ borderColor: props.invalid ? color().red : color().ink }}
+      focusStyle={
+        props.invalid
+          ? { borderColor: color().red }
+          : inputFocus(skin(), color())
+      }
       style={{
         color: color().ink,
         placeholderColor: props.compact ? color().faint : color().muted,

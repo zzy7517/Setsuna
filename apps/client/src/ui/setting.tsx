@@ -1,4 +1,4 @@
-import { corner, Skin } from "../components/window-style";
+import { classic, corner, inputFace, Skin } from "../components/window-style";
 import type { JSX, TextStyle, ViewStyle } from "nsh";
 import { View } from "nsh";
 import { colors, row, Screen, textFaces, textStyle } from "../components/theme";
@@ -190,7 +190,12 @@ function settingControl(width: number | undefined): ViewStyle {
 
 /** A menu's trigger at a setting's end (an `ActionMenu`'s `triggerStyle`). */
 export function settingTriggerStyle(width?: number): ViewStyle {
+  const skin = Skin();
+  const c = colors();
   return {
+    ...(classic(skin())
+      ? { backgroundColor: c().input, ...inputFace(skin(), c()) }
+      : {}),
     ...settingControl(width),
     paddingLeft: space[12],
     paddingRight: space[8],

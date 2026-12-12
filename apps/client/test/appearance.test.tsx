@@ -139,6 +139,24 @@ test("single-mode themes preserve system preference and export only the availabl
   expect(app.shows("label:System")).toBe(true);
 });
 
+test("a saved Windows theme ignores a dark system until switching back to Mono", async () => {
+  const app = await open(fixture, {
+    width: 390,
+    height: 800,
+    locale: "zh-CN",
+    colorScheme: "dark",
+    storage: { phone: "1", "eta.appearance.palette": "win98" },
+  });
+  await app.waitFor("text:Chosen: system win98");
+  await app.waitFor("text:Scheme: light");
+  expect(app.shows("text:仅浅色")).toBe(true);
+  expect(app.shows("label:深色")).toBe(false);
+  await app.press("label:黑白");
+  await app.waitFor("text:Scheme: dark");
+  await app.setColorScheme("light");
+  await app.waitFor("text:Scheme: light");
+});
+
 test("a dark-only local theme temporarily overrides a light preference", async () => {
   const night = { id: "local-night", name: "Night", dark: set("#101116") };
   const app = await page({ [storeKey]: JSON.stringify([night]) });

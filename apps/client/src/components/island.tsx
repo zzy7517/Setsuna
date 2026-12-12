@@ -27,6 +27,7 @@ import { screenInsets } from "./safe-area";
 import { StatusDot } from "./status-dot";
 import { Caption, Label } from "./text";
 import { colors, focusRing, row } from "./theme";
+import { buttonFace, classic, corner, Skin } from "./window-style";
 import {
   border,
   control,
@@ -191,6 +192,8 @@ export function Island(props: {
 }) {
   const c = colors();
   const insets = screenInsets();
+  const skin = Skin();
+  const inCaption = () => !props.phone && classic(skin());
   const notes = NotificationPreferences();
   const open = signal(false);
   /** The runs that stopped a moment ago; each leaves the line after `islandDoneDwell`. */
@@ -264,7 +267,10 @@ export function Island(props: {
         testID="island"
         style={{
           position: "absolute",
-          top: insets().top + islandTop,
+          // Keep the status out of the conversation's toolbar when a caption is present.
+          top: inCaption()
+            ? (control.lg - control.sm) / 2
+            : insets().top + islandTop,
           left: 0,
           right: 0,
           alignItems: "center",
@@ -289,18 +295,28 @@ export function Island(props: {
                     what: phrases().join(" · "),
                   })}
                   accessibilityState={{ expanded: open() }}
-                  hoverStyle={{ borderColor: c().strong }}
+                  hoverStyle={
+                    inCaption()
+                      ? buttonFace(skin(), c(), false, open(), true)
+                      : { borderColor: c().strong }
+                  }
                   focusVisibleStyle={focusRing(c())}
                   style={{
                     ...row,
                     gap: space[8],
-                    height: control.lg,
-                    paddingHorizontal: space[12],
+                    maxWidth: inCaption() ? windowSize().width / 2 : undefined,
+                    height: inCaption() ? control.sm : control.lg,
+                    paddingHorizontal: inCaption() ? space[8] : space[12],
                     borderWidth: border.hair,
                     borderColor: c().border,
-                    borderRadius: radius.pill,
+                    borderRadius: inCaption()
+                      ? corner(skin(), "md")
+                      : radius.pill,
                     backgroundColor: c().canvas,
-                    boxShadow: shadow().float,
+                    boxShadow: inCaption() ? undefined : shadow().float,
+                    ...(inCaption()
+                      ? buttonFace(skin(), c(), false, open())
+                      : {}),
                     cursor: "pointer",
                   }}
                 >
@@ -314,7 +330,12 @@ export function Island(props: {
                     {lead()}
                   </Label>
                   <If when={rest()}>
-                    <Label variant="small" tone="muted" lines={1}>
+                    <Label
+                      variant="small"
+                      tone="muted"
+                      lines={1}
+                      style={{ flexShrink: 1 }}
+                    >
                       {rest()}
                     </Label>
                   </If>

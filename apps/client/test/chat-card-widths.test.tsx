@@ -113,12 +113,20 @@ test("classic windows change the frame without losing the chat or the settings d
   await app.press("label:Close");
   await app.waitFor("label:Task draft");
   await app.waitUntil(() => app.count("id:window-caption") === 1);
+  const bar = app.layout("id:window-caption")!;
+  const status = app.layout("id:island-capsule")!;
+  expect(status.y).toBeGreaterThanOrEqual(bar.y);
+  expect(status.y + status.height).toBeLessThanOrEqual(bar.y + bar.height);
+  const editor = app.layout("id:eta-editor")!;
+  await app.type("id:eta-editor", "Keep this draft");
+  expect(app.layout("id:eta-editor")).toEqual(editor);
   await app.press("id:window-caption >> label:Appearance");
   await app.waitFor("label:Mono");
   await app.press("label:Mono");
   await app.waitUntil(() => !app.shows("id:window-caption"));
   await app.press("label:Close");
   await app.waitFor("label:Task draft");
+  expect(app.shows("id:eta-editor >> text:Keep this draft")).toBe(true);
   app.dispose();
 });
 

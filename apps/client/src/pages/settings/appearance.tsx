@@ -39,7 +39,11 @@ import {
   SettingTitle,
 } from "../../ui";
 import { pickThemeFile, rolesOf } from "./theme-file";
-import { FontPreferences } from "../../components/window-style";
+import {
+  FontPreferences,
+  Skin,
+  windowFont,
+} from "../../components/window-style";
 import { ThemeTile } from "./theme-preview";
 
 const themeLabels = {
@@ -116,6 +120,7 @@ function FontRow(props: {
 }) {
   const text = useText();
   const fonts = FontPreferences();
+  const skin = Skin();
   const name = () => fonts()[props.kind];
   const draft = signal(name());
   const invalid = signal(false);
@@ -143,7 +148,11 @@ function FontRow(props: {
     >
       <Field
         label={title()}
-        placeholder={text(mono() ? "shippedMonoFont" : "shippedFont")}
+        placeholder={
+          mono()
+            ? text("shippedMonoFont")
+            : (windowFont(skin()) ?? text("shippedFont"))
+        }
         value={draft()}
         maxLength={128}
         invalid={invalid()}

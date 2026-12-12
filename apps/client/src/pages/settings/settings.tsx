@@ -13,6 +13,7 @@ import {
   row,
   SmoothScroll,
 } from "../../components";
+import { onlyMode } from "../../components/palettes";
 import { classic, Skin } from "../../components/window-style";
 import { EmptyState } from "../../components/empty-state";
 import { ListSkeleton } from "../../components/loading-skeleton";
@@ -104,7 +105,7 @@ export function Settings(
     () => section() === "Model services" && !showingProvider(),
   );
   const { machines, externalAgents, runtimes, summary } = useSettingsOverview(
-    () => props.theme,
+    () => onlyMode(props.paletteId) ?? props.theme,
   );
   const selectedAcp = () => {
     const selected = acpAgent();

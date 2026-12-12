@@ -14,6 +14,7 @@ import {
   windowSize,
 } from "nsh";
 import { Palette, palette } from "../../src/components";
+import { Skin } from "../../src/components/window-style";
 import { NotificationHost } from "../../src/components/notifications";
 import { Conversation } from "../../src/pages/chat/conversation";
 import { createHost, Host } from "../../src/services/host";
@@ -193,19 +194,21 @@ function Fixture(props: {
   return (
     <Host.Provider value={host}>
       <Palette.Provider value={c}>
-        <View style={{ flex: 1, backgroundColor: c().canvas }}>
-          <Conversation
-            id="group"
-            // A phone's own bar and sheet where the window is one: the picker is drawn the same
-            // way on every layout.
-            layout={windowSize().width < 600 ? "phone" : "desktop"}
-            onTask={noop}
-            onRelatedTask={noop}
-            onAccessLost={noop}
-            onCloseTask={noop}
-          />
-          <NotificationHost />
-        </View>
+        <Skin.Provider value={() => props.paletteId}>
+          <View style={{ flex: 1, backgroundColor: c().canvas }}>
+            <Conversation
+              id="group"
+              // A phone's own bar and sheet where the window is one: the picker is drawn the same
+              // way on every layout.
+              layout={windowSize().width < 600 ? "phone" : "desktop"}
+              onTask={noop}
+              onRelatedTask={noop}
+              onAccessLost={noop}
+              onCloseTask={noop}
+            />
+            <NotificationHost />
+          </View>
+        </Skin.Provider>
       </Palette.Provider>
     </Host.Provider>
   );

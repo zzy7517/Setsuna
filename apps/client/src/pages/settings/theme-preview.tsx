@@ -134,21 +134,31 @@ function ThemeWindow(props: { id: PaletteId; mode: "light" | "dark" }) {
           <View style={{ flex: 1 }} />
           <View
             style={{
-              ...row,
-              justifyContent: "flex-end",
               height: space[16],
-              paddingRight: space[2],
-              borderWidth: border.hair,
-              borderRadius: small(),
-              borderColor: c().strong,
-              backgroundColor: c().input,
-              ...inputFace(props.id, c()),
+              alignItems: "flex-end",
+              justifyContent: "flex-end",
             }}
           >
             <View
               style={{
+                position: "absolute",
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: classic(props.id) ? space[8] : 0,
+                borderWidth: border.hair,
+                borderRadius: small(),
+                borderColor: c().strong,
+                backgroundColor: c().input,
+                ...inputFace(props.id, c()),
+              }}
+            />
+            <View
+              style={{
                 width: space[12],
-                height: space[8],
+                height: classic(props.id) ? space[4] : space[8],
+                marginBottom: classic(props.id) ? 0 : space[4],
+                marginRight: classic(props.id) ? 0 : space[4],
                 borderRadius: small(),
                 backgroundColor: c().brand,
               }}

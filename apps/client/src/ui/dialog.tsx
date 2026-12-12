@@ -180,7 +180,7 @@ export function Modal(props: {
     borderColor: color().strong,
     borderRadius: centred() ? corner(skin(), "xl") : undefined,
     overflow: "hidden",
-    boxShadow: centred() ? shadow().popover : undefined,
+    boxShadow: centred() && skin() !== "win98" ? shadow().popover : undefined,
     ...(props.compact ? { padding: space[16] } : {}),
     ...(centred() ? windowEdge(skin(), color()) : {}),
     ...props.panelStyle,
@@ -189,6 +189,7 @@ export function Modal(props: {
   });
   const backdropStyle = (): ViewStyle => {
     const blur =
+      !classic(skin()) &&
       !props.sheet &&
       !props.phonePage &&
       (props.blurBackdrop ?? (centred() && !tablet()));
