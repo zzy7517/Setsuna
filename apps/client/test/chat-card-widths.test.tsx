@@ -99,6 +99,7 @@ test("draft and task cards stay aligned when chat width changes in Settings", as
 
 test("classic windows change the frame without losing the chat or the settings dialog", async () => {
   const app = await open(fixture, {
+    platform: "web",
     width: 1280,
     height: 800,
     locale: "en-US",
@@ -109,7 +110,14 @@ test("classic windows change the frame without losing the chat or the settings d
   await app.press("text:Appearance");
   await app.press("label:Windows XP");
   await app.waitUntil(() => app.count("id:window-caption") === 2);
+  const current = "role:dialog >> label:Appearance";
+  const other = "role:dialog >> label:Notifications";
+  await app.hover(other);
+  expect(app.accessibility(current)?.selected).toBe(true);
+  expect(app.accessibility(other)?.selected).toBe(false);
+  expect(app.layout(current)!.clipped).toBe(false);
   await app.press("label:Windows 98");
+  expect(app.layout(current)!.clipped).toBe(false);
   await app.press("label:Close");
   await app.waitFor("label:Task draft");
   await app.waitUntil(() => app.count("id:window-caption") === 1);

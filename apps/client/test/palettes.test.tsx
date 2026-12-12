@@ -2,6 +2,7 @@ import { expect, test } from "nsh/test";
 import { storedPalette } from "../src/app/appearance-preferences";
 import { onlyMode, paletteIds } from "../src/components/palettes";
 import { palette } from "../src/components/theme";
+import { captionControls, captionStyle } from "../src/components/window-style";
 
 const modes = ["light", "dark"] as const;
 
@@ -55,6 +56,18 @@ function contrast(a: string, b: string) {
   const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (light + 0.05) / (dark + 0.05);
 }
+
+test("classic caption focus, hovered icons and their hints keep contrast", () => {
+  for (const id of ["xp", "win98"] as const) {
+    const bar = captionStyle(id).backgroundColor;
+    for (const close of [false, true]) {
+      const c = captionControls(id, palette("light", id), close);
+      expect(contrast(c.ring, bar)).toBeGreaterThanOrEqual(3);
+      expect(contrast(c.buttonInk, c.selected)).toBeGreaterThanOrEqual(3);
+      expect(contrast(c.canvas, c.ink)).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+});
 
 test("every palette reads, in both modes: its text, its four states and its brand", () => {
   // What docs/DESIGN.md §3 holds a palette to. The brand is held to it where it is drawn: the

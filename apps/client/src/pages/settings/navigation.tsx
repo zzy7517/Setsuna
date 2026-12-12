@@ -2,6 +2,7 @@ import { classic, corner, Skin } from "../../components/window-style";
 import { View } from "nsh";
 import { colors, grow, Icon, Label, row, SmoothScroll } from "../../components";
 import { StatusDot } from "../../components/status-dot";
+import { chosenEdge } from "../../components/theme";
 import { control, icon, space } from "../../components/tokens";
 import { useText } from "../../i18n";
 import { useFeatures } from "../../services/features";
@@ -59,6 +60,7 @@ export function SettingsNavigation(props: {
             <View
               role="button"
               accessibilityLabel={text(item()[2])}
+              accessibilityState={{ selected: props.current === item()[0] }}
               onPress={() => props.onSelect(item()[0])}
               hoverStyle={{ backgroundColor: c().selected }}
               style={{
@@ -74,6 +76,9 @@ export function SettingsNavigation(props: {
                 borderRadius: props.phone ? 0 : corner(skin(), "md"),
                 borderBottomWidth: props.phone ? 1 : 0,
                 borderColor: c().border,
+                ...(!props.phone && classic(skin())
+                  ? chosenEdge(c(), props.current === item()[0], space[12])
+                  : {}),
                 backgroundColor:
                   props.current === item()[0] ? c().selected : c().canvas,
                 cursor: "pointer",

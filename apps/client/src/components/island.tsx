@@ -27,7 +27,7 @@ import { screenInsets } from "./safe-area";
 import { StatusDot } from "./status-dot";
 import { Caption, Label } from "./text";
 import { colors, focusRing, row } from "./theme";
-import { buttonFace, classic, corner, Skin } from "./window-style";
+import { buttonFace, classic, corner, Skin, titleInk } from "./window-style";
 import {
   border,
   control,
@@ -300,7 +300,9 @@ export function Island(props: {
                       ? buttonFace(skin(), c(), false, open(), true)
                       : { borderColor: c().strong }
                   }
-                  focusVisibleStyle={focusRing(c())}
+                  focusVisibleStyle={focusRing(
+                    inCaption() ? { ...c(), ring: titleInk } : c(),
+                  )}
                   style={{
                     ...row,
                     gap: space[8],

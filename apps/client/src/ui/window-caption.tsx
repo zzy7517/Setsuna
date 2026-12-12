@@ -3,7 +3,7 @@ import { currentWindow } from "nsh/desktop";
 import { colors, Palette, row } from "../components/theme";
 import {
   captionButton,
-  captionButtonInk,
+  captionControls,
   captionStyle,
   Skin,
   titleInk,
@@ -33,7 +33,7 @@ export function WindowCaption(props: {
     cleanup(() => win.set({ titleBar: { style: "default" } }));
   }
   const caption = () => ({ ...c(), ink: titleInk });
-  const controls = () => ({ ...c(), ink: captionButtonInk(skin()) });
+  const controls = () => captionControls(skin(), c(), !!props.onClose);
   return (
     <View
       testID="window-caption"
@@ -63,6 +63,8 @@ export function WindowCaption(props: {
         <If when={props.onSearch}>
           <Button
             label={text("search")}
+            tooltip={text("search")}
+            labelTone="buttonInk"
             icon="search"
             iconOnly
             tone="ghost"
@@ -74,6 +76,8 @@ export function WindowCaption(props: {
         <If when={props.onAppearance}>
           <Button
             label={text("appearance")}
+            tooltip={text("appearance")}
+            labelTone="buttonInk"
             icon="palette"
             iconOnly
             tone="ghost"
@@ -85,6 +89,8 @@ export function WindowCaption(props: {
         <If when={props.onClose}>
           <Button
             label={text("close")}
+            tooltip={text("close")}
+            labelTone="buttonInk"
             icon="close"
             iconOnly
             tone="ghost"

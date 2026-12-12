@@ -56,17 +56,31 @@ const navy = "#000080";
 const closeRed = "#c6330b";
 
 export const titleInk = white;
-export const captionButtonInk = (skin: PaletteId) =>
-  skin === "xp" ? white : black;
 
-export function captionStyle(skin: PaletteId): ViewStyle {
+/** Hover can replace the whole gradient. Keep the glyph legible on the solid
+ * button face, and leave the palette's ordinary ink for the hover hint. */
+export function captionControls(
+  skin: PaletteId,
+  c: typeof light,
+  close: boolean,
+) {
+  const xp = skin === "xp";
+  return {
+    ...c,
+    buttonInk: xp ? white : black,
+    selected: xp ? (close ? closeRed : luna) : c.selected,
+    ring: titleInk,
+  };
+}
+
+export function captionStyle(skin: PaletteId) {
   const xp = skin === "xp";
   return {
     backgroundColor: xp ? luna : navy,
     backgroundImage: xp
       ? "linear-gradient(180deg, #4b9bff 0%, #0054e3 12%, #0044c7 60%, #0064ef 92%, #003399 100%)"
       : "linear-gradient(90deg, #000080 0%, #075392 75%, #16639f 100%)",
-  };
+  } satisfies ViewStyle;
 }
 
 /** Light comes from the top left. A pressed control reverses the two edges. */
