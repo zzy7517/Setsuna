@@ -1,7 +1,9 @@
+import { classic, corner, Skin } from "../../components/window-style";
 import { View } from "nsh";
 import { colors, grow, Icon, Label, row, SmoothScroll } from "../../components";
 import { StatusDot } from "../../components/status-dot";
-import { icon, radius, space } from "../../components/tokens";
+import { chosenEdge } from "../../components/theme";
+import { control, icon, space } from "../../components/tokens";
 import { useText } from "../../i18n";
 import { useFeatures } from "../../services/features";
 import {
@@ -21,6 +23,7 @@ export function SettingsNavigation(props: {
   onSelect: (section: SettingsSection) => void;
 }) {
   const c = colors();
+  const skin = Skin();
   const text = useText();
   // The sections the host has (`settingSectionsOf` leaves out the rest), read as the host says.
   const features = useFeatures();
@@ -57,17 +60,25 @@ export function SettingsNavigation(props: {
             <View
               role="button"
               accessibilityLabel={text(item()[2])}
+              accessibilityState={{ selected: props.current === item()[0] }}
               onPress={() => props.onSelect(item()[0])}
               hoverStyle={{ backgroundColor: c().selected }}
               style={{
                 ...row,
-                height: props.phone ? phoneNavRow : navRow,
+                height: props.phone
+                  ? phoneNavRow
+                  : classic(skin())
+                    ? control.md
+                    : navRow,
                 paddingHorizontal: props.phone ? space[16] : space[12],
                 gap: props.phone ? space[12] : space[8],
                 // Inset in its column off a phone, so it has a corner; a phone's rows run edge to edge.
-                borderRadius: props.phone ? 0 : radius.md,
+                borderRadius: props.phone ? 0 : corner(skin(), "md"),
                 borderBottomWidth: props.phone ? 1 : 0,
                 borderColor: c().border,
+                ...(!props.phone && classic(skin())
+                  ? chosenEdge(c(), props.current === item()[0], space[12])
+                  : {}),
                 backgroundColor:
                   props.current === item()[0] ? c().selected : c().canvas,
                 cursor: "pointer",

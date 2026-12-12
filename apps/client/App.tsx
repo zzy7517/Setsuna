@@ -6,6 +6,7 @@ import {
   appInfo,
   cleanup,
   colorScheme,
+  computed,
   effect,
   mount,
   openUrl,
@@ -22,7 +23,6 @@ import { Workspace } from "./src/app/workspace";
 import { showsWorkspace } from "./src/app/workspace-gate";
 import {
   Button,
-  Fonts,
   Label,
   palette,
   Palette,
@@ -36,6 +36,7 @@ import {
   ElementPickerOverlay,
   ElementPicking,
 } from "./src/components/element-picker";
+import { WindowTheme } from "./src/components/window-style";
 import { NotificationHost } from "./src/components/notifications";
 import { settled } from "./src/components/pending";
 import { control, icon, space } from "./src/components/tokens";
@@ -237,7 +238,7 @@ function App() {
         () => {},
       );
   });
-  const c = () => palette(colorScheme(), paletteId());
+  const c = computed(() => palette(colorScheme(), paletteId()));
   return (
     <LanguageSettings.Provider value={language}>
       <ElementPicking.Provider value={elementPicker}>
@@ -246,7 +247,7 @@ function App() {
             <NotificationPreferences.Provider value={notifications}>
               <AttachmentFiles.Provider value={attachmentFiles}>
                 <Palette.Provider value={c}>
-                  <Fonts.Provider value={fonts}>
+                  <WindowTheme paletteId={paletteId} fonts={fonts}>
                     <Screen.Provider value={layout}>
                       <SafeArea
                         testID="app-safe-area"
@@ -353,7 +354,7 @@ function App() {
                       <ElementPickerOverlay />
                       {attachmentFiles.writer()}
                     </Screen.Provider>
-                  </Fonts.Provider>
+                  </WindowTheme>
                 </Palette.Provider>
               </AttachmentFiles.Provider>
             </NotificationPreferences.Provider>

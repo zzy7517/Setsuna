@@ -3,12 +3,13 @@ import { chosenEdge, palette } from "../src/components/theme";
 
 // The brand of a palette shows in three places and no fourth (docs/DESIGN.md §3): the ground of
 // the primary button, the edge of the row chosen in the sidebar, and the ground of an unread
-// count. Snow's brand is its ink and Ironfire's its orange: both are drawn the same way.
+// count. The neutral and both classic palettes use these same three roles.
 
 const fixture = "./fixtures/brand.tsx";
 const palettes = [
-  ["ironfire", "#ff9408"],
-  ["default", "#eaf0f6"],
+  ["default", "#ffffff"],
+  ["xp", "#0046bb"],
+  ["win98", "#000080"],
 ] as const;
 
 test("the edge of a chosen row is 2px of the brand, taken out of the row's own left padding; a row not chosen keeps the room and shows none", () => {
@@ -28,7 +29,7 @@ test("the edge of a chosen row is 2px of the brand, taken out of the row's own l
 });
 
 for (const [id, brand] of palettes) {
-  test(`in ${id}, dark, the brand is the primary button's ground and the unread count's`, async () => {
+  test(`in ${id}, with a dark preference, the brand is the primary button's ground and the unread count's`, async () => {
     const app = await open(fixture, {
       width: 600,
       height: 600,

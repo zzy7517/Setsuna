@@ -1,3 +1,4 @@
+import { buttonFace, classic, corner, Skin } from "../components/window-style";
 import type { ViewRef, ViewStyle } from "nsh";
 import type { IconName } from "../components/icons";
 import type { light, TextVariant } from "../components/theme";
@@ -6,7 +7,7 @@ import { pickerTarget } from "../components/element-picker";
 import { shownWhile } from "../components/pending";
 import { Spinner, SpinningIcon } from "../components/spinner";
 import { colors, densityDefaults, row } from "../components/theme";
-import { icon, opacity, radius, space, weight } from "../components/tokens";
+import { icon, opacity, space, weight } from "../components/tokens";
 import { useText } from "../i18n";
 import { createPressable } from "./behaviors";
 import { Icon, Label } from "./text";
@@ -61,6 +62,7 @@ export function Button(props: {
   onPressUp?: () => void;
 }) {
   const color = colors();
+  const skin = Skin();
   const density = densityDefaults();
   const size = () => props.size ?? density().button;
   const picker = pickerTarget("Button", "apps/client/src/ui/button.tsx");
@@ -83,6 +85,7 @@ export function Button(props: {
    * the others' line at its strongest. */
   const pressed = (): ViewStyle | undefined => {
     if (props.exit || ghost()) return undefined;
+    if (classic(skin())) return buttonFace(skin(), color(), primary(), true);
     if (primary())
       return {
         backgroundColor: color().mutedInk,
@@ -142,11 +145,20 @@ export function Button(props: {
             : ghost()
               ? undefined
               : color().canvas,
-        borderRadius: radius.md,
+        borderRadius: corner(skin(), "md"),
         opacity:
           props.disabled && props.dimDisabled !== false ? opacity.disabled : 1,
         cursor: props.disabled ? "default" : "pointer",
         ...press.fade(),
+        ...(!ghost()
+          ? buttonFace(
+              skin(),
+              color(),
+              primary(),
+              !!props.selected,
+              press.hovered(),
+            )
+          : {}),
         ...props.style,
       }}
     >

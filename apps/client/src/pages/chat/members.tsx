@@ -15,6 +15,7 @@ import {
   row,
   SmoothScroll,
 } from "../../components";
+import { buttonFace, corner, Skin } from "../../components/window-style";
 import { AgentFace } from "../../components/agent-face";
 import { CheckControl } from "../../components/check-control";
 import { EmptyState } from "../../components/empty-state";
@@ -34,7 +35,6 @@ import {
   control,
   icon,
   opacity,
-  radius,
   shadow,
   space,
   weight,
@@ -76,6 +76,7 @@ export function StewardMenu(props: {
 }) {
   const host = useHost();
   const c = colors();
+  const skin = Skin();
   const pending = signal<string | null | undefined>(undefined);
   let turn = 0;
   const activeSteward = () =>
@@ -205,8 +206,9 @@ export function StewardMenu(props: {
                 justifyContent: "center",
                 paddingHorizontal: space[12],
                 borderWidth: 1,
-                borderRadius: radius.pill,
+                borderRadius: corner(skin(), "pill"),
                 borderColor: open() ? c().strong : c().border,
+                ...buttonFace(skin(), c(), false, open(), hovered()),
                 cursor: "pointer",
               }}
             >
@@ -230,8 +232,9 @@ export function StewardMenu(props: {
               gap: space[4],
               paddingHorizontal: space[8],
               borderWidth: 1,
-              borderRadius: radius.md,
+              borderRadius: corner(skin(), "md"),
               borderColor: open() ? c().strong : c().border,
+              ...buttonFace(skin(), c(), false, open(), hovered()),
               flexShrink: 1,
               minWidth: 0,
               cursor: "pointer",

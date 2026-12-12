@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { light } from "../src/components/theme";
 import { motion } from "../src/components/motion";
 
 // One region in its three states (#378): never "No tasks yet" while the list is on its way or did
@@ -43,7 +44,7 @@ test("the empty page is grey text in the regular weight, one line under it, one 
   await app.waitFor("text:No tasks yet");
   const title = app.spanStyle("text:No tasks yet");
   expect(title.fontWeight).toBe(400);
-  expect(title.color).toBe("#586472ff");
+  expect(title.color).toBe(`${light.muted}ff`);
   // The one thing the button beside it does not say (DESIGN §13: short, pointing at what to do).
   expect(
     app.shows(

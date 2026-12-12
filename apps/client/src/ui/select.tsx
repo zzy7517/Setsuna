@@ -1,3 +1,4 @@
+import { inputFace, corner, Skin } from "../components/window-style";
 import type { LlmModel, ProvidersView } from "@eta/client-contracts";
 import type { TextStyle, ViewStyle } from "nsh";
 import type { SelectItem, SelectProps } from "nsh/base";
@@ -27,14 +28,7 @@ import {
   textFaces,
   textStyle,
 } from "../components/theme";
-import {
-  control,
-  icon,
-  opacity,
-  radius,
-  space,
-  weight,
-} from "../components/tokens";
+import { control, icon, opacity, space, weight } from "../components/tokens";
 import { uiText, useText } from "../i18n";
 import { useHost } from "../services/host";
 import { createTypeahead } from "./behaviors";
@@ -285,6 +279,7 @@ export function ModelSelect(props: {
   disabled?: boolean;
 }) {
   const c = colors();
+  const skin = Skin();
   const type = textFaces();
   const fonts = Fonts();
   const layout = Screen();
@@ -338,7 +333,7 @@ export function ModelSelect(props: {
               minWidth: popupWidth,
               borderWidth: 1,
               borderColor: c().strong,
-              borderRadius: radius.lg,
+              borderRadius: corner(skin(), "lg"),
               overflow: "hidden",
               backgroundColor: c().canvas,
               maxHeight: popupHeight,
@@ -428,8 +423,9 @@ export function ModelSelect(props: {
             paddingHorizontal: space[8],
             borderWidth: 1,
             borderColor: c().border,
-            borderRadius: radius.md,
-            backgroundColor: c().canvas,
+            borderRadius: corner(skin(), "md"),
+            backgroundColor: c().input,
+            ...inputFace(skin(), c()),
             cursor: props.disabled ? "default" : "pointer",
             opacity: props.disabled ? opacity.disabled : undefined,
             ...props.triggerStyle,

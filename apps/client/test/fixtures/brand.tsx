@@ -50,6 +50,6 @@ function Fixture(props: { paletteId: BuiltInPaletteId }) {
 
 void Storage.getItem("palette").then((stored) =>
   mount(() => (
-    <Fixture paletteId={paletteIds.find((id) => id === stored) ?? "ironfire"} />
+    <Fixture paletteId={paletteIds.find((id) => id === stored) ?? "default"} />
   )),
 );

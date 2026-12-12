@@ -1,3 +1,4 @@
+import { classic, windowEdge, corner, Skin } from "../components/window-style";
 import type { JSX, ViewStyle } from "nsh";
 import type { DialogProps } from "nsh/base";
 import {
@@ -22,13 +23,13 @@ import {
   control,
   icon,
   layer,
-  radius,
   shadow,
   space,
   weight,
 } from "../components/tokens";
 import { createDismissable } from "./behaviors";
 import { CloseButton } from "./button";
+import { WindowCaption } from "./window-caption";
 import { Header } from "./header";
 import { Label } from "./text";
 
@@ -127,6 +128,7 @@ export function Modal(props: {
   onClose: () => void;
 }) {
   const color = colors();
+  const skin = Skin();
   const from =
     props.phonePage || (props.side && !props.phone) ? "end" : "below";
   const pace = props.phone ? "phone" : "window";
@@ -160,6 +162,13 @@ export function Modal(props: {
   const sideDrawer = () => Boolean(props.side) && !props.phone;
   const centred = () => !props.phone && !props.side;
   const stepHeader = () => Boolean(props.stepHeader) && centred();
+  const caption = () =>
+    centred() &&
+    classic(skin()) &&
+    !props.hideHeader &&
+    !props.compact &&
+    !props.headerActions &&
+    !props.subtitle;
   const popupStyle = (): ViewStyle => ({
     width: props.phone ? "100%" : (props.width ?? dialogWidth.md),
     maxWidth: "100%",
@@ -169,16 +178,18 @@ export function Modal(props: {
     borderWidth: props.phonePage || sideDrawer() ? 0 : 1,
     borderLeftWidth: props.phonePage ? 0 : 1,
     borderColor: color().strong,
-    borderRadius: centred() ? radius.xl : undefined,
+    borderRadius: centred() ? corner(skin(), "xl") : undefined,
     overflow: "hidden",
-    boxShadow: centred() ? shadow().popover : undefined,
+    boxShadow: centred() && skin() !== "win98" ? shadow().popover : undefined,
     ...(props.compact ? { padding: space[16] } : {}),
+    ...(centred() ? windowEdge(skin(), color()) : {}),
     ...props.panelStyle,
     ...lift.style(),
     pointerEvents: leaving() ? "none" : "auto",
   });
   const backdropStyle = (): ViewStyle => {
     const blur =
+      !classic(skin()) &&
       !props.sheet &&
       !props.phonePage &&
       (props.blurBackdrop ?? (centred() && !tablet()));
@@ -245,7 +256,13 @@ export function Modal(props: {
             </If>
           </View>
         </If>
-        <If when={!props.hideHeader && !props.compact}>
+        <If when={caption()}>
+          <WindowCaption
+            title={props.title}
+            onClose={props.dismissible === false ? undefined : close}
+          />
+        </If>
+        <If when={!props.hideHeader && !props.compact && !caption()}>
           <Header
             title={props.title}
             subtitle={props.subtitle}

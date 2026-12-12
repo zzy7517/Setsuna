@@ -1,3 +1,9 @@
+import {
+  corner,
+  inputFace,
+  inputFocus,
+  Skin,
+} from "../components/window-style";
 import type { InputRef, JSX, TextStyle, ViewStyle } from "nsh";
 import { effect, reduceMotion, untracked, View } from "nsh";
 import { Input } from "nsh/base";
@@ -10,7 +16,7 @@ import {
   textFaces,
   textStyle,
 } from "../components/theme";
-import { control, radius, space, weight } from "../components/tokens";
+import { control, space, weight } from "../components/tokens";
 import { Label } from "./text";
 
 /**
@@ -86,6 +92,7 @@ export function Field(
   },
 ) {
   const color = colors();
+  const skin = Skin();
   const fonts = Fonts();
   const type = textFaces();
   const picker = pickerTarget("Field", "apps/client/src/ui/input.tsx", false);
@@ -126,11 +133,15 @@ export function Field(
       onChange={({ value }) => props.onChange(value)}
       onSubmit={() => props.onSubmit?.()}
       onBlur={props.onBlur}
-      focusStyle={{ borderColor: props.invalid ? color().red : color().ink }}
+      focusStyle={
+        props.invalid
+          ? { borderColor: color().red }
+          : inputFocus(skin(), color())
+      }
       style={{
         color: color().ink,
         placeholderColor: props.compact ? color().faint : color().muted,
-        backgroundColor: props.invalid ? color().redFill : color().canvas,
+        backgroundColor: props.invalid ? color().redFill : color().input,
         fontFamily: fontFamily(fonts().interface),
         ...textStyle(type(props.compact ? "small" : "body")),
         height: props.compact ? control.md : space[32],
@@ -142,9 +153,10 @@ export function Field(
           : props.compact
             ? color().strong
             : color().border,
-        borderRadius: radius.md,
+        borderRadius: corner(skin(), "md"),
         ...(props.multiline ? { overflow: "hidden" as const } : {}),
         ...errorWash(),
+        ...(!props.invalid ? inputFace(skin(), color()) : {}),
         ...props.style,
       }}
     />
