@@ -150,4 +150,26 @@ describe("fold usage across normal rounds, compaction, and counter resets", () =
       r3.message.usage.totalTokens;
     expect(sum).toBe(205_000 + 11_000 + 17_000);
   });
+
+  it("does not treat an expired cache as a reset while the running total still grows", () => {
+    expect(
+      isCounterReset(
+        { input: 100_000, output: 5_000, cacheRead: 20_000, cacheWrite: 4_000 },
+        { input: 120_000, output: 8_000, cacheRead: 10_000, cacheWrite: 1_000 },
+      ),
+    ).toBe(false);
+
+    const delta = usageBetween(
+      { input: 100_000, output: 5_000, cacheRead: 20_000, cacheWrite: 4_000 },
+      { input: 120_000, output: 8_000, cacheRead: 10_000, cacheWrite: 1_000 },
+    );
+    expect(delta).toBeDefined();
+    // Input grew by 20k and still includes the cache that remains; the expired cache is not
+    // a new write, and the whole previous context is not counted again.
+    expect(delta!.input).toBe(20_000);
+    expect(delta!.cacheRead).toBe(0);
+    expect(delta!.cacheWrite).toBe(0);
+    expect(delta!.output).toBe(3_000);
+    expect(delta!.totalTokens).toBe(23_000);
+  });
 });

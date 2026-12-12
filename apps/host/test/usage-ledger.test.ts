@@ -289,6 +289,18 @@ describe("UsageLedger and task usage queries", () => {
       const brief = computeTaskUsageBrief(store, "t-parent", true);
       expect(brief?.tokens?.total).toBe(4_100);
       expect(brief?.model).toBe("claude-opus-5");
+
+      // A row from before either run of the shared session belongs to the first run, not the last.
+      store.run(
+        `INSERT INTO usage (at, session_id, agent_id, conversation_id, provider, model,
+          input, output, cache_read, cache_write, reasoning, total, cache_reported, cost, price_known, status)
+         VALUES (?, 's1', 'a1', NULL, 'claude', 'claude-opus-5', 50, 50, 0, 0, NULL, 100, 0, 0, 1, 'ok')`,
+        now - 20_000,
+      );
+      const early = computeTaskUsage(store, "t-parent", false);
+      expect(early.runs[0]!.tokens?.total).toBe(1_300);
+      expect(early.runs[1]!.tokens?.total).toBe(2_300);
+      expect(early.totals.tokens?.total).toBe(3_600);
     } finally {
       cleanup();
     }

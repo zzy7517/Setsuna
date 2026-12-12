@@ -63,12 +63,16 @@ export interface SshStatus {
 
 /**
  * Whether an SSH host's connection never went through: it stands as being tried again, or given
- * up, without having stood once. The host learns what the machine has only once it is up and
- * keeps that (`remote`); a connection that dropped has it, a first one that keeps failing has not.
- * Nothing is "re-" about a first connection that fails: it is being made, again.
+ * up, without having stood once. The program's own report (`remote`) is missing both then and
+ * when the program never started on a machine the connection had already reached. A home or a
+ * system means the machine was asked and answered, so a later drop is a reconnect, not a first
+ * try. Nothing is "re-" about a first connection that fails: it is being made, again.
  */
 export const sshNeverUp = (host: SshHostView): boolean =>
-  host.connection != null && host.connection.remote === null;
+  host.connection != null &&
+  host.connection.remote === null &&
+  host.home == null &&
+  host.os == null;
 
 /** The status word of a standing connection, as a row says it; a host not connected has none. */
 function statusWord(host: SshHostView): string | undefined {

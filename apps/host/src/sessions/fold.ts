@@ -95,6 +95,9 @@ export function emptyUsage(): Usage {
 /**
  * Whether a cumulative token report has reset below the previous baseline (for example after
  * context compaction or switching to a fresh native session).
+ *
+ * Only input and output decide it. Cache read and write fall when a prefix expires, while the
+ * running total keeps growing; treating that dip as a reset would count the whole context again.
  */
 export function isCounterReset(
   before: TokenTotals | undefined,
@@ -103,13 +106,7 @@ export function isCounterReset(
   if (before === undefined || after === undefined) return false;
   return (
     (after.input ?? 0) < (before.input ?? 0) ||
-    (after.output ?? 0) < (before.output ?? 0) ||
-    (after.cacheRead !== undefined &&
-      before.cacheRead !== undefined &&
-      after.cacheRead < before.cacheRead) ||
-    (after.cacheWrite !== undefined &&
-      before.cacheWrite !== undefined &&
-      after.cacheWrite < before.cacheWrite)
+    (after.output ?? 0) < (before.output ?? 0)
   );
 }
 

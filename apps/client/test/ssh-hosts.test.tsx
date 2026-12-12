@@ -1069,6 +1069,12 @@ test("on a phone the rows stack, the menu is a sheet, and the form is a page", a
   expect(app.shows("label:Fill from ~/.ssh/config…")).toBe(true);
 });
 
+test("a host that has already answered is reconnecting when the program never reported itself", async () => {
+  const app = await pane({ urlScheme: "eta://fixture/stood-once" });
+  await app.waitFor("text:Reconnection failed");
+  expect(app.shows("text:Connection failed")).toBe(false);
+});
+
 test("a host whose first connection keeps failing is being connected, not re-connected: nothing dropped, and the try is counted", async () => {
   const app = await pane({ urlScheme: "eta://fixture/box-retrying" });
   await app.waitFor("text:Connection failed; trying again (try 2)…");

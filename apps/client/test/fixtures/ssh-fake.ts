@@ -481,7 +481,11 @@ export function sshFakeHost(variant: string): {
                     at: now - 3000,
                   }),
                 }
-              : one,
+              : // "stood-once": the connection reached the machine (home is known) but the
+                // program never reported itself, then the tries were given up.
+                one.id === "s-old" && variant.includes("stood-once")
+                ? { ...one, home: "/home/dev", os: "linux" }
+                : one,
   );
   let prompt: SshCredentialPrompt | null = null;
   const projects: ProjectView[] = [];

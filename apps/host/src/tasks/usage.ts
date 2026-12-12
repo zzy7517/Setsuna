@@ -196,7 +196,10 @@ function usageForRuns(
       }
     }
     if (matched === undefined) {
-      matched = sRuns[sRuns.length - 1]!;
+      // Nothing in a window: the latest run that had already started, or the first run when
+      // the row is from before any of them. Starting from the last run put that early row
+      // on the last run, because the loop never moved off it.
+      matched = sRuns[0]!;
       for (const r of sRuns) {
         if ((r.started_at ?? r.created_at) <= row.at) matched = r;
       }
