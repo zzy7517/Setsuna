@@ -1,0 +1,26 @@
+apps/client/src/services/ssh-hosts.ts
+  h_7d719833ef4700 66-69,72-75
+apps/client/test/fixtures/ssh-fake.ts
+  h_7d719833ef4700 484-488
+apps/client/test/ssh-hosts.test.tsx
+  h_7d719833ef4700 1072-1077
+apps/host/src/sessions/fold.ts
+  h_7d719833ef4700 98-100,109
+apps/host/src/tasks/usage.ts
+  h_7d719833ef4700 199-202
+apps/host/test/fold-usage.test.ts
+  h_7d719833ef4700 153-174
+apps/host/test/usage-ledger.test.ts
+  h_7d719833ef4700 292-303
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "691c314b6d11c56cd5d9fa0d1cb81c7ef4b6d787",
+  "prompts": {},
+  "humans": {
+    "h_7d719833ef4700": {
+      "author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
