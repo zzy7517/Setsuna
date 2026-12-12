@@ -1,0 +1,59 @@
+apps/client/src/components/agent-face.tsx
+  s_c94f03b27e492a::t_4a2b7941668a54 14
+apps/client/src/components/command-palette.tsx
+  s_c94f03b27e492a::t_223b6d8e3c46ce 2
+apps/client/src/pages/tasks/dependencies.tsx
+  s_c94f03b27e492a::t_e80b8d7f147d1d 9
+apps/client/src/pages/tasks/tablet-overview.tsx
+  s_c94f03b27e492a::t_10590a6ff58c76 12
+apps/client/test/fixtures/error-connect.tsx
+  s_c94f03b27e492a::t_4c0be388a19154 11
+apps/client/test/fixtures/inbox-navigation.tsx
+  s_c94f03b27e492a::t_c7c5ba45c6d9fa 7
+apps/client/test/fixtures/places-fake.ts
+  s_c94f03b27e492a::t_fd75cc717c58eb 15
+apps/client/test/fixtures/routine-times.tsx
+  s_c94f03b27e492a::t_3794c256257a02 7
+apps/host/src/git.ts
+  s_c94f03b27e492a::t_0483beae3e044d 42
+apps/host/src/projects.ts
+  s_c94f03b27e492a::t_6dfb150bcb4e52 23
+apps/host/src/ssh/hosts.ts
+  s_c94f03b27e492a::t_b63195f497e54f 65,69,77
+apps/host/src/ssh/knownhosts.ts
+  s_c94f03b27e492a::t_df25d075004808 22
+apps/host/src/tasks/conversation-tools.ts
+  s_c94f03b27e492a::t_8c2b768308d0bb 51
+apps/host/src/tasks/questions.ts
+  s_c94f03b27e492a::t_006d6d231d6ec0 288
+apps/host/src/tasks/tools.ts
+  s_c94f03b27e492a::t_b494219dca0783 298
+apps/host/test/attachment-files.test.ts
+  s_c94f03b27e492a::t_d12f2c816b3e00 7
+apps/host/test/failures.test.ts
+  s_c94f03b27e492a::t_f2a5cae157b510 8
+apps/host/test/ssh.remote.lab.test.ts
+  s_c94f03b27e492a::t_52a672ecdd9cad 23
+apps/host/test/ssh.test.ts
+  s_c94f03b27e492a::t_2ac08ee164977a 45,2080,2129
+apps/host/test/task-runs.test.ts
+  s_c94f03b27e492a::t_977356fd7924eb 2278,3057,4925
+apps/remote/src/daemon/daemon.ts
+  s_c94f03b27e492a::t_38e739595148e8 87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "dc354c79fe03c90f0e22a7d2587c1eac33863e2b",
+  "prompts": {},
+  "sessions": {
+    "s_c94f03b27e492a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f663fe53-dd31-402a-88bd-fc1c27fd8a0e",
+        "model": "zhipu/glm-5.4:high"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
