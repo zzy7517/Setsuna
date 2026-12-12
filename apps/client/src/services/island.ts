@@ -145,11 +145,16 @@ export function islandRowOpens(row: IslandRow): boolean {
 /**
  * The runs that stopped being under way since the line last looked: `was` is what it was running
  * before. A task that is gone from `tasks` (archived, deleted) is not one — there is nothing left
- * to open. They are what the line says for `islandDoneDwell`.
+ * to open — and neither is the task the person has open (`watching`): its own page says it stopped,
+ * and saying it again over the page is the noise Cindy calls a suppressed reveal.
+ *
+ * They are what the line says for `islandDoneDwell`.
  */
 export function islandFinished(input: {
   was: readonly BoardTaskView[];
   tasks: readonly BoardTaskView[];
+  /** The task on screen, from the page that has it open; nothing when there is none. */
+  watching?: string | null;
   at: number;
 }): IslandDone[] {
   const running = new Set(
@@ -158,7 +163,7 @@ export function islandFinished(input: {
       .map((task) => task.id),
   );
   return input.was
-    .filter((task) => !running.has(task.id))
+    .filter((task) => !running.has(task.id) && task.id !== input.watching)
     .flatMap((was) => {
       const now = input.tasks.find((task) => task.id === was.id);
       if (!now || now.archivedAt) return [];
@@ -235,17 +240,26 @@ export function islandView(input: {
           conversationId: task.conversationId,
         }) satisfies IslandRow,
     );
-  const finished = (input.done ?? []).map(
-    (one) =>
-      ({
-        id: one.id,
-        kind: "done",
-        title: one.title,
-        number: one.number,
-        taskId: one.taskId,
-        conversationId: null,
-      }) satisfies IslandRow,
+  // A task that waits on the person or for their review is said there, once; saying it finished as
+  // well would put the same task on the line twice for the six seconds of its dwell.
+  const speaking = new Set(
+    [...waiting, ...reviewing]
+      .map((row) => row.taskId)
+      .filter((id): id is string => id !== null),
   );
+  const finished = (input.done ?? [])
+    .filter((one) => !speaking.has(one.taskId))
+    .map(
+      (one) =>
+        ({
+          id: one.id,
+          kind: "done",
+          title: one.title,
+          number: one.number,
+          taskId: one.taskId,
+          conversationId: null,
+        }) satisfies IslandRow,
+    );
   const groups: IslandGroup[] = [];
   const add = (phase: IslandPhase, rows: readonly IslandRow[]) => {
     if (!rows.length) return;

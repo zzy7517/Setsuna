@@ -86,6 +86,8 @@ function App() {
   const notes = createNotificationPreferences();
   const opened = signal("");
   const tasks = signal<BoardTaskView[]>(starting());
+  /** The task its page has open; "Watch the task" puts task-11 there. */
+  const watching = signal("");
   const finish = () =>
     tasks.set(
       tasks().map((one) => ({
@@ -102,12 +104,17 @@ function App() {
           questions={questions}
           inbox={rows}
           tasks={() => tasks()}
+          watching={() => watching()}
           onOpenConversation={(id) => opened.set(`conversation ${id}`)}
           onOpenTask={(id) => opened.set(`task ${id}`)}
           onOpenInbox={() => opened.set("inbox")}
           onOpenTasks={() => opened.set("tasks")}
         />
         <Button label="Finish the run" onPress={finish} />
+        <Button
+          label="Watch the task"
+          onPress={() => watching.set("task-11")}
+        />
         {/* The switch is this device's and is read from storage, so it is said here to be waited on. */}
         <Text>{notes.island() ? "island on" : "island off"}</Text>
         <Text>{opened()}</Text>

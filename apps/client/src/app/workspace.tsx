@@ -1143,6 +1143,7 @@ export function Workspace(props: {
             questions={() => host.pending()}
             inbox={() => host.list<InboxItemView>("inbox", "items")}
             tasks={() => host.tasks()}
+            watching={() => task()}
             onOpenConversation={open}
             onOpenTask={openTask}
             onOpenInbox={() => navigate("pending")}

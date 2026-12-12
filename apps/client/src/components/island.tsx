@@ -179,6 +179,8 @@ export function Island(props: {
   questions: () => readonly InteractionView[];
   inbox: () => readonly InboxItemView[];
   tasks: () => readonly BoardTaskView[];
+  /** The task the page under the line has open: it is not said to have stopped over its own page. */
+  watching?: () => string;
   onOpenConversation: (id: string) => void;
   onOpenTask: (id: string) => void;
   onOpenInbox: () => void;
@@ -194,7 +196,12 @@ export function Island(props: {
   effect(() => {
     const tasks = props.tasks();
     untracked(() => {
-      const just = islandFinished({ was: wasRunning, tasks, at: Date.now() });
+      const just = islandFinished({
+        was: wasRunning,
+        tasks,
+        watching: props.watching?.() ?? null,
+        at: Date.now(),
+      });
       wasRunning = tasks;
       if (!just.length) return;
       finished.update((all) => [...just, ...all]);

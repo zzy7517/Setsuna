@@ -225,6 +225,15 @@ test("a run that stops is one thing said, and a task that is gone is not", () =>
       at: now,
     }),
   ).toEqual([]);
+  // The task whose page is open says it stopped itself; the line over it would be the same news.
+  expect(
+    islandFinished({
+      was: [running],
+      tasks: [stopped],
+      watching: "task-11",
+      at: now,
+    }),
+  ).toEqual([]);
 });
 
 test("what just finished is said last, and leads when nothing else is there", () => {
@@ -267,4 +276,33 @@ test("a row with nowhere to go is said, not offered", () => {
   expect(islandRowOpens(line({}))).toBe(true);
   // A question from a bare session: its chat is there, its task is not.
   expect(islandRowOpens(line({ taskId: null }))).toBe(true);
+});
+
+test("a task that waits on the person is said there, not said finished as well", () => {
+  const done = [
+    {
+      id: "done:task-9",
+      number: "#9",
+      title: "Ship the island",
+      taskId: "task-9",
+      at: now,
+    },
+  ];
+  // The same task has a row for review already: one line, and it is the one that asks something.
+  const view = islandView({
+    ...idle,
+    inbox: [row("r1", "review", { taskId: "task-9" })],
+    done,
+  });
+  expect(view?.groups.map((group) => group.phase)).toEqual(["review"]);
+  expect(view?.total).toBe(1);
+  // A different task finished: both are said.
+  const both = islandView({
+    ...idle,
+    inbox: [row("r1", "review", { taskId: "task-9" })],
+    done: [
+      { ...done[0], id: "done:task-12", taskId: "task-12", number: "#12" },
+    ],
+  });
+  expect(both?.groups.map((group) => group.phase)).toEqual(["review", "done"]);
 });

@@ -119,3 +119,21 @@ test("Escape closes the card and nothing else (DESIGN §12)", async () => {
   // The line itself stays: it is the page that is under the card, not the card's layer.
   expect(app.shows("id:island-capsule")).toBe(true);
 });
+
+test("a task whose page is open is not said to have finished over it", async () => {
+  const app = await open(fixture, {
+    width: 1024,
+    height: 700,
+    locale: "en-US",
+    urlScheme: "eta://fixture/finishing",
+  });
+  await app.waitFor("id:island-capsule");
+  await app.press("label:Watch the task");
+  await app.press("label:Finish the run");
+  // Its own page said it stopped; nothing waits and nothing runs, so the line goes away rather
+  // than repeating it.
+  await app.waitUntil(() => !app.shows("id:island-capsule"));
+  expect(app.texts().some((text) => text.includes("just finished"))).toBe(
+    false,
+  );
+});
