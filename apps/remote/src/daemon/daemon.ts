@@ -56,6 +56,7 @@ import * as oar from "@botiverse/oar";
 import * as kernel from "@botiverse/oar/kernel";
 import type {
   ControlOutcome,
+  GoalSetOptions,
   RawEvent,
   Session,
   SessionOptions,
@@ -84,7 +85,7 @@ import {
 } from "./errors";
 import { PERMISSIONS } from "./permissions";
 import { leftOut, Ring } from "./records";
-import { makeServices, type Services } from "./services";
+import { makeServices } from "./services";
 import { Writer } from "./writer";
 
 /** How the daemon was told to run. */
@@ -116,7 +117,7 @@ export interface DaemonEnd {
   readonly why: string;
 }
 
-export const CAPABILITIES = [
+const CAPABILITIES = [
   "session.start",
   "session.attach",
   "session.control",
@@ -721,6 +722,27 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
     if (entry.readTo >= said) entry.readTo = entry.ring.lastSeq;
   };
 
+  /** Goal fields the host may set. Status and budget are omitted when absent. */
+  const goalOptions = (raw: unknown): GoalSetOptions => {
+    const options = (raw ?? {}) as Record<string, unknown>;
+    const status =
+      typeof options.status === "string" && options.status.trim() !== ""
+        ? options.status.trim()
+        : undefined;
+    const budget = options.tokenBudget;
+    const tokenBudget =
+      typeof budget === "number" && Number.isInteger(budget) && budget > 0
+        ? budget
+        : undefined;
+    return {
+      objective: text(options, "objective"),
+      ...(status === undefined
+        ? {}
+        : { status: status as GoalSetOptions["status"] }),
+      ...(tokenBudget === undefined ? {} : { tokenBudget }),
+    };
+  };
+
   const text = (params: Record<string, unknown>, name: string): string => {
     const value = params[name];
     if (typeof value !== "string" || value === "")
@@ -968,6 +990,46 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
         targetSeq = outcome.response.seq;
         break;
       }
+      case "compact": {
+        // Its outcome is its own type. The records it wrote are already on the ring; the host
+        // folds those, and reads `kind` here for a compaction the stream had not ended yet.
+        if (session.compact === undefined)
+          throw new Refused(
+            ErrorCode.runtime_error,
+            "this runtime cannot compact",
+          );
+        const outcome = await session.compact();
+        const seqs = [outcome.request.seq];
+        if ("response" in outcome && outcome.response !== undefined)
+          seqs.push(outcome.response.seq);
+        if ("frame" in outcome && outcome.frame !== undefined)
+          seqs.push(outcome.frame.seq);
+        result = {
+          kind: outcome.kind,
+          ...("code" in outcome ? { code: outcome.code } : {}),
+          ...("reason" in outcome ? { reason: outcome.reason } : {}),
+        };
+        targetSeq = Math.max(...seqs);
+        break;
+      }
+      case "goalSet":
+      case "goalRead":
+      case "goalClear": {
+        if (session.goal === undefined)
+          throw new Refused(
+            ErrorCode.runtime_error,
+            "this runtime has no goals",
+          );
+        const outcome =
+          op === "goalSet"
+            ? await session.goal.set(goalOptions(args.options))
+            : op === "goalRead"
+              ? await session.goal.read()
+              : await session.goal.clear();
+        result = outcomeOf(outcome);
+        targetSeq = outcome.response.seq;
+        break;
+      }
       case "answerQuestion": {
         // Its outcome is its own type: an answer names the response record; a decline leaves no record.
         if (session.answerQuestion === undefined)
@@ -1047,7 +1109,10 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
       withdraw: session.withdraw !== undefined,
       stopTask: session.stopTask !== undefined,
       compact: session.compact !== undefined,
+      compactControl: session.compact !== undefined,
       answerQuestion: session.answerQuestion !== undefined,
+      goal: session.goal !== undefined,
+      goalControl: session.goal !== undefined,
       resources: session.resources !== undefined,
       contextBreakdown: session.contextBreakdown !== undefined,
       nativeSessionFile: session.nativeSessionFile !== undefined,
@@ -1370,6 +1435,28 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
           client,
           id,
           await services.inventory(text(params, "runtimeId")),
+        );
+        return;
+      case "runtime.commands":
+        respond(
+          client,
+          id,
+          await services.commands(
+            text(params, "runtimeId"),
+            params.installation,
+            params.cwd,
+          ),
+        );
+        return;
+      case "runtime.skills":
+        respond(
+          client,
+          id,
+          await services.skills(
+            text(params, "runtimeId"),
+            params.installation,
+            params.cwd,
+          ),
         );
         return;
       case "runtime.models":

@@ -16,8 +16,8 @@
   },
   "dependencies": {
     "@botiverse/oar": "file:../../../oar/packages/oar",
+    "@dicebear/core": "11.2.0",
     "@eta/client-contracts": "*",
-    "blobatar": "2.7.0",
     "es-module-lexer": "2.3.2",
     "html2canvas-pro": "2.6.4",
     "jsqr": "^1.4.0",

@@ -10,7 +10,7 @@ export interface InboxFacts {
   agentBusy: boolean;
 }
 
-export interface ChoiceFilter<T extends string> {
+interface ChoiceFilter<T extends string> {
   values: readonly T[];
   /** `true` keeps rows whose value is not in `values`. */
   negate: boolean;
@@ -57,13 +57,11 @@ export function compareInboxRows(a: InboxItemView, b: InboxItemView): number {
   return 0;
 }
 
-export function sortInboxRows(
-  items: readonly InboxItemView[],
-): InboxItemView[] {
+function sortInboxRows(items: readonly InboxItemView[]): InboxItemView[] {
   return [...items].sort(compareInboxRows);
 }
 
-export function isSnoozed(item: InboxItemView, now: number): boolean {
+function isSnoozed(item: InboxItemView, now: number): boolean {
   return item.snoozeUntil !== null && item.snoozeUntil > now;
 }
 
@@ -117,7 +115,7 @@ function matchesChoice<T extends string>(
  * Whether a row passes the query. `agent` is ignored on the archived view.
  * A pinned row stays even when unread or idle would hide it.
  */
-export function matchesQuery(
+function matchesQuery(
   item: InboxItemView,
   facts: InboxFacts | undefined,
   query: InboxQuery,
@@ -159,7 +157,7 @@ export function activeConditionCount(
   return count;
 }
 
-export interface SelectRowsInput {
+interface SelectRowsInput {
   items: readonly InboxItemView[];
   facts?: ReadonlyMap<string, InboxFacts>;
   view: InboxListView;
@@ -189,7 +187,7 @@ export function selectRows(input: SelectRowsInput): InboxItemView[] {
 }
 
 /** Why a watched row is no longer in the list. Null when it still belongs. */
-export type LeaveReason = "archived" | "snoozed" | "filter";
+type LeaveReason = "archived" | "snoozed" | "filter";
 
 export function leaveReason(
   item: InboxItemView,
@@ -208,7 +206,7 @@ export function leaveReason(
   return null;
 }
 
-export type FacetField =
+type FacetField =
   | "kinds"
   | "from"
   | "status"

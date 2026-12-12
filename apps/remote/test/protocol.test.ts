@@ -16,7 +16,6 @@ import {
   parseJson,
   SENTINEL,
   SentinelReader,
-  type Frame,
   type JsonRpcMessage,
   LineReader,
 } from "../src/protocol";

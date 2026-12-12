@@ -211,7 +211,7 @@ export function saveBoardSettings(
   });
 }
 
-export interface TaskArchiverDeps {
+interface TaskArchiverDeps {
   board: Pick<TaskBoard, "archiveStale">;
   /** The questions that are over, which are taken away with the same tidy (`questions.ts`). */
   questions: Pick<TaskQuestions, "prune">;

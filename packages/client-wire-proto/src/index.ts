@@ -47,13 +47,13 @@ export interface CallFrame {
  * `tool` catches the `tool:*` family); state is never filtered, because a panel that asked for
  * a target's state asked for the whole of it. Absent means everything.
  */
-export interface SubscribeFrame {
+interface SubscribeFrame {
   op: "subscribe";
   target: string;
   filter?: string;
 }
 
-export interface UnsubscribeFrame {
+interface UnsubscribeFrame {
   op: "unsubscribe";
   target: string;
 }
@@ -63,7 +63,7 @@ export interface UnsubscribeFrame {
  * changed state. The shell is a client like any other, so it has no separate channel —
  * it asks the pipe to fan one frame out.
  */
-export type NativeFrame =
+type NativeFrame =
   | { op: "native"; kind: "menu" | "tray"; action: string; data?: unknown }
   | { op: "native"; kind: "update"; action: string; data?: unknown };
 
@@ -125,7 +125,7 @@ export interface HelloFrame<Mounted = unknown, Diagnostics = unknown> {
   heartbeat?: true | undefined;
 }
 
-export interface ReplyFrame {
+interface ReplyFrame {
   type: "reply";
   requestId: string;
   ok: true;
@@ -138,7 +138,7 @@ export interface ErrorProblem {
   params?: Record<string, string | number> | undefined;
 }
 
-export interface ReplyErrorFrame {
+interface ReplyErrorFrame {
   type: "reply";
   requestId: string;
   ok: false;
@@ -148,7 +148,7 @@ export interface ReplyErrorFrame {
 }
 
 /** A target's state, whole or as a delta. */
-export interface StateFrame {
+interface StateFrame {
   type: "state";
   target: string;
   version: number;
@@ -180,13 +180,13 @@ export interface EventFrame {
 export const TARGET_MISSING = "target:missing";
 
 /** A frame the pipe could not read at all: no target, so nothing else can be said. */
-export interface ErrorFrame {
+interface ErrorFrame {
   type: "error";
   message: string;
 }
 
 /** The answer to a `ping`, sent at once, ahead of anything the connection is still working on. */
-export interface PongFrame {
+interface PongFrame {
   type: "pong";
 }
 

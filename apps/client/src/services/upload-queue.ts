@@ -21,7 +21,7 @@ interface UploadChunk {
 }
 
 /** Where a draft's files go: a conversation's `attach` and `unattach`, or a task's. */
-export interface UploadTarget {
+interface UploadTarget {
   attach: (
     chunk: UploadChunk,
   ) => Promise<{ attachment: AttachmentView | null }>;

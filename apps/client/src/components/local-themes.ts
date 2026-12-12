@@ -40,9 +40,6 @@ const roles = [
   "pink",
 ] as const satisfies readonly (keyof ThemeColors)[];
 
-const isRole = (name: string): name is keyof ThemeColors =>
-  (roles as readonly string[]).includes(name);
-
 const hex = /^#[0-9a-f]{6}$/i;
 
 /** A set as a file gives it: each role a `#rrggbb`. What is wrong with it, or the set. */

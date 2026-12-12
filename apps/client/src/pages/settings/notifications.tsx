@@ -54,6 +54,16 @@ export function NotificationSettings() {
             onChange={notes.setBadge}
           />
         </SettingRow>
+        <SettingRow
+          name={uiText("islandToggle")}
+          hint={uiText("islandToggleHint")}
+        >
+          <ToggleSwitch
+            label={uiText("islandToggle")}
+            checked={notes.island()}
+            onChange={notes.setIsland}
+          />
+        </SettingRow>
       </SettingGroup>
     </SmoothScroll>
   );

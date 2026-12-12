@@ -78,13 +78,13 @@ export const TOOLS_SERVER = "yuki";
  * from the rest so a session that only reads (a chat's, `conversation-tools.ts`) reads a task the
  * same way an executor does.
  */
-export interface TaskReadingDeps {
+interface TaskReadingDeps {
   board: Pick<TaskBoard, "find" | "detail" | "activity" | "list">;
   agentOf: (agentId: string) => { name: string } | undefined;
 }
 
 /** What the tools need: the board's rules, the runner's, and a name for an agent. */
-export interface TaskToolDeps extends TaskReadingDeps {
+interface TaskToolDeps extends TaskReadingDeps {
   board: Pick<
     TaskBoard,
     | "find"
@@ -302,7 +302,7 @@ const schema = (
  */
 export function readingTool(deps: TaskReadingDeps): HostTool {
   const { board } = deps;
-  const { taskOf, nameOf, archived, line, entry } = reading(deps);
+  const { taskOf, archived, line, entry } = reading(deps);
   const get: HostTool = {
     name: "get_task",
     description:

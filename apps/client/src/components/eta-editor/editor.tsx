@@ -33,7 +33,7 @@ import { selectionMade, shownSelection } from "./shown-selection";
 // routes the two things more than one plugin has a say in — a paste, and files.
 
 /** A place's choice of plugins, and its first document. */
-export interface EtaEditorProfile {
+interface EtaEditorProfile {
   plugins: TextPlugin[];
   doc?: DocNode | null;
 }

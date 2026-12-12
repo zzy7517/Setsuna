@@ -147,7 +147,7 @@ export const INTERNAL: SshFailure = {
  * (`StrictHostKeyChecking yes`, the user's own word in their config): the step of the second
  * phase's, to look at the key once in a terminal.
  */
-export function unknownKeyFailure(): SshFailure {
+function unknownKeyFailure(): SshFailure {
   return {
     kind: "host-key",
     text: "The host's key is not in your known_hosts file, and your ssh configuration refuses one it does not know, so the connection was stopped before signing in.",
@@ -228,7 +228,7 @@ export function failureOfDrop(stderr: string): SshFailure {
   }
 }
 
-export function classifyKind(stderr: string): SshFailureKind {
+function classifyKind(stderr: string): SshFailureKind {
   const text = stderr.toLowerCase();
   if (
     /host key verification failed|host key for .+ has changed|no \S+ host key is known|remote host identification has changed|offending \S+ key/.test(

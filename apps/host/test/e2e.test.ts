@@ -18,7 +18,6 @@ import { describe, expect, it } from "vitest";
 import { section, until } from "./client";
 import {
   CLAUDE,
-  type Registry,
   WAITING,
   World,
   gated,
@@ -1527,9 +1526,10 @@ describe("reading back", () => {
       await world.settled(conversation.id, second.replies[0]!.id, "done");
       const bobSession = await world.session(conversation.id, bob.id);
       expect(world.core(bobSession)?.cwd).toBe(bob.home);
-      // Bob starts a fresh session and gets the earlier history replayed per PR #39.
-      expect(told[1]).toContain("The conversation so far:");
+      // Bob's new session is given every message, including what Ada answered.
+      expect(told[1]).toContain("Every message of this conversation");
       expect(told[1]).toContain("First topic with Ada");
+      expect(told[1]).toContain("Got it.");
       expect(told[1]).toContain("Continue with Bob");
 
       // After clearing context, switching back to Ada starts clean without pre-clear history.

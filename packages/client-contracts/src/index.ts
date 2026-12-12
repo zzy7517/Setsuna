@@ -12,8 +12,8 @@ import type {
 } from "./types";
 
 export * from "./acp";
+export * from "./ask";
 export * from "./acp-form";
-export * from "./artifacts";
 export * from "./captain";
 export * from "./channels";
 export * from "./context-usage";
@@ -23,7 +23,6 @@ export * from "./inbox";
 export * from "./link";
 export * from "./llm";
 export * from "./mcp";
-export * from "./memory";
 export * from "./operations";
 export * from "./places";
 export type * from "./plugin-fields";

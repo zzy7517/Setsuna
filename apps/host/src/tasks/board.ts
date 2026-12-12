@@ -126,7 +126,7 @@ export interface TaskRuns {
 }
 
 /** Something a viewer of the board may want to read again. */
-export interface BoardChange {
+interface BoardChange {
   taskId: string;
   kind: "created" | "changed" | "removed";
 }
@@ -148,7 +148,7 @@ interface Fields {
   status?: BoardTaskStatus;
 }
 
-export interface TaskBoardDeps {
+interface TaskBoardDeps {
   /** The transaction the rows are written in: a task and the activity it leaves are one write. */
   store: Pick<Store, "transaction">;
   usageBrief?:

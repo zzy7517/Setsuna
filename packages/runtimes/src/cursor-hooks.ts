@@ -27,7 +27,6 @@ const HOOK_TOKEN_ENV = "YUKI_CURSOR_HOOK_TOKEN";
 const CONTEXT_LIMIT = 10_000;
 const HOOK_TIMEOUT_SECONDS = 10;
 const REQUEST_LIMIT = 64 << 10;
-const RELAY_EMPTY = "{}";
 const GUIDANCE_TAG_PREFIX = "[YUKI-GUIDANCE nonce=";
 /** Oldest Cursor build verified to forward postToolUse additional_context in --print. */
 export const CURSOR_STEER_MIN_VERSION = "2026.10.14";

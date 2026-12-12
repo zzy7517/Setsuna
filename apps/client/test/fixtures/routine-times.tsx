@@ -4,7 +4,7 @@ import type {
   RunListing,
 } from "@eta/client-contracts";
 import type { Layout } from "../../src/components";
-import { mount, signal, View, windowSize } from "nsh";
+import { mount, View, windowSize } from "nsh";
 import { Screen } from "../../src/components";
 import { Routines } from "../../src/pages/routines/routines";
 import { createHost, Host } from "../../src/services/host";

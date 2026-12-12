@@ -24,7 +24,7 @@ import {
 /** One frame a client sends is at most this; a bigger one closes the socket. */
 const MAX_FRAME_BYTES = 8 * 1024 * 1024;
 
-export interface ServeOptions {
+interface ServeOptions {
   port: number;
   /** The interface to listen on. Defaults to loopback: the pipe runs commands and reads files. */
   hostname?: string | undefined;
@@ -49,7 +49,7 @@ export interface PipeServer {
 }
 
 /** The request a Node request is, in the shape the code answering it reads (`Request`). */
-export function requestOf(incoming: IncomingMessage): Request {
+function requestOf(incoming: IncomingMessage): Request {
   const headers = new Headers();
   for (let at = 0; at < incoming.rawHeaders.length; at += 2)
     headers.append(

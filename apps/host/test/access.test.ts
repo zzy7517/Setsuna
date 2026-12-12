@@ -142,6 +142,8 @@ describe("the token gate", () => {
       const token = access.token!;
       // Always answered, token or not: a process manager asks this.
       expect(ask(access, "/up")).toBeUndefined();
+      // A browser reads this without the session cookie.
+      expect(ask(access, "/manifest.webmanifest")).toBeUndefined();
       expect(ask(access, "/version")?.status).toBe(401);
       expect(ask(access, "/ws")?.status).toBe(401);
       // A script.

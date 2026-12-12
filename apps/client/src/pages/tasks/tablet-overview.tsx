@@ -9,7 +9,7 @@ import { control, icon, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
 import { TaskActivity } from "./activity";
-import { actorLabel, CreatorChip } from "./creator";
+import { actorLabel } from "./creator";
 import { NeighbourStrip, Prerequisites, Subtasks } from "./dependencies";
 import { taskMoment, workspaceText } from "./facts";
 import { activeTaskRun, latestExecutorRun } from "./run-log";

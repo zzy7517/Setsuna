@@ -67,9 +67,14 @@ export const radius = { sm: 4, md: 6, lg: 8, xl: 12, pill: 999 } as const;
  * point). */
 export const opacity = { disabled: 0.45, muted: 0.7 } as const;
 
-/** What draws over what: a sticky bar, a dialog with its scrim, a toast. Order inside one
- * component (1, 2, 3) is that component's own. */
-export const layer = { sticky: 10, modal: 100, toast: 1000 } as const;
+/** What draws over what: a sticky bar, the island, a dialog with its scrim, a toast. Order inside
+ * one component (1, 2, 3) is that component's own. */
+export const layer = {
+  sticky: 10,
+  island: 40,
+  modal: 100,
+  toast: 1000,
+} as const;
 
 /** The app's own scroll bar (`components/scrollbar.ts`): how wide the bar is across its axis,
  * the room around the thumb inside it (so the thumb is 6 across and stands 2 off the edge), and
@@ -195,7 +200,7 @@ export const sizes = {
 export type DensityName = "compact" | "regular";
 
 /** What a component takes by default in each density, when its caller says nothing. */
-export interface DensityDefaults {
+interface DensityDefaults {
   /** A `Label`'s role. */
   text: TextVariant;
   /** A `Button`'s height and the size of its icon. */

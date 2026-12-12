@@ -13,6 +13,7 @@ import {
   composerTarget,
   mentionLabel,
 } from "@eta/client-contracts/composer-target";
+import { routeMessage } from "@eta/client-contracts/routing";
 import {
   computed,
   effect,
@@ -25,14 +26,18 @@ import {
 import { useFocusArea } from "../../app/focus-areas";
 
 import {
+  ActionMenu,
   Button,
   colors,
   focusRing,
+  grow,
   Icon,
   Label,
   row,
   textFaces,
 } from "../../components";
+import { MenuRow } from "../../components/menu";
+import { StatusDot } from "../../components/status-dot";
 import {
   attachment,
   chatText,
@@ -278,6 +283,20 @@ function ComposerBody(
       .filter((member) => member.busy && target().ids.includes(member.id))
       .map((member) => member.name)
       .join(", ");
+  /** Steer unless this send was chosen to wait. The choice only matters while someone is replying. */
+  const delivery = signal<"steer" | "queue">("steer");
+  const joining = () => {
+    const targets = routeMessage(props.kind ?? "group", {
+      members: props.members.map((member) => member.agentId),
+      mentions: target().mentions,
+      steward: props.steward ?? null,
+    }).targets;
+    return members().filter(
+      (member) => member.busy && targets.includes(member.id),
+    );
+  };
+  const sendMode = (): "steer" | "queue" =>
+    joining().length > 0 && delivery() === "queue" ? "queue" : "steer";
 
   /** Markdown as blocks to put in the box. */
   const blocksOf = (doc: DocNode) => doc.content ?? [];
@@ -321,6 +340,35 @@ function ComposerBody(
     );
   }
   const state = () => out.state();
+  /** A direct chat: `/clear` and `/new` stay here, and every other `/command` goes to the agent. */
+  const slashHint = () =>
+    props.members.length === 1 &&
+    !text().includes("\n") &&
+    text().trim().startsWith("/");
+  const commands = signal<
+    { name: string; description?: string; argumentHint?: string }[]
+  >([]);
+  let commandsFor = "";
+  effect(() => {
+    if (!slashHint() || commandsFor === conversationId) return;
+    commandsFor = conversationId;
+    void host
+      .call<{
+        commands: {
+          name: string;
+          description?: string;
+          argumentHint?: string;
+        }[];
+      }>("conversations", "commands", { conversationId })
+      .then((result) => commands.set(result?.commands ?? []))
+      .catch(() => commands.set([]));
+  });
+  const slashName = () =>
+    text().trim().slice(1).split(/\s/, 1)[0]?.toLowerCase() ?? "";
+  const commandMatches = () =>
+    commands()
+      .filter((command) => command.name.toLowerCase().startsWith(slashName()))
+      .slice(0, 6);
   const sendable = () =>
     !limits.tooLong() &&
     !offline() &&
@@ -421,13 +469,13 @@ function ComposerBody(
           mentions,
           attachments: sent.attachments,
           at: Date.now(),
+          mode: sendMode(),
           waitsFor: waitsForOf({
             kind: props.kind ?? "group",
             members: props.members,
             steward: props.steward,
             mentions,
-            // Keep in lockstep with composer-draft's send mode (ADR-0001).
-            mode: "steer",
+            mode: sendMode(),
           }),
         }),
       ],
@@ -629,6 +677,49 @@ function ComposerBody(
           {uiText("composerTooLong")}
         </Label>
       </If>
+      <If when={slashHint()}>
+        <Label variant="small" tone="muted">
+          {uiText("slashHint")}
+        </Label>
+      </If>
+      <If when={slashHint() && commandMatches().length > 0}>
+        <View style={{ gap: space[2] }}>
+          <Each of={commandMatches()}>
+            {(command) => (
+              <View
+                role="button"
+                accessibilityLabel={`/${command().name}`}
+                onPress={() => {
+                  editor.clear();
+                  editor.insert(
+                    blocksOf(
+                      chatText.read({
+                        text: `/${command().name} `,
+                        mentions: mentionRefs(),
+                      }),
+                    ),
+                  );
+                  editor.focus();
+                }}
+                hoverStyle={{ backgroundColor: c().selected }}
+                style={{
+                  paddingHorizontal: space[8],
+                  paddingVertical: space[4],
+                }}
+              >
+                <Label variant="small">{`/${command().name}`}</Label>
+                <If when={command().description}>
+                  {(description) => (
+                    <Label variant="caption" tone="muted" lines={1}>
+                      {description()}
+                    </Label>
+                  )}
+                </If>
+              </View>
+            )}
+          </Each>
+        </View>
+      </If>
       <View
         accessibilityState={{ disabled: offline() }}
         style={{
@@ -698,6 +789,15 @@ function ComposerBody(
                 <Icon name="plus" size={icon.md} tone="muted" />
               </View>
             </If>
+            <If when={joining().length > 0}>
+              <SendMode
+                value={delivery()}
+                name={joining()
+                  .map((member) => member.name)
+                  .join(", ")}
+                onChange={delivery.set}
+              />
+            </If>
             <View style={{ flex: props.phone ? 0 : 1 }} />
             <Button
               label={uiText("send")}
@@ -723,5 +823,87 @@ function ComposerBody(
         </View>
       </View>
     </View>
+  );
+}
+
+/** Steer into the reply that is running, or hold the message for the turn after it. */
+function SendMode(props: {
+  value: "steer" | "queue";
+  name: string;
+  onChange: (next: "steer" | "queue") => void;
+}) {
+  const c = colors();
+  const label = () =>
+    uiText(props.value === "queue" ? "sendModeQueue" : "sendModeSteer");
+  return (
+    <ActionMenu
+      label={uiText("sendModeLabel")}
+      value={label}
+      valueTone="muted"
+      truncateValue
+      sheetTitle={uiText("sendModeLabel")}
+      popupWidth={280}
+    >
+      <View
+        style={{
+          ...row,
+          gap: space[8],
+          paddingHorizontal: space[12],
+          paddingVertical: space[8],
+        }}
+      >
+        <StatusDot color={c().green} running />
+        <Label variant="caption" tone="muted" lines={1} style={grow}>
+          {uiText("sendModeRunning", { name: props.name })}
+        </Label>
+      </View>
+      <ModeOption
+        label={uiText("sendModeSteer")}
+        hint={uiText("sendModeSteerHint")}
+        checked={props.value === "steer"}
+        onSelect={() => props.onChange("steer")}
+      />
+      <ModeOption
+        label={uiText("sendModeQueue")}
+        hint={uiText("sendModeQueueHint")}
+        checked={props.value === "queue"}
+        onSelect={() => props.onChange("queue")}
+      />
+    </ActionMenu>
+  );
+}
+
+function ModeOption(props: {
+  label: string;
+  hint: string;
+  checked: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <MenuRow
+      label={props.label}
+      role="menuitemradio"
+      checked={props.checked}
+      style={{
+        ...row,
+        alignItems: "flex-start",
+        gap: space[8],
+        paddingHorizontal: space[12],
+        paddingVertical: space[8],
+      }}
+      onSelect={props.onSelect}
+    >
+      <View style={{ flex: 1, gap: space[2] }}>
+        <Label variant="small" weight={weight.medium}>
+          {props.label}
+        </Label>
+        <Label variant="caption" tone="muted">
+          {props.hint}
+        </Label>
+      </View>
+      <If when={props.checked}>
+        <Icon name="check" size={icon.sm} />
+      </If>
+    </MenuRow>
   );
 }

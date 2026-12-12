@@ -5,7 +5,7 @@ import { Head } from "nsh/web";
 import { uiText } from "../i18n";
 import { playChime } from "./chime";
 import { useHost } from "./host";
-import { draftFocus, inboxOpenUnread, inboxTrail } from "./inbox-trail";
+import { rowFocus, inboxOpenUnread, inboxTrail } from "./inbox-trail";
 import { NotificationPreferences } from "./notification-preferences";
 import { chatUnreadTotal, formatUnread } from "./unread";
 
@@ -107,7 +107,7 @@ export function Attention(props: {
           .find((row) => row.id === id.slice("inbox:".length));
         if (!item) return;
         if (item.kind === "draft" && item.conversationId) {
-          draftFocus.set(item.messageId);
+          rowFocus.set(item.messageId);
           props.onOpenConversation(item.conversationId);
           return;
         }

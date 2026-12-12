@@ -48,7 +48,7 @@ import type { Conversations } from "../conversations/store";
 import type { ProjectRecord } from "../projects";
 import type { TaskBoard } from "./board";
 import type { InboxKind, TaskInbox } from "./inbox";
-import { ARCHIVED_RULE, archivedNote, archivedSaid } from "./archived";
+import { archivedNote } from "./archived";
 import { resolveAssignee } from "./assignee";
 import type { TaskProposals } from "./proposals";
 import {

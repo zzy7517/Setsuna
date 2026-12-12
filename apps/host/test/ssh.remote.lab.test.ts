@@ -20,7 +20,7 @@
  * Run it with no agent of the user's in reach:
  *   env -u SSH_AUTH_SOCK YUKI_REMOTE_LAB=<dir> pnpm exec vitest run apps/host/test/ssh.remote.lab.test.ts
  */
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   createReadStream,
   existsSync,
@@ -37,8 +37,6 @@ import { join } from "node:path";
 import type {
   AgentResults,
   AgentRuntimeInfo,
-  AgentView,
-  ConversationResults,
   NestedScan,
   PlaceListing,
   ProjectResults,

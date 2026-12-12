@@ -1,6 +1,6 @@
-import { _layout } from "blobatar";
 import { expect, test } from "nsh/test";
 import { faceColor, readableHue } from "../src/components/face-color";
+import { pixelbotGlow, pixelbotUri } from "../src/components/pixelbot";
 import { palette } from "../src/components/theme";
 
 // A member's name takes the hue of its face, at a lightness that reads on the canvas of either
@@ -76,17 +76,19 @@ test("a name reads on the canvas of either theme", () => {
 
 test("a name keeps the hue of the face the same seed draws", () => {
   for (const seed of seeds) {
-    const body = _layout(seed).palette.head!;
+    const body = pixelbotGlow(seed);
     const name = faceColor(seed, light)!;
     // The walk changes lightness only, so the hue is the face's, give or take rounding.
     expect(Math.abs(hue(name) - hue(body))).toBeLessThanOrEqual(2);
   }
 });
 
-test("members with faces of different hues get names of different colours", () => {
+test("terminal faces share one glow, so their names share one colour", () => {
   const names = new Set(seeds.map((seed) => faceColor(seed, light)));
-  expect(names.size).toBeGreaterThan(seeds.length / 2);
-  expect(faceColor("ada", light)).not.toBe(faceColor("lin", light));
+  expect(names.size).toBe(1);
+  expect(pixelbotGlow("ada")).toBe(pixelbotGlow("lin"));
+  // The seed still changes the face: eyes and mouth are not part of the preset.
+  expect(pixelbotUri("ada")).not.toBe(pixelbotUri("lin"));
 });
 
 test("a hue is walked toward ink on a light canvas and toward white on a dark one", () => {

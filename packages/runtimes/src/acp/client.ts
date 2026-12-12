@@ -34,13 +34,13 @@ export class AcpError extends Error {
 }
 
 /** The child ended: it is the answer `exit()` gives, and why later calls fail. */
-export interface AcpExit {
+interface AcpExit {
   readonly code: number | null;
   readonly signal: NodeJS.Signals | null;
 }
 
 /** Where a notification or a request from the agent goes. */
-export type AcpEventHandler = (
+type AcpEventHandler = (
   method: string,
   params: Record<string, unknown>,
 ) => void;
@@ -49,12 +49,12 @@ export type AcpEventHandler = (
  * What the agent asks the client: a method, its params, and the answer to send back. Throwing
  * answers JSON-RPC's internal error; returning undefined answers `null`.
  */
-export type AcpCallHandler = (
+type AcpCallHandler = (
   method: string,
   params: Record<string, unknown>,
 ) => unknown | Promise<unknown>;
 
-export interface AcpAgentOptions {
+interface AcpAgentOptions {
   readonly command: string;
   readonly cwd: string;
   readonly env: NodeJS.ProcessEnv;

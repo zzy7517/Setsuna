@@ -8,7 +8,7 @@ interface Member {
  */
 export type StickyTarget = "everyone" | string[];
 /** Who the next message reaches, one answer for the composer and everything that sends. */
-export interface ComposerTarget {
+interface ComposerTarget {
   /** What the composer says: nobody yet, the steward, everyone, or the members in `ids`. */
   kind: "none" | "steward" | "everyone" | "members";
   /** Everyone it reaches, the steward included when the host is the one to pick them. */

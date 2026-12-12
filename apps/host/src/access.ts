@@ -43,7 +43,7 @@ const SECURE_COOKIE = "__Secure-yuki_session";
 const COOKIE_MAX_AGE = 30 * 24 * 60 * 60;
 const MIN_TOKEN_LENGTH = 16;
 
-export interface AccessOptions {
+interface AccessOptions {
   /** The interface the host listens on: a non-loopback one turns the token gate on. */
   hostname: string;
   dataDir: string;
@@ -178,6 +178,8 @@ export function createAccess(options: AccessOptions): Access {
     authorize(request) {
       const url = new URL(request.url);
       if (url.pathname === "/up") return undefined;
+      // The browser fetches the install manifest without the session cookie.
+      if (url.pathname === "/manifest.webmanifest") return undefined;
       if (url.pathname === "/ws" && !originAllowed(request))
         return refuse(403, "origin not allowed");
       if (gate === undefined) return undefined;

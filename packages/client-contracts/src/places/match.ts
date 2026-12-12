@@ -11,7 +11,7 @@
  * ascending and never has to invent a scale.
  */
 
-export interface MatchScore {
+interface MatchScore {
   tier: number;
   offset: number;
   /** How far apart the characters of a scattered match are; absent for a contiguous one. */
@@ -19,7 +19,7 @@ export interface MatchScore {
 }
 
 /** The tiers, best to worst. */
-export const MATCH_TIER = {
+const MATCH_TIER = {
   exact: 0,
   wholeWord: 1,
   prefix: 2,

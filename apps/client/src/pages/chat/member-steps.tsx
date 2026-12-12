@@ -1,7 +1,7 @@
 import type { StoredTask, TaskStatus } from "@eta/client-contracts";
 import { View } from "nsh";
 import { Button, colors, focusRing, Label, row } from "../../components";
-import { icon, space } from "../../components/tokens";
+import { control, icon, space } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { follow, useHost } from "../../services/host";
 
@@ -120,6 +120,22 @@ export function MemberStepsLedger(props: { session: string }) {
               <Label variant="small" lines={1} style={{ flex: 1, minWidth: 0 }}>
                 {step().content}
               </Label>
+              <If when={step().status === "in_progress"}>
+                <Button
+                  label={uiText("stop")}
+                  tone="ghost"
+                  size={control.sm}
+                  labelVariant="caption"
+                  onPress={() =>
+                    void host.action(() =>
+                      host.call("sessions", "stopTask", {
+                        session: props.session,
+                        taskId: step().id,
+                      }),
+                    )
+                  }
+                />
+              </If>
             </View>
           )}
         </Each>

@@ -29,7 +29,7 @@ import { sshUp, useSshHosts } from "../../../services/ssh-hosts";
 import { failureText, placeFailure } from "../../new-group/place-errors";
 
 /** The list's height: it scrolls within, so the dialog around it does not move from folder to folder (orca's). */
-export const browserListHeight = 240;
+const browserListHeight = 240;
 /** How long a typed path waits for the rest of it (orca's 300ms). */
 const pathDebounce = 300;
 /** How long a click on a folder waits for a second one, which chooses it instead of entering it. */

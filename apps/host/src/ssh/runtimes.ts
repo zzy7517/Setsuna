@@ -47,11 +47,16 @@ import {
   type AuthStatus,
   type AuthStatusOptions,
   type AvailableInstallation,
+  type CompactionOutcome,
+  type CommandEntry,
+  type ControlOutcome,
   type ControlResult,
   type ContextBreakdown,
   type Cursor,
+  type GoalSetOptions,
   type InventoryReader,
   type InventoryResult,
+  type SkillEntry,
   type InstallationProbeOptions,
   type InstallationSnapshot,
   type InputOptions,
@@ -82,7 +87,7 @@ import { Refusal } from "../wire";
 import { RemoteProgram, RemoteRefusal } from "./remote";
 
 /** What the machine says of a runtime (`runtime.inventory`): its declarations and what it found installed. */
-export interface Inventory {
+interface Inventory {
   readonly id: string;
   readonly brand: RuntimeBrand;
   readonly execution: "process" | "in_process" | null;
@@ -109,7 +114,16 @@ export interface Members {
   readonly withdraw: boolean;
   readonly stopTask: boolean;
   readonly compact: boolean;
+  /**
+   * The daemon's control op `compact` exists. Older daemons advertise `compact` from the session
+   * member and reject the op, so a host calls it only when this is set.
+   */
+  readonly compactControl?: boolean;
   readonly answerQuestion: boolean;
+  /** The session was opened with native goals. */
+  readonly goal?: boolean;
+  /** The daemon's control ops `goalSet`, `goalRead` and `goalClear` exist. */
+  readonly goalControl?: boolean;
   readonly resources: boolean;
   readonly contextBreakdown: boolean;
   readonly nativeSessionFile: boolean;
@@ -128,7 +142,7 @@ export interface Started {
 }
 
 /** What `session.attach` answers: the same of a session the host takes up again, and how far its records were replayed. */
-export interface Attached {
+interface Attached {
   readonly sessionId: string;
   readonly hostId: string;
   readonly runtimeId: string;
@@ -145,7 +159,7 @@ export interface Attached {
 }
 
 /** What `session.members` answers. */
-export interface MembersReply {
+interface MembersReply {
   readonly resources?: SessionResources | { error: string } | null;
   readonly contextBreakdown?: ContextBreakdown | { error: string } | null;
   readonly nativeSessionFile?: string | { error: string } | null;
@@ -161,7 +175,7 @@ export interface MembersReply {
 }
 
 /** A session the daemon has, as `daemon.status` says of it. */
-export interface RemoteSessionStatus {
+interface RemoteSessionStatus {
   readonly sessionId: string;
   readonly hostId: string;
   readonly runtimeId: string;
@@ -177,7 +191,7 @@ export interface RemoteSessionStatus {
 }
 
 /** The daemon no longer has the records after `afterSeq`: the host must open the conversation again, not resume. */
-export class GapError extends Error {
+class GapError extends Error {
   constructor(
     readonly sessionId: string,
     readonly afterSeq: number,
@@ -200,7 +214,7 @@ export function offline(machineId: string): Refusal {
 }
 
 /** What oar threw on the machine, rebuilt here as the class it was: the words are oar's own, and the data carries what the class knows. */
-export function rebuildRemoteError(error: RemoteRefusal): Error {
+function rebuildRemoteError(error: RemoteRefusal): Error {
   const data = (error.data ?? {}) as Record<string, unknown>;
   switch (data.kind) {
     case "unsupported_option": {
@@ -556,8 +570,34 @@ function idsOf(line: string): (number | string)[] {
 
 /** One remote runtime, as thin as the `Runtime` contract allows. */
 export class ThinRuntime implements Runtime {
-  readonly skills: InventoryReader<never> = unsupported;
-  readonly commands: InventoryReader<never> = unsupported;
+  /** The machine's own command or skill list. An older daemon, or a failed ask, is unsupported. */
+  readonly #catalog =
+    <T>(kind: "commands" | "skills"): InventoryReader<T> =>
+    async (installation, options) => {
+      try {
+        return await this.runtimes.rpc<InventoryResult<T>>(
+          `runtime.${kind}`,
+          {
+            runtimeId: this.id,
+            installation,
+            ...(options?.cwd === undefined ? {} : { cwd: options.cwd }),
+          },
+          120_000,
+        );
+      } catch (error) {
+        return {
+          kind: "unsupported",
+          code: "transport_unavailable",
+          reason:
+            error instanceof Error
+              ? error.message
+              : "the machine did not return this list",
+        };
+      }
+    };
+
+  readonly skills: InventoryReader<SkillEntry> = this.#catalog("skills");
+  readonly commands: InventoryReader<CommandEntry> = this.#catalog("commands");
   readonly mcpServers: InventoryReader<never> = unsupported;
   readonly tools: InventoryReader<never> = unsupported;
 
@@ -970,7 +1010,7 @@ export class RemoteRuntimes {
         given.mcpServers?.length === 1
           ? this.#bridge.served(given.mcpServers[0]!)
           : null;
-      return (await this.resume(runtime, open, served ?? undefined)).session;
+      return (await this.resume(open, served ?? undefined)).session;
     }
     // The answer is a new stream, numbered from its first record. Under an id the host kept a
     // stream by already it is one begun again (the CLI on the machine ended, and the conversation
@@ -981,11 +1021,11 @@ export class RemoteRuntimes {
       started.sessionId,
       bridges.map(({ bridgeId }) => bridgeId),
     );
-    if (this.held(started.sessionId)) return await this.#anew(started, runtime);
+    if (this.held(started.sessionId)) return await this.#anew(started);
     program.adopt(started.sessionId, started.hostId, false, null);
     const mirror = this.hold(started.sessionId);
     await mirror.until(started.lastSeq);
-    return sealMirror(mirror, started, runtime, this);
+    return sealMirror(mirror, started, this);
   }
 
   /** Whether the host keeps anything of a session of the machine: a mirror of its stream, or where the client read it to. */
@@ -999,7 +1039,7 @@ export class RemoteRuntimes {
    * where the client read the old stream to (`RemoteProgram.forget`), so that a reconnection
    * resumes the new stream from where it stands, not from past its end.
    */
-  async #anew(started: Started, runtime: ThinRuntime): Promise<Session> {
+  async #anew(started: Started): Promise<Session> {
     const program = this.require();
     const sessionId = started.sessionId;
     program.forget(sessionId);
@@ -1035,12 +1075,7 @@ export class RemoteRuntimes {
     }
     program.adopt(sessionId, started.hostId, attached.dead, attached.reason);
     await mirror.until(attached.toSeq);
-    return sealMirror(
-      mirror,
-      { ...started, lastSeq: attached.toSeq },
-      runtime,
-      this,
-    );
+    return sealMirror(mirror, { ...started, lastSeq: attached.toSeq }, this);
   }
 
   /**
@@ -1049,7 +1084,6 @@ export class RemoteRuntimes {
    * over: nothing can run in it again, and the caller opens the conversation again.
    */
   async resume(
-    runtime: ThinRuntime,
     sessionId: string,
     served?:
       | { url: string; headers: Readonly<Record<string, string>> }
@@ -1094,7 +1128,6 @@ export class RemoteRuntimes {
     const session = sealMirror(
       mirror,
       { ...attached, lastSeq: attached.toSeq },
-      runtime,
       this,
     );
     return {
@@ -1151,7 +1184,6 @@ export class RemoteRuntimes {
 function sealMirror(
   mirror: Mirror,
   started: Started,
-  runtime: ThinRuntime,
   runtimes: RemoteRuntimes,
 ): Session {
   const control = async (
@@ -1189,8 +1221,7 @@ function sealMirror(
     });
   const { members: has } = started;
   // `compact` and `answerQuestion` answer with an outcome of their own, not with a record pair:
-  // they take the machine's answer as it is (the fourth step's finding). `compact` is not carried:
-  // the host calls none of these.
+  // they take the machine's answer as it is (the fourth step's finding).
   return sealSession({
     id: mirror.sessionId,
     capabilities: started.capabilities,
@@ -1214,6 +1245,56 @@ function sealMirror(
       ? {
           stopTask: async (taskId: string) =>
             await control("stopTask", { value: taskId }),
+        }
+      : {}),
+    ...(has.compact && has.compactControl
+      ? {
+          compact: async (): Promise<CompactionOutcome> =>
+            await runtimes.rpc<CompactionOutcome>("session.control", {
+              sessionId: mirror.sessionId,
+              op: "compact",
+              args: {},
+              clientOperationId: randomUUID(),
+              payloadFingerprint: createHash("sha256")
+                .update(JSON.stringify({ op: "compact", args: {} }))
+                .digest("hex"),
+            }),
+        }
+      : {}),
+    ...(has.goal && has.goalControl
+      ? {
+          goal: {
+            set: async (options: GoalSetOptions) =>
+              await runtimes.rpc<ControlOutcome>("session.control", {
+                sessionId: mirror.sessionId,
+                op: "goalSet",
+                args: { options },
+                clientOperationId: randomUUID(),
+                payloadFingerprint: createHash("sha256")
+                  .update(JSON.stringify({ op: "goalSet", args: { options } }))
+                  .digest("hex"),
+              }),
+            read: async () =>
+              await runtimes.rpc<ControlOutcome>("session.control", {
+                sessionId: mirror.sessionId,
+                op: "goalRead",
+                args: {},
+                clientOperationId: randomUUID(),
+                payloadFingerprint: createHash("sha256")
+                  .update(JSON.stringify({ op: "goalRead", args: {} }))
+                  .digest("hex"),
+              }),
+            clear: async () =>
+              await runtimes.rpc<ControlOutcome>("session.control", {
+                sessionId: mirror.sessionId,
+                op: "goalClear",
+                args: {},
+                clientOperationId: randomUUID(),
+                payloadFingerprint: createHash("sha256")
+                  .update(JSON.stringify({ op: "goalClear", args: {} }))
+                  .digest("hex"),
+              }),
+          },
         }
       : {}),
     ...(has.answerQuestion

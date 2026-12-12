@@ -57,7 +57,7 @@ function built(name: string, value: unknown): string {
 let sha: string | undefined;
 
 /** sha256 of this file: the content hash the host names a build by, and checks `hello` against. */
-export function selfSha256(): string {
+function selfSha256(): string {
   if (sha === undefined)
     sha = createHash("sha256").update(readFileSync(selfPath())).digest("hex");
   return sha;
@@ -122,7 +122,7 @@ export function libc(): "glibc" | "musl" | "darwin" | "unknown" | null {
   return "unknown";
 }
 
-export interface OwnProcess {
+interface OwnProcess {
   pid: number;
   ppid: number | null;
   pgrp: number | null;

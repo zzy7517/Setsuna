@@ -12,7 +12,7 @@ import type { Row, Store } from "../store";
 
 export type InboxKind = InboxItemKind;
 
-export type InboxView = "open" | "unread" | "archived" | "snoozed" | "all";
+type InboxView = "open" | "unread" | "archived" | "snoozed" | "all";
 
 export type { InboxItemView };
 
@@ -40,7 +40,7 @@ export interface InboxTaskFacts {
   activities: readonly InboxActivity[];
 }
 
-export interface InboxNote {
+interface InboxNote {
   id: string;
   taskId: string | null;
   kind: InboxKind;
@@ -56,7 +56,7 @@ export interface InboxNote {
   at: number;
 }
 
-export type InboxDecision =
+type InboxDecision =
   | { type: "none" }
   | { type: "archive" }
   | { type: "note"; note: InboxNote };
@@ -626,16 +626,4 @@ export class TaskInbox {
       flags.surfacedAt,
     );
   }
-}
-
-export const SNOOZE_CHOICES = ["1h", "3h", "1d", "3d", "1w"] as const;
-export type SnoozeChoice = (typeof SNOOZE_CHOICES)[number];
-
-/** `choice` is one of the presets, or epoch milliseconds the person picked. */
-export function snoozeChoice(choice: string, now: number): number | undefined {
-  if ((SNOOZE_CHOICES as readonly string[]).includes(choice))
-    return snoozeDeadline(now, choice as SnoozeChoice);
-  const at = Number(choice);
-  if (!Number.isInteger(at) || at <= now) return undefined;
-  return at;
 }

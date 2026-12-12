@@ -12,7 +12,7 @@
 import type { BoardTaskStatus, TaskRunStatus } from "./tasks";
 
 /** What the rule reads of a task. */
-export interface TaskRunFacts {
+interface TaskRunFacts {
   status: BoardTaskStatus;
   runStatus: TaskRunStatus | null;
 }

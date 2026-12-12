@@ -221,7 +221,7 @@ export function AddProjectMenu(props: {
       />
     </>
   );
-  const content = (sheet: boolean) => (
+  const content = () => (
     <If when={page() === "ways"} else={hostsPage()}>
       {waysPage()}
     </If>
@@ -267,7 +267,7 @@ export function AddProjectMenu(props: {
             popupEndingStyle={rise().ending}
             trigger={trigger()}
           >
-            {content(false)}
+            {content()}
           </Popover>
         }
       >
@@ -302,7 +302,7 @@ export function AddProjectMenu(props: {
             />
           </View>
           <SmoothScroll role="menu" style={{ flexShrink: 1 }} scrollbar={false}>
-            {content(true)}
+            {content()}
           </SmoothScroll>
         </Sheet>
       </If>

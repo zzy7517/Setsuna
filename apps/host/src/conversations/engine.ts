@@ -23,9 +23,17 @@
  */
 import { mentionedMembers } from "@eta/client-contracts/composer-target";
 import { routeMessage } from "@eta/client-contracts/routing";
-import type { InputImage } from "@botiverse/oar";
+import type {
+  InputImage,
+  InputOrigin,
+  UserQuestionAnswer,
+} from "@botiverse/oar";
 import type {
   AttachmentView,
+  ChatAnswer,
+  ChatAsk,
+  InboxResponse,
+  InteractionView,
   MessageStatus,
   MessageView,
   SendResult,
@@ -35,13 +43,18 @@ import type { AgentSnapshot } from "../agents";
 import type { Attachments } from "../attachments";
 import { Agents } from "../agents";
 import type { ProjectRecord, Projects } from "../projects";
-import { Sessions, Unavailable } from "../sessions";
+import { Sessions, Unavailable, type HeldLanding } from "../sessions";
 import { offline } from "../ssh/runtimes";
 import { explain } from "../sessions/failure";
 import { type RunOutcome } from "../sessions";
 import { laneKey, messageOf, newId, type Store } from "../store";
 import { Refusal } from "../wire";
 import { briefing, type Briefing, filesOfRow } from "./briefing";
+import { messageHandoff } from "./handoff";
+import { bareCompact, runtimeSlash } from "./slash";
+
+/** A person typed this. Only a one-seat chat says so (`InputOrigin`). */
+const USER_ORIGIN: InputOrigin = { kind: "user" };
 import { replyOf } from "./reply";
 import {
   type ConversationRecord,
@@ -54,7 +67,7 @@ import {
 } from "./store";
 
 /** What an agent's mention may do, given how many its user message has started. */
-export type BudgetVerdict = "wake" | "wake_last" | "capped";
+type BudgetVerdict = "wake" | "wake_last" | "capped";
 
 /**
  * `spent` counts the mention being judged. The fifth still wakes, with a reminder alongside it;
@@ -104,12 +117,17 @@ interface Running {
   /** The session the turn runs in; it may have moved by the time the turn starts. */
   sessionId: string;
   /** Words into the turn; false when the runtime took none. */
-  steer: (sessionId: string, text: string) => Promise<boolean>;
+  steer: (
+    sessionId: string,
+    text: string,
+    images?: readonly InputImage[],
+    origin?: InputOrigin,
+  ) => Promise<boolean>;
   /** Stop the turn. */
   stop: (sessionId: string) => Promise<void>;
 }
 
-export interface SendInput {
+interface SendInput {
   conversationId: string;
   text: string;
   mentions?: readonly string[] | undefined;
@@ -128,7 +146,7 @@ export interface SendInput {
   channel?: import("../channels/mark").ChannelMark | undefined;
 }
 
-export interface EngineDeps {
+interface EngineDeps {
   store: Store;
   agents: Agents;
   projects: Projects;
@@ -157,6 +175,8 @@ export interface EngineDeps {
   onReply?:
     | ((reply: MessageRecord, conversation: ConversationRecord) => void)
     | undefined;
+  /** The inbox moved: a direct chat is waiting on a runtime question, or no longer is. */
+  onAsks?: (() => void) | undefined;
 }
 
 /** Whether a stopped reply produced no text, thinking, tool calls, or process steps. */
@@ -213,6 +233,12 @@ export class Engine {
   readonly #chains = new Map<string, Promise<void>>();
   /** The reply each lane has under way. */
   readonly #running = new Map<string, Running>();
+  readonly #onAsks: (() => void) | undefined;
+  /** A direct chat's runtime question, by the reply that was running when it was asked. */
+  readonly #asks = new Map<
+    string,
+    { view: InteractionView; ask: ChatAsk; createdAt: number }
+  >();
   #closing = false;
 
   constructor(deps: EngineDeps) {
@@ -230,6 +256,7 @@ export class Engine {
     this.#stopGraceMs = deps.stopGraceMs ?? 8_000;
     this.#machines = deps.machines;
     this.#onReply = deps.onReply;
+    this.#onAsks = deps.onAsks;
   }
 
   get conversations(): Conversations {
@@ -299,6 +326,13 @@ export class Engine {
       );
 
     const id = input.clientId ?? newId();
+    // A slash command is the runtime's own only as its own turn. Steered into a running
+    // turn it arrives as ordinary text, and OAR will not run it (`conversations/slash.ts`).
+    const command =
+      files.length === 0 &&
+      this.#conversations.participants(conversation.id).length === 1
+        ? runtimeSlash(text)
+        : undefined;
     const planned: { agentId: string; join: boolean }[] = [];
     const replies: MessageRecord[] = [];
     let message!: MessageRecord;
@@ -321,7 +355,9 @@ export class Engine {
         planned.push({
           agentId,
           join:
-            input.mode !== "queue" && this.#joinable(conversation.id, agentId),
+            command === undefined &&
+            input.mode !== "queue" &&
+            this.#joinable(conversation.id, agentId),
         });
       message = this.#timeline.append({
         id,
@@ -378,8 +414,15 @@ export class Engine {
         woke: replies.map((reply) => reply.agentId),
         joined,
       });
-    for (const reply of replies)
-      this.#schedule(conversation.id, reply.agentId ?? "", reply.id);
+    const queueText = command ?? message.text;
+    for (const reply of replies) {
+      const agentId = reply.agentId ?? "";
+      const held =
+        input.mode === "queue" &&
+        (await this.#enqueueReply(conversation, reply, queueText));
+      if (held) this.#scheduleHeld(conversation.id, agentId, reply.id);
+      else this.#schedule(conversation.id, agentId, reply.id);
+    }
     this.#changed([conversation.id]);
     return this.#sent(this.#timeline.get(message.id) ?? message);
   }
@@ -433,7 +476,16 @@ export class Engine {
       // `lastSeq` was reset to 0 mid-turn (for example after `#replace`).
       true,
     );
-    if (!(await running.steer(participant.sessionId, told.text)))
+    const direct =
+      this.#conversations.participants(conversation.id).length === 1;
+    if (
+      !(await running.steer(
+        participant.sessionId,
+        told.text,
+        told.images,
+        direct ? USER_ORIGIN : undefined,
+      ))
+    )
       throw new Error("the runtime would not take the words");
     this.#conversations.setSeen(conversation.id, agentId, told.seen);
   }
@@ -442,7 +494,7 @@ export class Engine {
 
   /** Stop one reply, or every reply in flight in a conversation. Returns the rows as they now read. */
   stop(conversationId: string, messageId?: string): MessageView[] {
-    const conversation = this.#conversations.require(conversationId);
+    this.#conversations.require(conversationId);
     const rows =
       messageId === undefined
         ? this.#timeline.active(conversationId)
@@ -691,6 +743,13 @@ export class Engine {
       return [];
     if (row.status === "stopping") return [row];
     if (row.status === "queued") {
+      const sessionId =
+        row.agentId === null
+          ? undefined
+          : this.#conversations.participant(row.conversationId, row.agentId)
+              ?.sessionId;
+      if (sessionId != null)
+        void this.#sessions.withdrawHold(sessionId, row.id);
       this.#timeline.transition(row.id, ["queued"], "stopped");
       return [this.#timeline.get(row.id) ?? row];
     }
@@ -706,6 +765,205 @@ export class Engine {
   }
 
   /* ---------------------------------------------------------------- running */
+
+  /**
+   * Hold the user's words in the open session (`Session.queue`) so the runtime delivers them as
+   * the next turn, instead of this host prompting again. False when the session is not open or
+   * will not hold them: the reply is prompted when the lane is free, as before.
+   */
+  async #enqueueReply(
+    conversation: ConversationRecord,
+    reply: MessageRecord,
+    text: string,
+  ): Promise<boolean> {
+    if (reply.agentId === null) return false;
+    const participant = this.#conversations.participant(
+      conversation.id,
+      reply.agentId,
+    );
+    if (participant?.sessionId == null) return false;
+    const agentId = reply.agentId;
+    const agent = this.#agents.get(agentId);
+    const trigger = this.#timeline.get(reply.replyToId ?? "");
+    let images: InputImage[] = [];
+    if (agent !== undefined && trigger !== undefined) {
+      const imagesOk = await this.#sessions.takesImages(
+        agent.runtime,
+        agent.machineId,
+      );
+      const files = filesOfRow(trigger);
+      if (imagesOk && files.length > 0) {
+        const onThisMachine =
+          agent.machineId === null ||
+          agent.machineId === this.#machines?.primaryId;
+        const handed = await this.#attachments.tell(
+          { kind: "conversation", id: conversation.id },
+          files,
+          onThisMachine,
+          { machineId: agent.machineId, images: true },
+        );
+        images = [...handed.images];
+      }
+    }
+    if (text.trim() === "" && images.length === 0) return false;
+    const direct =
+      this.#conversations.participants(conversation.id).length === 1;
+    return await this.#sessions.enqueue(
+      participant.sessionId,
+      text,
+      reply.id,
+      {
+        ...(direct ? { origin: USER_ORIGIN } : {}),
+        onStart: ({ runFrom, sessionId }) => {
+          const row = this.#timeline.get(reply.id);
+          if (row === undefined || row.status !== "queued") return;
+          this.#timeline.setData(reply.id, { ...row.data, runFrom });
+          this.#timeline.transition(reply.id, ["queued"], "working");
+          this.#running.set(laneKey(conversation.id, agentId), {
+            replyId: reply.id,
+            sessionId,
+            steer: (id, words, images) =>
+              this.#sessions.steer(id, words, images),
+            stop: (id) => this.#sessions.stop(id),
+          });
+          this.#changed([conversation.id]);
+        },
+        onAsk: (ask) => this.#asked(conversation.id, reply.id, ask),
+      },
+      images,
+    );
+  }
+
+  /** Wait for a held input's turn, and write it on the reply. */
+  #scheduleHeld(
+    conversationId: string,
+    agentId: string,
+    replyId: string,
+  ): void {
+    const key = laneKey(conversationId, agentId);
+    const next = (this.#chains.get(key) ?? Promise.resolve())
+      .then(async () => {
+        const sessionId = this.#conversations.participant(
+          conversationId,
+          agentId,
+        )?.sessionId;
+        if (sessionId == null) return;
+        const outcome = await this.#sessions.waitHold(sessionId, replyId);
+        const row = this.#timeline.get(replyId);
+        if (row === undefined || ENDED.has(row.status) || outcome === undefined)
+          return;
+        if (outcome.end.status === "aborted" && outcome.rows.length === 0) {
+          this.#timeline.transition(replyId, ["queued", "working"], "stopped");
+          return;
+        }
+        const agent = this.#agents.get(agentId);
+        const conversation = this.#conversations.get(conversationId);
+        if (agent === undefined || conversation === undefined) return;
+        this.#settle(row, outcome, agent, conversation);
+      })
+      .catch((error: unknown) => {
+        this.#warn(
+          `[conversations] a queued turn could not be kept: ${messageOf(error)}`,
+        );
+      })
+      .finally(() => {
+        if (this.#running.get(key)?.replyId === replyId)
+          this.#running.delete(key);
+        this.#changed([conversationId]);
+      });
+    this.#chains.set(key, next);
+    void next.finally(() => {
+      if (this.#chains.get(key) === next) this.#chains.delete(key);
+    });
+  }
+
+  /**
+   * Take back a message the runtime is still holding for a later turn. False once that turn has
+   * started, or the message is not the tail.
+   */
+  async recall(conversationId: string, messageId: string): Promise<boolean> {
+    const message = this.#timeline.get(messageId);
+    if (
+      message === undefined ||
+      message.conversationId !== conversationId ||
+      message.author !== "user"
+    )
+      return false;
+    const replies = this.#timeline.repliesTo(messageId);
+    if (
+      replies.length === 0 ||
+      replies.some(
+        (reply) => reply.status !== "queued" || reply.agentId === null,
+      )
+    )
+      return false;
+    for (const reply of replies) {
+      const sessionId = this.#conversations.participant(
+        conversationId,
+        reply.agentId ?? "",
+      )?.sessionId;
+      if (sessionId == null) return false;
+      if (!(await this.#sessions.withdrawHold(sessionId, reply.id)))
+        return false;
+    }
+    if (!this.#timeline.dropTail(messageId)) return false;
+    this.#changed([conversationId]);
+    return true;
+  }
+
+  /**
+   * Deliver a one-seat chat's queued message now (`withdraw`, then `Session.deliver`).
+   * A group has no such delivery. False when the message is not still the tail, or the
+   * runtime would not take it back.
+   */
+  async deliverNow(
+    conversationId: string,
+    messageId: string,
+  ): Promise<HeldLanding> {
+    if (this.#conversations.participants(conversationId).length !== 1)
+      return "rejected";
+    const message = this.#timeline.get(messageId);
+    if (
+      message === undefined ||
+      message.conversationId !== conversationId ||
+      message.author !== "user" ||
+      !this.#timeline.coversTail(messageId)
+    )
+      return "rejected";
+    const replies = this.#timeline.repliesTo(messageId);
+    if (
+      replies.length === 0 ||
+      replies.some(
+        (reply) => reply.status !== "queued" || reply.agentId === null,
+      )
+    )
+      return "rejected";
+    let landed: HeldLanding = "rejected";
+    for (const reply of replies) {
+      const agentId = reply.agentId ?? "";
+      const sessionId = this.#conversations.participant(
+        conversationId,
+        agentId,
+      )?.sessionId;
+      if (sessionId == null) return "rejected";
+      landed = await this.#sessions.sendHeld(sessionId, reply.id);
+      if (landed === "rejected") return "rejected";
+      if (landed !== "steered") continue;
+      const running = this.#running.get(laneKey(conversationId, agentId));
+      if (running !== undefined && running.replyId !== reply.id) {
+        const current = this.#timeline.get(message.id) ?? message;
+        this.#timeline.setData(message.id, {
+          ...current.data,
+          into: running.replyId,
+          joined: [agentId],
+          woke: [],
+        });
+        this.#timeline.deleteAfter(conversationId, message.seq);
+      }
+    }
+    this.#changed([conversationId]);
+    return landed;
+  }
 
   /** Queue a reply behind whatever its member's lane is doing. */
   #schedule(conversationId: string, agentId: string, replyId: string): void {
@@ -767,7 +1025,8 @@ export class Engine {
       project,
       ...(nextProject === undefined ? {} : { nextProject }),
     });
-    // The agent who left still holds a session. Drop it so the new one starts clean.
+    // The agent who left still holds a session. Drop it. The next wake is given every
+    // message (`messageHandoff`): that session has none of them.
     if (replacing) await this.#sessions.clearConversation(conversationId);
     return this.#conversations.require(conversationId);
   }
@@ -814,13 +1073,33 @@ export class Engine {
     if (trigger === undefined)
       return fail("gone", "The message this reply answers is gone.");
 
-    // What it is told is settled before the row says it is working, so one push carries both.
-    const told = await this.#briefingFor(
-      conversation,
-      participant,
-      trigger,
-      agent,
-    );
+    const oneSeat =
+      this.#conversations.participants(conversation.id).length === 1;
+    const fresh = participant.sessionId === null || participant.lastSeq === 0;
+    const command =
+      oneSeat && filesOfRow(trigger).length === 0
+        ? runtimeSlash(trigger.text)
+        : undefined;
+    // Messages go over on the new session's first turn. A slash command cannot both carry
+    // that transcript and be executed, so the messages win until the session holds them.
+    const transferred =
+      oneSeat && fresh
+        ? await this.#transferFor(conversation, trigger, agent)
+        : undefined;
+    const told =
+      transferred ??
+      (command !== undefined
+        ? {
+            text: command,
+            seen:
+              participant.sessionId !== null && participant.lastSeq > 0
+                ? trigger.seq
+                : participant.lastSeq,
+            images: [] as readonly InputImage[],
+          }
+        : await this.#briefingFor(conversation, participant, trigger, agent));
+    const verbatim = transferred === undefined && command !== undefined;
+
     const session = this.#sessions.ensure(agent, conversation.id, project.path);
     if (participant.sessionId === null)
       this.#conversations.setSession(conversation.id, agent.id, session.id);
@@ -829,7 +1108,8 @@ export class Engine {
     const running: Running = {
       replyId,
       sessionId: session.id,
-      steer: (sessionId, text) => this.#sessions.steer(sessionId, text),
+      steer: (sessionId, text, images) =>
+        this.#sessions.steer(sessionId, text, images),
       stop: (sessionId) => this.#sessions.stop(sessionId),
     };
     this.#running.set(key, running);
@@ -840,30 +1120,43 @@ export class Engine {
     }
     this.#changed([conversationId]);
     try {
-      // It has been shown everything up to its trigger: what comes after is news to it.
+      const snapshot = this.#snapshot(agent, conversation);
+      const name = `${agent.name} · ${conversation.name}`;
       this.#conversations.setSeen(conversation.id, agent.id, told.seen);
-      const outcome = await this.#sessions.run(
-        session,
-        this.#snapshot(agent, conversation),
-        `${this.#projectsNote(conversation)}${told.text}`,
-        `${agent.name} · ${conversation.name}`,
-        {
-          go: () => this.#timeline.get(replyId)?.status === "working",
-          // The row says where the run starts in the session. The page cannot tell from the
-          // session: its view is sent on a pace of its own, so for a moment after this push the
-          // newest things the view holds are still the last run's. Until then the row has said
-          // only that it is working, and the page draws nothing of the session as the reply's.
-          onStart: ({ runFrom, sessionId }) => {
-            running.sessionId = sessionId;
-            const row = this.#timeline.get(replyId);
-            if (row === undefined) return;
-            this.#timeline.setData(replyId, { ...row.data, runFrom });
-            this.#changed([conversationId]);
-          },
-          // The turn's first prompt carries the images. A steer is text alone (`#join`).
-          images: told.images,
+      const prompt = verbatim
+        ? told.text
+        : `${this.#projectsNote(conversation)}${told.text}`;
+      const hooks = {
+        go: () => this.#timeline.get(replyId)?.status === "working",
+        // The row says where the run starts in the session. The page cannot tell from the
+        // session: its view is sent on a pace of its own, so for a moment after this push the
+        // newest things the view holds are still the last run's. Until then the row has said
+        // only that it is working, and the page draws nothing of the session as the reply's.
+        onStart: ({
+          runFrom,
+          sessionId,
+        }: {
+          runFrom: number;
+          sessionId: string;
+        }) => {
+          running.sessionId = sessionId;
+          const row = this.#timeline.get(replyId);
+          if (row === undefined) return;
+          this.#timeline.setData(replyId, { ...row.data, runFrom });
+          this.#changed([conversationId]);
         },
-      );
+        images: told.images,
+        verbatim,
+        ...(oneSeat ? { origin: USER_ORIGIN } : {}),
+        hostQuestions: oneSeat,
+        additionalDirectories: this.#extraDirectories(conversation),
+        onAsk: (ask: ChatAsk | null) =>
+          this.#asked(conversationId, replyId, ask),
+      };
+      const outcome =
+        verbatim && command !== undefined && bareCompact(command)
+          ? await this.#sessions.compact(session, snapshot, prompt, name, hooks)
+          : await this.#sessions.run(session, snapshot, prompt, name, hooks);
       this.#settle(reply, outcome, agent, conversation);
     } catch (error) {
       this.#failed(reply, error);
@@ -873,11 +1166,186 @@ export class Engine {
     }
   }
 
+  /** Questions a direct chat is waiting on. The inbox shows them with a task's (`tasks`). */
+  pendingAsks(): InteractionView[] {
+    return [...this.#asks.values()].map((one) => one.view);
+  }
+
+  /**
+   * Answer one of those, when `id` is one. Undefined when the id is a task's question instead.
+   * The runtime is told with `Session.answerQuestion`, and the turn goes on.
+   */
+  async answerListed(
+    id: string,
+    response: InboxResponse,
+  ): Promise<{ interaction: InteractionView; answered: boolean } | undefined> {
+    const held = [...this.#asks.entries()].find(
+      ([, one]) => one.view.id === id,
+    );
+    if (held === undefined) return undefined;
+    const [messageId, one] = held;
+    const row = this.#timeline.get(messageId);
+    const answered = await this.#answer(
+      row?.conversationId ?? one.view.conversationId ?? "",
+      messageId,
+      inboxAnswer(one.ask, response),
+    );
+    return {
+      interaction: {
+        ...one.view,
+        status: answered
+          ? response.kind === "none"
+            ? "canceled"
+            : "answered"
+          : one.view.status,
+        answer: answered ? response : null,
+        revision: one.view.revision + 1,
+        updatedAt: Date.now(),
+      },
+      answered,
+    };
+  }
+
+  /** Answer the question on a reply. False when that question is no longer waiting. */
+  async answerAsk(input: {
+    conversationId: string;
+    messageId: string;
+    requestId: string;
+    answer: ChatAnswer;
+  }): Promise<{ answered: boolean }> {
+    const held = this.#asks.get(input.messageId);
+    const row = this.#timeline.get(input.messageId);
+    if (
+      held === undefined ||
+      held.ask.requestId !== input.requestId ||
+      row?.conversationId !== input.conversationId
+    )
+      return { answered: false };
+    return {
+      answered: await this.#answer(
+        input.conversationId,
+        input.messageId,
+        runtimeAnswer(held.ask, input.answer),
+      ),
+    };
+  }
+
+  /** The runtime asked something during this reply, or took the question back. */
+  #asked(conversationId: string, replyId: string, ask: ChatAsk | null): void {
+    if (ask === null) {
+      this.#clearWaiting(replyId);
+      return;
+    }
+    const row = this.#timeline.get(replyId);
+    if (row === undefined || ENDED.has(row.status)) return;
+    const previous = this.#asks.get(replyId);
+    const createdAt =
+      previous?.ask.requestId === ask.requestId
+        ? previous.createdAt
+        : Date.now();
+    const revision = (previous?.view.revision ?? 0) + 1;
+    const sessionId =
+      row.agentId === null
+        ? ""
+        : (this.#running.get(laneKey(conversationId, row.agentId))?.sessionId ??
+          "");
+    this.#timeline.setData(replyId, { ...row.data, ask });
+    if (row.status === "working")
+      this.#timeline.transition(replyId, ["working"], "waiting_for_input");
+    this.#asks.set(replyId, {
+      ask,
+      createdAt,
+      view: askView(
+        replyId,
+        conversationId,
+        row.agentId,
+        sessionId,
+        ask,
+        createdAt,
+        revision,
+      ),
+    });
+    this.#changed([conversationId]);
+    this.#onAsks?.();
+  }
+
+  /** Give the runtime the person's answer. False when nothing is waiting on it any more. */
+  async #answer(
+    conversationId: string,
+    messageId: string,
+    answer: UserQuestionAnswer,
+  ): Promise<boolean> {
+    const row = this.#timeline.get(messageId);
+    const held = this.#asks.get(messageId);
+    if (
+      row === undefined ||
+      held === undefined ||
+      row.conversationId !== conversationId ||
+      row.status !== "waiting_for_input"
+    )
+      return false;
+    const sessionId =
+      row.agentId === null
+        ? undefined
+        : this.#running.get(laneKey(row.conversationId, row.agentId))
+            ?.sessionId;
+    const live =
+      sessionId === undefined ? undefined : this.#sessions.live(sessionId);
+    if (live?.session.answerQuestion === undefined)
+      throw new Refusal("unavailable", "the session cannot take an answer now");
+    const outcome = await live.session.answerQuestion(
+      held.ask.requestId,
+      answer,
+    );
+    if (outcome.kind === "rejected") {
+      if (
+        outcome.code === "already_resolved" ||
+        outcome.code === "unknown_request"
+      ) {
+        this.#clearWaiting(messageId);
+        return false;
+      }
+      throw new Refusal(outcome.code, outcome.reason);
+    }
+    this.#clearWaiting(messageId);
+    return true;
+  }
+
+  /** The question is over: the reply goes back to working, and the inbox drops it. */
+  #clearWaiting(messageId: string): void {
+    const row = this.#timeline.get(messageId);
+    const had = this.#asks.delete(messageId);
+    if (row !== undefined && row.data.ask !== undefined) {
+      const data = { ...row.data };
+      delete data.ask;
+      this.#timeline.setData(messageId, data);
+    }
+    if (row?.status === "waiting_for_input")
+      this.#timeline.transition(messageId, ["waiting_for_input"], "working");
+    if (row !== undefined && (had || row.data.ask !== undefined))
+      this.#changed([row.conversationId]);
+    if (had) this.#onAsks?.();
+  }
+
+  /** The turn ended with a question still up: the inbox drops it. The row's own write drops `ask`. */
+  #dropAsk(messageId: string): void {
+    if (!this.#asks.delete(messageId)) return;
+    this.#onAsks?.();
+  }
+
   /**
    * What a member is told before its briefing when the group works in several projects: which they
    * are, where each is, and that its own session starts in the first. One project says nothing: its
    * session already starts there, and its briefing names no projects.
    */
+  /** Projects after the first, as directories the runtime may also open. */
+  #extraDirectories(conversation: ConversationRecord): string[] {
+    return conversation.projectIds.slice(1).flatMap((id) => {
+      const project = this.#projects.get(id);
+      return project === undefined ? [] : [project.path];
+    });
+  }
+
   #projectsNote(conversation: ConversationRecord): string {
     const projects = conversation.projectIds
       .map((id) => this.#projects.get(id))
@@ -898,8 +1366,11 @@ export class Engine {
     conversation: ConversationRecord,
   ): void {
     const current = this.#timeline.get(reply.id);
+    this.#dropAsk(reply.id);
     // Ended by something else on the way (the host closing): what the run says then is nobody's.
     if (current === undefined || ENDED.has(current.status)) return;
+    const base = { ...current.data };
+    delete base.ask;
     // What the run did with tools, and the order of its steps, stay on the row, so the page draws
     // it after the run as it did during it.
     const kept = replyOf(outcome.rows);
@@ -912,7 +1383,7 @@ export class Engine {
         status: "failed",
         text: kept.text || RESTART_TEXT,
         thinking: kept.thinking,
-        data: { ...current.data, ...activity, code: "restart" },
+        data: { ...base, ...activity, code: "restart" },
       });
     } else if (outcome.end.status === "failed") {
       // The row says why in a sentence a person reads; what the runtime said itself goes to
@@ -931,7 +1402,7 @@ export class Engine {
         text: said.text,
         thinking: kept.thinking,
         data: {
-          ...current.data,
+          ...base,
           ...activity,
           code: "run_failed",
           error: said.detail,
@@ -942,7 +1413,7 @@ export class Engine {
         status: outcome.end.status === "aborted" ? "stopped" : "done",
         text: kept.text,
         thinking: kept.thinking,
-        data: { ...current.data, ...activity },
+        data: { ...base, ...activity },
       });
       if (outcome.end.status === "completed") {
         const finished = this.#timeline.get(reply.id) ?? reply;
@@ -955,13 +1426,16 @@ export class Engine {
   /** The run could not be made at all: the runtime is not there, or would not open the conversation. */
   #failed(reply: MessageRecord, error: unknown): void {
     const current = this.#timeline.get(reply.id);
+    this.#dropAsk(reply.id);
     if (current === undefined || ENDED.has(current.status)) return;
+    const base = { ...current.data };
+    delete base.ask;
     const said = messageOf(error);
     if (error instanceof Unavailable)
       this.#timeline.finish(reply.id, {
         status: "failed",
         text: said,
-        data: { ...current.data, code: "unavailable" },
+        data: { ...base, code: "unavailable" },
       });
     else {
       this.#warn(`[conversations] a reply could not start: ${said}`);
@@ -970,7 +1444,7 @@ export class Engine {
       this.#timeline.finish(reply.id, {
         status: "failed",
         text: "The reply could not be started. Retry, and if it repeats, look at the host's log.",
-        data: { ...current.data, code: "run_failed", error: said },
+        data: { ...base, code: "run_failed", error: said },
       });
     }
   }
@@ -1026,6 +1500,53 @@ export class Engine {
   }
 
   /* ---------------------------------------------------------------- what an agent is told */
+
+  /**
+   * Every message, for a direct chat whose session is new and the conversation is not. Undefined
+   * when there is nothing before the message that woke it.
+   */
+  async #transferFor(
+    conversation: ConversationRecord,
+    trigger: MessageRecord,
+    me: AgentSnapshot,
+  ): Promise<(Briefing & { images: readonly InputImage[] }) | undefined> {
+    const onThisMachine =
+      me.machineId === null || me.machineId === this.#machines?.primaryId;
+    const imagesOk = await this.#sessions.takesImages(me.runtime, me.machineId);
+    const rows = this.#timeline.after(conversation.id, 0);
+    const shown = rows.some((row) => row.id === trigger.id)
+      ? rows
+      : [...rows, trigger];
+    const handed = new Map<
+      string,
+      { lines: readonly string[]; images: readonly InputImage[] }
+    >();
+    for (const row of shown) {
+      const files = filesOfRow(row);
+      if (files.length === 0) continue;
+      handed.set(
+        row.id,
+        await this.#attachments.tell(
+          { kind: "conversation", id: conversation.id },
+          files,
+          onThisMachine,
+          { machineId: me.machineId, images: imagesOk },
+        ),
+      );
+    }
+    const transferred = messageHandoff({
+      meName: me.name,
+      rows: shown,
+      trigger,
+      nameOf: (message) => this.#nameOf(message),
+      filesOf: (message) => handed.get(message.id)?.lines ?? [],
+    });
+    if (transferred === undefined) return undefined;
+    return {
+      ...transferred,
+      images: handed.get(trigger.id)?.images ?? [],
+    };
+  }
 
   /**
    * What the agent is told for this wake, and how far that brings it: the rows it has not seen,
@@ -1166,4 +1687,88 @@ export async function settlesWithin(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** The person's answer, limited to the questions the runtime actually asked. */
+function runtimeAnswer(ask: ChatAsk, answer: ChatAnswer): UserQuestionAnswer {
+  if (answer.kind === "declined")
+    return answer.reason === undefined
+      ? { kind: "declined" }
+      : { kind: "declined", reason: answer.reason };
+  const ids = new Set(ask.questions.map((question) => question.id));
+  const answers: Record<
+    string,
+    { selected?: readonly string[]; text?: string }
+  > = {};
+  for (const [id, given] of Object.entries(answer.answers)) {
+    if (!ids.has(id)) continue;
+    answers[id] = {
+      ...(given.selected === undefined ? {} : { selected: given.selected }),
+      ...(given.text === undefined ? {} : { text: given.text }),
+    };
+  }
+  return { kind: "answered", answers };
+}
+
+/** What the inbox's card sends, as the one answer `Session.answerQuestion` takes. */
+function inboxAnswer(
+  ask: ChatAsk,
+  response: InboxResponse,
+): UserQuestionAnswer {
+  if (response.kind === "none") return { kind: "declined" };
+  const target =
+    ask.questions.find((question) => (question.options?.length ?? 0) > 0) ??
+    ask.questions[0];
+  if (target === undefined) return { kind: "declined" };
+  if (response.kind === "freeform")
+    return {
+      kind: "answered",
+      answers: { [target.id]: { text: response.text } },
+    };
+  const comment = response.comment?.trim() ?? "";
+  return {
+    kind: "answered",
+    answers: {
+      [target.id]: {
+        selected: response.selections,
+        ...(comment === "" ? {} : { text: comment }),
+      },
+    },
+  };
+}
+
+/** The question as the inbox already draws one (`InteractionView`). */
+function askView(
+  messageId: string,
+  conversationId: string,
+  agentId: string | null,
+  sessionId: string,
+  ask: ChatAsk,
+  createdAt: number,
+  revision: number,
+): InteractionView {
+  const only = ask.questions.length === 1 ? ask.questions[0] : undefined;
+  return {
+    id: `ask:${messageId}`,
+    sessionId,
+    questionId: ask.requestId,
+    agentId,
+    conversationId,
+    replyId: messageId,
+    prompt: ask.questions
+      .map((question) =>
+        question.header === undefined
+          ? question.question
+          : `${question.header}\n${question.question}`,
+      )
+      .join("\n\n"),
+    ...(only?.header === undefined ? {} : { context: only.header }),
+    options: only?.options?.map((option) => option.label) ?? [],
+    multi: only?.multiSelect === true,
+    status: "pending",
+    answer: null,
+    revision,
+    createdAt,
+    updatedAt: Date.now(),
+  };
 }

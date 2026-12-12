@@ -60,7 +60,7 @@ export const ARCHIVED_RULE =
   "still goes through, and anything new on it brings it back onto the board, undoing whoever " +
   "archived it (usually the user, on purpose); the result then says so, and you tell the user.";
 
-export interface ArchivedNote {
+interface ArchivedNote {
   /**
    * Before a change: for an archived task, what to add to the result once the change is made
    * (`after`); nothing for a task that is not archived. It never stops the change.

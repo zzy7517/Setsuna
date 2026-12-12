@@ -2,7 +2,7 @@ import { ActionItem, ActionMenu, colors, row } from "../../../components";
 import { space } from "../../../components/tokens";
 import { effect, signal } from "nsh";
 
-export interface UpdateChannelChoice {
+interface UpdateChannelChoice {
   value: string;
   label: string;
 }

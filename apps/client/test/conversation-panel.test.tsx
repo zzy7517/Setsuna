@@ -1,4 +1,3 @@
-import type { App } from "nsh/test";
 import { expect, open, test } from "nsh/test";
 import { faceColor } from "../src/components/face-color";
 import { palette } from "../src/components/theme";

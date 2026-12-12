@@ -49,7 +49,7 @@ export interface ConversationRecord {
 }
 
 /** Who takes part: the session that holds the agent's side, and how far it has been shown. */
-export interface ParticipantRecord {
+interface ParticipantRecord {
   conversationId: string;
   agentId: string;
   sessionId: string | null;
@@ -131,7 +131,7 @@ function messageOfRow(row: Row): MessageRecord {
   };
 }
 
-export interface NewConversation {
+interface NewConversation {
   /** Every project it works in, the first one first; at least one. */
   projectIds: readonly string[];
   agentIds: readonly string[];
@@ -839,6 +839,34 @@ export class Timeline {
         beforeSeq,
       ) ?? 0
     );
+  }
+
+  /** This row and its replies are the conversation's tail, so nothing later would be lost with them. */
+  coversTail(id: string): boolean {
+    const message = this.get(id);
+    if (message === undefined) return false;
+    const replies = this.repliesTo(id);
+    const top = Math.max(message.seq, ...replies.map((reply) => reply.seq));
+    const last = this.#store.value<number>(
+      "SELECT last_seq FROM conversation WHERE id = ?",
+      message.conversationId,
+    );
+    return last === top;
+  }
+
+  /**
+   * Delete this row and every row after it, when together they are the tail of the conversation.
+   * False when a later row is not one of them: nothing is removed.
+   */
+  dropTail(id: string): boolean {
+    const message = this.get(id);
+    if (message === undefined) return false;
+    if (!this.coversTail(id)) return false;
+    this.deleteAfter(
+      message.conversationId,
+      this.previousSeq(message.conversationId, message.seq),
+    );
+    return this.get(id) === undefined;
   }
 
   /**

@@ -23,7 +23,7 @@ import type { ThemeColors } from "@eta/client-contracts/themes";
  * nothing with. Each is the twin of the state (or the brand) it is nearest, unless the source
  * has one of its own.
  */
-export interface PaletteSet {
+interface PaletteSet {
   light: ThemeColors;
   dark: ThemeColors;
 }

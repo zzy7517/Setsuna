@@ -20,7 +20,7 @@ export function openDatabase(path: string): DB {
   return db;
 }
 
-export interface Migration {
+interface Migration {
   /** `0001-init`: the file's name without `.sql`. */
   id: string;
   sql: string;

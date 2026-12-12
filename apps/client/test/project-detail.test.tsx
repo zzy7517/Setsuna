@@ -102,7 +102,6 @@ for (const [width, height] of [
         : "label:Back >> nth=0";
     };
     const note = "text:Every evening, a line a page.";
-    const otherNote = "text:The hero, then the pricing.";
     const openedTask = () =>
       app
         .texts()

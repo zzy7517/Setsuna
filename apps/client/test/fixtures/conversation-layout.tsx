@@ -1,7 +1,6 @@
 import type {
   ConversationSummary,
   MessageView,
-  ProjectView,
   SshHostView,
   TimelineSection,
 } from "@eta/client-contracts";

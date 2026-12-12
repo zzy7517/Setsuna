@@ -12,6 +12,7 @@ import {
   ActionMenu,
   Button,
   colors,
+  Field,
   Label,
   row,
 } from "../../components";
@@ -22,12 +23,17 @@ import { EmptyState } from "../../components/empty-state";
 import { fade, motion, passing } from "../../components/motion";
 import { RollingNumber } from "../../components/rolling-number";
 import { StatusDot } from "../../components/status-dot";
-import { avatar, icon, sizes, space } from "../../components/tokens";
+import { avatar, control, icon, sizes, space } from "../../components/tokens";
 import { formatLocale, uiText } from "../../i18n";
 import { useHost } from "../../services/host";
 import { activeReply, memberStatus } from "./member-status";
 import { MemberStepsLedger, MemberStepsToggle } from "./member-steps";
 import { exactTokens, formatUsd, tokens } from "../tasks/usage";
+
+function formatRss(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 /** The bar atop the member list. */
 
@@ -187,10 +193,14 @@ export function ConversationMembers(props: {
                   }
                 >
                   {(session) => (
-                    <MemberStats
-                      session={session()}
-                      model={host.agent(entry().agentId)?.model}
-                    />
+                    <>
+                      <NativeGoal session={session()} />
+                      <MemberStats
+                        session={session()}
+                        model={host.agent(entry().agentId)?.model}
+                        direct={props.members.length === 1}
+                      />
+                    </>
                   )}
                 </If>
               </View>
@@ -385,7 +395,129 @@ function MemberRate(props: { session: string }) {
  * tokens and the tool count. The model is a name, not a count, and the one field that can run
  * longer than the row, so it is the line's tooltip (as in the web sidebar's inline stats).
  */
-function MemberStats(props: { session: string; model?: string | null }) {
+function NativeGoal(props: { session: string }) {
+  const host = useHost();
+  const target = () => `sessions.${props.session}`;
+  const goal = () =>
+    host.section<{
+      objective: string;
+      status: string;
+      tokenBudget?: number | null;
+    } | null>(target(), "nativeGoal");
+  const facts = () =>
+    host.section<{ goals: boolean } | null>(target(), "liveFacts");
+  const draft = signal("");
+  const statusDraft = signal("");
+  const budgetDraft = signal("");
+  const shown = () => facts()?.goals === true || !!goal()?.objective;
+  const save = () => {
+    const objective = draft().trim();
+    if (!objective) return;
+    const status = statusDraft().trim();
+    const budget = Number(budgetDraft().trim());
+    const tokenBudget =
+      budgetDraft().trim() !== "" && Number.isInteger(budget) && budget > 0
+        ? budget
+        : undefined;
+    void host.action(async () => {
+      await host.call("sessions", "setGoal", {
+        session: props.session,
+        objective,
+        ...(status === "" ? {} : { status }),
+        ...(tokenBudget === undefined ? {} : { tokenBudget }),
+      });
+      draft.set("");
+      statusDraft.set("");
+      budgetDraft.set("");
+    });
+  };
+  const detail = () => {
+    const current = goal();
+    if (!current?.objective) return "";
+    const budget =
+      typeof current.tokenBudget === "number"
+        ? uiText("goalBudgetLine", { count: current.tokenBudget })
+        : "";
+    const status = current.status
+      ? uiText("goalStatusLine", { status: current.status })
+      : "";
+    return [status, budget].filter(Boolean).join(" · ");
+  };
+  return (
+    <If when={shown()}>
+      <View style={{ gap: space[4] }}>
+        <If when={goal()?.objective}>
+          {(objective) => (
+            <View style={{ ...row, gap: space[8] }}>
+              <Label
+                variant="caption"
+                tone="muted"
+                lines={1}
+                style={{ flex: 1 }}
+              >
+                {uiText("nativeGoal", { objective: objective() })}
+                {detail() ? ` · ${detail()}` : ""}
+              </Label>
+              <Button
+                label={uiText("clearGoal")}
+                tone="ghost"
+                size={control.sm}
+                labelVariant="caption"
+                onPress={() =>
+                  void host.action(() =>
+                    host.call("sessions", "clearGoal", {
+                      session: props.session,
+                    }),
+                  )
+                }
+              />
+            </View>
+          )}
+        </If>
+        <View style={{ ...row, gap: space[4] }}>
+          <Field
+            label={uiText("goalPlaceholder")}
+            value={draft()}
+            onChange={draft.set}
+            onSubmit={save}
+            style={{ flex: 1, height: control.md }}
+          />
+          <Button
+            label={uiText("setGoal")}
+            tone="ghost"
+            size={control.sm}
+            labelVariant="caption"
+            disabled={!draft().trim()}
+            onPress={save}
+          />
+        </View>
+        <View style={{ ...row, gap: space[4] }}>
+          <Field
+            label={uiText("goalStatusPlaceholder")}
+            value={statusDraft()}
+            onChange={statusDraft.set}
+            onSubmit={save}
+            style={{ flex: 1, height: control.md }}
+          />
+          <Field
+            label={uiText("goalBudgetPlaceholder")}
+            value={budgetDraft()}
+            onChange={budgetDraft.set}
+            onSubmit={save}
+            style={{ flex: 1, height: control.md }}
+          />
+        </View>
+      </View>
+    </If>
+  );
+}
+
+function MemberStats(props: {
+  session: string;
+  model?: string | null;
+  /** A one-seat chat reads the runtime's own usage, context and session file. */
+  direct?: boolean;
+}) {
   const host = useHost();
   const c = colors();
   const target = () => `sessions.${props.session}`;
@@ -413,22 +545,146 @@ function MemberStats(props: { session: string; model?: string | null }) {
     const current = context();
     return current && uiText("contextRing", { detail: current.detail });
   };
+  const facts = () =>
+    host.section<{
+      effort: string | null;
+      serviceTier: string | null;
+    } | null>(target(), "liveFacts");
+  const memory = signal("");
+  const sessionFile = signal("");
+  const parts = signal<
+    { name: string; tokens: number; kind: string }[] | undefined
+  >(undefined);
+  const ledger = () =>
+    props.direct
+      ? host.section<{
+          usage: {
+            total: { input: number; output: number } | null;
+          };
+          context: { percent: number | null } | null;
+          children: number;
+        } | null>(target(), "ledger")
+      : null;
+  const ledgerLine = () => {
+    const current = ledger();
+    if (!current) return "";
+    const bits: string[] = [];
+    if (current.usage.total) {
+      bits.push(
+        uiText("runtimeUsage", {
+          input: current.usage.total.input.toLocaleString(formatLocale()),
+          output: current.usage.total.output.toLocaleString(formatLocale()),
+        }),
+      );
+    }
+    const percent = current.context?.percent;
+    if (typeof percent === "number") {
+      bits.push(uiText("runtimeContext", { percent: Math.round(percent) }));
+    }
+    if (current.children > 0) {
+      bits.push(uiText("sessionChildren", { count: current.children }));
+    }
+    return bits.join(" · ");
+  };
   return (
-    <View tooltip={hint(model(), c)} style={{ ...row, minWidth: 0 }}>
-      <If when={context()}>
-        {(current) => (
-          <View
-            accessibilityLabel={reading()}
-            tooltip={hint(reading(), c)}
-            style={{ flexShrink: 0 }}
-          >
-            <Label variant="caption">{current().label}</Label>
+    <View tooltip={hint(model(), c)} style={{ minWidth: 0 }}>
+      <View style={{ ...row, minWidth: 0 }}>
+        <If when={context()}>
+          {(current) => (
+            <View
+              role="button"
+              accessibilityLabel={uiText("contextRead")}
+              tooltip={hint(reading(), c)}
+              onPress={() =>
+                void host.action(async () => {
+                  const [answer, used, file] = await Promise.all([
+                    host.call<{
+                      breakdown: {
+                        categories: {
+                          name: string;
+                          tokens: number;
+                          kind: string;
+                        }[];
+                      } | null;
+                    }>("sessions", "breakdown", { session: props.session }),
+                    host.call<{
+                      resources: { rss: number; processes: number } | null;
+                    }>("sessions", "resources", { session: props.session }),
+                    props.direct
+                      ? host.call<{ path: string | null }>(
+                          "sessions",
+                          "nativeFile",
+                          { session: props.session },
+                        )
+                      : Promise.resolve(undefined),
+                  ]);
+                  parts.set(answer?.breakdown?.categories);
+                  const reading = used?.resources;
+                  memory.set(
+                    reading
+                      ? uiText("runtimeMemory", {
+                          processes: reading.processes,
+                          rss: formatRss(reading.rss),
+                        })
+                      : "",
+                  );
+                  sessionFile.set(
+                    file?.path
+                      ? uiText("nativeSessionFile", { path: file.path })
+                      : "",
+                  );
+                })
+              }
+              style={{ flexShrink: 0 }}
+            >
+              <Label variant="caption">{current().label}</Label>
+            </View>
+          )}
+        </If>
+        <Label variant="caption" tone="muted" lines={1} style={{ flex: 1 }}>
+          {context() ? ` · ${spent()}` : spent()}
+          {facts()?.effort
+            ? ` · ${uiText("runtimeEffort", { level: facts()?.effort ?? "" })}`
+            : ""}
+          {facts()?.serviceTier
+            ? ` · ${uiText("serviceTier", { tier: facts()?.serviceTier ?? "" })}`
+            : ""}
+        </Label>
+      </View>
+      <If when={ledgerLine()}>
+        {(text) => (
+          <Label variant="caption" tone="muted" lines={1}>
+            {text()}
+          </Label>
+        )}
+      </If>
+      <If when={memory()}>
+        {(text) => (
+          <Label variant="caption" tone="muted" lines={1}>
+            {text()}
+          </Label>
+        )}
+      </If>
+      <If when={sessionFile()}>
+        {(text) => (
+          <Label variant="caption" tone="muted" lines={1}>
+            {text()}
+          </Label>
+        )}
+      </If>
+      <If when={parts()}>
+        {(rows) => (
+          <View style={{ paddingTop: space[4] }}>
+            <Each of={rows()}>
+              {(part) => (
+                <Label variant="caption" tone="muted" lines={1}>
+                  {`${part().name} · ${part().tokens}`}
+                </Label>
+              )}
+            </Each>
           </View>
         )}
       </If>
-      <Label variant="caption" tone="muted" lines={1} style={{ flex: 1 }}>
-        {context() ? ` · ${spent()}` : spent()}
-      </Label>
     </View>
   );
 }

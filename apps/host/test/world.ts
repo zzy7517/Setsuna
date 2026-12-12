@@ -92,7 +92,7 @@ export const CLAUDE = runtimeOf("claude", LOOKS, "Claude Code");
 /** A runtime whose session says what a script says, turn by turn, beyond what a scripted turn can: oar's own frames, and a turn's end by any failure class. */
 /** What a script has a runtime say: one of oar's events, without its envelope. */
 export type Say = Record<string, unknown>;
-export type Script = (
+type Script = (
   emit: (event: Say, record?: number) => void,
   frame: (native: Say, events?: Say[], record?: number) => void,
 ) => void | Promise<void>;

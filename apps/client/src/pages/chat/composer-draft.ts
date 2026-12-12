@@ -33,6 +33,11 @@ export interface Outgoing {
    * run of the app has none yet and is told again when its chat opens (`outboxPlaces`).
    */
   waitsFor?: string[];
+  /**
+   * How it meets a turn in flight. `steer` joins it; `queue` waits for that reply to end.
+   * Omitted is steer (ADR-0001).
+   */
+  mode?: "steer" | "queue";
 }
 
 /** A sent message the host took, until its row reaches this window. */
@@ -284,8 +289,8 @@ export async function drainOutbox(
             conversationId,
             clientId: message.id,
             text: message.text,
-            // ADR-0001: join a turn in flight; the host opens a reply of its own when none can.
-            mode: "steer",
+            // ADR-0001: steer unless this message was sent as queue.
+            mode: message.mode === "queue" ? "queue" : "steer",
             mentions: message.mentions,
             blocks: message.blocks,
             attachments: message.attachments.map((file) => file.id),

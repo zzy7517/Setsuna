@@ -28,7 +28,7 @@ export const paletteIds = [
 ] as const;
 export type BuiltInPaletteId = (typeof paletteIds)[number];
 /** A theme of the user's own (`./local-themes`), as Appearance names it. */
-export type LocalPaletteId = `local:${string}`;
+type LocalPaletteId = `local:${string}`;
 export type PaletteId = BuiltInPaletteId | LocalPaletteId;
 
 type Colors = typeof light;

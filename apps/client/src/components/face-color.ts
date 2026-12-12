@@ -1,13 +1,13 @@
-import { _layout } from "blobatar";
+import { pixelbotGlow } from "./pixelbot";
 
 /*
  * The colour of a member's name: the hue of its face.
  *
- * A face (agent-face.tsx) is drawn by blobatar from the member's seed, and the seed chooses the
- * hue of its body. The name takes that hue, so a member reads the same in a row of the transcript
- * as in its avatar (docs/DESIGN.md §17, member names' colour). The body's own lightness is no
- * good for text: a face may be a pale pebble that all but vanishes on the page. So the name keeps
- * the hue and walks the lightness until it reads on the canvas it is drawn on, in either theme.
+ * A face (agent-face.tsx) is a Terminal Pixelbot. Every face glows the same phosphor
+ * green, so every name takes that one hue and a member still reads the same in a row of the
+ * transcript as in its avatar (docs/DESIGN.md §17, member names' colour). The glow's own
+ * lightness is no good for text, so the name keeps the hue and walks the lightness until it
+ * reads on the canvas it is drawn on, in either theme.
  */
 
 /** The least contrast (WCAG's for text) a name has with the canvas under it. */
@@ -15,7 +15,7 @@ const readable = 4.5;
 
 type Rgb = [number, number, number];
 
-const cache = new Map<string, string | undefined>();
+const cache = new Map<string, string>();
 
 function channels(hex: string): Rgb {
   return [1, 3, 5].map((at) =>
@@ -94,14 +94,13 @@ const step = 0.02;
 
 /**
  * The colour of the name of the member whose face is drawn from `seed`, readable on `canvas`
- * (a `#rrggbb` colour, the theme's). The same seed and canvas give the same colour; undefined
- * when blobatar gives the seed no body to take a hue from.
+ * (a `#rrggbb` colour, the theme's). The same seed and canvas give the same colour.
  */
-export function faceColor(seed: string, canvas: string): string | undefined {
+export function faceColor(seed: string, canvas: string): string {
   const key = `${seed}\n${canvas}`;
-  if (cache.has(key)) return cache.get(key);
-  const head = _layout(seed).palette.head;
-  const color = head === undefined ? undefined : readableHue(head, canvas);
+  const known = cache.get(key);
+  if (known !== undefined) return known;
+  const color = readableHue(pixelbotGlow(seed), canvas);
   // Faces seen in one session are few; a draw adds four.
   if (cache.size > 500) cache.clear();
   cache.set(key, color);

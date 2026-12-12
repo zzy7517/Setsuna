@@ -12,6 +12,7 @@ import type { TextSelection } from "../../components/eta-editor";
 import type { DeliveryActions } from "./composer-delivery";
 import type { ProcessPiece, ProcessSegment } from "./process-segments";
 import {
+  askOf,
   captainProposalOf,
   isPictureType,
   runBlocks,
@@ -64,6 +65,7 @@ import { PictureModes } from "../../services/picture-mode";
 import { problemReason } from "../../services/problem-text";
 import { Card, Disclosure, Popover } from "../../ui";
 import { subtasksOf, TaskSummary } from "../tasks/status";
+import { AskCard } from "./ask";
 import { Proposal, Question } from "./approvals";
 import { CaptainReview, reviewItemsOf } from "./captain-review";
 import { cardOpen, setCardOpen } from "./card-folds";
@@ -471,6 +473,9 @@ function ProcessCard(props: {
   stopBusy: () => boolean;
   stopDisabled: () => boolean;
   onStop: () => void;
+  /** A one-seat chat can deliver this queued input now. Absent on any other reply. */
+  onSendNow?: () => void;
+  sendNowBusy?: () => boolean;
 }) {
   const c = colors();
   const count = () => props.steps().length;
@@ -511,6 +516,26 @@ function ProcessCard(props: {
               {title()}
             </Label>
           </Disclosure.Trigger>
+          <If when={props.live() && props.onSendNow}>
+            <Button
+              label={uiText("sendNow")}
+              tone="ghost"
+              size={control.sm}
+              labelVariant="caption"
+              labelWeight={weight.strong}
+              focusRingKind="inset"
+              style={{
+                alignSelf: "stretch",
+                height: "auto",
+                paddingHorizontal: space[8],
+                borderWidth: 0,
+                borderLeftWidth: 1,
+                borderColor: c().border,
+              }}
+              busy={props.sendNowBusy?.()}
+              onPress={props.onSendNow}
+            />
+          </If>
           <If when={props.live()}>
             <Button
               label={uiText("stop")}
@@ -690,7 +715,9 @@ export function Message(props: {
       ? uiText("queued")
       : item().status === "stopping"
         ? uiText("stopping")
-        : uiText("working");
+        : item().status === "waiting_for_input"
+          ? uiText("waitingForInput")
+          : uiText("working");
   /** The answer text: streams live as it arrives, or shows the final saved reply text. */
   const answer = () => {
     if (item().status === "failed") return undefined;
@@ -727,8 +754,12 @@ export function Message(props: {
       const widget = widgetFrom(step);
       return widget ? [widget] : [];
     });
+  const asked = () =>
+    item().status === "waiting_for_input" ? askOf(item().data) : undefined;
   const question = () =>
-    host.pending().find((entry) => entry.replyId === item().id);
+    asked()
+      ? undefined
+      : host.pending().find((entry) => entry.replyId === item().id);
   const operation = () => {
     const proposal = captainProposalOf(item());
     return proposal
@@ -782,6 +813,38 @@ export function Message(props: {
   };
   /** Stop was pressed and the host has not said the reply is stopping yet. */
   const stopping = signal(false);
+  const sendingNow = signal(false);
+  /** One person, one queued reply, and the runtime can take that input back. */
+  const canSendNow = () => {
+    if (props.members.length !== 1 || item().status !== "queued") return false;
+    const session = props.members[0]?.sessionId;
+    if (!session || item().replyToId === null) return false;
+    return (
+      host.section<{ canWithdraw: boolean } | null>(
+        `sessions.${session}`,
+        "ledger",
+      )?.canWithdraw === true
+    );
+  };
+  function sendQueued() {
+    const parent = item().replyToId;
+    if (!parent || sendingNow()) return;
+    sendingNow.set(true);
+    void host
+      .action(() =>
+        host.call<{ landed: string }>("conversations", "deliverNow", {
+          conversationId: item().conversationId,
+          messageId: parent,
+        }),
+      )
+      .then((result) => {
+        if (result?.landed === "queued")
+          showToast({ title: uiText("sendNowHeld") });
+        else if (result === undefined || result.landed === "rejected")
+          showToast({ title: uiText("sendNowFailed") });
+      })
+      .finally(() => sendingNow.set(false));
+  }
   function stopRun() {
     stopping.set(true);
     void host
@@ -1355,6 +1418,8 @@ export function Message(props: {
                 stopBusy={() => stopping() && item().status !== "stopping"}
                 stopDisabled={() => item().status === "stopping"}
                 onStop={stopRun}
+                onSendNow={canSendNow() ? sendQueued : undefined}
+                sendNowBusy={sendingNow}
               />
             )}
           />
@@ -1475,6 +1540,16 @@ export function Message(props: {
             <Widget value={widget()} onDraft={props.onWidgetDraft} />
           )}
         </Each>
+        <If when={asked()}>
+          {(ask) => (
+            <AskCard
+              ask={ask()}
+              conversationId={item().conversationId}
+              messageId={item().id}
+              agentId={item().agentId}
+            />
+          )}
+        </If>
         <If when={question()}>{(entry) => <Question item={entry()} />}</If>
         <If when={!review()}>
           <InsertedBlock

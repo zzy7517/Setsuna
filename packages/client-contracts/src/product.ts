@@ -13,6 +13,7 @@
  * section and not every conversation.
  */
 import type { CallFrame } from "@eta/client-wire-proto";
+import type { ChatAnswer } from "./ask";
 import type { ThinkingLevel } from "./data";
 import type { DaemonInstall } from "./link";
 
@@ -69,8 +70,8 @@ export interface AgentView {
   updatedAt: number;
 }
 
-export type MachineKind = "primary" | "daemon" | "ssh";
-export type MachineStatus = "online" | "offline" | "pending";
+type MachineKind = "primary" | "daemon" | "ssh";
+type MachineStatus = "online" | "offline" | "pending";
 
 /**
  * A computer sessions can run on: the primary, or a machine that runs the daemon. A daemon is
@@ -108,7 +109,7 @@ export interface MachineView {
   build: "current" | "outdated" | "updating" | null;
 }
 
-export type ProjectKind = "project" | "agent_home";
+type ProjectKind = "project" | "agent_home";
 
 /**
  * The most a project's description may hold: a host refuses a longer one (`description_too_long`,
@@ -160,7 +161,7 @@ export interface ProjectView {
  * A private chat is a group of one (`agentOnlyChat`), not a kind of its own: the table's CHECK has
  * allowed only `group` and `captain` since migration 0061 rewrote every `direct` row.
  */
-export type ConversationKind = "group" | "captain";
+type ConversationKind = "group" | "captain";
 
 /**
  * Whether a conversation is one agent's own chat: a group whose only member is that agent.
@@ -350,7 +351,8 @@ export interface MessageView {
    * failed with (`restart`, `run_failed`, `unavailable`, `gone`) and, like any reply that ran,
    * the `activity` of its tool calls (`ToolActivity[]`, absent when it made none) and the
    * `process` they were steps of (`ProcessStep[]`, absent from rows written before it); a
-   * `task_draft` row has `TaskDraftData` and a `task_card` row has `TaskCardData`.
+   * `task_draft` row has `TaskDraftData` and a `task_card` row has `TaskCardData`. A reply
+   * the runtime has asked the person about (`waiting_for_input`) has `ask` (`ChatAsk`).
    */
   data: Record<string, unknown>;
   createdAt: number;
@@ -382,14 +384,14 @@ export interface ConversationSections {
 /* ------------------------------------------------------------------ agents */
 
 /** The actions this target has. One list, so the wire and the plugin cannot disagree. */
-export const AGENT_ACTIONS = [
+const AGENT_ACTIONS = [
   "create",
   "update",
   "delete",
   "runtimes",
   "runtimeAccount",
 ] as const;
-export type AgentAction = (typeof AGENT_ACTIONS)[number];
+type AgentAction = (typeof AGENT_ACTIONS)[number];
 
 /**
  * What can answer for an agent. `eta` is eta's own loop on eta's models; the others are agent
@@ -409,7 +411,7 @@ export const AGENT_RUNTIMES = [
   "vibe",
 ] as const;
 /** The built-in runtimes: eta's own loop and the ones reached through oar. */
-export type BuiltinAgentRuntime = (typeof AGENT_RUNTIMES)[number];
+type BuiltinAgentRuntime = (typeof AGENT_RUNTIMES)[number];
 /**
  * A runtime id. Beyond the built-in ones, every ACP agent the host's `acp.json` lists is a
  * runtime of its own, `acp.<id>`.
@@ -553,7 +555,7 @@ export interface AgentFields {
  */
 
 /** Valid requests from a client. The server still validates untrusted JSON at runtime. */
-export interface AgentArgs {
+interface AgentArgs {
   /**
    * Makes the agent, its workspace directory and its home project, on `machineId`'s machine.
    * Refused with `machine_offline` for an SSH host that is not up, and `runtime_not_on_machine`.
@@ -597,20 +599,6 @@ export type AgentCall = {
 
 /* ------------------------------------------------------------------ machines */
 
-export const MACHINE_ACTIONS = [
-  "rename",
-  "enroll",
-  "approve",
-  "removePreview",
-  "remove",
-  "upgrade",
-  "discover",
-  "install",
-  "addresses",
-  "phoneLink",
-] as const;
-export type MachineAction = (typeof MACHINE_ACTIONS)[number];
-
 export interface MachineRemovePreview {
   machine: { id: string; name: string };
   agents: { id: string; name: string; runtime: AgentRuntime }[];
@@ -625,47 +613,11 @@ export interface MachineRemovePreview {
   activeReplies: number;
 }
 
-export interface MachineRemoveResult {
+interface MachineRemoveResult {
   machineId: string;
   removedAgents: string[];
   removedProjects: string[];
   removedConversations: string[];
-}
-
-export interface MachineArgs {
-  rename: { machineId: string; name: string };
-  /**
-   * Make a one-time install code (good for 24 hours, once). `url` is the address the machine
-   * should dial: what the user's browser sees, because the host cannot know its public name.
-   */
-  enroll: { name?: string; url?: string };
-  /**
-   * What the phone app scans to connect once. `url` is the address the phone should dial: what the
-   * user's browser sees, because the host cannot know its public name.
-   */
-  phoneLink: { url?: string };
-  /** Let a pending machine in. `fingerprint` must be the one the machine printed. */
-  approve: { machineId: string; fingerprint: string };
-  /** Preview every agent, project, conversation and active run/reply removing this machine affects. */
-  removePreview: { machineId: string };
-  /** Permanently remove a daemon machine and all projects, conversations, places and pinned agents on it. */
-  remove: { machineId: string };
-  /**
-   * Replace a connected daemon with the build this primary carries, now. Daemons are replaced when
-   * they connect anyway; this is the retry, after a failure was fixed.
-   */
-  upgrade: { machineId: string };
-  /** The nodes of the tailnet this host is on, and which of them are machines here already. */
-  discover: Record<string, never>;
-  /**
-   * Put the daemon on a computer over SSH and register it: `host` is what `ssh` is given (a tailnet
-   * node's name, `user@host`, an alias). `url` is the address it should dial, as for `enroll`.
-   * `password` logs in when the computer has no key for this host; it is used for this install
-   * only, never kept or logged. Returns at once; the steps show in the `installs` section.
-   */
-  install: { host: string; name?: string; url?: string; password?: string };
-  /** The addresses a new machine can dial this host at, besides the one the page is on. */
-  addresses: Record<string, never>;
 }
 
 /** An install over SSH, as it goes (`machines.installs`). */
@@ -681,7 +633,7 @@ export interface MachineInstallView {
 }
 
 /** A node of the tailnet, as `machines.discover` shows it. */
-export interface TailnetPeerView {
+interface TailnetPeerView {
   /** Tailscale's stable node id. */
   node: string;
   name: string;
@@ -719,28 +671,6 @@ export interface MachineResults {
 
 /* ---------------------------------------------------------------- sshHosts */
 
-/**
- * The SSH hosts of Yuki's own (after orca's): a computer reached with `ssh`, whose folders can
- * be walked and added as projects and, once connected, where agents run (the third phase's; a host
- * of the second connects for a command at a time and has no `connection` to show).
- */
-export const SSH_HOST_ACTIONS = [
-  "add",
-  "update",
-  "remove",
-  "connect",
-  "disconnect",
-  "submit",
-  "details",
-  "sessions",
-  "stopSession",
-  "test",
-  "configHosts",
-  "resolveConfigHost",
-  "importConfig",
-] as const;
-export type SshHostAction = (typeof SSH_HOST_ACTIONS)[number];
-
 /** Why a connection to an SSH host failed, as the host sorted what `ssh` said. */
 export type SshFailureKind =
   | "host-key"
@@ -761,7 +691,7 @@ export interface SshFailure {
 }
 
 /** The last time the host was asked to connect. */
-export interface SshHostTest {
+interface SshHostTest {
   at: number;
   ok: boolean;
   failure: SshFailure | null;
@@ -947,78 +877,6 @@ export interface SshConfigHostResolved {
   jumpHost: string;
 }
 
-export interface SshHostArgs {
-  /**
-   * `host` takes what a person types: `server`, `user@server`, `user@server:2222`,
-   * `ssh://user@server:2222/`. The same computer, port and user as a host there is already is
-   * that host (`existed`); one that was forgotten is brought back as it is described now, with
-   * what were its projects, and is not `existed`. Refused with `host_required`, `host_invalid`
-   * or `port_invalid`; an identity file that is not there is `identity_missing`.
-   */
-  add: {
-    name?: string;
-    host: string;
-    port?: number;
-    username?: string;
-    identityFile?: string;
-    proxyCommand?: string;
-    jumpHost?: string;
-  };
-  /** Each field left out stays; an empty string clears one. A change to how it is reached drops the last test's result. */
-  update: {
-    hostId: string;
-    name?: string;
-    host?: string;
-    port?: number;
-    username?: string;
-    identityFile?: string;
-    proxyCommand?: string;
-    jumpHost?: string;
-  };
-  /**
-   * Forget the host. Nothing on the computer is touched, and what was its projects' stays
-   * recorded: they leave the lists, and come back if the same host is added again.
-   */
-  remove: { hostId: string };
-  /**
-   * Bring the connection up and keep it up: sign in, asking the user for what is not to be had
-   * without a word of theirs (`SshCredentialPrompt`); put Yuki's remote program on the computer
-   * when it is not there or is another version; start it. The call returns at once, the host
-   * `connecting`, and how it goes is read off the host's `connection` in `sshHosts.list`: a
-   * failure is shown there, not thrown. A host that is up already, or being brought up, is left
-   * as it is.
-   */
-  connect: { hostId: string };
-  /**
-   * Take the connection down and stop keeping it up. Nothing is interrupted: what the agents on
-   * that computer were doing for this host goes on in the program the host put there, as it does
-   * when the connection drops by itself, and the program leaves once it is idle. A run is stopped
-   * by its own stop, or by `stopSession` once connected again.
-   */
-  disconnect: { hostId: string };
-  /**
-   * The answer to the prompt asked (the `sshHosts` section `prompt`): the word itself, or null to
-   * decline it, which ends that attempt as a refused sign-in.
-   */
-  submit: { promptId: string; value: string | null };
-  /** What the host kept of its dealings with the host, for a page's Details. */
-  details: { hostId: string };
-  /**
-   * The sessions the remote program has on the computer: those the host opened, and any it finds
-   * there and does not know, as one left by a host that ran on another data directory. Refused as
-   * a place on the computer is (`not_connected`, `unsupported`).
-   */
-  sessions: { hostId: string };
-  /** Ends one of them there. */
-  stopSession: { hostId: string; sessionId: string };
-  /** Connect once, with the shortest of commands, and keep what came of it. */
-  test: { hostId: string };
-  configHosts: Record<string, never>;
-  /** The alias has to be one the config names (`unknown_alias`). */
-  resolveConfigHost: { alias: string };
-  /** Every alias has to be one the config names (`unknown_alias`). */
-  importConfig: { aliases: string[] };
-}
 export interface SshHostResults {
   add: { host: SshHostView; existed: boolean };
   update: { host: SshHostView };
@@ -1048,7 +906,7 @@ export interface SshHostResults {
 /* ------------------------------------------------------------------ upgrade */
 
 /** Where a running upgrade is, in order. Until `stopping` the host goes on serving. */
-export const UPGRADE_PHASES = [
+const UPGRADE_PHASES = [
   "starting",
   "downloading",
   "waiting",
@@ -1065,7 +923,7 @@ export type UpgradePhase = (typeof UPGRADE_PHASES)[number];
  * database, `broken` when going back failed too and the service needs a person, `lost` when the
  * process doing it died.
  */
-export const UPGRADE_STATES = [
+const UPGRADE_STATES = [
   "running",
   "done",
   "failed",
@@ -1074,10 +932,10 @@ export const UPGRADE_STATES = [
   "cancelled",
   "lost",
 ] as const;
-export type UpgradeState = (typeof UPGRADE_STATES)[number];
+type UpgradeState = (typeof UPGRADE_STATES)[number];
 
-export const UPGRADE_BUSY_KINDS = ["task", "routine", "reply"] as const;
-export type UpgradeBusyKind = (typeof UPGRADE_BUSY_KINDS)[number];
+const UPGRADE_BUSY_KINDS = ["task", "routine", "reply"] as const;
+type UpgradeBusyKind = (typeof UPGRADE_BUSY_KINDS)[number];
 
 /** One thing a restart would stop. A task has its number; `name` is its title, or the routine's or conversation's name. */
 export interface UpgradeBusy {
@@ -1111,7 +969,7 @@ export interface UpgradeStatusView {
 }
 
 /** Why this host cannot upgrade itself from the page. */
-export type UpgradeBlock =
+type UpgradeBlock =
   | "source"
   | "no-service"
   /** The same, on Windows, where installing the service takes an Administrator. */
@@ -1119,10 +977,10 @@ export type UpgradeBlock =
   | "other-file";
 
 /** Who says where releases come from: the host's environment, the user's setting, or the build. */
-export type UpgradeUpstreamSource = "env" | "setting" | "build";
+type UpgradeUpstreamSource = "env" | "setting" | "build";
 
 /** The repository this host takes its releases from, which is whose code it would run. */
-export interface UpgradeUpstreamView {
+interface UpgradeUpstreamView {
   /** The one in use: `owner/name`, or an address. */
   label: string;
   source: UpgradeUpstreamSource;
@@ -1133,7 +991,7 @@ export interface UpgradeUpstreamView {
 }
 
 /** Which token would read the upstream. The token itself never comes back from the host. */
-export interface UpgradeTokenView {
+interface UpgradeTokenView {
   /** The GitHub host it would go to; null for a server that only takes `ETA_RELEASES_TOKEN`. */
   host: string | null;
   /** Where it comes from: an environment variable, `gh`, or `Settings`; null with none. */
@@ -1143,7 +1001,7 @@ export interface UpgradeTokenView {
 }
 
 /** What a newer release says it brings: its notes as written (Markdown), and its page. */
-export interface UpgradeNotesView {
+interface UpgradeNotesView {
   /** The start of the release's body; a long one is cut, the page has it all. */
   text: string;
   /** Its page on the website; null where the server gives none. */
@@ -1196,16 +1054,6 @@ export interface UpgradeResults {
 }
 
 /* ------------------------------------------------------------------ projects */
-
-export const PROJECT_ACTIONS = [
-  "create",
-  "add",
-  "createFresh",
-  "update",
-  "files",
-  "scanNested",
-] as const;
-export type ProjectAction = (typeof PROJECT_ACTIONS)[number];
 
 /** A repository found inside a directory, by where it is on the machine. */
 export interface NestedRepository {
@@ -1296,9 +1144,10 @@ export interface ProjectResults {
 
 /* ------------------------------------------------------------------ conversations */
 
-export const CONVERSATION_ACTIONS = [
+const CONVERSATION_ACTIONS = [
   "create",
   "recall",
+  "deliverNow",
   "update",
   "invite",
   "remove",
@@ -1307,6 +1156,8 @@ export const CONVERSATION_ACTIONS = [
   "rewind",
   "retract",
   "resetContext",
+  "commands",
+  "answerAsk",
   "stop",
   "read",
   "history",
@@ -1314,7 +1165,7 @@ export const CONVERSATION_ACTIONS = [
   "unattach",
   "attachment",
 ] as const;
-export type ConversationAction = (typeof CONVERSATION_ACTIONS)[number];
+type ConversationAction = (typeof CONVERSATION_ACTIONS)[number];
 
 export interface ConversationArgs {
   /**
@@ -1346,6 +1197,11 @@ export interface ConversationArgs {
    * picked it up, and the words are in the conversation now.
    */
   recall: { conversationId: string; messageId: string };
+  /**
+   * A one-seat chat: take this queued message back and deliver it now. A group answers
+   * `rejected`. `queued` means it is still waiting for the turn under way.
+   */
+  deliverNow: { conversationId: string; messageId: string };
   update: {
     conversationId: string;
     name?: string;
@@ -1440,6 +1296,18 @@ export interface ConversationArgs {
   };
   /** Start every member over with a clean session, adding a `context_cleared` timeline divider. */
   resetContext: { conversationId: string };
+  /** Slash names for a one-seat chat: the agent's commands, plus skills a person can run. A group gets none. */
+  commands: { conversationId: string };
+  /**
+   * Answer a question the runtime asked during a direct chat's turn (`data.ask` on the reply).
+   * False when that question is no longer waiting.
+   */
+  answerAsk: {
+    conversationId: string;
+    messageId: string;
+    requestId: string;
+    answer: ChatAnswer;
+  };
   /** Moves the user's read mark forward to `seq` (never back, never past the newest row). */
   read: { conversationId: string; seq: number };
   /** The page of rows before `beforeSeq` (the newest when omitted), oldest first. */
@@ -1508,7 +1376,16 @@ export interface ConversationResults {
   rewind: SendResult;
   retract: { retracted: boolean; message?: MessageView };
   resetContext: { cleared: number };
+  answerAsk: { answered: boolean };
   recall: { conversationId: string; recalled: boolean };
+  deliverNow: {
+    conversationId: string;
+    delivered: boolean;
+    landed: "steered" | "prompted" | "queued" | "rejected";
+  };
+  commands: {
+    commands: { name: string; description?: string; argumentHint?: string }[];
+  };
   stop: { stopped: MessageView[] };
   read: { conversation: ConversationSummary };
   history: HistoryResult;

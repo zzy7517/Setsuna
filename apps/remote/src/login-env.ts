@@ -32,25 +32,15 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 
-export const START = "__YUKI_LOGIN_SHELL_ENV_START__";
+const START = "__YUKI_LOGIN_SHELL_ENV_START__";
 export const END = "__YUKI_LOGIN_SHELL_ENV_END__";
-export const PATH_DELIMITER = "__YUKI_SHELL_PATH__";
+const PATH_DELIMITER = "__YUKI_SHELL_PATH__";
 /** orca's name for the same marker: an rc file written for it skips its slow parts for us too. */
-export const PROBE_MARKER_ENV = [
-  "YUKI_SHELL_PROBE",
-  "ORCA_SHELL_PATH_PROBE",
-] as const;
+const PROBE_MARKER_ENV = ["YUKI_SHELL_PROBE", "ORCA_SHELL_PATH_PROBE"] as const;
 
-export type ShellName =
-  | "bash"
-  | "zsh"
-  | "sh"
-  | "fish"
-  | "nu"
-  | "csh"
-  | "unknown";
+type ShellName = "bash" | "zsh" | "sh" | "fish" | "nu" | "csh" | "unknown";
 
-export function shellName(shell: string): ShellName {
+function shellName(shell: string): ShellName {
   const base = shell.split("/").at(-1) ?? "";
   if (base === "bash") return "bash";
   if (base === "zsh") return "zsh";
@@ -68,7 +58,7 @@ export function profileShell(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 /** The flags and the command that print a whole environment between two NUL-framed markers. */
-export function environmentProbe(shell: string): {
+function environmentProbe(shell: string): {
   args: string[];
   parse: (output: Buffer) => Record<string, string> | null;
 } | null {
@@ -92,7 +82,7 @@ export function environmentProbe(shell: string): {
 }
 
 /** The flags and the command that print PATH alone between two markers. */
-export function pathProbe(
+function pathProbe(
   shell: string,
 ): { args: string[]; delimiter: string } | null {
   const name = shellName(shell);
@@ -137,13 +127,13 @@ function parseNulEnvironment(output: Buffer): Record<string, string> | null {
 }
 
 /** ANSI escapes and other control characters a prompt or a banner can leave in captured output. */
-export function stripAnsi(text: string): string {
+function stripAnsi(text: string): string {
   return text
     .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "")
     .replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
 }
 
-export function parseCapturedPath(stdout: string, delimiter: string): string[] {
+function parseCapturedPath(stdout: string, delimiter: string): string[] {
   const cleaned = stripAnsi(stdout);
   const first = cleaned.indexOf(PATH_DELIMITER);
   if (first === -1) return [];
@@ -162,7 +152,7 @@ export function parseCapturedPath(stdout: string, delimiter: string): string[] {
 }
 
 /** Login-shell order wins; what the process already had follows without repeats. */
-export function mergePathSegments(
+function mergePathSegments(
   segments: string[],
   current: string | undefined,
   delimiter = ":",
@@ -174,7 +164,7 @@ export function mergePathSegments(
   );
 }
 
-export interface ProbeRun {
+interface ProbeRun {
   readonly stdout: Buffer;
   readonly stderr: Buffer;
   readonly exitCode: number | null;
@@ -205,7 +195,7 @@ function sessionMembers(sid: number): number[] {
  * left of the session. An interactive shell gives each job a process group of its own, and a
  * grandchild holding the pipes would keep `close` from coming until it ended by itself.
  */
-export function runProbe(
+function runProbe(
   shell: string,
   args: string[],
   env: NodeJS.ProcessEnv,
@@ -285,7 +275,7 @@ export interface LoginShellCapture {
   readonly env: Record<string, string>;
 }
 
-export interface CaptureOptions {
+interface CaptureOptions {
   readonly timeoutMs?: number;
   readonly env?: NodeJS.ProcessEnv;
   readonly shell?: string;

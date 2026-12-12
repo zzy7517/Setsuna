@@ -38,20 +38,29 @@ import {
   SessionUnavailableError,
   UnsupportedOptionError,
   type AvailableInstallation,
+  type ContextBreakdown,
+  type ContextUsage,
   type ControlOutcome,
-  type McpServer,
+  type DeliverResult,
   type Event,
+  type GoalSetOptions,
   type InputImage,
+  type InputOptions,
+  type InputOrigin,
+  type McpServer,
   type RefusedSessionOptions,
   type Runtime,
   type Session,
   type SessionOptions,
+  type SessionUsage,
   type TokenTotals,
   type TurnOutcome,
 } from "@botiverse/oar";
+import { userQuestionOf } from "@botiverse/oar/observe";
 import type {
   AgentMessage,
   AssistantMessage,
+  ChatAsk,
   ContextReading,
   GenerationRate,
   MemberSpend,
@@ -73,7 +82,7 @@ import { restored, SessionContext, type ContextSaved } from "./context";
 import { emptyUsage, Fold, type RunEnd } from "./fold";
 
 /** Rows of a transcript a client is sent; older ones are paged for with `sessions.history`. */
-export const TRANSCRIPT_WINDOW = 200;
+const TRANSCRIPT_WINDOW = 200;
 
 /** A picture is sent with a transcript up to this size; past it the view fetches it. */
 const INLINE_IMAGE_CHARS = 200_000;
@@ -382,18 +391,56 @@ function declaredImages(
 }
 
 /**
- * The tools a session is not given: a task's executor asks the user its own way (`ask_user`,
- * `tasks/questions.ts`), and Claude Code's own question tool would end a turn with nothing to
- * answer it — refused before it is called, as eta refused it. A runtime that declares it refuses
- * `disallowedTools` is given none of this: what it does with its own question tool is its own.
+ * The tools a session is not given. A task's executor asks the user its own way (`ask_user`,
+ * `tasks/questions.ts`), and so does a group: Claude Code's own question tool would end a turn
+ * with nothing to answer it. A direct chat that the runtime will let the host answer
+ * (`hostQuestions`, and the runtime does not refuse `userQuestions`) keeps the tool, and the
+ * question waits on `Session.answerQuestion`. A runtime that declares it refuses `disallowedTools`
+ * is given none of this: what it does with its own question tool is its own.
  */
 export function disallowedToolsFor(
   runtime: string,
   refused: RefusedSessionOptions,
+  hostQuestions = false,
 ): readonly string[] | undefined {
   if (runtime !== "claude") return undefined;
   if (refused.disallowedTools !== undefined) return undefined;
+  if (hostQuestions && refused.userQuestions === undefined) return undefined;
   return ["AskUserQuestion"];
+}
+
+/** The question a runtime→app request is, in the shape a reply row keeps (`data.ask`). */
+function questionOf(session: Session, event: Event): ChatAsk | null {
+  if (event.kind !== "app_request") return null;
+  for (const record of session.records()) {
+    if (record.kind !== "request" || record.id !== event.requestId) continue;
+    if (record.direction !== "toApp" || record.body.kind !== "native")
+      return null;
+    const prompt = userQuestionOf(event.type, record.body.native);
+    if (prompt === null) return null;
+    return {
+      requestId: event.requestId,
+      questions: prompt.questions.map((question) => ({
+        id: question.id,
+        question: question.question,
+        ...(question.header === undefined ? {} : { header: question.header }),
+        ...(question.options === undefined
+          ? {}
+          : {
+              options: question.options.map((option) => ({
+                label: option.label,
+                ...(option.description === undefined
+                  ? {}
+                  : { description: option.description }),
+              })),
+            }),
+        multiSelect: question.multiSelect,
+        allowOther: question.allowOther,
+        secret: question.secret,
+      })),
+    };
+  }
+  return null;
 }
 
 /**
@@ -404,6 +451,66 @@ export function disallowedToolsFor(
 interface Kept {
   effort: boolean;
   appendSystemPrompt: boolean;
+  /** A direct chat lets the host answer the runtime's questions. Dropped when the open refuses it. */
+  userQuestions: boolean;
+  /** A direct chat enables native goals when the runtime accepts them. */
+  goals: boolean;
+  /** Stop processes the aborted turn started, when the runtime can. */
+  endTurnProcessesOnAbort: boolean;
+  /** Extra project directories, when the runtime accepts them. */
+  additionalDirectories: boolean;
+}
+
+/** Where a held input landed when it was asked to go now. */
+export type HeldLanding = "steered" | "prompted" | "queued" | "rejected";
+
+/** What a live session reports of itself, read from the runtime's own folds. */
+export interface SessionLedger {
+  usage: SessionUsage;
+  context: ContextUsage | null;
+  /** Derived sessions besides the root (`Session.graph`). */
+  children: number;
+  /** Held input can be taken back (`Session.withdraw`). */
+  canWithdraw: boolean;
+}
+
+/** One input held for a later turn (`Session.queue`), and the turn that delivers it. */
+interface Hold {
+  id: string;
+  text: string;
+  images: readonly InputImage[];
+  origin?: InputOrigin;
+  onStart?: (start: { runFrom: number; sessionId: string }) => void;
+  onAsk?: (ask: ChatAsk | null) => void;
+  turn?: Turn;
+  settle: (outcome: RunOutcome) => void;
+  done: Promise<RunOutcome>;
+}
+
+/** A runtime task as the member's step list draws it. */
+interface ShownTask {
+  id: string;
+  content: string;
+  status: "pending" | "in_progress" | "completed" | "cancelled";
+}
+
+const HELD_KINDS = new Set([
+  "text_delta",
+  "reasoning",
+  "tool_call_started",
+  "tool_call_input",
+  "tool_call_ended",
+  "turn_ended",
+]);
+
+/** What one turn of a conversation asks of the session it opens. */
+export interface TurnOpen {
+  /** A one-seat chat: open with `userQuestions: "host"` when the runtime accepts it. */
+  hostQuestions?: boolean;
+  /** A question the runtime asked during the turn, or null when it took the question back. */
+  onAsk?: (ask: ChatAsk | null) => void;
+  /** Other projects in the conversation, as directories the runtime may also use. */
+  additionalDirectories?: readonly string[];
 }
 
 /**
@@ -472,6 +579,24 @@ export class Live {
    * what makes the prompt be refused, and the turn would fail for a picture.
    */
   readonly #images: boolean;
+  /** Told when the runtime asks the person something, and when that ask is withdrawn. */
+  #onAsk: ((ask: ChatAsk | null) => void) | undefined;
+  /** The request the person is being asked about, while one is. */
+  #asking: string | undefined;
+  /** Inputs held for a later turn, in the order they will run. */
+  readonly #holds: Hold[] = [];
+  /** Held turns, including ones that already finished, so the caller can still wait. */
+  readonly #heldDone = new Map<string, Promise<RunOutcome>>();
+  /** The turn that is delivering a held input, while one is. */
+  #holdTurn: Turn | undefined;
+  /** The runtime's native goal, when it has reported one. */
+  #goal: {
+    objective: string;
+    status: string;
+    tokenBudget?: number | null;
+  } | null = null;
+  /** Native tasks the runtime is tracking beside the turn. */
+  readonly #tasks = new Map<string, ShownTask>();
 
   constructor(options: {
     record: SessionRecord;
@@ -501,6 +626,8 @@ export class Live {
     underWay?: boolean | undefined;
     /** The runtime takes images (`capabilities.images`). Anything else is not handed one. */
     images?: boolean | undefined;
+    /** A question the runtime asks the person during a turn (`TurnOpen.onAsk`). */
+    onAsk?: ((ask: ChatAsk | null) => void) | undefined;
   }) {
     this.record = options.record;
     this.#tools = options.tools;
@@ -512,6 +639,7 @@ export class Live {
     this.#beforeOpen = options.skipBefore ?? null;
     this.remote = options.remote === true;
     this.#images = options.images === true;
+    this.#onAsk = options.onAsk;
     // The machine tells of every session of its that is over, by the machine's id of it: of this
     // one's alone is something made. (Told of any one's, as this was, every session of the machine
     // took the first to end for its own end, and ended its turn as failed.)
@@ -571,6 +699,188 @@ export class Live {
       cursor === undefined ? undefined : { cursor },
     );
     this.#armIdle();
+  }
+
+  /** The turn under way tells this when the runtime asks the person something. */
+  watchAsk(handler: ((ask: ChatAsk | null) => void) | undefined): void {
+    this.#onAsk = handler;
+  }
+
+  /** The runtime's native goal, once it has reported one. */
+  nativeGoal(): {
+    objective: string;
+    status: string;
+    tokenBudget?: number | null;
+  } | null {
+    return this.#goal;
+  }
+
+  /** The runtime's own usage, context and session graph, while this process holds the session. */
+  ledger(): SessionLedger {
+    const usage = this.session.usage().value;
+    const context = this.session.contextUsage().value;
+    return {
+      usage,
+      context,
+      children: Math.max(0, this.session.graph().nodes.length - 1),
+      canWithdraw: this.session.withdraw !== undefined,
+    };
+  }
+
+  /** The runtime's session file, read once. Null when it has none or cannot say. */
+  async nativeFile(): Promise<string | null> {
+    if (this.session.nativeSessionFile === undefined) return null;
+    try {
+      return await this.session.nativeSessionFile();
+    } catch {
+      return null;
+    }
+  }
+
+  /** Native tasks, oldest first, for the member's step list. */
+  tasks(): ShownTask[] {
+    return [...this.#tasks.values()];
+  }
+
+  /** What fills the context window, read once from the runtime. Null when it cannot say. */
+  async breakdown(): Promise<ContextBreakdown | null> {
+    if (this.session.contextBreakdown === undefined) return null;
+    return await this.session.contextBreakdown();
+  }
+
+  /** Stop one native task. False when this runtime cannot, or it refused. */
+  async stopTask(taskId: string): Promise<boolean> {
+    if (this.session.stopTask === undefined) return false;
+    try {
+      const outcome = await this.session.stopTask(taskId);
+      return outcome.kind === "accepted";
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Hold this text for the turn after the one under way (`Session.queue`). The promise is the
+   * turn that delivers it. False when this session cannot hold input.
+   */
+  async enqueue(
+    text: string,
+    holdId: string,
+    hooks: {
+      onStart?: (start: { runFrom: number; sessionId: string }) => void;
+      onAsk?: (ask: ChatAsk | null) => void;
+      origin?: InputOrigin;
+    } = {},
+    images: readonly InputImage[] = [],
+  ): Promise<boolean> {
+    if (this.#gone || this.session.queue === undefined) return false;
+    if (this.#holds.some((hold) => hold.id === holdId)) return true;
+    let settle!: (outcome: RunOutcome) => void;
+    const done = new Promise<RunOutcome>((resolve) => (settle = resolve));
+    this.#holds.push({
+      id: holdId,
+      text,
+      images,
+      ...(hooks.origin === undefined ? {} : { origin: hooks.origin }),
+      ...(hooks.onStart === undefined ? {} : { onStart: hooks.onStart }),
+      ...(hooks.onAsk === undefined ? {} : { onAsk: hooks.onAsk }),
+      settle,
+      done,
+    });
+    this.#heldDone.set(holdId, done);
+    let taken: ControlOutcome;
+    try {
+      taken = await this.session.queue(text, {
+        inputId: holdId,
+        ...inputExtras(this.#images ? images : [], hooks.origin),
+      });
+    } catch {
+      this.#dropHold(holdId, { end: { status: "aborted" }, rows: [] });
+      return false;
+    }
+    if (taken.kind === "rejected") {
+      this.#dropHold(holdId, { end: { status: "aborted" }, rows: [] });
+      return false;
+    }
+    return true;
+  }
+
+  /** The turn that delivers a held input, once it has run. */
+  waitHold(holdId: string): Promise<RunOutcome> | undefined {
+    return this.#heldDone.get(holdId);
+  }
+
+  /** Take a held input back before its turn starts. False when it is already running or gone. */
+  async withdrawHold(holdId: string): Promise<boolean> {
+    const hold = this.#holds.find((one) => one.id === holdId);
+    if (hold === undefined || hold.turn !== undefined) return false;
+    if (this.session.withdraw !== undefined) {
+      try {
+        const outcome = await this.session.withdraw(holdId);
+        if (outcome.kind !== "accepted") return false;
+      } catch {
+        return false;
+      }
+    }
+    this.#dropHold(holdId, { end: { status: "aborted" }, rows: [] });
+    return true;
+  }
+
+  /**
+   * Send a held input now: take it back, then `Session.deliver` (`when: "now"`).
+   * A steer joins the turn already under way. A prompt starts the turn this hold
+   * was waiting for, so the hold stays and adopts that turn. Rejected when the
+   * runtime cannot take it back, or the input has already started.
+   */
+  async sendHeld(holdId: string): Promise<HeldLanding> {
+    const hold = this.#holds.find((one) => one.id === holdId);
+    if (hold === undefined || hold.turn !== undefined) return "rejected";
+    if (this.session.withdraw === undefined) return "rejected";
+    try {
+      const withdrawn = await this.session.withdraw(holdId);
+      if (withdrawn.kind !== "accepted") return "rejected";
+    } catch {
+      return "rejected";
+    }
+    const extras = inputExtras(this.#images ? hold.images : [], hold.origin);
+    let delivered: DeliverResult;
+    try {
+      delivered = await this.session.deliver(hold.text, {
+        when: "now",
+        inputId: holdId,
+        ...extras,
+      });
+    } catch {
+      return await this.#restoreHold(hold);
+    }
+    if (delivered.landed === "steered") {
+      const turn = this.#turn;
+      if (turn !== undefined) {
+        turn.fold.user(hold.text);
+        this.#commit(turn);
+        this.#onChange(this);
+      }
+      this.#dropHold(holdId, { end: { status: "aborted" }, rows: [] });
+      return "steered";
+    }
+    if (delivered.landed === "prompted" || delivered.landed === "queued")
+      return delivered.landed;
+    return await this.#restoreHold(hold);
+  }
+
+  /** Put a withdrawn input back on the queue. The hold is dropped when that fails. */
+  async #restoreHold(hold: Hold): Promise<HeldLanding> {
+    try {
+      const again = await this.session.queue(hold.text, {
+        inputId: hold.id,
+        ...inputExtras(this.#images ? hold.images : [], hold.origin),
+      });
+      if (again.kind === "accepted") return "queued";
+    } catch {
+      // The words are no longer held. The caller is told, and the wait ends.
+    }
+    this.#dropHold(hold.id, { end: { status: "aborted" }, rows: [] });
+    return "rejected";
   }
 
   /** A turn is under way. */
@@ -638,6 +948,7 @@ export class Live {
     text: string,
     onStart?: (start: { runFrom: number; sessionId: string }) => void,
     images: readonly InputImage[] = [],
+    origin?: InputOrigin,
   ): Promise<RunOutcome> {
     const runFrom = this.record.lastSeq;
     if (this.#gone) throw new Gone();
@@ -660,10 +971,9 @@ export class Live {
     try {
       // A runtime that takes no images refuses a prompt that carries them, and the turn would
       // fail. The text already says of each one why it was not shown (`Attachments.tell`).
-      const shown = this.#images ? images : [];
       taken = await this.session.prompt(
         text,
-        shown.length === 0 ? undefined : { images: shown },
+        inputOptions(this.#images ? images : [], origin),
       );
     } catch (error) {
       fold.take();
@@ -688,16 +998,97 @@ export class Live {
   }
 
   /**
+   * Compact the native session. OAR's `Session.compact` writes the runtime's own command (Claude:
+   * `/compact`) and waits for the compaction boundary. A runtime without it is given the text as
+   * a prompt, which is how the other commands run.
+   */
+  async compact(
+    text: string,
+    onStart?: (start: { runFrom: number; sessionId: string }) => void,
+    origin?: InputOrigin,
+  ): Promise<RunOutcome> {
+    if (this.session.compact === undefined)
+      return this.prompt(text, onStart, [], origin);
+    const runFrom = this.record.lastSeq;
+    if (this.#gone) throw new Gone();
+    if (this.#turn !== undefined)
+      throw new Unavailable("the session already has a turn under way");
+    this.#disarmIdle();
+    const fold = new Fold(
+      this.record.runtime,
+      this.#model ?? "",
+      this.#charged,
+    );
+    let settle!: (end: RunEnd) => void;
+    const done = new Promise<RunEnd>((resolve) => (settle = resolve));
+    const turn: Turn = { id: newId(), fold, rows: [], done, settle };
+    this.#turn = turn;
+    fold.user(text);
+    this.#onChange(this);
+    let outcome: Awaited<ReturnType<NonNullable<Session["compact"]>>>;
+    try {
+      outcome = await this.session.compact();
+    } catch (error) {
+      fold.take();
+      this.#finish(turn, {
+        status: "failed",
+        error: `the runtime could not be reached: ${messageOf(error)}`,
+      });
+      return await this.#outcome(turn);
+    }
+    // The stream may already have ended the turn (a compaction boundary is a turn). Finishing
+    // again would settle a promise that has settled.
+    if (this.#turn !== turn) {
+      onStart?.({ runFrom, sessionId: this.record.id });
+      return await this.#outcome(turn);
+    }
+    if (outcome.kind === "rejected") {
+      fold.take();
+      this.#finish(turn, {
+        status: "failed",
+        error: `the runtime did not compact (${outcome.code}): ${outcome.reason}`,
+      });
+      return await this.#outcome(turn);
+    }
+    this.#context.start(turn.id);
+    this.#commit(turn);
+    onStart?.({ runFrom, sessionId: this.record.id });
+    const reason =
+      "reason" in outcome && typeof outcome.reason === "string"
+        ? outcome.reason
+        : outcome.kind;
+    this.#finish(
+      turn,
+      outcome.kind === "completed"
+        ? { status: "completed" }
+        : outcome.kind === "aborted"
+          ? { status: "aborted" }
+          : {
+              status: "failed",
+              error: `the runtime did not compact (${outcome.kind}): ${reason}`,
+            },
+    );
+    return await this.#outcome(turn);
+  }
+
+  /**
    * Words into the turn under way. False when there is none or the runtime would not take them:
    * the caller still owns the words.
    */
-  async steer(text: string): Promise<boolean> {
+  async steer(
+    text: string,
+    images: readonly InputImage[] = [],
+    origin?: InputOrigin,
+  ): Promise<boolean> {
     const turn = this.#turn;
     if (this.#gone || turn === undefined || this.session.steer === undefined)
       return false;
     let taken: ControlOutcome;
     try {
-      taken = await this.session.steer(text);
+      taken = await this.session.steer(
+        text,
+        inputOptions(this.#images ? images : [], origin),
+      );
     } catch {
       return false;
     }
@@ -823,6 +1214,9 @@ export class Live {
       this.#turn?.fold.see(event);
       return;
     }
+    this.#notice(event);
+    this.#goalOf(event);
+    this.#taskOf(event);
     if (event.kind === "model") {
       if (event.model !== "" && this.#model !== event.model) {
         this.#model = event.model;
@@ -839,7 +1233,26 @@ export class Live {
         this.#finish(this.#turn, { status: "failed", error: exitText(event) });
       return;
     }
-    const turn = this.#turn;
+    let turn = this.#turn;
+    // A held input's turn starts on its own, after the one that was running. Its first words are
+    // how it is told from a report that arrives while nothing is running.
+    if (
+      turn === undefined &&
+      this.#holds.length > 0 &&
+      HELD_KINDS.has(event.kind)
+    ) {
+      turn = this.#begin();
+      const hold = this.#holds[0];
+      if (hold !== undefined) {
+        hold.turn = turn;
+        this.#holdTurn = turn;
+        if (hold.onAsk !== undefined) this.#onAsk = hold.onAsk;
+        hold.onStart?.({
+          runFrom: this.record.lastSeq,
+          sessionId: this.record.id,
+        });
+      }
+    }
     if (turn === undefined) return;
     const openBefore = turn.fold.open;
     // What the runtime says about the conversation itself (a report, a compaction) is not a row:
@@ -898,7 +1311,86 @@ export class Live {
     );
   }
 
+  #dropHold(holdId: string, outcome: RunOutcome): void {
+    const index = this.#holds.findIndex((hold) => hold.id === holdId);
+    if (index < 0) return;
+    const [hold] = this.#holds.splice(index, 1);
+    hold?.settle(outcome);
+  }
+
+  /** The runtime's own goal, when it reports one. */
+  #goalOf(event: Event): void {
+    if (event.kind !== "goal_changed") return;
+    this.#goal =
+      event.goal === null
+        ? null
+        : {
+            objective: event.goal.objective,
+            status: event.goal.status,
+            ...(event.goal.tokenBudget === undefined
+              ? {}
+              : { tokenBudget: event.goal.tokenBudget }),
+          };
+    this.#onChange(this);
+  }
+
+  /** A native task beside the turn, as the step list draws it. Ambient work is left out. */
+  #taskOf(event: Event): void {
+    if (event.kind === "task_started") {
+      if (event.ambient === true) return;
+      this.#tasks.set(event.taskId, {
+        id: event.taskId,
+        content:
+          event.description?.trim() || event.nativeType || event.taskType,
+        status: "in_progress",
+      });
+    } else if (event.kind === "task_updated") {
+      const current = this.#tasks.get(event.taskId);
+      if (current === undefined) return;
+      this.#tasks.set(event.taskId, {
+        ...current,
+        ...(event.description === undefined || event.description.trim() === ""
+          ? {}
+          : { content: event.description }),
+        status: shownTaskStatus(event.status, current.status),
+      });
+    } else if (event.kind === "task_ended") {
+      const current = this.#tasks.get(event.taskId);
+      if (current === undefined) return;
+      this.#tasks.set(event.taskId, {
+        ...current,
+        ...(event.summary === undefined || event.summary.trim() === ""
+          ? {}
+          : { content: event.summary }),
+        status: event.status === "completed" ? "completed" : "cancelled",
+      });
+    } else return;
+    this.#onChange(this);
+  }
+
+  /** A runtime→app request that is a question for the person, or the runtime taking one back. */
+  #notice(event: Event): void {
+    const tell = this.#onAsk;
+    if (tell === undefined || this.#turn === undefined) return;
+    if (
+      event.kind === "app_request_cancelled" ||
+      event.kind === "app_answered"
+    ) {
+      if (this.#asking !== event.requestId) return;
+      this.#asking = undefined;
+      tell(null);
+      return;
+    }
+    if (event.kind !== "app_request") return;
+    const ask = questionOf(this.session, event);
+    if (ask === null) return;
+    this.#asking = event.requestId;
+    tell(ask);
+  }
+
   #finish(turn: Turn, end: RunEnd): void {
+    this.#onAsk = undefined;
+    this.#asking = undefined;
     // A turn the user asked to stop is stopped, however the machine ends it: by its own abort,
     // by the runtime going with its session (as from the SSH host's page), or by an error on the
     // way to either. Never failed: nothing was left for the model to fail at.
@@ -913,6 +1405,14 @@ export class Live {
     this.#context.end();
     this.#restart();
     turn.settle(end);
+    if (this.#holdTurn === turn) {
+      const hold = this.#holds[0];
+      if (hold !== undefined && hold.turn === turn) {
+        this.#holds.shift();
+        this.#holdTurn = undefined;
+        hold.settle({ end, rows: turn.rows });
+      }
+    }
     this.#onChange(this);
     this.#armIdle();
   }
@@ -987,7 +1487,7 @@ export class Live {
 }
 
 /** What `sessions.history` answers: a page of the transcript, oldest first. */
-export interface SessionHistory {
+interface SessionHistory {
   session: string;
   rows: ViewMessageRow[];
   hasMore?: boolean;
@@ -1302,19 +1802,34 @@ export class Sessions {
     record: SessionRecord,
     agent: AgentSnapshot,
     name: string,
+    turn?: TurnOpen,
   ): Promise<Live> {
     const open = this.#live.get(record.id);
     if (open !== undefined) {
-      if (!open.gone) return open;
+      if (!open.gone) {
+        open.watchAsk(turn?.onAsk);
+        return open;
+      }
       await this.#letGo(open);
     }
     const opening = this.#opening.get(record.id);
-    if (opening !== undefined) return await opening;
-    const started = this.#openRuntime(record, agent, name).finally(() =>
-      this.#opening.delete(record.id),
-    );
+    if (opening !== undefined) {
+      const live = await opening;
+      live.watchAsk(turn?.onAsk);
+      return live;
+    }
+    const started = this.#openRuntime(
+      record,
+      agent,
+      name,
+      turn?.hostQuestions === true,
+      turn?.onAsk,
+      turn?.additionalDirectories ?? [],
+    ).finally(() => this.#opening.delete(record.id));
     this.#opening.set(record.id, started);
-    return await started;
+    const live = await started;
+    live.watchAsk(turn?.onAsk);
+    return live;
   }
 
   /**
@@ -1330,31 +1845,43 @@ export class Sessions {
     agent: AgentSnapshot,
     text: string,
     name: string,
-    hooks: {
+    hooks: TurnOpen & {
       go?: () => boolean;
       onStart?: (start: { runFrom: number; sessionId: string }) => void;
-      /** Images for the turn's first prompt. A steer is never given any (`Live.steer`). */
+      /** Images for the turn's first prompt. */
       images?: readonly InputImage[];
+      /** Who typed this, on a one-seat chat. A group turn leaves it unset. */
+      origin?: InputOrigin;
+      /**
+       * Send `text` unchanged. A slash command is the runtime's own command only when nothing
+       * is wrapped around it (`conversations/slash.ts`).
+       */
+      verbatim?: boolean;
     } = {},
   ): Promise<RunOutcome & { record: SessionRecord }> {
-    let first = await this.open(record, agent, name);
+    let first = await this.open(record, agent, name, hooks);
     for (let attempt = 0; ; attempt++) {
       if (hooks.go !== undefined && !hooks.go())
         return { end: { status: "aborted" }, rows: [], record: first.record };
       try {
         const words =
-          first.instructed || first.resumed
+          hooks.verbatim === true || first.instructed || first.resumed
             ? text
             : withInstructions(text, agent);
         return {
-          ...(await first.prompt(words, hooks.onStart, hooks.images ?? [])),
+          ...(await first.prompt(
+            words,
+            hooks.onStart,
+            hooks.images ?? [],
+            hooks.origin,
+          )),
           record: first.record,
         };
       } catch (error) {
         // The process ended between the turns: open the conversation again, and give it the words.
         if (!(error instanceof Gone) || attempt > 0) throw error;
         await this.#letGo(first);
-        first = await this.open(record, agent, name);
+        first = await this.open(record, agent, name, hooks);
       }
     }
   }
@@ -1399,7 +1926,6 @@ export class Sessions {
     let taken: Taken;
     try {
       taken = await remote.resume(
-        runtime,
         record.nativeId,
         tools === undefined ? undefined : remote.servedOf(tools.server),
       );
@@ -1448,9 +1974,160 @@ export class Sessions {
       if (live.remote && !live.detached && !live.gone) this.#detach(live);
   }
 
+  /**
+   * Compact this session. `Session.compact` when the runtime has it; otherwise the text is a
+   * prompt, which is how a slash command runs.
+   */
+  async compact(
+    record: SessionRecord,
+    agent: AgentSnapshot,
+    text: string,
+    name: string,
+    hooks: TurnOpen & {
+      go?: () => boolean;
+      onStart?: (start: { runFrom: number; sessionId: string }) => void;
+      origin?: InputOrigin;
+    } = {},
+  ): Promise<RunOutcome & { record: SessionRecord }> {
+    const live = await this.open(record, agent, name, hooks);
+    if (hooks.go !== undefined && !hooks.go())
+      return { end: { status: "aborted" }, rows: [], record: live.record };
+    return {
+      ...(await live.compact(text, hooks.onStart, hooks.origin)),
+      record: live.record,
+    };
+  }
+
+  /**
+   * Hold text for the next turn of a session that is open (`Session.queue`). False when it is not
+   * open or the runtime would not take it: the caller still owns the text.
+   */
+  async enqueue(
+    recordId: string,
+    text: string,
+    holdId: string,
+    hooks: {
+      onStart?: (start: { runFrom: number; sessionId: string }) => void;
+      onAsk?: (ask: ChatAsk | null) => void;
+      origin?: InputOrigin;
+    } = {},
+    images: readonly InputImage[] = [],
+  ): Promise<boolean> {
+    const live = this.#live.get(recordId);
+    if (live === undefined) return false;
+    return await live.enqueue(text, holdId, hooks, images);
+  }
+
+  /** Deliver a held input now. `rejected` when it is not still waiting. */
+  async sendHeld(recordId: string, holdId: string): Promise<HeldLanding> {
+    const live = this.#live.get(recordId);
+    if (live === undefined) return "rejected";
+    return await live.sendHeld(holdId);
+  }
+
+  /** The turn that delivers a held input. Undefined when nothing was held under this id. */
+  waitHold(recordId: string, holdId: string): Promise<RunOutcome> | undefined {
+    return this.#live.get(recordId)?.waitHold(holdId);
+  }
+
+  /** Take a held input back before its turn starts. */
+  async withdrawHold(recordId: string, holdId: string): Promise<boolean> {
+    const live = this.#live.get(recordId);
+    if (live === undefined) return false;
+    return await live.withdrawHold(holdId);
+  }
+
+  /** Stop one native task of an open session. */
+  async stopTask(recordId: string, taskId: string): Promise<boolean> {
+    const live = this.#live.get(recordId);
+    if (live === undefined) return false;
+    return await live.stopTask(taskId);
+  }
+
+  /** What fills an open session's context, asked once. Null when it cannot say. */
+  async breakdown(recordId: string): Promise<ContextBreakdown | null> {
+    const live = this.#live.get(recordId);
+    if (live === undefined) return null;
+    return await live.breakdown();
+  }
+
   /** Words into the turn of this session, when one is under way and the runtime takes them. */
-  async steer(recordId: string, text: string): Promise<boolean> {
-    return (await this.#live.get(recordId)?.steer(text)) ?? false;
+  async steer(
+    recordId: string,
+    text: string,
+    images: readonly InputImage[] = [],
+    origin?: InputOrigin,
+  ): Promise<boolean> {
+    return (
+      (await this.#live.get(recordId)?.steer(text, images, origin)) ?? false
+    );
+  }
+
+  /** Set the runtime's native goal. False when this session has none. */
+  async setGoal(
+    recordId: string,
+    options: {
+      objective: string;
+      status?: string;
+      tokenBudget?: number;
+    },
+  ): Promise<boolean> {
+    const goal = this.#live.get(recordId)?.session.goal;
+    const objective = options.objective.trim();
+    if (goal === undefined || objective === "") return false;
+    const status = options.status?.trim();
+    const budget = options.tokenBudget;
+    const tokenBudget =
+      typeof budget === "number" && Number.isInteger(budget) && budget > 0
+        ? budget
+        : undefined;
+    const asked: GoalSetOptions = {
+      objective,
+      ...(status === undefined || status === ""
+        ? {}
+        : { status: status as GoalSetOptions["status"] }),
+      ...(tokenBudget === undefined ? {} : { tokenBudget }),
+    };
+    try {
+      const outcome = await goal.set(asked);
+      return outcome.kind === "accepted";
+    } catch {
+      return false;
+    }
+  }
+
+  /** Clear the runtime's native goal. False when this session has none. */
+  async clearGoal(recordId: string): Promise<boolean> {
+    const goal = this.#live.get(recordId)?.session.goal;
+    if (goal === undefined) return false;
+    try {
+      const outcome = await goal.clear();
+      return outcome.kind === "accepted";
+    } catch {
+      return false;
+    }
+  }
+
+  /** The runtime process's memory, read now. Null when it cannot be read. */
+  async resources(
+    recordId: string,
+  ): Promise<{ rss: number; processes: number } | null> {
+    const read = this.#live.get(recordId)?.session.resources;
+    if (read === undefined) return null;
+    try {
+      const reading = await read();
+      if (reading === null) return null;
+      return { rss: reading.rss, processes: reading.processes };
+    } catch {
+      return null;
+    }
+  }
+
+  /** The runtime's session file, while the session is open. */
+  async nativeFile(recordId: string): Promise<string | null> {
+    const live = this.#live.get(recordId);
+    if (live === undefined) return null;
+    return await live.nativeFile();
   }
 
   /** Stop the turn of this session, when one is under way. */
@@ -1874,6 +2551,9 @@ export class Sessions {
     first: SessionRecord,
     agent: AgentSnapshot,
     name: string,
+    hostQuestions: boolean,
+    onAsk: ((ask: ChatAsk | null) => void) | undefined,
+    directories: readonly string[],
   ): Promise<Live> {
     // A process being let go still holds the conversation: the next one waits for it to be gone.
     await this.#lettingGo.get(first.id);
@@ -1917,6 +2597,8 @@ export class Sessions {
       name,
       askEffort,
       tools,
+      hostQuestions,
+      directories,
     );
     let record = first;
     let started: { session: Session; instructed: boolean };
@@ -1944,6 +2626,8 @@ export class Sessions {
           name,
           askEffort,
           tools,
+          hostQuestions,
+          directories,
         );
         started = await this.#startSession(
           runtime,
@@ -1974,6 +2658,7 @@ export class Sessions {
       tools,
       remote: remote !== null,
       images: options.images,
+      ...(onAsk === undefined ? {} : { onAsk }),
       ...(remote === null
         ? {}
         : { closed: (handler) => remote.onClosed(handler) }),
@@ -1989,6 +2674,9 @@ export class Sessions {
     );
     this.#live.set(record.id, live);
     this.#changed(record.id);
+    // A resumed session may already have a goal. The report arrives as `goal_changed`.
+    if (session.goal !== undefined)
+      void session.goal.read().catch(() => undefined);
     return live;
   }
 
@@ -2017,6 +2705,8 @@ export class Sessions {
     name: string,
     effort: string | undefined,
     tools: TaskToolServer | undefined,
+    hostQuestions: boolean,
+    directories: readonly string[],
   ): {
     build: (kept: Kept) => SessionOptions;
     instructed: boolean;
@@ -2024,7 +2714,6 @@ export class Sessions {
     images: boolean;
   } {
     const refused = refusalsOf(runtime, installation);
-    const disallowed = disallowedToolsFor(record.runtime, refused);
     // A task's session that would be opened without its tools could never report: it is not opened.
     if (record.taskId !== null && tools === undefined)
       throw new Unavailable(
@@ -2045,6 +2734,13 @@ export class Sessions {
       images: declaredImages(runtime, installation),
       build: (kept) => {
         const model = modelForLaunch(record.model, agent.model);
+        // A direct chat answers the runtime's own questions. A runtime that refuses the option
+        // keeps Claude's question tool disabled, so a question cannot hang with nobody to answer it.
+        const asks =
+          hostQuestions &&
+          kept.userQuestions &&
+          refused.userQuestions === undefined;
+        const disallowed = disallowedToolsFor(record.runtime, refused, asks);
         return {
           cwd: record.cwd,
           ...(model === null ? {} : { model }),
@@ -2058,6 +2754,19 @@ export class Sessions {
             : {}),
           ...(label === undefined ? {} : { name: label }),
           ...(tools === undefined ? {} : { mcpServers: [tools.server] }),
+          ...(asks ? { userQuestions: "host" as const } : {}),
+          ...(hostQuestions && kept.goals && refused.goals === undefined
+            ? { goals: true as const }
+            : {}),
+          ...(kept.endTurnProcessesOnAbort &&
+          refused.endTurnProcessesOnAbort === undefined
+            ? { endTurnProcessesOnAbort: true as const }
+            : {}),
+          ...(kept.additionalDirectories &&
+          directories.length > 0 &&
+          refused.additionalDirectories === undefined
+            ? { additionalDirectories: directories }
+            : {}),
           ...(disallowed === undefined ? {} : { disallowedTools: disallowed }),
         };
       },
@@ -2087,7 +2796,14 @@ export class Sessions {
         ? (built: SessionOptions) =>
             runtime.runtimes.open(runtime, installation, built, record.id)
         : (built: SessionOptions) => runtime.session(installation, built);
-    const kept: Kept = { effort: true, appendSystemPrompt: true };
+    const kept: Kept = {
+      effort: true,
+      appendSystemPrompt: true,
+      userQuestions: true,
+      goals: true,
+      endTurnProcessesOnAbort: true,
+      additionalDirectories: true,
+    };
     for (;;) {
       try {
         return {
@@ -2112,6 +2828,50 @@ export class Sessions {
         }
         // The instructions a runtime would not be given twice: a continued session keeps the ones
         // it was opened with, and a new one is told them in the turn's words instead.
+        const refusedCleanup =
+          kept.endTurnProcessesOnAbort &&
+          error instanceof UnsupportedOptionError &&
+          error.option === "endTurnProcessesOnAbort";
+        if (refusedCleanup) {
+          kept.endTurnProcessesOnAbort = false;
+          this.#warn(
+            `[sessions] ${record.runtime} would not clean up processes when a turn is stopped`,
+          );
+          continue;
+        }
+        const refusedDirectories =
+          kept.additionalDirectories &&
+          error instanceof UnsupportedOptionError &&
+          error.option === "additionalDirectories";
+        if (refusedDirectories) {
+          kept.additionalDirectories = false;
+          this.#warn(
+            `[sessions] ${record.runtime} would not take the conversation's other directories`,
+          );
+          continue;
+        }
+        const refusedGoals =
+          kept.goals &&
+          error instanceof UnsupportedOptionError &&
+          error.option === "goals";
+        if (refusedGoals) {
+          kept.goals = false;
+          this.#warn(
+            `[sessions] ${record.runtime} would not take native goals; the session opens without them`,
+          );
+          continue;
+        }
+        const refusedQuestions =
+          kept.userQuestions &&
+          error instanceof UnsupportedOptionError &&
+          error.option === "userQuestions";
+        if (refusedQuestions) {
+          kept.userQuestions = false;
+          this.#warn(
+            `[sessions] ${record.runtime} would not let the host answer its questions; they stay the runtime's`,
+          );
+          continue;
+        }
         const refusedInstructions =
           kept.appendSystemPrompt &&
           options.instructed &&
@@ -2354,6 +3114,18 @@ export class Sessions {
         spend: () => this.spend(now()),
         // How fast the model writes, while a runtime session is open to be asked.
         rate: () => this.#live.get(record.id)?.rate() ?? null,
+        tasks: () => this.#live.get(record.id)?.tasks() ?? [],
+        nativeGoal: () => this.#live.get(record.id)?.nativeGoal() ?? null,
+        ledger: () => this.#live.get(record.id)?.ledger() ?? null,
+        liveFacts: () => {
+          const live = this.#live.get(record.id);
+          if (live === undefined) return null;
+          return {
+            effort: live.session.effort().value,
+            serviceTier: live.session.serviceTier().value,
+            goals: live.session.goal !== undefined,
+          };
+        },
       }),
     );
   }
@@ -2367,6 +3139,37 @@ export class Sessions {
   #changed(sessionId: string): void {
     this.#wire.push(`sessions.${sessionId}`);
   }
+}
+
+function shownTaskStatus(
+  status: string | undefined,
+  current: ShownTask["status"],
+): ShownTask["status"] {
+  if (status === undefined) return current;
+  if (status === "completed") return "completed";
+  if (status === "failed" || status === "stopped") return "cancelled";
+  if (status === "pending") return "pending";
+  return "in_progress";
+}
+
+/** Images and origin for a prompt, steer or queue. Undefined when there is neither. */
+function inputOptions(
+  images: readonly InputImage[],
+  origin?: InputOrigin,
+): InputOptions | undefined {
+  const extras = inputExtras(images, origin);
+  return Object.keys(extras).length === 0 ? undefined : extras;
+}
+
+/** The same fields, spread onto a call that already has its own options. */
+function inputExtras(
+  images: readonly InputImage[],
+  origin?: InputOrigin,
+): { images?: readonly InputImage[]; origin?: InputOrigin } {
+  return {
+    ...(images.length === 0 ? {} : { images }),
+    ...(origin === undefined ? {} : { origin }),
+  };
 }
 
 /**

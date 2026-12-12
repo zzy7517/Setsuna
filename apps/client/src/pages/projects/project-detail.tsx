@@ -753,9 +753,7 @@ function ProjectGroups(props: {
   onOpen: (id: string) => void;
   onNewGroup: () => void;
 }) {
-  const host = useHost();
   const c = colors();
-  const agentName = (id: string) => host.agent(id)?.name ?? id;
   return (
     <View
       style={{
