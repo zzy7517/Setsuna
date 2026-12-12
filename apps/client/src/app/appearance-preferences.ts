@@ -1,7 +1,7 @@
 import type { PaletteId } from "../components/palettes";
 import type { ChatWidth, Theme } from "../pages/settings/appearance";
-import { setColorScheme, signal, Storage } from "nsh";
-import { paletteIds } from "../components/palettes";
+import { effect, setColorScheme, signal, Storage } from "nsh";
+import { onlyMode, paletteIds } from "../components/palettes";
 import { isLocalId } from "../components/local-themes";
 const themeKey = "eta.appearance";
 
@@ -38,17 +38,21 @@ const fontsKey = "eta.appearance.fonts";
 
 const paletteKey = "eta.appearance.palette";
 
+/** Resolve retired candidates on read, without rewriting the user's original preference. */
+export function storedPalette(stored: string | null): PaletteId {
+  if (stored && isLocalId(stored)) return stored;
+  // Mono is now the default. Old ids, including "mono", resolve to it.
+  return paletteIds.find((id) => id === stored) ?? "default";
+}
+
 export function createAppearancePreferences() {
   const theme = signal<Theme>("system");
   const chatRail = signal(false);
   const paletteId = signal<PaletteId>("default");
+  // Apply single-mode themes to native controls too, without replacing the saved preference.
+  effect(() => setColorScheme(onlyMode(paletteId()) ?? theme()));
   void Storage.getItem(paletteKey)
-    .then((stored) => {
-      // A theme of the user's own is kept by its id; which one that is, the device says later.
-      if (stored && isLocalId(stored)) paletteId.set(stored);
-      else if (paletteIds.some((candidate) => candidate === stored))
-        paletteId.set(stored as (typeof paletteIds)[number]);
-    })
+    .then((stored) => paletteId.set(storedPalette(stored)))
     .catch(() => {});
   function changePalette(next: PaletteId) {
     paletteId.set(next);
@@ -88,15 +92,11 @@ export function createAppearancePreferences() {
   }
   void Storage.getItem(themeKey)
     .then((stored) => {
-      if (stored === "dark" || stored === "light") {
-        theme.set(stored);
-        setColorScheme(stored);
-      }
+      if (stored === "dark" || stored === "light") theme.set(stored);
     })
     .catch(() => {});
   function changeTheme(next: Theme) {
     theme.set(next);
-    setColorScheme(next);
     void Storage.setItem(themeKey, next).catch(() => {});
   }
   return {

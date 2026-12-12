@@ -1,29 +1,17 @@
 import { expect, test } from "nsh/test";
-import { paletteIds } from "../src/components/palettes";
+import { storedPalette } from "../src/app/appearance-preferences";
+import { onlyMode, paletteIds } from "../src/components/palettes";
 import { palette } from "../src/components/theme";
+import { captionControls, captionStyle } from "../src/components/window-style";
 
 const modes = ["light", "dark"] as const;
 
-test("the app ships fifteen palettes: its own, the greys, and thirteen with a brand colour", () => {
-  // The order is Appearance's: the two that were here, the three from #MindfulPalettes, then the
-  // ten of the design-language guide (docs/DESIGN.md §17).
-  expect([...paletteIds]).toEqual([
-    "default",
-    "mono",
-    "ironfire",
-    "limewash",
-    "dusk",
-    "linear",
-    "vercel",
-    "stripe",
-    "notion",
-    "apple",
-    "teenage-engineering",
-    "raycast",
-    "nothing",
-    "arc",
-    "braun",
-  ]);
+test("Appearance offers just the neutral default and the two classic windows", () => {
+  expect([...paletteIds]).toEqual(["default", "xp", "win98"]);
+  for (const id of paletteIds) expect(storedPalette(id)).toBe(id);
+  for (const retired of ["mono", "ironfire", "dusk", "vercel", "unknown", null])
+    expect(storedPalette(retired)).toBe("default");
+  expect(storedPalette("local:local-paper")).toBe("local:local-paper");
 });
 
 test("mono is black, white and the greys between them, in both modes", () => {
@@ -46,7 +34,7 @@ test("mono is black, white and the greys between them, in both modes", () => {
     "ring",
   ] as const;
   for (const mode of modes) {
-    const c = palette(mode, "mono");
+    const c = palette(mode, "default");
     for (const role of greys) {
       const [r, g, b] = channels(c[role]);
       expect([role, r === g && g === b]).toEqual([role, true]);
@@ -69,6 +57,18 @@ function contrast(a: string, b: string) {
   return (light + 0.05) / (dark + 0.05);
 }
 
+test("classic caption focus, hovered icons and their hints keep contrast", () => {
+  for (const id of ["xp", "win98"] as const) {
+    const bar = captionStyle(id).backgroundColor;
+    for (const close of [false, true]) {
+      const c = captionControls(id, palette("light", id), close);
+      expect(contrast(c.ring, bar)).toBeGreaterThanOrEqual(3);
+      expect(contrast(c.buttonInk, c.selected)).toBeGreaterThanOrEqual(3);
+      expect(contrast(c.canvas, c.ink)).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+});
+
 test("every palette reads, in both modes: its text, its four states and its brand", () => {
   // What docs/DESIGN.md §3 holds a palette to. The brand is held to it where it is drawn: the
   // ground of the primary button and of an unread count with the button's ink on it (the same
@@ -89,6 +89,7 @@ test("every palette reads, in both modes: its text, its four states and its bran
             `${id} ${mode}: ${what} is ${ratio.toFixed(2)}:1 (${ink} on ${ground}), under ${least}`,
           );
       };
+      reads("the text in an input", c.ink, c.input, 7);
       reads("the text on the page", c.ink, c.canvas, 7);
       reads("the text on the shell", c.ink, c.surface, 7);
       for (const [name, ground] of [
@@ -117,14 +118,20 @@ test("every palette reads, in both modes: its text, its four states and its bran
   expect(failing).toEqual([]);
 });
 
-test("each palette is drawn apart from the others, and its light from its dark", () => {
+test("only Mono switches colors; classic windows always draw the full light palette", () => {
+  expect(onlyMode("default")).toBe(undefined);
+  for (const id of ["xp", "win98"] as const) {
+    expect(onlyMode(id)).toBe("light");
+    expect(palette("dark", id)).toEqual(palette("light", id));
+  }
+  for (const role of ["canvas", "surface", "ink"] as const)
+    expect(palette("light")[role]).not.toBe(palette("dark")[role]);
+});
+
+test("each palette is drawn apart from the others", () => {
   for (const mode of modes) {
     const drawn = paletteIds.map((id) => ({ id, c: palette(mode, id) }));
     for (const { id, c } of drawn) {
-      const other = palette(mode === "dark" ? "light" : "dark", id);
-      // What is seen first of a palette: its page, its shell, its text.
-      for (const role of ["canvas", "surface", "ink"] as const)
-        expect([id, role, other[role]]).not.toEqual([id, role, c[role]]);
       for (const { id: rest, c: r } of drawn) {
         if (rest === id) continue;
         const same = (

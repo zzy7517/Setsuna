@@ -13,6 +13,8 @@ import {
   row,
   SmoothScroll,
 } from "../../components";
+import { onlyMode } from "../../components/palettes";
+import { classic, Skin } from "../../components/window-style";
 import { EmptyState } from "../../components/empty-state";
 import { ListSkeleton } from "../../components/loading-skeleton";
 import { CloseButton } from "../../components/navigation-buttons";
@@ -69,6 +71,7 @@ export function Settings(
 ) {
   const host = useHost();
   const c = colors();
+  const skin = Skin();
   const text = useText();
   const sectionTitle = (name: SettingsSection) =>
     text(sections.find(([key]) => key === name)![2]);
@@ -102,7 +105,7 @@ export function Settings(
     () => section() === "Model services" && !showingProvider(),
   );
   const { machines, externalAgents, runtimes, summary } = useSettingsOverview(
-    () => props.theme,
+    () => onlyMode(props.paletteId) ?? props.theme,
   );
   const selectedAcp = () => {
     const selected = acpAgent();
@@ -602,16 +605,16 @@ export function Settings(
         title={text("settings")}
         phone={phone()}
         phonePage={phone()}
-        hideHeader
+        hideHeader={phone() || !classic(skin())}
         width={settingsDialogWidth}
         height={phone() ? "100%" : settingsDialogHeight}
         modalFocus
         onClose={props.onClose}
       >
         <If
-          when={!phone()}
+          when={!phone() && !classic(skin())}
           else={
-            <If when={!section()}>
+            <If when={phone() && !section()}>
               <Header
                 title={text("settings")}
                 layout="phone"

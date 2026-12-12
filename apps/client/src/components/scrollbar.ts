@@ -1,8 +1,10 @@
 import type { ScrollbarTheme } from "nsh/base";
 import type { ViewStyle } from "nsh";
+import type { PaletteId } from "./palettes";
 import type { light } from "./theme";
 import { motion } from "./motion";
-import { radius, scrollbar } from "./tokens";
+import { scrollbar } from "./tokens";
+import { corner } from "./window-style";
 
 /**
  * The look of every scroll bar in the app, in a palette's colours (DESIGN §8). It is given to
@@ -13,11 +15,15 @@ import { radius, scrollbar } from "./tokens";
  * A thin pill in `faint`, the palette's quietest mark: a line colour (`strong`) is under 2:1
  * on the page and on the shell, too little to find while scrolling. It shows while the view
  * scrolls and for a moment after, then fades away. It is dragged, and its track pressed, like
- * any other. A view that turned its indicator off (`scrollbar={false}`) still has none.
+ * any other. A view that turned its indicator off (`scrollbar={false}`) still has none. Its
+ * corner is the skin's: a pill, or what a classic window gives one.
  */
-export function scrollbarTheme(c: typeof light): ScrollbarTheme {
+export function scrollbarTheme(
+  c: typeof light,
+  skin: PaletteId,
+): ScrollbarTheme {
   const thumb: ViewStyle = {
-    borderRadius: radius.pill,
+    borderRadius: corner(skin, "pill"),
     backgroundColor: c.faint,
   };
   const bar: ViewStyle = { position: "absolute", padding: scrollbar.inset };

@@ -1,6 +1,5 @@
-import type { PaletteId } from "../../src/components/palettes";
-import type { ChatWidth, Theme } from "../../src/pages/settings/appearance";
-import { mount, signal, Storage, Text, View } from "nsh";
+import { colorScheme, mount, Storage, Text, View } from "nsh";
+import { createAppearancePreferences } from "../../src/app/appearance-preferences";
 import { NotificationHost } from "../../src/components/notifications";
 import { Appearance } from "../../src/pages/settings/appearance";
 import { createHost, Host } from "../../src/services/host";
@@ -24,26 +23,25 @@ function Fixture(props: { phone: boolean }) {
       agents: { sections: { list: [] }, revisions: {}, version: 0 },
     },
   }));
-  const theme = signal<Theme>("dark");
-  const paletteId = signal<PaletteId>("default");
-  const noop = () => {};
+  const prefs = createAppearancePreferences();
   return (
     <Host.Provider value={host}>
       <PictureModes.Provider value={createPictureMode()}>
         <View style={{ flex: 1 }}>
-          <Text>{`Chosen: ${theme()} ${paletteId()}`}</Text>
+          <Text>{`Chosen: ${prefs.theme()} ${prefs.paletteId()}`}</Text>
+          <Text>{`Scheme: ${colorScheme()}`}</Text>
           <View style={{ width: props.phone ? 390 : 544, flex: 1 }}>
             <Appearance
               phone={props.phone}
-              theme={theme()}
-              onTheme={theme.set}
-              paletteId={paletteId()}
-              onPalette={paletteId.set}
-              chatWidth={"standard" as ChatWidth}
-              onChatWidth={noop}
-              chatRail={false}
-              onChatRail={noop}
-              onFonts={noop}
+              theme={prefs.theme()}
+              onTheme={prefs.changeTheme}
+              paletteId={prefs.paletteId()}
+              onPalette={prefs.changePalette}
+              chatWidth={prefs.chatWidth()}
+              onChatWidth={prefs.changeChatWidth}
+              chatRail={prefs.chatRail()}
+              onChatRail={prefs.changeChatRail}
+              onFonts={prefs.changeFonts}
             />
           </View>
         </View>

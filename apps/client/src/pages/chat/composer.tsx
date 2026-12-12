@@ -1,3 +1,10 @@
+import {
+  classic,
+  corner,
+  inputFace,
+  inputFocus,
+  Skin,
+} from "../../components/window-style";
 import type {
   ConversationResults,
   MemberView,
@@ -50,10 +57,10 @@ import {
 } from "../../components/eta-editor";
 import { showToast } from "../../components/toast";
 import {
+  border,
   control,
   icon,
   opacity,
-  radius,
   shadow,
   space,
   weight,
@@ -129,12 +136,14 @@ const phoneRowHeight = space[40];
  * does not jump. */
 function ComposerShell(props: { phone: boolean }) {
   const c = colors();
+  const skin = Skin();
   const type = textFaces();
-  // The editor's one line over the foot, or the phone's row; and the 1px border round it.
+  // Match the inset field's two edges even before the draft has loaded.
   const height = () =>
     (props.phone
       ? phoneRowHeight
-      : type("body").prose + editorPad.top + editorPad.bottom + footHeight) + 2;
+      : type("body").prose + editorPad.top + editorPad.bottom + footHeight) +
+    2 * (skin() === "win98" ? border.thick : border.hair);
   return (
     <View
       style={{
@@ -149,7 +158,8 @@ function ComposerShell(props: { phone: boolean }) {
           height: height(),
           borderWidth: 1,
           borderColor: c().border,
-          borderRadius: radius.lg,
+          borderRadius: corner(skin(), "lg"),
+          ...inputFace(skin(), c()),
         }}
       />
     </View>
@@ -164,6 +174,18 @@ function ComposerBody(
 ) {
   const host = useHost();
   const c = colors();
+  const skin = Skin();
+  // Desktop Windows has a white edit control above a separate command bar.
+  // On a phone the editor and Send still share one field.
+  const separateBar = () => !props.phone && classic(skin());
+  const field = () => ({
+    borderWidth: border.hair,
+    borderColor: c().border,
+    borderRadius: corner(skin(), "lg"),
+    backgroundColor: c().input,
+    ...inputFace(skin(), c()),
+    ...(editor.focused() ? inputFocus(skin(), c()) : {}),
+  });
   const { store, origin } = props;
   const conversationId = props.id;
   const flush = () => void drainOutbox(store, host, origin, conversationId);
@@ -724,11 +746,8 @@ function ComposerBody(
         accessibilityState={{ disabled: offline() }}
         style={{
           position: "relative",
-          borderWidth: 1,
-          borderColor: editor.focused() ? c().ink : c().border,
-          borderRadius: radius.lg,
-          backgroundColor: c().canvas,
-          boxShadow: shadow().card,
+          ...(!separateBar() ? field() : {}),
+          boxShadow: classic(skin()) ? undefined : shadow().card,
           opacity: offline() ? opacity.disabled : 1,
           pointerEvents: offline() ? "none" : undefined,
         }}
@@ -753,14 +772,21 @@ function ComposerBody(
               ...editorPad,
               right: props.phone ? space[4] : space[12],
             }}
-            style={{ flex: props.phone ? 1 : undefined }}
+            style={{
+              flex: props.phone ? 1 : undefined,
+              ...(separateBar() ? field() : {}),
+            }}
           />
           <View
             style={{
               ...row,
               height: props.phone ? phoneRowHeight : footHeight,
-              paddingLeft: props.phone ? 0 : space[12],
-              paddingRight: space[4],
+              paddingLeft: props.phone
+                ? 0
+                : separateBar()
+                  ? space[4]
+                  : space[12],
+              paddingRight: separateBar() ? 0 : space[4],
               gap: props.phone ? space[4] : space[12],
             }}
           >
@@ -826,6 +852,8 @@ function ComposerBody(
   );
 }
 
+const sendModeWidth = 280;
+
 /** Steer into the reply that is running, or hold the message for the turn after it. */
 function SendMode(props: {
   value: "steer" | "queue";
@@ -842,7 +870,7 @@ function SendMode(props: {
       valueTone="muted"
       truncateValue
       sheetTitle={uiText("sendModeLabel")}
-      popupWidth={280}
+      popupWidth={sendModeWidth}
     >
       <View
         style={{

@@ -1,3 +1,4 @@
+import { corner, Skin } from "../../components/window-style";
 import type { Layout } from "../../components";
 import { signal, View } from "nsh";
 import {
@@ -11,7 +12,7 @@ import {
   row,
 } from "../../components";
 import { settled } from "../../components/pending";
-import { control, icon, radius, space } from "../../components/tokens";
+import { control, icon, space } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
 import { TaskMenu, TaskMenuItem } from "./menu";
@@ -38,6 +39,7 @@ export function TaskDetail(props: {
   /** Opens a task related to this one: over it, with a way back to it. */
   onTask: (id: string) => void;
 }) {
+  const skin = Skin();
   const host = useHost();
   const c = colors();
   const state = createTaskDetailState(props);
@@ -122,7 +124,7 @@ export function TaskDetail(props: {
         justifyContent: "center",
         minWidth: space[32],
         height: control.lg,
-        borderRadius: radius.md,
+        borderRadius: corner(skin(), "md"),
         cursor: "pointer",
       }}
     >

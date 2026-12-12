@@ -1,9 +1,10 @@
+import { classic, corner, Skin } from "../components/window-style";
 import type { ViewStyle } from "nsh";
 import type { TextVariant } from "../components/theme";
 import { View } from "nsh";
 import { colors, focusRing, row } from "../components/theme";
 import { chosenFade, hoverFade } from "../components/motion";
-import { border, radius, shadow, space, weight } from "../components/tokens";
+import { border, shadow, space, weight } from "../components/tokens";
 import { createRovingFocus } from "./behaviors";
 import { Label } from "./text";
 
@@ -168,6 +169,7 @@ export function Segmented<T extends string>(props: {
   onChange: (value: T) => void;
 }) {
   const c = colors();
+  const skin = Skin();
   const roving = createRovingFocus<T>({
     orientation: "horizontal",
     activeId: () => props.value,
@@ -189,11 +191,14 @@ export function Segmented<T extends string>(props: {
         height: props.height ?? space[24],
         borderWidth: props.bordered === false ? 0 : 1,
         borderColor: props.strong ? c().strong : c().border,
-        borderRadius: radius.md,
+        borderRadius: corner(skin(), "md"),
         overflow: "hidden",
         backgroundColor: props.bordered === false ? undefined : c().canvas,
         // A boxed switch is pressed like a button, and stands where one does (DESIGN §8).
-        boxShadow: props.bordered === false ? undefined : shadow().control,
+        boxShadow:
+          props.bordered === false || classic(skin())
+            ? undefined
+            : shadow().control,
         flexShrink: 0,
       }}
     >

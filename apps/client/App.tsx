@@ -6,6 +6,7 @@ import {
   appInfo,
   cleanup,
   colorScheme,
+  computed,
   effect,
   mount,
   openUrl,
@@ -23,7 +24,6 @@ import { Workspace } from "./src/app/workspace";
 import { showsWorkspace } from "./src/app/workspace-gate";
 import {
   Button,
-  Fonts,
   Label,
   palette,
   Palette,
@@ -37,6 +37,7 @@ import {
   ElementPickerOverlay,
   ElementPicking,
 } from "./src/components/element-picker";
+import { WindowTheme } from "./src/components/window-style";
 import { NotificationHost } from "./src/components/notifications";
 import { settled } from "./src/components/pending";
 import { scrollbarTheme } from "./src/components/scrollbar";
@@ -239,9 +240,10 @@ function App() {
         () => {},
       );
   });
-  const c = () => palette(colorScheme(), paletteId());
-  // The scroll bars are the app's own, redrawn in the palette's colours when it changes.
-  effect(() => Scrollbar.setTheme(scrollbarTheme(c())));
+  const c = computed(() => palette(colorScheme(), paletteId()));
+  // The scroll bars are the app's own, redrawn in the palette's colours when it changes, and
+  // with the corner its skin gives a pill.
+  effect(() => Scrollbar.setTheme(scrollbarTheme(c(), paletteId())));
   return (
     <LanguageSettings.Provider value={language}>
       <ElementPicking.Provider value={elementPicker}>
@@ -250,7 +252,7 @@ function App() {
             <NotificationPreferences.Provider value={notifications}>
               <AttachmentFiles.Provider value={attachmentFiles}>
                 <Palette.Provider value={c}>
-                  <Fonts.Provider value={fonts}>
+                  <WindowTheme paletteId={paletteId} fonts={fonts}>
                     <Screen.Provider value={layout}>
                       <SafeArea
                         testID="app-safe-area"
@@ -357,7 +359,7 @@ function App() {
                       <ElementPickerOverlay />
                       {attachmentFiles.writer()}
                     </Screen.Provider>
-                  </Fonts.Provider>
+                  </WindowTheme>
                 </Palette.Provider>
               </AttachmentFiles.Provider>
             </NotificationPreferences.Provider>

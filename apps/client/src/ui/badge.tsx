@@ -4,6 +4,7 @@ import type { light } from "../components/theme";
 import { effect, reduceMotion, untracked, View } from "nsh";
 import { motion, passing } from "../components/motion";
 import { RollingNumber } from "../components/rolling-number";
+import { corner, Skin } from "../components/window-style";
 import { colors, row } from "../components/theme";
 import { formatUnread, unreadCap } from "../services/unread";
 import { icon, radius, space } from "../components/tokens";
@@ -73,6 +74,7 @@ export function Badge(props: {
   style?: ViewStyle;
 }) {
   const c = colors();
+  const skin = Skin();
   const palette = () => softToneMap[props.tone ?? "neutral"];
   const outline = () => props.variant === "outline";
   const textTone = () => props.textTone ?? palette().text;
@@ -106,7 +108,7 @@ export function Badge(props: {
         backgroundColor: outline() ? c().canvas : c()[palette().fill],
         borderWidth: outline() ? 1 : 0,
         borderColor: c()[palette().border],
-        borderRadius: radius.pill,
+        borderRadius: corner(skin(), "pill"),
         ...props.style,
         ...entering.style(),
       }}
@@ -159,6 +161,7 @@ export function UnreadPill(props: {
   style?: ViewStyle;
 }) {
   const c = colors();
+  const skin = Skin();
   const rolling = () => Boolean(props.roll) && props.count <= unreadCap;
   return (
     <View
@@ -172,7 +175,7 @@ export function UnreadPill(props: {
         height: unreadPillSize,
         minWidth: unreadPillSize,
         paddingHorizontal: space[2],
-        borderRadius: radius.pill,
+        borderRadius: corner(skin(), "pill"),
         backgroundColor: c().brand,
         ...props.style,
       }}
