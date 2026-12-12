@@ -1,3 +1,4 @@
+import { classic, corner, Skin } from "../../components/window-style";
 import type {
   CaptainOperationView,
   InboxResponse,
@@ -20,7 +21,14 @@ import {
 import { shownWhile } from "../../components/pending";
 import { Spinner } from "../../components/spinner";
 import { StatusDot } from "../../components/status-dot";
-import { control, icon, opacity, space, weight } from "../../components/tokens";
+import {
+  control,
+  icon,
+  opacity,
+  shadow,
+  space,
+  weight,
+} from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { relativeTime, useHost } from "../../services/host";
 import { Disclosure } from "../../ui";
@@ -465,6 +473,7 @@ function Choice(props: {
   busy?: boolean;
   onPress: () => void;
 }) {
+  const skin = Skin();
   const c = colors();
   const waiting = shownWhile(() => !!props.busy);
   const tone = () =>
@@ -496,6 +505,8 @@ function Choice(props: {
           : props.quiet
             ? c().border
             : c().strong,
+        // A control's box, as a button's (DESIGN §7).
+        borderRadius: corner(skin(), "md"),
         backgroundColor: props.selected ? c().ink : "transparent",
         opacity: props.disabled ? opacity.disabled : 1,
         cursor: props.disabled ? "default" : "pointer",
@@ -545,6 +556,7 @@ export function questionLit(id: string): boolean {
 }
 
 function QuestionCard(props: { item: InteractionView; keys?: boolean }) {
+  const skin = Skin();
   const host = useHost();
   const c = colors();
   const type = textFaces();
@@ -606,6 +618,11 @@ function QuestionCard(props: { item: InteractionView; keys?: boolean }) {
       style={{
         borderWidth: 1,
         borderColor: c().strong,
+        // A card on the page, as the composer's box under it is (DESIGN §7, §8); its corner
+        // cuts the header band.
+        borderRadius: corner(skin(), "lg"),
+        overflow: "hidden",
+        boxShadow: classic(skin()) ? undefined : shadow().card,
         // A jump from the strip above the transcript lights the card up for a moment.
         backgroundColor:
           flashing() === props.item.id ? c().warningFill : c().canvas,
@@ -724,6 +741,7 @@ export function PendingStrip(props: {
   more: number;
   onJump: (item: InteractionView) => void;
 }) {
+  const skin = Skin();
   const host = useHost();
   const c = colors();
   const text = () =>
@@ -746,6 +764,7 @@ export function PendingStrip(props: {
         paddingHorizontal: space[12],
         borderWidth: 1,
         borderColor: c().strong,
+        borderRadius: corner(skin(), "lg"),
         backgroundColor: c().canvas,
         cursor: "pointer",
       }}
@@ -791,6 +810,7 @@ function ProposalCard(props: {
   operation: CaptainOperationView;
   keys?: boolean;
 }) {
+  const skin = Skin();
   const host = useHost();
   const c = colors();
   const working = signal<false | "approve" | "reject">(false);
@@ -840,7 +860,14 @@ function ProposalCard(props: {
     });
   });
   return (
-    <View style={{ borderWidth: 1, borderColor: c().border }}>
+    <View
+      style={{
+        borderWidth: 1,
+        borderColor: c().border,
+        borderRadius: corner(skin(), "lg"),
+        overflow: "hidden",
+      }}
+    >
       <Disclosure.Root open={expanded} onOpenChange={open.set}>
         <Disclosure.Trigger
           label={title()}
@@ -873,6 +900,7 @@ function ProposalCard(props: {
               paddingHorizontal: pending() ? space[4] : 0,
               borderWidth: pending() ? 1 : 0,
               borderColor: c().strong,
+              borderRadius: corner(skin(), "sm"),
               flexShrink: 0,
             }}
           >

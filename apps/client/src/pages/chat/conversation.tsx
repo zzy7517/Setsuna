@@ -1,3 +1,4 @@
+import { corner, Skin } from "../../components/window-style";
 import type {
   AttachmentView,
   BoardTaskDetail,
@@ -146,6 +147,7 @@ export function Conversation(props: {
   taskId?: string;
   onCloseTask: () => void;
 }) {
+  const skin = Skin();
   const host = useHost();
   const text = useText();
   const c = colors();
@@ -1070,6 +1072,7 @@ export function Conversation(props: {
                     paddingHorizontal: space[16],
                     borderWidth: 1,
                     borderColor: c().border,
+                    borderRadius: corner(skin(), "lg"),
                     backgroundColor: c().canvas,
                     boxShadow: shadow().float,
                     cursor: "pointer",

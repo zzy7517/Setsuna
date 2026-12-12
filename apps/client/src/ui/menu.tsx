@@ -16,14 +16,7 @@ import {
   useMenu,
 } from "../components/menu";
 import { colors, focusRing, grow, row, Screen } from "../components/theme";
-import {
-  control,
-  icon,
-  opacity,
-  shadow,
-  space,
-  weight,
-} from "../components/tokens";
+import { control, icon, opacity, space, weight } from "../components/tokens";
 import { useText } from "../i18n";
 import { Button } from "./button";
 import { Icon, Label } from "./text";
@@ -60,7 +53,8 @@ export function ActionMenu(props: {
   sheetTitle?: string;
   /** Without the caret after the value, such as a filter button that opens a sheet. */
   noCaret?: boolean;
-  /** As a popup: its width, and a lifted shadow (the design's tablet menus). */
+  /** As a popup: its width, and room above and below its rows (the design's tablet menus). The
+   * corner and the shadow of what floats are every menu's (`MenuFrame`). */
   popupWidth?: number;
   lifted?: boolean;
   disabled?: boolean;
@@ -93,15 +87,7 @@ export function ActionMenu(props: {
         paddingVertical: props.lifted ? space[4] : 0,
         borderWidth: 1,
         borderColor: c().strong,
-        // A menu that floats has the corner of what floats; a phone's sheet keeps its own.
-        ...(layout() === "phone"
-          ? {}
-          : {
-              borderRadius: corner(skin(), "lg"),
-              overflow: "hidden" as const,
-            }),
         backgroundColor: c().canvas,
-        boxShadow: props.lifted ? shadow().popover : undefined,
       }}
       sheetHeader={
         <If when={props.sheetTitle}>

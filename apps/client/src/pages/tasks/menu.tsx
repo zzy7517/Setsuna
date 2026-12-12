@@ -1,3 +1,4 @@
+import { corner, Skin } from "../../components/window-style";
 import type { BoardTaskStatus } from "@eta/client-contracts";
 import type { JSX, ViewStyle } from "nsh";
 import { TASK_STATUSES } from "@eta/client-contracts";
@@ -196,6 +197,7 @@ export function FilterTrigger(props: {
   tablet: boolean;
   active?: boolean;
 }) {
+  const skin = Skin();
   const c = colors();
   return (
     <View
@@ -209,6 +211,8 @@ export function FilterTrigger(props: {
         gap: space[4],
         flexShrink: 0,
         cursor: "pointer",
+        // Its fill is a control's box, as a ghost button's is (DESIGN §7).
+        borderRadius: corner(skin(), "md"),
         backgroundColor: props.active ? c().selected : undefined,
       }}
     >

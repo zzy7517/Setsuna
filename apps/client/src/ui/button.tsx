@@ -7,7 +7,14 @@ import { pickerTarget } from "../components/element-picker";
 import { shownWhile } from "../components/pending";
 import { Spinner, SpinningIcon } from "../components/spinner";
 import { colors, densityDefaults, row } from "../components/theme";
-import { icon, opacity, space, weight } from "../components/tokens";
+import {
+  icon,
+  opacity,
+  shadow,
+  sheen,
+  space,
+  weight,
+} from "../components/tokens";
 import { useText } from "../i18n";
 import { createPressable } from "./behaviors";
 import { Icon, Label } from "./text";
@@ -146,6 +153,18 @@ export function Button(props: {
               ? undefined
               : color().canvas,
         borderRadius: corner(skin(), "md"),
+        // A button stands a hair above what it sits on (DESIGN §8): the primary one takes the
+        // light on its face, a boxed one a contact shadow. A chosen one is pressed in, and a
+        // ghost has no box to lift. A classic skin draws its own face (`buttonFace`), a bevel
+        // or a gradient, and takes neither.
+        backgroundImage: primary() && !classic(skin()) ? sheen : undefined,
+        boxShadow: classic(skin())
+          ? undefined
+          : primary()
+            ? shadow().primary
+            : ghost() || props.selected
+              ? undefined
+              : shadow().control,
         opacity:
           props.disabled && props.dimDisabled !== false ? opacity.disabled : 1,
         cursor: props.disabled ? "default" : "pointer",

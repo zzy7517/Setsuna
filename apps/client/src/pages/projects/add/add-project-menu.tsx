@@ -1,3 +1,4 @@
+import { corner, Skin } from "../../../components/window-style";
 import type { ViewStyle } from "nsh";
 import type { Layout } from "../../../components";
 import { Popover, Sheet } from "nsh/base";
@@ -62,6 +63,7 @@ export function AddProjectMenu(props: {
   iconSize?: number;
   onAdded: (id: string) => void;
 }) {
+  const skin = Skin();
   const c = colors();
   const choices = useHostChoices();
   const connect = useHostConnect();
@@ -231,6 +233,8 @@ export function AddProjectMenu(props: {
   const popupStyle = () => ({
     borderWidth: 1,
     borderColor: c().strong,
+    borderRadius: corner(skin(), "lg"),
+    overflow: "hidden" as const,
     backgroundColor: c().canvas,
     boxShadow: shadow().popover,
     ...rise().style,

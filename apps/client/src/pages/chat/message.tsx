@@ -165,6 +165,7 @@ function InsertTrigger(props: {
   onInsertClose?: () => void;
   insertPanel?: () => JSX.Element;
 }) {
+  const skin = Skin();
   const c = colors();
   return (
     <If when={props.canInsert || props.inserting}>
@@ -189,6 +190,7 @@ function InsertTrigger(props: {
               paddingHorizontal: space[8],
               borderWidth: 1,
               borderColor: props.inserting ? c().ink : c().border,
+              borderRadius: corner(skin(), "sm"),
               cursor: "pointer",
             }}
           >
@@ -980,6 +982,7 @@ export function Message(props: {
               paddingHorizontal: space[4],
               borderWidth: 1,
               borderColor: c().border,
+              borderRadius: corner(skin(), "sm"),
             }}
           >
             <Label variant="caption" tone="faint">
@@ -994,6 +997,7 @@ export function Message(props: {
             paddingHorizontal: space[4],
             borderWidth: 1,
             borderColor: c().warning,
+            borderRadius: corner(skin(), "sm"),
           }}
         >
           <Label variant="caption" tone="warningInk">

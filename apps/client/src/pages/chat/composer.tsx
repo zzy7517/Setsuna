@@ -159,6 +159,7 @@ function ComposerShell(props: { phone: boolean }) {
           height: height(),
           borderWidth: 1,
           borderColor: c().border,
+          borderRadius: corner(skin(), "lg"),
           ...inputFace(skin(), c()),
         }}
       />

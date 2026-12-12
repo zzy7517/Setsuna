@@ -76,31 +76,64 @@ export const layer = {
   toast: 1000,
 } as const;
 
-type ShadowLayer = { x: number; y: number; blur: number; color: string };
+/** The app's own scroll bar (`components/scrollbar.ts`): how wide the bar is across its axis,
+ * the room around the thumb inside it (so the thumb is 6 across and stands 2 off the edge), and
+ * the shortest a thumb gets on a long content, so it stays easy to grab. */
+export const scrollbar = { bar: 10, inset: 2, thumbMin: 32 } as const;
+
+type ShadowLayer = {
+  x: number;
+  y: number;
+  blur: number;
+  color: string;
+  /** Grows (or, below zero, pulls in) the shadow's box: a far layer pulled in stays under the
+   * thing instead of fogging its sides. */
+  spread?: number;
+};
 type ShadowSet = {
+  control: ShadowLayer[];
+  primary: ShadowLayer[];
   card: ShadowLayer[];
   popover: ShadowLayer[];
+  modal: ShadowLayer[];
   float: ShadowLayer[];
 };
 
-/** Light paper: a hair of slate, so a white card reads above a white page. */
+/** Light paper: a hair of slate, so a white card reads above a white page. Each step up is the
+ * step below with one more, farther layer: contact, then key, then ambient. */
 const shadowLight: ShadowSet = {
+  control: [{ x: 0, y: 1, blur: 2, color: "#0f172a0f" }],
+  primary: [
+    { x: 0, y: 1, blur: 2, color: "#0f172a33" },
+    { x: 0, y: 2, blur: 6, spread: -1, color: "#0f172a1f" },
+  ],
   card: [
-    { x: 0, y: 1, blur: 1, color: "#0f172a08" },
     { x: 0, y: 1, blur: 2, color: "#0f172a0a" },
+    { x: 0, y: 2, blur: 8, spread: -2, color: "#0f172a0f" },
   ],
   popover: [
-    { x: 0, y: 2, blur: 6, color: "#0f172a0d" },
-    { x: 0, y: 8, blur: 24, color: "#0f172a14" },
+    { x: 0, y: 1, blur: 2, color: "#0f172a0f" },
+    { x: 0, y: 4, blur: 12, spread: -2, color: "#0f172a14" },
+    { x: 0, y: 16, blur: 40, spread: -8, color: "#0f172a24" },
+  ],
+  modal: [
+    { x: 0, y: 2, blur: 4, color: "#0f172a0f" },
+    { x: 0, y: 12, blur: 24, spread: -6, color: "#0f172a1f" },
+    { x: 0, y: 32, blur: 72, spread: -16, color: "#0f172a38" },
   ],
   float: [
-    { x: 0, y: 1, blur: 3, color: "#0a0a0a1f" },
-    { x: 0, y: 4, blur: 16, color: "#0a0a0a14" },
+    { x: 0, y: 1, blur: 3, color: "#0f172a1f" },
+    { x: 0, y: 6, blur: 20, spread: -4, color: "#0f172a24" },
   ],
 };
 
 /** Dark ground (`#101820`): a tighter black contact shadow plus a deeper ambient wash. */
 const shadowDark: ShadowSet = {
+  control: [{ x: 0, y: 1, blur: 2, color: "#00000066" }],
+  primary: [
+    { x: 0, y: 1, blur: 2, color: "#00000080" },
+    { x: 0, y: 2, blur: 6, spread: -1, color: "#00000066" },
+  ],
   card: [
     { x: 0, y: 1, blur: 2, color: "#00000080" },
     { x: 0, y: 4, blur: 12, color: "#00000099" },
@@ -109,6 +142,10 @@ const shadowDark: ShadowSet = {
     { x: 0, y: 2, blur: 6, color: "#00000099" },
     { x: 0, y: 12, blur: 32, color: "#000000cc" },
   ],
+  modal: [
+    { x: 0, y: 4, blur: 12, color: "#00000099" },
+    { x: 0, y: 24, blur: 64, spread: -8, color: "#000000e6" },
+  ],
   float: [
     { x: 0, y: 2, blur: 6, color: "#00000099" },
     { x: 0, y: 8, blur: 24, color: "#000000cc" },
@@ -116,15 +153,28 @@ const shadowDark: ShadowSet = {
 };
 
 /**
- * A shadow, as a `boxShadow` value (already the list the view takes): `popover` for menus and
- * popovers, `float` for what floats over content (a toast, a floating button), `card` for what
- * rests on the page (a board's card, a task page's card, the composer's box).
- * Each one is two layers. Light and dark are different: a slate hair on white, a deeper black
- * contact and ambient wash on the dark ground. Read it in the view, so a theme change redraws it.
+ * A shadow, as a `boxShadow` value (already the list the view takes), from the least lift to the
+ * most: `control` for a control that takes a press and has a box (a plain button, a segmented
+ * switch), `primary` for the primary button, `card` for what rests on the page (a board's card,
+ * a task page's card, the composer's box, a question's card), `popover` for menus and popovers,
+ * `modal` for a dialog, `float` for what floats over content (a toast, a floating button). What
+ * is typed into (a field, a select's box) takes none.
+ * Light and dark are different: slate on white, in layers that reach farther as the thing stands
+ * higher; a deeper black contact and ambient wash on the dark ground. Read it in the view, so a
+ * theme change redraws it.
  */
 export function shadow(): ShadowSet {
   return colorScheme() === "dark" ? shadowDark : shadowLight;
 }
+
+/**
+ * The light on the primary button's face, a `backgroundImage` over its ground: a wash of white
+ * from the top edge that is gone past the middle, and a hair of shade at the foot. Black and
+ * white only, so it sits on the brand of any palette, light or dark (on the dark default's
+ * near-white button only the shade at the foot shows).
+ */
+export const sheen =
+  "linear-gradient(180deg, #ffffff1a 0%, #ffffff00 60%, #0000000f 100%)";
 
 /** The keyboard focus ring (its colour is the palette's `ring`): `ring` 2px outside the view,
  * `ringInset` 1px inside, for a row against an edge that would cut a ring outside it off. */

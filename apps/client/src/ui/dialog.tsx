@@ -180,7 +180,7 @@ export function Modal(props: {
     borderColor: color().strong,
     borderRadius: centred() ? corner(skin(), "xl") : undefined,
     overflow: "hidden",
-    boxShadow: centred() && skin() !== "win98" ? shadow().popover : undefined,
+    boxShadow: centred() && skin() !== "win98" ? shadow().modal : undefined,
     ...(props.compact ? { padding: space[16] } : {}),
     ...(centred() ? windowEdge(skin(), color()) : {}),
     ...props.panelStyle,

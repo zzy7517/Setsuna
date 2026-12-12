@@ -1,3 +1,4 @@
+import { corner, Skin } from "../../components/window-style";
 import type { ConversationResults, MemberView } from "@eta/client-contracts";
 import { reduceMotion, Scroll, signal, View } from "nsh";
 import { Button, colors, Icon, Label, row } from "../../components";
@@ -15,6 +16,7 @@ function StopMemberReply(props: {
   messageId: string;
   name: string;
 }) {
+  const skin = Skin();
   const host = useHost();
   const c = colors();
   const pending = signal(false);
@@ -46,6 +48,7 @@ function StopMemberReply(props: {
         height: control.sm,
         borderWidth: 1,
         borderColor: c().strong,
+        borderRadius: corner(skin(), "sm"),
         backgroundColor: c().canvas,
         cursor: "pointer",
       }}
@@ -95,6 +98,7 @@ export function ComposerRecipients(props: {
   onToggleRecipient: (agentId: string) => void;
   conversationId: string;
 }) {
+  const skin = Skin();
   const c = colors();
   const host = useHost();
   const expanded = signal(false);
@@ -156,6 +160,8 @@ export function ComposerRecipients(props: {
                 flexShrink: 0,
                 borderWidth: 1,
                 borderColor: c().border,
+                // A chip here is a control's box (DESIGN §7), its tick box a checkbox's.
+                borderRadius: corner(skin(), "md"),
                 cursor: "pointer",
               }}
             >
@@ -167,6 +173,7 @@ export function ComposerRecipients(props: {
                   height: icon.md,
                   borderWidth: 1,
                   borderColor: c().strong,
+                  borderRadius: corner(skin(), "sm"),
                   backgroundColor: c().canvas,
                 }}
               >
@@ -188,8 +195,9 @@ export function ComposerRecipients(props: {
                 const running = () => props.running.includes(id());
                 const name = () => host.agent(id())?.name ?? uiText("agent");
                 // The chip keeps only its border; the button fills it, padding inside, so its
-                // hover reaches the border. A running reply's stop button sits beside the
-                // button, past its right padding (the old gap), with its own hover.
+                // hover reaches the border, and the chip's corner cuts it. A running reply's
+                // stop button sits beside the button, past its right padding (the old gap),
+                // with its own hover.
                 return (
                   <View
                     style={{
@@ -199,6 +207,8 @@ export function ComposerRecipients(props: {
                       flexShrink: 0,
                       borderWidth: 1,
                       borderColor: selected() ? c().ink : c().border,
+                      borderRadius: corner(skin(), "md"),
+                      overflow: "hidden",
                       backgroundColor: selected() ? c().canvas : "transparent",
                     }}
                   >

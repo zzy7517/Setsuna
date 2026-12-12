@@ -1,3 +1,4 @@
+import { corner, Skin } from "../../components/window-style";
 import type { SshHostView } from "@eta/client-contracts";
 import type { ViewStyle } from "nsh";
 import type { Layout } from "../../components";
@@ -46,6 +47,7 @@ export function HostSelector(props: {
   /** Hears of a connection brought up from here once it is up or has given up; a failure is a toast without it. */
   onSettled?: (host: SshHostView) => void;
 }) {
+  const skin = Skin();
   const c = colors();
   const choices = useHostChoices();
   const open = signal(false);
@@ -133,6 +135,8 @@ export function HostSelector(props: {
               width: popupWidth,
               borderWidth: 1,
               borderColor: c().strong,
+              borderRadius: corner(skin(), "lg"),
+              overflow: "hidden",
               backgroundColor: c().canvas,
               boxShadow: shadow().popover,
               ...rise().style,

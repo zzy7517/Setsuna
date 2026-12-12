@@ -88,6 +88,9 @@ export const motion = {
   hover: 90,
   /** The same view pressed, over the hover it is already under. */
   press: 120,
+  /** A scroll bar (`components/scrollbar.ts`): it fades in as its view scrolls, stays `idle`
+   * after the last scroll, drag or hover, and fades away slower than it came. */
+  scrollbar: { idle: 1200, enter: 120, exit: 320 },
   /** How far a dialog, sheet, drawer or page travels while it fades. */
   shift: space[16],
   /** In and out of a screen: `cubic-bezier(.32,.72,0,1)`, the spec's opening curve. */

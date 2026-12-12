@@ -1,10 +1,10 @@
-import { classicEdge, corner, Skin } from "../components/window-style";
+import { classic, classicEdge, corner, Skin } from "../components/window-style";
 import type { ViewStyle } from "nsh";
 import type { TextVariant } from "../components/theme";
 import { View } from "nsh";
 import { colors, focusRing, row } from "../components/theme";
 import { chosenFade, hoverFade } from "../components/motion";
-import { border, space, weight } from "../components/tokens";
+import { border, shadow, space, weight } from "../components/tokens";
 import { createRovingFocus } from "./behaviors";
 import { Label } from "./text";
 
@@ -211,6 +211,11 @@ export function Segmented<T extends string>(props: {
         borderRadius: corner(skin(), "md"),
         overflow: "hidden",
         backgroundColor: props.bordered === false ? undefined : c().canvas,
+        // A boxed switch is pressed like a button, and stands where one does (DESIGN §8).
+        boxShadow:
+          props.bordered === false || classic(skin())
+            ? undefined
+            : shadow().control,
         flexShrink: 0,
       }}
     >

@@ -28,7 +28,14 @@ import {
   textFaces,
   textStyle,
 } from "../components/theme";
-import { control, icon, opacity, space, weight } from "../components/tokens";
+import {
+  control,
+  icon,
+  opacity,
+  shadow,
+  space,
+  weight,
+} from "../components/tokens";
 import { uiText, useText } from "../i18n";
 import { useHost } from "../services/host";
 import { createTypeahead } from "./behaviors";
@@ -336,6 +343,7 @@ export function ModelSelect(props: {
               borderRadius: corner(skin(), "lg"),
               overflow: "hidden",
               backgroundColor: c().canvas,
+              boxShadow: skin() === "win98" ? undefined : shadow().popover,
               maxHeight: popupHeight,
             }
       }
