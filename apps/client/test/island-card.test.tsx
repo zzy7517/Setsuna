@@ -109,3 +109,13 @@ test("a phone keeps the line under its top bar, off the field a reply is typed i
   await app.waitFor("id:island-card");
   expect(app.texts()).toContain("Which changelog?");
 });
+
+test("Escape closes the card and nothing else (DESIGN §12)", async () => {
+  const app = await island();
+  await app.press("id:island-capsule");
+  await app.waitFor("id:island-card");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:island-card"));
+  // The line itself stays: it is the page that is under the card, not the card's layer.
+  expect(app.shows("id:island-capsule")).toBe(true);
+});
