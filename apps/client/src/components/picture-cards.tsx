@@ -9,10 +9,9 @@ import { colors, focusRing, row } from "./theme";
 import { space } from "./tokens";
 
 // Pictures in shown text (a message, a reply, a step's screenshots), as Settings › Appearance ›
-// Images in messages says: compact, a chip with the picture's name in a row under the text (an
-// inline chip is laid out at the width of its name and drawn wider, so the next one covers it),
-// its thumbnail when the pointer rests on it (desktops) and the picture on a press; expanded,
-// cards under the text (Paper "Eta · Text", Display & flows).
+// Images in messages says: compact, a chip with the picture's name under the text, its thumbnail
+// when the pointer rests on it (desktops) and the picture on a press; expanded, cards under the
+// text (Paper "Eta · Text", Display & flows).
 
 /** A picture of shown text: what the chip and the card say, and how to ask for its bytes. */
 export interface ShownPicture extends ViewedPicture {
@@ -34,7 +33,7 @@ const CARD_GAP = 8;
 const openLabel = (picture: ShownPicture) =>
   uiText("openPictureNamed", { name: picture.caption });
 
-/** Compact: one picture's name; resting on it shows it, a press opens it. */
+/** Compact: the picture's name in its place; resting on it shows it, a press opens it. */
 export function PictureChip(props: {
   picture: ShownPicture;
   detail?: string;
@@ -54,27 +53,6 @@ export function PictureChip(props: {
       accessibilityLabel={props.label ?? openLabel(props.picture)}
       onPress={props.onOpen}
     />
-  );
-}
-
-/** Compact: the pictures' chips in a wrapping row under the text, in its order. */
-export function PictureChipRow(props: {
-  pictures: readonly ShownPicture[];
-  onOpen: (key: string) => void;
-}) {
-  return (
-    <View
-      style={{ ...row, flexWrap: "wrap", gap: space[4], paddingTop: space[8] }}
-    >
-      <Each of={props.pictures} key={(picture) => picture.key}>
-        {(picture) => (
-          <PictureChip
-            picture={picture()}
-            onOpen={() => props.onOpen(picture().key)}
-          />
-        )}
-      </Each>
-    </View>
   );
 }
 

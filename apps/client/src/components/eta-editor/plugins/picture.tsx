@@ -4,13 +4,16 @@ import type { ShownPart, TextPlugin } from "../plugin";
 import { isPictureType } from "@eta/client-contracts";
 import { DOC_NODES } from "@eta/client-contracts/composer-doc";
 import { fileSize } from "@eta/client-contracts/composer-draft";
-import { computed, signal, Text } from "nsh";
+import { computed, signal, View } from "nsh";
 import { uiText } from "../../../i18n";
 import { Host } from "../../../services/host";
 import { PictureModes } from "../../../services/picture-mode";
 import { useAttachmentPictures } from "../../../services/pictures";
-import { PictureCards, PictureChip, PictureChipRow } from "../../picture-cards";
+import { PictureCards, PictureChip } from "../../picture-cards";
 import { Lightbox } from "../../picture-viewer";
+import { row } from "../../theme";
+import { space } from "../../tokens";
+import { SavedFileChip } from "./attachment";
 import { someInline, swapInline } from "../view-source";
 
 /** A Markdown image whose `src` is a host attachment (`/attachments/<id>`). */
@@ -24,17 +27,34 @@ function attachmentIdOfSrc(src: string): string | undefined {
   }
 }
 
-/** The custom node a picture is drawn as, where it was put (compact). */
-const PICTURE = "etaPicture";
+/** A file standing in the shown text, picture or not. */
+function attachmentOf(node: TextViewInline):
+  | { id: string; name: string; contentType: string; size: number }
+  | undefined {
+  if (node.type !== "custom" || node.name !== DOC_NODES.file) return undefined;
+  const file = node.attributes ?? {};
+  return {
+    id: String(file.id ?? ""),
+    name: String(file.name ?? ""),
+    contentType: String(file.contentType ?? ""),
+    size: Number(file.size ?? 0),
+  };
+}
+
+type RowItem =
+  | { kind: "picture"; picture: ShownPicture }
+  | {
+      kind: "file";
+      file: { id: string; name: string; contentType: string; size: number };
+    };
 
 /**
- * Pictures where a text is shown: the files a message carried that are pictures, and the images
- * of its Markdown (`![after.png](…)`). Settings › Appearance › Images in messages, kept on the
- * device, says how: compact (the default), each is a chip in a row under the text (inline, the
- * line gives a chip the width of its name and the next chip is drawn over it), its thumbnail
- * when the pointer rests on it (desktops) and opening large on a press; expanded, the text
- * keeps no names and 180-wide cards go under it. A press opens the viewer, which walks
- * through all of the text's pictures. Only shown text follows the setting: an editor shows chips.
+ * Pictures and files where a text is shown. Compact (the default) puts every chip in one
+ * wrapping row under the text, in the order they were sent: an inline chip is drawn on top of
+ * the next one, so a press lands on whichever is painted last. Expanded keeps picture cards
+ * under the text and leaves a file that is not a picture in the line. A press opens the viewer,
+ * which walks through all of the text's pictures. Only shown text follows the setting: an
+ * editor shows chips.
  */
 export function pictures(): TextPlugin {
   return { name: "pictures", view: { shown: shownPictures } };
@@ -112,32 +132,23 @@ function shownPictures(): ShownPart {
     const at = all().findIndex((picture) => picture.key === key);
     if (at >= 0) opened.set(at);
   };
+  /** A file that is not a picture, taken out of the line only while chips sit under the text. */
+  const plainFile = (node: TextViewInline) => {
+    const file = attachmentOf(node);
+    return file && !isPictureType(file.contentType) ? file : undefined;
+  };
+  /** Whether this node leaves the line: every picture does, and in compact a file does too. */
+  const leaves = (node: TextViewInline) =>
+    !!pictureOf(node) || (!expanded() && !!plainFile(node));
   return {
-    // A Markdown image, or a file that is a picture.
+    // A Markdown image, or any file the text carried: compact lays the files in one row.
     touches: ({ markdown, stands }) =>
       markdown.includes("![") ||
-      stands.some(
-        (stand) =>
-          stand.type === DOC_NODES.file &&
-          isPictureType(String(stand.attrs?.contentType ?? "")),
-      ),
+      stands.some((stand) => stand.type === DOC_NODES.file),
     document: (document) =>
-      // Most texts have no pictures: they are left as they are.
-      !someInline(document, (node) => !!pictureOf(node))
+      !someInline(document, (node) => leaves(node))
         ? document
-        : swapInline(document, (node) =>
-            pictureOf(node) === undefined ? undefined : [],
-          ),
-    renderCustom: {
-      [PICTURE]: (node) => {
-        const picture = known.get(node.attributes?.key ?? "");
-        return picture ? (
-          <PictureChip picture={picture} onOpen={() => open(picture.key)} />
-        ) : (
-          <Text>{node.text ?? ""}</Text>
-        );
-      },
-    },
+        : swapInline(document, (node) => (leaves(node) ? [] : undefined)),
     after(read) {
       const list = computed(() => {
         const out: ShownPicture[] = [];
@@ -147,18 +158,66 @@ function shownPictures(): ShownPart {
         });
         return out;
       });
+      const row = computed(() => {
+        if (expanded()) return [];
+        const out: RowItem[] = [];
+        someInline(read(), (node) => {
+          const picture = pictureOf(node);
+          if (picture) {
+            if (
+              !out.some(
+                (item) => item.kind === "picture" && item.picture === picture,
+              )
+            )
+              out.push({ kind: "picture", picture });
+            return;
+          }
+          const file = plainFile(node);
+          if (file) out.push({ kind: "file", file });
+        });
+        return out;
+      });
       all = list;
-      // Nothing is made for a text with no pictures.
       return (
-        <If when={list().length > 0}>
-          <If
-            when={expanded()}
-            else={<PictureChipRow pictures={list()} onOpen={open} />}
-          >
+        <>
+          <If when={expanded() && list().length > 0}>
             <PictureCards pictures={list()} onOpen={open} />
           </If>
-          <Lightbox pictures={list} index={opened} onIndex={opened.set} />
-        </If>
+          <If when={row().length > 0}>
+            <View
+              style={{
+                ...row,
+                flexWrap: "wrap",
+                alignItems: "flex-start",
+                gap: space[8],
+                paddingTop: space[8],
+                width: "100%",
+              }}
+            >
+              <Each
+                of={row()}
+                key={(item) =>
+                  item.kind === "picture" ? item.picture.key : item.file.id
+                }
+              >
+                {(item) => {
+                  const current = item();
+                  return current.kind === "picture" ? (
+                    <PictureChip
+                      picture={current.picture}
+                      onOpen={() => open(current.picture.key)}
+                    />
+                  ) : (
+                    <SavedFileChip file={current.file} />
+                  );
+                }}
+              </Each>
+            </View>
+          </If>
+          <If when={list().length > 0}>
+            <Lightbox pictures={list} index={opened} onIndex={opened.set} />
+          </If>
+        </>
       );
     },
   };

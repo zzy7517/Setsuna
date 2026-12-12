@@ -1,12 +1,12 @@
 import type { UploadState } from "@eta/client-contracts/composer-doc";
 import type { Signal } from "nsh";
-import type { RichNodeViewProps, TextViewInline } from "nsh/base";
+import type { RichNodeViewProps } from "nsh/base";
 import type { EtaEditorHandle } from "../editor";
-import type { ShownPart, TextPlugin } from "../plugin";
+import type { TextPlugin } from "../plugin";
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS } from "@eta/client-contracts";
 import { DOC_NODES, docToDraft } from "@eta/client-contracts/composer-doc";
 import { fileSize } from "@eta/client-contracts/composer-draft";
-import { computed, effect, Picker, signal, View } from "nsh";
+import { computed, effect, Picker, signal } from "nsh";
 import { defineExtension, insertContent } from "nsh/base";
 import { uiText } from "../../../i18n";
 import { AttachmentFiles } from "../../../services/attachment-files";
@@ -19,13 +19,12 @@ import {
 import { problemText } from "../../../services/problem-text";
 import { hint } from "../../controls";
 import { Lightbox, picturePreview } from "../../picture-viewer";
-import { colors, row } from "../../theme";
-import { space } from "../../tokens";
+import { colors } from "../../theme";
 import { showToast } from "../../toast";
 import { isBmp, pastedFile } from "../bmp-to-png";
 import { Chip } from "../chip";
 import { oneStep } from "../step";
-import { someInline, standIn, swapInline } from "../view-source";
+import { standIn } from "../view-source";
 
 /** Where a place's attachments go: the upload queue and each file's state, by block id. */
 export interface Uploads {
@@ -198,7 +197,7 @@ function ShownFileChip(props: {
 
 /** A file (not a picture) sent with a text, where the text is shown: its name and size; a press
  * saves the host's copy (the share sheet, the app's storage, or a browser's download). */
-function SavedFileChip(props: {
+export function SavedFileChip(props: {
   file: { id: string; name: string; contentType: string; size: number };
 }) {
   const files = AttachmentFiles();
@@ -237,81 +236,10 @@ const attachmentView: TextPlugin["view"] = {
   },
 };
 
-/** A file that is not a picture, as the shown text has it. Pictures are the `pictures` plugin's. */
-function plainFile(node: TextViewInline):
-  | {
-      id: string;
-      name: string;
-      contentType: string;
-      size: number;
-    }
-  | undefined {
-  if (node.type !== "custom" || node.name !== DOC_NODES.file) return undefined;
-  const file = node.attributes ?? {};
-  const contentType = String(file.contentType ?? "");
-  if (isPicture({ contentType })) return undefined;
-  const name = String(file.name ?? "");
-  const id = String(file.id ?? "");
-  if (id === "" && name === "") return undefined;
-  return { id, name, contentType, size: Number(file.size ?? 0) };
-}
-
-/** Files that are not pictures, in a wrapping row under the text. Inline, each chip is laid out
- * at the width of its name and the next one is drawn over it, so a press misses. */
-function shownFileChips(): ShownPart {
-  return {
-    touches: ({ stands }) =>
-      stands.some(
-        (stand) =>
-          stand.type === DOC_NODES.file &&
-          !isPicture({
-            contentType: String(stand.attrs?.contentType ?? ""),
-          }),
-      ),
-    document: (document) =>
-      swapInline(document, (node) =>
-        plainFile(node) === undefined ? undefined : [],
-      ),
-    after(read) {
-      const files = computed(() => {
-        const out: NonNullable<ReturnType<typeof plainFile>>[] = [];
-        someInline(read(), (node) => {
-          const file = plainFile(node);
-          if (
-            file &&
-            !out.some((one) => one.id === file.id && one.name === file.name)
-          )
-            out.push(file);
-        });
-        return out;
-      });
-      return (
-        <If when={files().length > 0}>
-          <View
-            style={{
-              ...row,
-              flexWrap: "wrap",
-              gap: space[4],
-              paddingTop: space[8],
-            }}
-          >
-            <Each of={files()} key={(file) => `${file.id}:${file.name}`}>
-              {(file) => <SavedFileChip file={file()} />}
-            </Each>
-          </View>
-        </If>
-      );
-    },
-  };
-}
-
 /** The files of a text shown, with no editor: what `attachment` shows, for a place that only
  * shows texts (sent messages). A file saves on a press; a picture is the `pictures` plugin's. */
 export function shownFiles(): TextPlugin {
-  return {
-    name: "attachment",
-    view: { ...attachmentView, shown: shownFileChips },
-  };
+  return { name: "attachment", view: attachmentView };
 }
 
 /** How many attachment blocks the document holds. */
