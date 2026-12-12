@@ -1,195 +1,238 @@
-import type { JSX } from "nsh";
-import type { light } from "../../components/theme";
-import { View } from "nsh";
-import { Card } from "../../ui";
-import { Label } from "../../ui/text";
-import { radius, space } from "../../components/tokens";
+import type { PaletteId } from "../../components/palettes";
+import { computed, View } from "nsh";
+import { palette, row } from "../../components/theme";
+import { border, control, icon, space, weight } from "../../components/tokens";
+import {
+  captionButton,
+  captionStyle,
+  classic,
+  corner,
+  inputFace,
+  windowEdge,
+} from "../../components/window-style";
+import { useText } from "../../i18n";
+import { Button, Card, Icon, Label } from "../../ui";
 
-/**
- * What each part of the window in little takes of the box it is drawn in. They are shares of a
- * picture, not lengths a control is sized by, so they are named here, once.
- */
-const share = {
-  /** The sidebar, of the window. */
-  sidebar: "26%",
-  /** A group's name in the sidebar, and the line of its preview under it. */
-  groupName: "70%",
-  groupLine: "85%",
-  /** The user's message, kept to the right of the page. */
-  userMessage: "58%",
-  /** A reply's three lines of text, the longest first. */
-  reply: ["92%", "74%", "48%"],
-} as const;
+const previewHeight = 104;
+const tileWidth = "33.333%";
+const phoneTileWidth = "50%";
+const sidebarWidth = "28%";
+const headingWidth = "48%";
+const groupWidth = "64%";
+const bubbleWidth = "56%";
+const replyWidths = ["90%", "68%"] as const;
 
-/**
- * A window in little, drawn in the colors it is given: the sidebar with a chosen row, a message
- * of the user's, a few lines of a reply, and the composer with its send dot. Appearance shows the
- * color modes as three of these, each in the chosen theme's own light and dark colors, so a mode
- * is chosen by how it reads rather than by its name. "Follow system" is two halves, light and
- * dark, side by side.
- */
-function ThemeWindow(props: { colors: readonly (typeof light)[] }) {
-  const width =
-    props.colors.length === 2 ? ("50%" as const) : ("100%" as const);
+/** Draw with the candidate's colors and edges, not those of the selected theme. */
+function ThemeWindow(props: { id: PaletteId; mode: "light" | "dark" }) {
+  const c = computed(() => palette(props.mode, props.id));
+  const small = () => corner(props.id, "sm");
   return (
     <View
+      testID="theme-preview"
+      accessibilityElementsHidden
       style={{
-        flexDirection: "row",
-        width: "100%",
-        height: "100%",
+        height: previewHeight,
         overflow: "hidden",
-        borderRadius: radius.sm,
+        backgroundColor: c().canvas,
+        borderRadius: small(),
+        borderWidth: border.hair,
+        borderColor: c().border,
+        ...windowEdge(props.id, c()),
       }}
     >
-      <Each of={[...props.colors]}>
-        {(c) => (
+      <If when={classic(props.id)}>
+        <View
+          style={{
+            ...row,
+            ...captionStyle(props.id),
+            height: space[12],
+            justifyContent: "flex-end",
+            paddingRight: space[2],
+          }}
+        >
           <View
-            accessibilityElementsHidden
             style={{
-              width,
-              height: "100%",
-              flexDirection: "row",
-              backgroundColor: c().canvas,
+              ...captionButton(props.id, true),
+              width: space[8],
+              height: space[8],
+              borderRadius: space[1],
+            }}
+          />
+        </View>
+      </If>
+      <View style={{ flex: 1, flexDirection: "row" }}>
+        <View
+          style={{
+            width: sidebarWidth,
+            paddingVertical: space[8],
+            gap: space[8],
+            backgroundColor: c().surface,
+            borderRightWidth: border.hair,
+            borderColor: c().border,
+          }}
+        >
+          <View
+            style={{
+              width: headingWidth,
+              marginLeft: space[4],
+              height: space[4],
+              backgroundColor: c().muted,
+              borderRadius: small(),
+            }}
+          />
+          <View
+            style={{
+              height: space[12],
+              justifyContent: "center",
+              borderLeftWidth: border.thick,
+              borderLeftColor: c().brand,
+              backgroundColor: c().selected,
             }}
           >
             <View
               style={{
-                width: share.sidebar,
-                height: "100%",
-                paddingTop: space[8],
-                paddingHorizontal: space[4],
-                gap: space[4],
-                backgroundColor: c().surface,
-                borderRightWidth: 1,
-                borderColor: c().border,
+                marginHorizontal: space[4],
+                height: space[4],
+                backgroundColor: c().ink,
+                borderRadius: small(),
               }}
-            >
+            />
+          </View>
+          <View
+            style={{
+              width: groupWidth,
+              marginLeft: space[4],
+              height: space[4],
+              backgroundColor: c().strong,
+              borderRadius: small(),
+            }}
+          />
+        </View>
+        <View style={{ flex: 1, padding: space[8], gap: space[4] }}>
+          <View
+            style={{
+              alignSelf: "flex-end",
+              width: bubbleWidth,
+              height: space[12],
+              marginBottom: space[4],
+              backgroundColor: c().selected,
+              borderRadius: small(),
+            }}
+          />
+          <Each of={replyWidths}>
+            {(width) => (
               <View
                 style={{
+                  width: width(),
                   height: space[4],
-                  borderRadius: radius.sm,
-                  backgroundColor: c().selected,
+                  borderRadius: small(),
+                  backgroundColor: c().muted,
                 }}
               />
-              <View
-                style={{
-                  height: space[4],
-                  width: share.groupName,
-                  borderRadius: radius.sm,
-                  backgroundColor: c().strong,
-                }}
-              />
-              <View
-                style={{
-                  height: space[4],
-                  width: share.groupLine,
-                  borderRadius: radius.sm,
-                  backgroundColor: c().strong,
-                }}
-              />
-            </View>
+            )}
+          </Each>
+          <View style={{ flex: 1 }} />
+          <View
+            style={{
+              ...row,
+              justifyContent: "flex-end",
+              height: space[16],
+              paddingRight: space[2],
+              borderWidth: border.hair,
+              borderRadius: small(),
+              borderColor: c().strong,
+              backgroundColor: c().input,
+              ...inputFace(props.id, c()),
+            }}
+          >
             <View
               style={{
-                flex: 1,
-                height: "100%",
-                paddingTop: space[8],
-                paddingHorizontal: space[8],
-                gap: space[4],
+                width: space[12],
+                height: space[8],
+                borderRadius: small(),
+                backgroundColor: c().brand,
               }}
-            >
-              <View
-                style={{
-                  alignSelf: "flex-end",
-                  width: share.userMessage,
-                  height: space[8],
-                  borderRadius: radius.sm,
-                  backgroundColor: c().selected,
-                }}
-              />
-              <Each of={share.reply}>
-                {(line) => (
-                  <View
-                    style={{
-                      width: line(),
-                      height: space[4],
-                      borderRadius: radius.pill,
-                      backgroundColor: c().strong,
-                    }}
-                  />
-                )}
-              </Each>
-              <View style={{ flex: 1 }} />
-              <View
-                style={{
-                  marginBottom: space[4],
-                  height: space[16],
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "flex-end",
-                  paddingRight: space[4],
-                  borderWidth: 1,
-                  borderColor: c().strong,
-                  borderRadius: radius.md,
-                }}
-              >
-                <View
-                  style={{
-                    width: space[8],
-                    height: space[8],
-                    borderRadius: radius.pill,
-                    backgroundColor: c().button,
-                  }}
-                />
-              </View>
-            </View>
+            />
           </View>
-        )}
-      </Each>
+        </View>
+      </View>
     </View>
   );
 }
 
-/** The preview's height: a window of the sidebar, two messages and the composer, in little. */
-const themeWindowHeight = 112;
-
-/**
- * One of the three color modes: its window above its name. The chosen one has the ink line
- * (`Card selected`); the whole tile chooses it.
- */
-export function ModePreview(props: {
+export function ThemeTile(props: {
+  id: PaletteId;
+  mode: "light" | "dark";
   label: string;
   selected: boolean;
-  colors: readonly (typeof light)[];
-  onSelect: () => void;
-  children?: JSX.Element;
+  phone: boolean;
+  note?: string;
+  onPress: () => void;
+  onRemove?: () => void;
 }) {
+  const text = useText();
   return (
-    <View style={{ flex: 1, minWidth: 0, gap: space[8] }}>
+    <View
+      style={{
+        width: props.phone ? phoneTileWidth : tileWidth,
+        padding: space[4],
+      }}
+    >
       <Card
-        selected={props.selected}
         padding={space[4]}
+        gap={space[4]}
+        selected={props.selected}
         accessibilityLabel={props.label}
-        onPress={props.onSelect}
-        style={{ height: themeWindowHeight }}
+        onPress={props.onPress}
       >
-        <ThemeWindow colors={props.colors} />
-      </Card>
-      <View
-        style={{
-          flexDirection: "row",
-          justifyContent: "center",
-          gap: space[4],
-        }}
-      >
-        <Label
-          variant="small"
-          tone={props.selected ? "ink" : "muted"}
-          lines={1}
+        <ThemeWindow id={props.id} mode={props.mode} />
+        <View
+          style={{
+            ...row,
+            paddingHorizontal: space[4],
+            minHeight: control.sm,
+            gap: space[4],
+          }}
         >
-          {props.label}
-        </Label>
-        {props.children}
-      </View>
+          <Label
+            variant="small"
+            lines={1}
+            style={{ flex: 1 }}
+            weight={props.selected ? weight.strong : weight.regular}
+          >
+            {props.label}
+          </Label>
+          <If when={props.selected}>
+            <Icon name="check" size={icon.md} />
+          </If>
+          <If when={props.onRemove}>
+            {(remove) => (
+              <Button
+                label={text("themeRemove")}
+                icon="close"
+                iconOnly
+                tone="ghost"
+                size={control.sm}
+                iconSize={icon.sm}
+                labelTone="muted"
+                onPress={remove()}
+              />
+            )}
+          </If>
+        </View>
+        <If when={props.note}>
+          {(note) => (
+            <Label
+              variant="caption"
+              tone="muted"
+              lines={1}
+              style={{ paddingHorizontal: space[4] }}
+            >
+              {note()}
+            </Label>
+          )}
+        </If>
+      </Card>
     </View>
   );
 }

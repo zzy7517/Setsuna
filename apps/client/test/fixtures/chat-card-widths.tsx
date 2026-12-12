@@ -6,17 +6,12 @@ import type {
   TimelineSection,
 } from "@eta/client-contracts";
 import type { Layout } from "../../src/components";
-import type { PaletteId } from "../../src/components/palettes";
+import { createAppearancePreferences } from "../../src/app/appearance-preferences";
 import type { ChatWidth } from "../../src/pages/settings/appearance";
-import { mount, setColorScheme, signal, UrlScheme, windowSize } from "nsh";
+import { colorScheme, mount, signal, UrlScheme, windowSize } from "nsh";
+import { WindowTheme } from "../../src/components/window-style";
 import { Workspace } from "../../src/app/workspace";
-import {
-  Fonts,
-  palette,
-  Palette,
-  SafeArea,
-  Screen,
-} from "../../src/components";
+import { palette, Palette, SafeArea, Screen } from "../../src/components";
 import {
   AttachmentFiles,
   createAttachmentFiles,
@@ -164,7 +159,9 @@ function Fixture() {
     "standard") as ChatWidth;
   const initialTheme =
     parsed.searchParams.get("theme") === "dark" ? "dark" : "light";
-  setColorScheme(initialTheme);
+  const { theme, paletteId, changePalette, changeTheme } =
+    createAppearancePreferences();
+  theme.set(initialTheme);
 
   const host = createHost();
   const timeline: TimelineSection = { messages, hasMore: false, held: [] };
@@ -192,9 +189,7 @@ function Fixture() {
   host.call = async <T,>() => undefined as T;
 
   const chatWidth = signal<ChatWidth>(initialWidth);
-  const theme = signal<"system" | "light" | "dark">(initialTheme);
   const chatRail = signal(false);
-  const paletteId = signal<PaletteId>("default");
   const fonts = signal({ interface: "", mono: "" });
   const pictureMode = createPictureMode();
   const attachmentFiles = createAttachmentFiles(host);
@@ -205,25 +200,22 @@ function Fixture() {
       : windowSize().width < 1200
         ? "tablet"
         : "desktop";
-  const c = () => palette(theme() === "dark" ? "dark" : "light", paletteId());
+  const c = () => palette(colorScheme(), paletteId());
 
   return (
     <Host.Provider value={host}>
       <PictureModes.Provider value={pictureMode}>
         <AttachmentFiles.Provider value={attachmentFiles}>
           <Palette.Provider value={c}>
-            <Fonts.Provider value={fonts}>
+            <WindowTheme paletteId={paletteId} fonts={fonts}>
               <Screen.Provider value={layout}>
                 <SafeArea style={{ backgroundColor: c().canvas }}>
                   <Workspace
                     layout={layout()}
                     theme={theme()}
-                    onTheme={(next) => {
-                      theme.set(next);
-                      setColorScheme(next);
-                    }}
+                    onTheme={changeTheme}
                     paletteId={paletteId()}
-                    onPalette={paletteId.set}
+                    onPalette={changePalette}
                     chatWidth={chatWidth()}
                     onChatWidth={chatWidth.set}
                     chatRail={chatRail()}
@@ -233,7 +225,7 @@ function Fixture() {
                   />
                 </SafeArea>
               </Screen.Provider>
-            </Fonts.Provider>
+            </WindowTheme>
           </Palette.Provider>
         </AttachmentFiles.Provider>
       </PictureModes.Provider>

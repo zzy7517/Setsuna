@@ -97,6 +97,31 @@ test("draft and task cards stay aligned when chat width changes in Settings", as
   app.dispose();
 });
 
+test("classic windows change the frame without losing the chat or the settings dialog", async () => {
+  const app = await open(fixture, {
+    width: 1280,
+    height: 800,
+    locale: "en-US",
+    urlScheme: "eta://fixture?width=standard&theme=light",
+  });
+  await app.waitFor("label:Task draft");
+  await app.press("label:Settings");
+  await app.press("text:Appearance");
+  await app.press("label:Windows XP");
+  await app.waitUntil(() => app.count("id:window-caption") === 2);
+  await app.press("label:Windows 98");
+  await app.press("label:Close");
+  await app.waitFor("label:Task draft");
+  await app.waitUntil(() => app.count("id:window-caption") === 1);
+  await app.press("id:window-caption >> label:Appearance");
+  await app.waitFor("label:Mono");
+  await app.press("label:Mono");
+  await app.waitUntil(() => !app.shows("id:window-caption"));
+  await app.press("label:Close");
+  await app.waitFor("label:Task draft");
+  app.dispose();
+});
+
 test("phone keeps draft and task cards full column width", async () => {
   const app = await open(fixture, {
     width: 390,

@@ -1,7 +1,7 @@
+import { corner, Skin } from "../components/window-style";
 import type { JSX, ViewRef, ViewStyle } from "nsh";
 import { View } from "nsh";
 import { colors } from "../components/theme";
-import { radius } from "../components/tokens";
 import { createPressable } from "./behaviors";
 
 export function Separator(props: {
@@ -38,6 +38,7 @@ export function Card(props: {
   children?: JSX.Element;
 }) {
   const c = colors();
+  const skin = Skin();
   const press = createPressable({
     label: () => props.accessibilityLabel,
     selected: () => props.selected,
@@ -46,7 +47,7 @@ export function Card(props: {
   const baseStyle = (): ViewStyle => ({
     borderWidth: 1,
     borderColor: props.selected ? c().ink : c().border,
-    borderRadius: radius.lg,
+    borderRadius: corner(skin(), "lg"),
     backgroundColor: props.surface ? c()[props.surface] : undefined,
     padding: props.padding,
     gap: props.gap,

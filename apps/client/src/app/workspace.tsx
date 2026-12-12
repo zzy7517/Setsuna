@@ -27,6 +27,9 @@ import {
 } from "nsh";
 import { BackHandler } from "nsh/mobile";
 import { colors, fill, grow, keyboardShown, row, sizes } from "../components";
+import { Skin, classic, windowEdge } from "../components/window-style";
+import { WindowCaption } from "../ui/window-caption";
+import { PRODUCT } from "../product";
 import { Island } from "../components/island";
 import { showToast } from "../components/toast";
 import { CommandPalette } from "../components/command-palette";
@@ -103,6 +106,9 @@ export function Workspace(props: {
 }) {
   const host = useHost();
   const c = colors();
+  const skin = Skin();
+  const windowTitle = signal<string>(PRODUCT);
+  const framed = () => props.layout !== "phone" && classic(skin());
   const start = workspaceLocation();
   const page = signal<Page>(
     start.page === "settings" || start.page === "onboard" ? "chat" : start.page,
@@ -764,7 +770,15 @@ export function Workspace(props: {
     swapIn(`${page()}|${conversation()}|${task()}`);
     return (
       <FocusAreas.Provider value={areas}>
-        <View style={grow}>
+        <View style={{ ...grow, ...(framed() ? windowEdge(skin(), c()) : {}) }}>
+          <If when={framed()}>
+            <WindowCaption
+              workspace
+              title={windowTitle()}
+              onSearch={() => palette.set(true)}
+              onAppearance={() => showSettings("Appearance")}
+            />
+          </If>
           <If
             when={
               host.disconnected() &&
@@ -1150,7 +1164,11 @@ export function Workspace(props: {
             onOpenInbox={() => navigate("pending")}
             onOpenTasks={showTasksPage}
           />
-          <Attention onOpenConversation={open} onOpenTask={openTask} />
+          <Attention
+            onTitle={windowTitle.set}
+            onOpenConversation={open}
+            onOpenTask={openTask}
+          />
           <CommandPalette
             open={palette()}
             phone={phone()}

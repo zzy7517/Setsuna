@@ -1,12 +1,11 @@
 import type { LocalTheme } from "../../components/local-themes";
 import type { BuiltInPaletteId, PaletteId } from "../../components/palettes";
-import { effect, signal, View } from "nsh";
+import { colorScheme, effect, signal, View } from "nsh";
 import {
   ActionItem,
   ActionMenu,
   Button,
   Field,
-  Fonts,
   grow,
   Label,
   palette,
@@ -22,22 +21,17 @@ import {
   removeLocalTheme,
   themeFile,
 } from "../../components/local-themes";
-import { ofSet, paletteIds } from "../../components/palettes";
+import { onlyMode, paletteIds } from "../../components/palettes";
 import { showToast, undoMs } from "../../components/toast";
 import { ToggleSwitch } from "../../components/toggle-switch";
-import { control, icon, radius, space } from "../../components/tokens";
-import {
-  formatLocale,
-  languageChoices,
-  LanguageSettings,
-  uiText,
-  useText,
-} from "../../i18n";
+import { control, icon, space } from "../../components/tokens";
+import { languageChoices, LanguageSettings, uiText, useText } from "../../i18n";
 import { pictureModes, PictureModes } from "../../services/picture-mode";
 import {
   Card,
   CopyButton,
   Modal,
+  Segmented,
   SettingGroup,
   settingFieldStyle,
   SettingRow,
@@ -45,7 +39,8 @@ import {
   SettingTitle,
 } from "../../ui";
 import { pickThemeFile, rolesOf } from "./theme-file";
-import { ModePreview } from "./theme-preview";
+import { FontPreferences } from "../../components/window-style";
+import { ThemeTile } from "./theme-preview";
 
 const themeLabels = {
   system: "system",
@@ -61,28 +56,12 @@ const widthLabels = {
 } as const;
 export type ChatWidth = keyof typeof widthLabels;
 const paletteLabels = {
-  default: "paletteDefault",
-  mono: "paletteMono",
-  ironfire: "paletteIronfire",
-  limewash: "paletteLimewash",
-  dusk: "paletteDusk",
-  linear: "paletteLinear",
-  vercel: "paletteVercel",
-  stripe: "paletteStripe",
-  notion: "paletteNotion",
-  apple: "paletteApple",
-  "teenage-engineering": "paletteTeenageEngineering",
-  raycast: "paletteRaycast",
-  nothing: "paletteNothing",
-  arc: "paletteArc",
-  braun: "paletteBraun",
+  default: "paletteMono",
+  xp: "paletteXp",
+  win98: "paletteWin98",
 } as const;
 /** A font's field: a font's name is short, and the line under its name wants the rest. */
 const fontFieldWidth = 144;
-/** A theme tile's width: four of them, with their gaps, stand across the settings' column. */
-const tileWidth = 124;
-/** On a phone, two of them do. */
-const phoneTileWidth = 156;
 /** How tall the box holding an exported theme's file is, to scroll in. */
 const fileBoxHeight = 160;
 export interface AppearanceProps {
@@ -136,7 +115,7 @@ function FontRow(props: {
   onFonts: AppearanceProps["onFonts"];
 }) {
   const text = useText();
-  const fonts = Fonts();
+  const fonts = FontPreferences();
   const name = () => fonts()[props.kind];
   const draft = signal(name());
   const invalid = signal(false);
@@ -197,106 +176,6 @@ function ToggleRow(props: {
   );
 }
 
-/** A palette's ink, accents and canvas as small squares, to choose by sight. */
-function Swatches(props: { colors: ReturnType<typeof palette> }) {
-  return (
-    <View style={{ ...row, gap: space[4] }}>
-      <Each
-        of={
-          [
-            props.colors.canvas,
-            props.colors.ink,
-            props.colors.blue,
-            props.colors.green,
-            props.colors.warning,
-            props.colors.red,
-          ] as const
-        }
-      >
-        {(color) => (
-          <View
-            style={{
-              width: space[12],
-              height: space[12],
-              borderRadius: radius.sm,
-              borderWidth: 1,
-              borderColor: props.colors.strong,
-              backgroundColor: color(),
-            }}
-          />
-        )}
-      </Each>
-    </View>
-  );
-}
-/** One theme to choose by its colors: its swatches and name in a tile, the chosen one with the
- * ink line; a theme of the user's own also has "Remove theme" at its end. A built-in one's name
- * may take two lines (`labelLines`), so none of them is cut; a theme of the user's own keeps
- * one, its name being whatever was typed. */
-function ThemeTile(props: {
-  label: string;
-  swatches: ReturnType<typeof palette>;
-  selected: boolean;
-  phone: boolean;
-  labelLines?: 1 | 2;
-  removeLabel: string;
-  /** What the theme lacks, said under its name ("Light only"). */
-  note?: string;
-  onPress: () => void;
-  onRemove?: () => void;
-}) {
-  return (
-    <Card
-      selected={props.selected}
-      padding={space[8]}
-      accessibilityLabel={props.label}
-      onPress={props.onPress}
-      style={{
-        width: props.phone ? phoneTileWidth : tileWidth,
-        flexShrink: 0,
-      }}
-    >
-      <View style={{ ...row, gap: space[8] }}>
-        <View style={{ flex: 1, minWidth: 0, gap: space[4] }}>
-          <Swatches colors={props.swatches} />
-          <Label
-            variant="small"
-            lines={props.labelLines ?? 1}
-            tone={props.selected ? "ink" : "mutedInk"}
-          >
-            {props.label}
-          </Label>
-          <If when={props.note}>
-            {(note) => (
-              <Label variant="caption" tone="muted" lines={1}>
-                {note()}
-              </Label>
-            )}
-          </If>
-        </View>
-        <If when={props.onRemove}>
-          {(remove) => (
-            <Button
-              label={props.removeLabel}
-              icon="close"
-              iconOnly
-              tone="ghost"
-              size={control.sm}
-              iconSize={icon.sm}
-              labelTone="muted"
-              onPress={remove()}
-            />
-          )}
-        </If>
-      </View>
-    </Card>
-  );
-}
-
-/** A mode's name as a sentence says it: "Dark" on a tile, "dark" in a line (English only). */
-const word = (label: string) =>
-  formatLocale() === "zh-CN" ? label : label.toLowerCase();
-
 /** `message` with its `{{name}}` places filled. */
 function say(message: string, values: Record<string, string>) {
   return message.replace(
@@ -313,33 +192,23 @@ export function Appearance(props: AppearanceProps & { phone: boolean }) {
   /** The theme whose file is shown, to copy or send. */
   const exporting = signal<LocalTheme | undefined>(undefined);
   const phone = props.phone;
-  const light = () => palette("light", props.paletteId);
-  const dark = () => palette("dark", props.paletteId);
-  const chosenLocal = () => localTheme(props.paletteId);
-  /** The theme chosen now, as a file carries it: a user's own as it is, a built-in one read
-   * back from what the app draws for it. */
+  const fixedMode = () => onlyMode(props.paletteId);
+  const modeNote = (mode: "light" | "dark" | undefined) =>
+    mode && text(mode === "light" ? "themeLightOnly" : "themeDarkOnly");
+  /** Only export color sets the theme actually provides. */
   const chosenFile = (): LocalTheme =>
-    chosenLocal() ?? {
+    localTheme(props.paletteId) ?? {
       id: "local-export",
       name: text(paletteLabels[props.paletteId as BuiltInPaletteId]),
-      light: rolesOf(light()),
-      dark: rolesOf(dark()),
+      light:
+        fixedMode() === "dark"
+          ? undefined
+          : rolesOf(palette("light", props.paletteId)),
+      dark:
+        fixedMode() === "light"
+          ? undefined
+          : rolesOf(palette("dark", props.paletteId)),
     };
-  /** A theme with one set draws the other mode with it: said under its name, and in the open. */
-  const oneSet = (theme: LocalTheme) =>
-    theme.light && theme.dark
-      ? undefined
-      : theme.light
-        ? {
-            missing: word(text("dark")),
-            have: word(text("light")),
-            note: text("themeLightOnly"),
-          }
-        : {
-            missing: word(text("light")),
-            have: word(text("dark")),
-            note: text("themeDarkOnly"),
-          };
   async function importTheme() {
     const read = await pickThemeFile();
     if (read === undefined) return;
@@ -371,26 +240,26 @@ export function Appearance(props: AppearanceProps & { phone: boolean }) {
       action: { label: uiText("undo"), onPress: () => addLocalTheme(theme) },
     });
   }
+  const mode = () => (props.theme === "system" ? colorScheme() : props.theme);
   const tiles = () => {
     const built = paletteIds.map((id) => (
       <ThemeTile
         label={text(paletteLabels[id])}
-        swatches={palette("dark", id)}
+        id={id}
+        mode={mode()}
         selected={props.paletteId === id}
         phone={phone}
-        labelLines={2}
-        removeLabel={text("themeRemove")}
         onPress={() => props.onPalette(id)}
       />
     ));
     const own = localThemes().map((theme) => (
       <ThemeTile
         label={theme.name}
-        swatches={ofSet(theme.dark ?? theme.light!, "dark")}
+        id={localId(theme)}
+        mode={mode()}
         selected={props.paletteId === localId(theme)}
         phone={phone}
-        note={oneSet(theme)?.note}
-        removeLabel={text("themeRemove")}
+        note={modeNote(onlyMode(localId(theme)))}
         onPress={() => props.onPalette(localId(theme))}
         onRemove={() => removeTheme(theme)}
       />
@@ -399,35 +268,32 @@ export function Appearance(props: AppearanceProps & { phone: boolean }) {
   };
   return (
     <SmoothScroll style={grow} scrollbar={false}>
-      <SettingTitle title={text("colorMode")} />
-      <View
-        style={{
-          ...row,
-          gap: space[12],
-          alignItems: "stretch",
-          paddingHorizontal: space[16],
-          marginBottom: space[12],
-        }}
-      >
-        <ModePreview
-          label={text("system")}
-          selected={props.theme === "system"}
-          colors={[light(), dark()]}
-          onSelect={() => props.onTheme("system")}
-        />
-        <ModePreview
-          label={text("light")}
-          selected={props.theme === "light"}
-          colors={[light()]}
-          onSelect={() => props.onTheme("light")}
-        />
-        <ModePreview
-          label={text("dark")}
-          selected={props.theme === "dark"}
-          colors={[dark()]}
-          onSelect={() => props.onTheme("dark")}
-        />
-      </View>
+      <SettingTitle
+        title={text("colorMode")}
+        actions={
+          <>
+            <If when={modeNote(fixedMode())}>
+              {(note) => (
+                <Label variant="small" tone="muted">
+                  {note()}
+                </Label>
+              )}
+            </If>
+            <If when={!fixedMode()}>
+              <Segmented
+                height={phone ? control.lg : control.sm}
+                value={props.theme}
+                onChange={props.onTheme}
+                options={[
+                  { value: "system", label: text("system") },
+                  { value: "light", label: text("light") },
+                  { value: "dark", label: text("dark") },
+                ]}
+              />
+            </If>
+          </>
+        }
+      />
       <SettingTitle
         title={text("theme")}
         actions={
@@ -462,25 +328,11 @@ export function Appearance(props: AppearanceProps & { phone: boolean }) {
           style={{
             flexDirection: "row",
             flexWrap: "wrap",
-            gap: space[8],
+            marginHorizontal: -space[4],
           }}
         >
           {tiles()}
         </View>
-        <If when={chosenLocal()}>
-          {(theme) => (
-            <If when={oneSet(theme())}>
-              {(one) => (
-                <Label variant="small" tone="muted">
-                  {say(text("themeOneSet"), {
-                    missing: one().missing,
-                    have: one().have,
-                  })}
-                </Label>
-              )}
-            </If>
-          )}
-        </If>
       </View>
       <If when={language}>
         {(setting) => (

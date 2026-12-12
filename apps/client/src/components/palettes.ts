@@ -1,31 +1,10 @@
 import type { ThemeColors } from "@eta/client-contracts/themes";
-import type { SetPaletteId } from "./built-in-palettes";
 import type { light } from "./theme";
 import { builtInPalettes } from "./built-in-palettes";
-import { localTheme } from "./local-themes";
+import { isLocalId, localTheme } from "./local-themes";
 
-/**
- * The palettes that ship, in the order Appearance offers them; the user's own come after. The
- * app's own (`default`) and the greys (`mono`) are the tables of `theme.ts`; each of the rest is
- * a `ThemeColors` pair (`built-in-palettes.ts`) drawn whole by `ofSet`.
- */
-export const paletteIds = [
-  "default",
-  "mono",
-  "ironfire",
-  "limewash",
-  "dusk",
-  "linear",
-  "vercel",
-  "stripe",
-  "notion",
-  "apple",
-  "teenage-engineering",
-  "raycast",
-  "nothing",
-  "arc",
-  "braun",
-] as const;
+/** Appearance lists the neutral default, both classic windows, then local themes. */
+export const paletteIds = ["default", "xp", "win98"] as const;
 export type BuiltInPaletteId = (typeof paletteIds)[number];
 /** A theme of the user's own (`./local-themes`), as Appearance names it. */
 type LocalPaletteId = `local:${string}`;
@@ -34,7 +13,7 @@ export type PaletteId = BuiltInPaletteId | LocalPaletteId;
 type Colors = typeof light;
 
 /** `color` over `base` at `amount` (0..1), as #rrggbb. */
-function mix(color: string, base: string, amount: number) {
+export function mix(color: string, base: string, amount: number) {
   const channel = (hex: string, at: number) =>
     Number.parseInt(hex.slice(at, at + 2), 16);
   return `#${[1, 3, 5]
@@ -60,6 +39,7 @@ function colors(
   const selected = f.surface0;
   return {
     canvas: f.base,
+    input: f.base,
     surface: f.mantle,
     selected,
     ink: f.text,
@@ -102,28 +82,30 @@ export function ofSet(t: ThemeColors, mode: "light" | "dark"): Colors {
   return colors(t, scrimsOf(t, mode));
 }
 
-/**
- * A built-in palette that is a `ThemeColors` pair (`built-in-palettes.ts`): its set for `mode`,
- * drawn whole, as a theme of the user's own is.
- */
-export function setPalette(id: SetPaletteId, mode: "light" | "dark"): Colors {
-  return ofSet(builtInPalettes[id][mode], mode);
+type Mode = "light" | "dark";
+
+function setsFor(id: PaletteId) {
+  if (id === "default") return undefined;
+  return isLocalId(id) ? localTheme(id) : builtInPalettes[id];
 }
 
-/**
- * A theme of the user's own as a palette: the set it has for `mode`, or its other set (a theme
- * with one set draws both modes with it). Undefined for a theme not known here, as one still
- * loading from the device: the caller draws a built-in palette until it is.
- */
-export function localPalette(
-  id: LocalPaletteId,
-  mode: "light" | "dark",
-): Colors | undefined {
-  const theme = localTheme(id);
-  const set =
-    theme &&
-    (mode === "dark"
-      ? (theme.dark ?? theme.light)
-      : (theme.light ?? theme.dark));
-  return set ? ofSet(set, mode) : undefined;
+function singleMode(sets: ReturnType<typeof setsFor>): Mode | undefined {
+  if (sets?.light && !sets.dark) return "light";
+  if (sets?.dark && !sets.light) return "dark";
+  return undefined;
+}
+
+/** An absent or still-loading theme places no restriction on the user's preference. */
+export function onlyMode(id: PaletteId) {
+  return singleMode(setsFor(id));
+}
+
+/** The whole palette follows the available mode, including the dialog scrims. */
+export function setPalette(id: PaletteId, preferred: Mode): Colors | undefined {
+  const sets = setsFor(id);
+  const mode = singleMode(sets) ?? preferred;
+  const set = sets?.[mode];
+  if (!set) return undefined;
+  const palette = ofSet(set, mode);
+  return "ui" in set && set.ui ? { ...palette, ...set.ui } : palette;
 }

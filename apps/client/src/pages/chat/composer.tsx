@@ -1,3 +1,4 @@
+import { inputFace, corner, Skin } from "../../components/window-style";
 import type {
   ConversationResults,
   MemberView,
@@ -53,7 +54,6 @@ import {
   control,
   icon,
   opacity,
-  radius,
   shadow,
   space,
   weight,
@@ -163,6 +163,7 @@ function ComposerBody(
 ) {
   const host = useHost();
   const c = colors();
+  const skin = Skin();
   const { store, origin } = props;
   const conversationId = props.id;
   const flush = () => void drainOutbox(store, host, origin, conversationId);
@@ -725,9 +726,10 @@ function ComposerBody(
           position: "relative",
           borderWidth: 1,
           borderColor: editor.focused() ? c().ink : c().border,
-          borderRadius: radius.lg,
-          backgroundColor: c().canvas,
+          borderRadius: corner(skin(), "lg"),
+          backgroundColor: c().input,
           boxShadow: shadow().card,
+          ...(!editor.focused() ? inputFace(skin(), c()) : {}),
           opacity: offline() ? opacity.disabled : 1,
           pointerEvents: offline() ? "none" : undefined,
         }}
@@ -825,6 +827,8 @@ function ComposerBody(
   );
 }
 
+const sendModeWidth = 280;
+
 /** Steer into the reply that is running, or hold the message for the turn after it. */
 function SendMode(props: {
   value: "steer" | "queue";
@@ -841,7 +845,7 @@ function SendMode(props: {
       valueTone="muted"
       truncateValue
       sheetTitle={uiText("sendModeLabel")}
-      popupWidth={280}
+      popupWidth={sendModeWidth}
     >
       <View
         style={{

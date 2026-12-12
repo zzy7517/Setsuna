@@ -1,6 +1,7 @@
 import type { ConversationSummary, InboxItemView } from "@eta/client-contracts";
 import { cleanup, effect, lifecycle, Notifications, platform } from "nsh";
 import { currentWindow } from "nsh/desktop";
+import { PRODUCT } from "../product";
 import { uiText } from "../i18n";
 import { playChime } from "./chime";
 import { useHost } from "./host";
@@ -29,7 +30,6 @@ import { chatUnreadTotal, formatUnread } from "./unread";
  * surface as an error.
  */
 
-const appName = "Yuki";
 const desktop =
   platform.os === "macos" ||
   platform.os === "windows" ||
@@ -46,7 +46,7 @@ function quietly(work: () => unknown) {
 /** The document or window title: the unread count while the app is not in front. */
 export function attentionTitle(active: boolean, total: number): string {
   const badge = formatUnread(total);
-  return !active && badge ? `(${badge}) ${appName}` : appName;
+  return !active && badge ? `(${badge}) ${PRODUCT}` : PRODUCT;
 }
 
 function raise(id: string, title: string, body: string) {
@@ -69,6 +69,7 @@ function raise(id: string, title: string, body: string) {
 const inboxAlert = new Set(["question", "failed", "review"]);
 
 export function Attention(props: {
+  onTitle?: (title: string) => void;
   onOpenConversation: (id: string) => void;
   onOpenTask: (id: string) => void;
 }) {
@@ -110,8 +111,12 @@ export function Attention(props: {
     const items = host.list<InboxItemView>("inbox", "items");
     const total = chatUnreadTotal(rows) + inboxOpenUnread(items);
     const title = attentionTitle(active, total);
-    if (platform.os === "web") document.title = title;
-    else if (desktop) quietly(() => currentWindow().set({ title }));
+    props.onTitle?.(title);
+    if (platform.os === "web") {
+      // DOM typings are not available to the shared native entry point.
+      const { document } = globalThis as { document?: { title: string } };
+      if (document) document.title = title;
+    } else if (desktop) quietly(() => currentWindow().set({ title }));
     const badgeOn = notes.badge();
     quietly(() => Notifications.setBadge(badgeOn ? total : 0));
     if (host.state().status !== "open") return;

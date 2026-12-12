@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { light } from "../src/components/theme";
 import { PRODUCT } from "../src/product";
 
 const fixture = "./fixtures/task-thread.tsx";
@@ -195,12 +196,12 @@ test("narrow zh panel keeps quotes attached to long target titles and preserves 
 
   const spanSelector = `${taskLabel} >> nth=0 >> text:${longTitle}`;
   expect(app.spanStyle(spanSelector)).toMatchObject({
-    color: "#0e141bff",
+    color: `${light.ink}ff`,
     underline: false,
   });
   await app.hover(spanSelector);
   expect(app.spanStyle(spanSelector)).toMatchObject({
-    color: "#1d6ea8ff",
+    color: `${light.blue}ff`,
     underline: true,
   });
 

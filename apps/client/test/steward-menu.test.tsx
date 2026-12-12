@@ -7,7 +7,8 @@ const rgba = (hex: string) => `${hex.toLowerCase()}ff`;
 
 for (const paletteId of [
   "default",
-  "mono",
+  "xp",
+  "win98",
 ] as const satisfies readonly PaletteId[])
   for (const scheme of ["light", "dark"] as const)
     test(`steward picker hovers without fill and shifts label from muted to ink (${paletteId}/${scheme})`, async () => {

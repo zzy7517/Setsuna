@@ -39,6 +39,7 @@ import {
   Label,
   row,
 } from "../../components";
+import { corner, Skin } from "../../components/window-style";
 import { AgentFace } from "../../components/agent-face";
 import { EmptyState } from "../../components/empty-state";
 import { faceColor } from "../../components/face-color";
@@ -55,7 +56,6 @@ import {
   control,
   icon,
   opacity,
-  radius,
   space,
   weight,
 } from "../../components/tokens";
@@ -249,13 +249,14 @@ function InsertedBlock(props: {
   plugins: Parameters<typeof chatText.View>[0]["plugins"];
 }) {
   const c = colors();
+  const skin = Skin();
   return (
     <If when={props.additions.length > 0}>
       <View
         style={{
           borderWidth: 1,
           borderColor: c().border,
-          borderRadius: radius.lg,
+          borderRadius: corner(skin(), "lg"),
           overflow: "hidden",
           backgroundColor: props.phone ? c().selected : c().surface,
           paddingVertical: space[8],
@@ -313,6 +314,7 @@ function SteeredInsert(props: {
   plugins: Parameters<typeof chatText.View>[0]["plugins"];
 }) {
   const c = colors();
+  const skin = Skin();
   return (
     <View
       testID="steered-insert"
@@ -331,7 +333,7 @@ function SteeredInsert(props: {
           minWidth: 0,
           borderWidth: 1,
           borderColor: c().border,
-          borderRadius: radius.lg,
+          borderRadius: corner(skin(), "lg"),
           backgroundColor: props.phone ? c().selected : c().surface,
           paddingVertical: space[8],
           paddingHorizontal: space[12],
@@ -477,6 +479,7 @@ function ProcessCard(props: {
   sendNowBusy?: () => boolean;
 }) {
   const c = colors();
+  const skin = Skin();
   const count = () => props.steps().length;
   const title = () =>
     count() === 1
@@ -490,7 +493,7 @@ function ProcessCard(props: {
       style={{
         borderWidth: 1,
         borderColor: c().border,
-        borderRadius: radius.lg,
+        borderRadius: corner(skin(), "lg"),
         backgroundColor: c().surface,
         overflow: "hidden",
       }}
@@ -532,7 +535,7 @@ function ProcessCard(props: {
                 borderColor: c().border,
               }}
               busy={props.sendNowBusy?.()}
-              onPress={props.onSendNow}
+              onPress={() => props.onSendNow?.()}
             />
           </If>
           <If when={props.live()}>
@@ -612,6 +615,7 @@ export function Message(props: {
 }) {
   const host = useHost();
   const c = colors();
+  const skin = Skin();
   /** The reply's whole run is open in the run panel. */
   const process = signal(false);
   /**
@@ -1054,7 +1058,7 @@ export function Message(props: {
                   : undefined,
               borderWidth: 1,
               borderColor: c().border,
-              borderRadius: radius.lg,
+              borderRadius: corner(skin(), "lg"),
               overflow: "hidden",
               backgroundColor: props.delivery?.failure
                 ? c().redFill
