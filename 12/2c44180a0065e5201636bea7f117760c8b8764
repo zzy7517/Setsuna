@@ -1,0 +1,48 @@
+apps/client/src/app/workspace.tsx
+  h_7d719833ef4700 5,30,1141-1145,1146,1147,1148-1152
+apps/client/src/components/island.tsx
+  h_7d719833ef4700 1-6,7,8-9,10-11,12-14,15,16,17,18-23,24,25,26-39,40-44,45-60,61-62,63-64,65-69,70-74,75,76-182,183-184,185-186,187-193,194,195,196-198,199,200-201,202,203,204-214,215,216,217-226,227-231,232,233-245,246,247-249,250-257,258,259-260,261,262,263-282,283,284-342
+apps/client/src/components/tokens.ts
+  h_7d719833ef4700 70-77
+apps/client/src/i18n/messages/index.ts
+  h_7d719833ef4700 23,48
+apps/client/src/i18n/messages/island.ts
+  h_7d719833ef4700 1-6,7-8,9-11,12,13-18,19,20
+apps/client/src/services/island.ts
+  h_7d719833ef4700 1-17,18,19-21,22-28,29-38,39-44,45-67,68-84,85-89,90,91-101,102,103-115,116,117-142,143-153,154-157,158-161,162-163,164-171,172,173-187,188-195,196,197-210,211-212,213-230,231,232-248,249,252-257,258,259-269,270,271-284,271-272,285,286-294
+apps/client/test/fixtures/island.tsx
+  h_7d719833ef4700 1-6,7,8,9,10-13,14-15,16-20,21,22-23,24-33,34,35-78,79-84,85-86,87,88,89,90-91,92-93,94-101,102,103-105,106,107-108,109,110,111,112-116,117-128,129-130,131,132-133,134-137
+apps/client/test/island-card.test.tsx
+  h_7d719833ef4700 1,2,3-65,66-78,79-111,112-121,122-139,140-157,158-167
+apps/client/test/island.test.ts
+  h_7d719833ef4700 1-6,7-14,15-193,194-195,196-201,202-229,230-238,239-272,273,274-282,283-311,312-322
+docs/DESIGN.md
+  h_7d719833ef4700 202,552
+apps/client/src/i18n/messages/settings.ts
+  h_7d719833ef4700 558-562
+apps/client/src/pages/settings/notifications.tsx
+  h_7d719833ef4700 57-66
+apps/client/src/services/notification-preferences.ts
+  h_7d719833ef4700 12,21-22,32,45,54-58,71-74,96,100
+apps/client/src/navigation/inbox-section.tsx
+  h_7d719833ef4700 18,94
+apps/client/src/pages/chat/conversation-timeline.tsx
+  h_7d719833ef4700 40,258,262
+apps/client/src/pages/chat/pending.tsx
+  h_7d719833ef4700 52,272
+apps/client/src/services/attention.tsx
+  h_7d719833ef4700 7,91
+apps/client/src/services/inbox-trail.ts
+  h_7d719833ef4700 8-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "122c44180a0065e5201636bea7f117760c8b8764",
+  "prompts": {},
+  "humans": {
+    "h_7d719833ef4700": {
+      "author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
