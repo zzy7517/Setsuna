@@ -197,7 +197,7 @@ function ShownFileChip(props: {
 
 /** A file (not a picture) sent with a text, where the text is shown: its name and size; a press
  * saves the host's copy (the share sheet, the app's storage, or a browser's download). */
-function SavedFileChip(props: {
+export function SavedFileChip(props: {
   file: { id: string; name: string; contentType: string; size: number };
 }) {
   const files = AttachmentFiles();

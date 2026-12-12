@@ -27,14 +27,9 @@ const phone = () =>
 
 const shotChip = "label:View picture shot.png · 2.0 KB";
 const photoChip = "label:View picture photo.jpg · 3.0 KB";
-/**
- * A picture's chip is an inline view of the shown text: nsh draws it where its placeholder is, a
- * few points on, so the next chip is drawn over its right half. nsh 0.9 presses where the view is
- * drawn and refuses a point another view covers, so a press lands on the chip's left, which is
- * what a finger reaches too.
- */
-const pressChip = (app: App, chip: string) =>
-  app.press(chip, { position: { x: 6, y: 9 } });
+const notesChip = "label:Save notes.txt · 1.0 KB";
+/** Chips sit in a row under the text, so a press is the chip itself, not a sliver of it. */
+const pressChip = (app: App, chip: string) => app.press(chip);
 /** The picture itself, beside its chip or in the lightbox. */
 const shot = "label:shot.png · 2.0 KB";
 const bar = (text: string) => `text:${text}`;
@@ -52,9 +47,25 @@ test("sent pictures are fetched once, with the host's token; a file that is not 
   );
   for (const request of requests)
     expect(request.headers.authorization).toBe("Bearer secret");
-  expect(app.shows("label:Save notes.txt · 1.0 KB")).toBe(true);
+  expect(app.shows(notesChip)).toBe(true);
   expect(app.shows("label:View picture notes.txt · 1.0 KB")).toBe(false);
   expect(app.shows(shotChip)).toBe(true);
+  const boxes = [shotChip, notesChip, photoChip].map((chip) => {
+    const box = app.layout(chip);
+    expect(box).toBeTruthy();
+    return box!;
+  });
+  for (let i = 0; i < boxes.length; i++)
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i]!;
+      const b = boxes[j]!;
+      const over =
+        a.x < b.x + b.width &&
+        b.x < a.x + a.width &&
+        a.y < b.y + b.height &&
+        b.y < a.y + a.height;
+      expect(over).toBe(false);
+    }
   // Opening and previewing read the copy the chip fetched: nothing is asked for again.
   await app.hover(shotChip);
   await app.wait(350);
