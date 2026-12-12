@@ -19,8 +19,9 @@ import { chatUnreadTotal, formatUnread } from "./unread";
  *   count. Elsewhere the call does nothing. Each rejects with `ERR_ACCESS_DENIED` without the
  *   `notifications` capability, and with `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` where the build
  *   shows none (the terminal, an unsigned macOS bundle).
- * - The window title is `WindowRef.set({ title })` from `currentWindow()`. On the web that is
- *   the document title. Off the desktops there is no window title, so those are skipped.
+ * - The window title is `WindowRef.set({ title })` from `currentWindow()` on the desktops.
+ *   On the web that call throws (there is no window; a `<Window>` is the page itself), so the
+ *   document title is set directly. Off the desktops there is no window title, so those are skipped.
  * - A chime is `Sound.load` of a short clip, then `play`. `Sound.available` is false where
  *   nothing plays audio.
  *
@@ -29,8 +30,7 @@ import { chatUnreadTotal, formatUnread } from "./unread";
  */
 
 const appName = "Yuki";
-const titled =
-  platform.os === "web" ||
+const desktop =
   platform.os === "macos" ||
   platform.os === "windows" ||
   platform.os === "linux";
@@ -74,7 +74,6 @@ export function Attention(props: {
 }) {
   const host = useHost();
   const notes = NotificationPreferences();
-  const window = currentWindow();
   try {
     cleanup(
       Notifications.on("press", ({ id }) => {
@@ -111,7 +110,8 @@ export function Attention(props: {
     const items = host.list<InboxItemView>("inbox", "items");
     const total = chatUnreadTotal(rows) + inboxOpenUnread(items);
     const title = attentionTitle(active, total);
-    if (titled) quietly(() => window.set({ title }));
+    if (platform.os === "web") document.title = title;
+    else if (desktop) quietly(() => currentWindow().set({ title }));
     const badgeOn = notes.badge();
     quietly(() => Notifications.setBadge(badgeOn ? total : 0));
     if (host.state().status !== "open") return;

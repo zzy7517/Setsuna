@@ -101,11 +101,14 @@ function builtClient(): string | undefined {
     "../../../apps/client/dist",
   );
   if (!existsSync(root)) return undefined;
+  const found: { name: string; dir: string }[] = [];
   for (const name of [".", ...readdirSync(root)]) {
     const dir = resolve(root, name);
-    if (existsSync(resolve(dir, "index.html"))) return dir;
+    if (existsSync(resolve(dir, "index.html"))) found.push({ name, dir });
   }
-  return undefined;
+  // A renamed app leaves the old package beside the new one. The old one is
+  // first on disk, and serving it hides every page the new client added.
+  return (found.find((one) => one.name === "Yuki") ?? found[0])?.dir;
 }
 
 async function main(): Promise<number> {

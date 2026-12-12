@@ -178,6 +178,8 @@ export function createAccess(options: AccessOptions): Access {
     authorize(request) {
       const url = new URL(request.url);
       if (url.pathname === "/up") return undefined;
+      // The browser fetches the install manifest without the session cookie.
+      if (url.pathname === "/manifest.webmanifest") return undefined;
       if (url.pathname === "/ws" && !originAllowed(request))
         return refuse(403, "origin not allowed");
       if (gate === undefined) return undefined;
