@@ -1,0 +1,14 @@
+apps/client/test/island-card.test.tsx
+  h_7d719833ef4700 112-121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "98d7a9d0f07dcbc299552ddb63288041f62f3970",
+  "prompts": {},
+  "humans": {
+    "h_7d719833ef4700": {
+      "author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
