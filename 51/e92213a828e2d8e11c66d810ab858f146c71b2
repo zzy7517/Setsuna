@@ -1,0 +1,26 @@
+apps/client/src/pages/tasks/run-blocks.tsx
+  s_3377925d22b1fe::t_27226aacebf88d 1-41
+apps/client/src/pages/tasks/run-row.tsx
+  s_3377925d22b1fe::t_c6bf887b543b9a 1-208
+apps/client/src/pages/tasks/run-fold.ts
+  s_3377925d22b1fe::t_ca2075308577de 1-308
+apps/client/test/run-fold.test.ts
+  s_3377925d22b1fe::t_205449b9438854 1-182
+  s_3377925d22b1fe::t_acede307bfe729 183-185
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "51e92213a828e2d8e11c66d810ab858f146c71b2",
+  "prompts": {},
+  "sessions": {
+    "s_3377925d22b1fe": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "08cb8eea-5fd9-4235-9734-c0ad867363c8",
+        "model": "unknown"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
