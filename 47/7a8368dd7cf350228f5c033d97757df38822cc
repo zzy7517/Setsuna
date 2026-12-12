@@ -1,0 +1,136 @@
+apps/client/src/ui/surface.tsx
+  s_1a5eb30745b954::t_8daf6d6029a46d 1,41,50
+apps/client/src/components/palettes.ts
+  s_1a5eb30745b954::t_01b13b90dc5ab8 4,85-89,92-110
+  s_1a5eb30745b954::t_429c53156df4aa 6-7
+apps/client/test/brand.test.tsx
+  s_1a5eb30745b954::t_4e4be2e2869f88 11-12,32
+  s_1a5eb30745b954::t_c4e3118718fb8f 6,10
+apps/client/test/fixtures/chat-card-widths.tsx
+  s_1a5eb30745b954::t_e57c87438237ee 12,14,228
+  s_1a5eb30745b954::t_21dd014972f027 9,11,162-163
+  s_1a5eb30745b954::t_cc76ae15563aec 164
+apps/client/test/steward-menu.test.tsx
+  s_1a5eb30745b954::t_972e852bf5e5b4 10-11
+apps/client/test/empty-quiet.test.tsx
+  s_1a5eb30745b954::t_31619fc5df0636 2,34,42,79,97,109,120
+apps/client/src/ui/input.tsx
+  s_1a5eb30745b954::t_bec7f80c96e4e1 135,150
+  s_1a5eb30745b954::t_e22225bfc45fef 1,14,90,147
+apps/client/src/components/theme.ts
+  s_1a5eb30745b954::t_d21da1ef14d07a 17,20,51,53,85-86,89-90,92
+  s_1a5eb30745b954::t_b34f0dcce93acb 3,91
+apps/client/src/i18n/index.ts
+  s_1a5eb30745b954::t_d1d5985e9a29db 76-77
+apps/client/src/services/attention.tsx
+  s_1a5eb30745b954::t_3aaebbcf9dc947 4,49,72,114-119
+docs/DESIGN.md
+  s_1a5eb30745b954::t_a96b925d005652 83,96,100-118,120-121,126,131,487
+  s_1a5eb30745b954::t_08fcf6085b6b14 50,130,133,135,494
+  s_1a5eb30745b954::t_f92e045ff75329 495
+apps/client/src/components/built-in-palettes.ts
+  s_1a5eb30745b954::t_4cde0fcce4b24e 5-6
+  s_1a5eb30745b954::t_c054faf30916b0 9-11,13-14,16-35,39-40,42-49,51-61,65
+  s_1a5eb30745b954::t_06b22759a810d0 3-4
+  s_1a5eb30745b954::t_36cbeea49fe8ee 66-67
+apps/client/src/ui/menu.tsx
+  s_1a5eb30745b954::t_421ef239d367b8 1,72,99
+  s_1a5eb30745b954::t_321cd959f82ec5 100-102
+apps/client/test/palettes.test.tsx
+  s_1a5eb30745b954::t_d5c22ad85ce511 2,8-13,36,79
+  s_1a5eb30745b954::t_4b3567c8ade240 3,108-118
+apps/client/test/empty-states.test.tsx
+  s_1a5eb30745b954::t_500f841cf310df 2,47
+apps/client/src/ui/popover.tsx
+  s_1a5eb30745b954::t_e2522769d20630 1,7,26,40
+apps/client/test/fixtures/brand.tsx
+  s_1a5eb30745b954::t_545d1c73d0bc67 53
+apps/client/src/app/appearance-preferences.ts
+  s_1a5eb30745b954::t_c971a1a0c21e85 43-45
+  s_1a5eb30745b954::t_4c7bf3cae68dff 3-4,52-53,55,95
+  s_1a5eb30745b954::t_23ebd248366be1 41-42
+  s_1a5eb30745b954::t_deb50228bf8aea 46-47
+apps/client/src/pages/settings/theme-preview.tsx
+  s_1a5eb30745b954::t_5347390dd5e5a3 1-12,16-23,25-28,31-32,34,36-39,43-82,86
+  s_1a5eb30745b954::t_f77d778d24fe18 13-14,40
+  s_1a5eb30745b954::t_1f6559d9117a18 85
+  s_1a5eb30745b954::t_71b4242655413a 87-89
+apps/client/src/pages/settings/appearance.tsx
+  s_1a5eb30745b954::t_b2c528e01804f0 42,205,248-249,258-259,262
+  s_1a5eb30745b954::t_736ab7bfe25747 3,118
+  s_1a5eb30745b954::t_5b1c90142a0a82 24,195-198,200,203-204,271-272,283-284,294
+  s_1a5eb30745b954::t_803ab50ea681b8 59
+  s_1a5eb30745b954::t_97d94086ac14fa 27-28,34,43,60-61,243,273-281,285-286,288
+  s_1a5eb30745b954::t_9da21ad627b4b6 206-208
+  s_1a5eb30745b954::t_b6344132fd7bb0 282
+  s_1a5eb30745b954::t_1ffd17bfa07c3b 287
+  s_1a5eb30745b954::t_ebd4a7960904da 289-293
+  s_1a5eb30745b954::t_d2c9634e5d016b 295-296
+apps/client/src/ui/select.tsx
+  s_1a5eb30745b954::t_def9cd68db206b 1,31,282,336,426
+  s_1a5eb30745b954::t_e5ff2a299534c0 427-428
+apps/client/test/appearance.test.tsx
+  s_1a5eb30745b954::t_3237691f5976dc 4,56,74,79-84,86-91,97,99-100,106-109,111-112,114-117,120-124,126-136,138-143
+  s_1a5eb30745b954::t_002ea71c5f2239 144-146
+apps/client/test/task-thread.test.tsx
+  s_1a5eb30745b954::t_d7ce55698719c0 2,199,204
+apps/client/src/ui/tabs.tsx
+  s_1a5eb30745b954::t_52cc5e07874255 1,7,172,194
+apps/client/src/pages/chat/composer.tsx
+  s_1a5eb30745b954::t_861aa0686308c6 730,732
+  s_1a5eb30745b954::t_25bafb07353b51 830-831,848
+  s_1a5eb30745b954::t_2066604acc7899 1,166,729
+apps/client/src/pages/settings/settings.tsx
+  s_1a5eb30745b954::t_91b52f4f780046 16,73,607,614,616
+apps/client/src/pages/chat/message.tsx
+  s_1a5eb30745b954::t_a7ff588634b9bd 42,252,259,317,336,482,496,538,618,1061
+apps/client/src/ui/setting.tsx
+  s_1a5eb30745b954::t_68c054de487179 1,5,66,79
+apps/client/App.tsx
+  s_1a5eb30745b954::t_d1fb38d05b28cb 39,241,250,357
+  s_1a5eb30745b954::t_c0e8fc2a5cbdc4 9
+apps/client/src/ui/button.tsx
+  s_1a5eb30745b954::t_f8828b555af4e9 1,10,65,148
+  s_1a5eb30745b954::t_91bd12c7e7b9a6 88,153
+  s_1a5eb30745b954::t_513bd613c18fb9 154-155
+apps/client/test/chat-card-widths.test.tsx
+  s_1a5eb30745b954::t_42556d3fc75ef8 117-118
+  s_1a5eb30745b954::t_4bf8d419090fc8 114-116
+  s_1a5eb30745b954::t_6b3e4dae368ff8 119-121
+apps/client/src/components/window-style.tsx
+  s_1a5eb30745b954::t_cc5f9b9a539a52 1-110
+  s_1a5eb30745b954::t_546d296a194f14 111-113
+apps/client/test/plan-board.test.tsx
+  s_1a5eb30745b954::t_69ccc3673d4627 3,183
+apps/client/src/app/workspace.tsx
+  s_1a5eb30745b954::t_cacf1fe3b6ece0 30-32,109,111,773-774,776
+  s_1a5eb30745b954::t_26140d97f2dfaa 110,775
+  s_1a5eb30745b954::t_29c3fd7d8983a2 777-779
+apps/client/src/pages/settings/navigation.tsx
+  s_1a5eb30745b954::t_07ed7b118f21d5 1,5,25,70
+apps/client/src/ui/selection-controls.tsx
+  s_1a5eb30745b954::t_c5541e4f251409 1,49,68
+  s_1a5eb30745b954::t_9303c782873353 69
+apps/client/test/fixtures/appearance.tsx
+  s_1a5eb30745b954::t_631b38d23ba17f 1-2,26,31-32,36-44
+apps/client/src/ui/dialog.tsx
+  s_1a5eb30745b954::t_68b95674f1b03c 131
+  s_1a5eb30745b954::t_c2cf64fe74cdcd 1,32,165
+  s_1a5eb30745b954::t_9089ab0e24e13d 166-168
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "477a8368dd7cf350228f5c033d97757df38822cc",
+  "prompts": {},
+  "sessions": {
+    "s_1a5eb30745b954": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "de733c54-3ade-4a67-996c-562d1dcd0db1",
+        "model": "unknown"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
