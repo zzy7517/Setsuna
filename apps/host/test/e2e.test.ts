@@ -18,7 +18,6 @@ import { describe, expect, it } from "vitest";
 import { section, until } from "./client";
 import {
   CLAUDE,
-  type Registry,
   WAITING,
   World,
   gated,

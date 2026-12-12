@@ -84,7 +84,7 @@ import {
 } from "./errors";
 import { PERMISSIONS } from "./permissions";
 import { leftOut, Ring } from "./records";
-import { makeServices, type Services } from "./services";
+import { makeServices } from "./services";
 import { Writer } from "./writer";
 
 /** How the daemon was told to run. */

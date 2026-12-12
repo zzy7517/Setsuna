@@ -32,7 +32,6 @@ import { EntityRow, SectionHeader } from "./section";
 
 export function ArchiveSettings(props: { phone?: boolean }) {
   const host = useHost();
-  const c = colors();
   const text = useText();
   const saving = signal(false);
   const days = () => {

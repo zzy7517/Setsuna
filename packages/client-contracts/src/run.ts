@@ -434,36 +434,3 @@ export function commandOf(input: unknown): string | undefined {
     return command.join(" ");
   return undefined;
 }
-
-/** An artifact a reply published: the call that did, and the version it made. */
-export interface ArtifactRef {
-  id: string;
-  artifactId: string;
-  title: string;
-  version: number;
-}
-
-/**
- * What a reply's tool calls published, one per publish, in the order it published them. A call that
- * has not finished publishing (or failed) has no artifact to point at.
- */
-export function publishedRefs(blocks: readonly RunBlock[]): ArtifactRef[] {
-  return blocks.flatMap((block) => {
-    if (
-      block.type !== "tool" ||
-      block.name !== "publish_artifact" ||
-      block.status !== "completed"
-    )
-      return [];
-    const { artifactId, title, version } = (block.details ?? {}) as {
-      artifactId?: unknown;
-      title?: unknown;
-      version?: unknown;
-    };
-    return typeof artifactId === "string" &&
-      typeof title === "string" &&
-      typeof version === "number"
-      ? [{ id: block.id, artifactId, title, version }]
-      : [];
-  });
-}

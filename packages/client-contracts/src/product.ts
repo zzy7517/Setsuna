@@ -597,20 +597,6 @@ export type AgentCall = {
 
 /* ------------------------------------------------------------------ machines */
 
-export const MACHINE_ACTIONS = [
-  "rename",
-  "enroll",
-  "approve",
-  "removePreview",
-  "remove",
-  "upgrade",
-  "discover",
-  "install",
-  "addresses",
-  "phoneLink",
-] as const;
-export type MachineAction = (typeof MACHINE_ACTIONS)[number];
-
 export interface MachineRemovePreview {
   machine: { id: string; name: string };
   agents: { id: string; name: string; runtime: AgentRuntime }[];
@@ -630,42 +616,6 @@ export interface MachineRemoveResult {
   removedAgents: string[];
   removedProjects: string[];
   removedConversations: string[];
-}
-
-export interface MachineArgs {
-  rename: { machineId: string; name: string };
-  /**
-   * Make a one-time install code (good for 24 hours, once). `url` is the address the machine
-   * should dial: what the user's browser sees, because the host cannot know its public name.
-   */
-  enroll: { name?: string; url?: string };
-  /**
-   * What the phone app scans to connect once. `url` is the address the phone should dial: what the
-   * user's browser sees, because the host cannot know its public name.
-   */
-  phoneLink: { url?: string };
-  /** Let a pending machine in. `fingerprint` must be the one the machine printed. */
-  approve: { machineId: string; fingerprint: string };
-  /** Preview every agent, project, conversation and active run/reply removing this machine affects. */
-  removePreview: { machineId: string };
-  /** Permanently remove a daemon machine and all projects, conversations, places and pinned agents on it. */
-  remove: { machineId: string };
-  /**
-   * Replace a connected daemon with the build this primary carries, now. Daemons are replaced when
-   * they connect anyway; this is the retry, after a failure was fixed.
-   */
-  upgrade: { machineId: string };
-  /** The nodes of the tailnet this host is on, and which of them are machines here already. */
-  discover: Record<string, never>;
-  /**
-   * Put the daemon on a computer over SSH and register it: `host` is what `ssh` is given (a tailnet
-   * node's name, `user@host`, an alias). `url` is the address it should dial, as for `enroll`.
-   * `password` logs in when the computer has no key for this host; it is used for this install
-   * only, never kept or logged. Returns at once; the steps show in the `installs` section.
-   */
-  install: { host: string; name?: string; url?: string; password?: string };
-  /** The addresses a new machine can dial this host at, besides the one the page is on. */
-  addresses: Record<string, never>;
 }
 
 /** An install over SSH, as it goes (`machines.installs`). */
@@ -718,28 +668,6 @@ export interface MachineResults {
 }
 
 /* ---------------------------------------------------------------- sshHosts */
-
-/**
- * The SSH hosts of Yuki's own (after orca's): a computer reached with `ssh`, whose folders can
- * be walked and added as projects and, once connected, where agents run (the third phase's; a host
- * of the second connects for a command at a time and has no `connection` to show).
- */
-export const SSH_HOST_ACTIONS = [
-  "add",
-  "update",
-  "remove",
-  "connect",
-  "disconnect",
-  "submit",
-  "details",
-  "sessions",
-  "stopSession",
-  "test",
-  "configHosts",
-  "resolveConfigHost",
-  "importConfig",
-] as const;
-export type SshHostAction = (typeof SSH_HOST_ACTIONS)[number];
 
 /** Why a connection to an SSH host failed, as the host sorted what `ssh` said. */
 export type SshFailureKind =
@@ -947,78 +875,6 @@ export interface SshConfigHostResolved {
   jumpHost: string;
 }
 
-export interface SshHostArgs {
-  /**
-   * `host` takes what a person types: `server`, `user@server`, `user@server:2222`,
-   * `ssh://user@server:2222/`. The same computer, port and user as a host there is already is
-   * that host (`existed`); one that was forgotten is brought back as it is described now, with
-   * what were its projects, and is not `existed`. Refused with `host_required`, `host_invalid`
-   * or `port_invalid`; an identity file that is not there is `identity_missing`.
-   */
-  add: {
-    name?: string;
-    host: string;
-    port?: number;
-    username?: string;
-    identityFile?: string;
-    proxyCommand?: string;
-    jumpHost?: string;
-  };
-  /** Each field left out stays; an empty string clears one. A change to how it is reached drops the last test's result. */
-  update: {
-    hostId: string;
-    name?: string;
-    host?: string;
-    port?: number;
-    username?: string;
-    identityFile?: string;
-    proxyCommand?: string;
-    jumpHost?: string;
-  };
-  /**
-   * Forget the host. Nothing on the computer is touched, and what was its projects' stays
-   * recorded: they leave the lists, and come back if the same host is added again.
-   */
-  remove: { hostId: string };
-  /**
-   * Bring the connection up and keep it up: sign in, asking the user for what is not to be had
-   * without a word of theirs (`SshCredentialPrompt`); put Yuki's remote program on the computer
-   * when it is not there or is another version; start it. The call returns at once, the host
-   * `connecting`, and how it goes is read off the host's `connection` in `sshHosts.list`: a
-   * failure is shown there, not thrown. A host that is up already, or being brought up, is left
-   * as it is.
-   */
-  connect: { hostId: string };
-  /**
-   * Take the connection down and stop keeping it up. Nothing is interrupted: what the agents on
-   * that computer were doing for this host goes on in the program the host put there, as it does
-   * when the connection drops by itself, and the program leaves once it is idle. A run is stopped
-   * by its own stop, or by `stopSession` once connected again.
-   */
-  disconnect: { hostId: string };
-  /**
-   * The answer to the prompt asked (the `sshHosts` section `prompt`): the word itself, or null to
-   * decline it, which ends that attempt as a refused sign-in.
-   */
-  submit: { promptId: string; value: string | null };
-  /** What the host kept of its dealings with the host, for a page's Details. */
-  details: { hostId: string };
-  /**
-   * The sessions the remote program has on the computer: those the host opened, and any it finds
-   * there and does not know, as one left by a host that ran on another data directory. Refused as
-   * a place on the computer is (`not_connected`, `unsupported`).
-   */
-  sessions: { hostId: string };
-  /** Ends one of them there. */
-  stopSession: { hostId: string; sessionId: string };
-  /** Connect once, with the shortest of commands, and keep what came of it. */
-  test: { hostId: string };
-  configHosts: Record<string, never>;
-  /** The alias has to be one the config names (`unknown_alias`). */
-  resolveConfigHost: { alias: string };
-  /** Every alias has to be one the config names (`unknown_alias`). */
-  importConfig: { aliases: string[] };
-}
 export interface SshHostResults {
   add: { host: SshHostView; existed: boolean };
   update: { host: SshHostView };
@@ -1196,16 +1052,6 @@ export interface UpgradeResults {
 }
 
 /* ------------------------------------------------------------------ projects */
-
-export const PROJECT_ACTIONS = [
-  "create",
-  "add",
-  "createFresh",
-  "update",
-  "files",
-  "scanNested",
-] as const;
-export type ProjectAction = (typeof PROJECT_ACTIONS)[number];
 
 /** A repository found inside a directory, by where it is on the machine. */
 export interface NestedRepository {

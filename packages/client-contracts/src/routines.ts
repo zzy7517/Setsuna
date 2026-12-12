@@ -141,17 +141,6 @@ export interface RoutinesStatus {
 
 /* ------------------------------------------------------------------ actions */
 
-export const ROUTINE_ACTIONS = [
-  "create",
-  "update",
-  "delete",
-  "run",
-  "seen",
-  "feedback",
-  "restoreBrief",
-] as const;
-export type RoutineAction = (typeof ROUTINE_ACTIONS)[number];
-
 export interface RoutineFields {
   name: string;
   /** What each run is asked to do. Becomes version 1 of the brief. */
@@ -161,25 +150,6 @@ export interface RoutineFields {
   timezone: string;
 }
 
-/** Valid requests from a client. The server still validates untrusted JSON at runtime. */
-export interface RoutineArgs {
-  /** On the clock from the moment it exists, unless `enabled` is false. */
-  create: RoutineFields & { enabled?: boolean };
-  /** A `brief` that differs from the newest version is written as the next one. */
-  update: { routineId: string } & Partial<RoutineFields> & {
-      enabled?: boolean;
-    };
-  /** Refused while a run is going. Its working directory is left on disk. */
-  delete: { routineId: string };
-  /** Starts a run now, paused or not. Refused while one is going, or while Captain is off. */
-  run: { routineId: string };
-  /** The user looked at the finished runs: clears the unseen counts. */
-  seen: { routineId: string };
-  /** Feedback on a finished run; the brief is revised from it in the background. */
-  feedback: { routineId: string; runId: string; text: string };
-  /** Writes an old version's text as the newest one. */
-  restoreBrief: { routineId: string; version: number };
-}
 export interface RoutineResults {
   create: { routine: RoutineSummary };
   update: { routine: RoutineSummary };

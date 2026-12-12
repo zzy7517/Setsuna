@@ -43,12 +43,6 @@ export interface McpServerView {
   overrides: string | null;
 }
 
-/** Names a server the way the list does: an agent's server of that name. */
-export interface McpServerRef {
-  agentId: string;
-  server: string;
-}
-
 export interface McpResults {
   connect: { ok: boolean; message: string | null };
   reconnect: { ok: boolean; message: string | null };

@@ -39,13 +39,7 @@
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { stat } from "node:fs/promises";
-import {
-  compareKey,
-  gitEnv,
-  markerRoot,
-  markedRepository,
-  realPath,
-} from "@yuki/reposcan";
+import { compareKey, gitEnv, markerRoot, realPath } from "@yuki/reposcan";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { Refusal } from "./wire";
 

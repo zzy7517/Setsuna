@@ -221,7 +221,6 @@ export function ProjectList(props: {
   const type = textFaces();
   const phone = () => props.layout === "phone";
   const tablet = () => props.layout === "tablet";
-  const desk = () => (tablet() ? "tablet" : "desktop");
   follow(() => "projects");
   const load = useLoadState({ targets: () => ["projects"] });
   const sshHosts = useSshHosts();

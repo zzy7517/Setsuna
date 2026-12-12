@@ -31,7 +31,6 @@ interface MachineRow {
 
 export function MachineField(props: { form: AgentForm }) {
   const {
-    phoneEditor,
     machineId,
     machines,
     creating,

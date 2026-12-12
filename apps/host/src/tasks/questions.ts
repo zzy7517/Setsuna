@@ -285,7 +285,7 @@ export class TaskQuestions {
     id: string,
     response: InboxResponse,
   ): Promise<{ interaction: InteractionView; answered: boolean }> {
-    const { board, runner, store } = this.#deps;
+    const { board, runner } = this.#deps;
     const row = this.#row(id);
     if (row === undefined) throw new Error(`no such question: ${id}`);
     if (row.status !== "pending")

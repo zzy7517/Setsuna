@@ -295,7 +295,7 @@ const schema = (
  */
 export function readingTool(deps: TaskReadingDeps): HostTool {
   const { board } = deps;
-  const { taskOf, nameOf, archived, line, entry } = reading(deps);
+  const { taskOf, archived, line, entry } = reading(deps);
   const get: HostTool = {
     name: "get_task",
     description:

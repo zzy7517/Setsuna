@@ -1,4 +1,3 @@
-import type { JSX } from "nsh";
 import type { LocalTheme } from "../../components/local-themes";
 import type { BuiltInPaletteId, PaletteId } from "../../components/palettes";
 import { effect, signal, View } from "nsh";

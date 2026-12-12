@@ -8,7 +8,7 @@ import {
   Screen,
 } from "../../src/components";
 import { NotificationHost } from "../../src/components/notifications";
-import { createHost, Host } from "../../src/services/host";
+import { Host } from "../../src/services/host";
 import { placesFakeHost } from "./places-fake";
 
 // The host's error banner over an action refused because its machine is not connected (lab, here,

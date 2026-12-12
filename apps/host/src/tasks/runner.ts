@@ -56,9 +56,7 @@ import type {
 import { basename } from "node:path";
 import type { AgentSnapshot } from "../agents";
 import { MAX_IMAGES, type Attachments } from "../attachments";
-import type { Conversations } from "../conversations/store";
 import type { MachineRecord } from "../machines";
-import type { Projects } from "../projects";
 import type { AgentMessage } from "@eta/client-contracts";
 import { settlesWithin } from "../conversations/engine";
 import {
@@ -1815,7 +1813,6 @@ export class TaskRunner implements TaskRuns {
     // What the session is opened on: the first project's, where its own directory is.
     const place = where[0]!;
     const cwd = place.cwd;
-    const branch = place.branch;
 
     // The session: the one this run continues, or a new one of the agent — none of what it said in
     // the conversation. A continuation is the session of the run before; a session whose

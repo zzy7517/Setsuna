@@ -594,7 +594,6 @@ describe("what a reply keeps", () => {
       process: [],
       activity: [],
     });
-    const see = events();
     const fold = new Fold("claude", "opus", undefined);
     fold.user("the briefing");
     fold.end({ status: "failed", error: "auth: not signed in" });

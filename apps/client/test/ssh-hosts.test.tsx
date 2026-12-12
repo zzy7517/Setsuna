@@ -30,7 +30,6 @@ async function settled(app: App, selector: string) {
 
 /** The dialog's own buttons, named within it: the page behind may have one of the same name. */
 const inAdd = (label: string) => `label:Add SSH host >> label:${label}`;
-const inEdit = (label: string) => `label:Edit SSH host >> label:${label}`;
 
 async function pane(
   options: {

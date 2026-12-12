@@ -55,36 +55,3 @@ export function ActorName(props: { actor: TaskActor; size: number }) {
     </View>
   );
 }
-
-/** The maker of a task as a chip under its title: "Creator", a face, a name. */
-export function CreatorChip(props: { creator: TaskActor }) {
-  const host = useHost();
-  const c = colors();
-  const name = () => actorLabel(props.creator, host.agent);
-  return (
-    <View
-      accessibilityLabel={uiText("taskCreatorValue", { name: name() })}
-      style={{
-        ...row,
-        gap: space[4],
-        alignSelf: "flex-start",
-        paddingVertical: space[2],
-        paddingHorizontal: space[8],
-        borderWidth: 1,
-        borderColor: c().border,
-      }}
-    >
-      <Label variant="caption" tone="muted">
-        {uiText("taskCreator")}
-      </Label>
-      {props.creator.kind === "agent" ? (
-        <AgentFace id={props.creator.agentId} size={avatar.sm} />
-      ) : (
-        <UserFace size={avatar.sm} />
-      )}
-      <Label variant="caption" weight={weight.strong} lines={1}>
-        {name()}
-      </Label>
-    </View>
-  );
-}

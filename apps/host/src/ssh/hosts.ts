@@ -60,19 +60,13 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, posix } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Wire } from "../pipe/wire-service";
-import type { Projects } from "../projects";
 import type { Row, Store } from "../store";
 import { newId } from "../store";
-import { Args, op, publish, Refusal } from "../wire";
+import { op, publish, Refusal } from "../wire";
 import { Askpass, type Channel, type Word } from "./askpass";
 import { bundleOf, Deployer, type Machine, type RemoteBundle } from "./deploy";
 import type { NodeOptions } from "./node-runtime";
-import {
-  RemoteProgram,
-  RemoteRefusal,
-  type RemoteOptions,
-  type RemoteSession,
-} from "./remote";
+import { RemoteProgram, RemoteRefusal, type RemoteOptions } from "./remote";
 import {
   configWorld,
   loadSshConfig,
@@ -80,14 +74,7 @@ import {
   parseSshGOutput,
   type SshConfigHost,
 } from "./config";
-import {
-  type Link,
-  type LinkDeps,
-  Links,
-  MASTER,
-  TIMINGS,
-  type Timings,
-} from "./connection";
+import { type Link, Links, MASTER, TIMINGS, type Timings } from "./connection";
 import { SshRefused, UNREADABLE } from "./failure";
 import { KnownHosts } from "./knownhosts";
 import {
@@ -97,7 +84,6 @@ import {
   EXIT_MS,
   exitArgs,
   failureOfRun,
-  type HostKeys,
   remoteCommand,
   RESOLVE_MS,
   type SshOptions,

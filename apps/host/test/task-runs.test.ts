@@ -2275,7 +2275,7 @@ describe("the host's tools", () => {
         turn.say("Hello.");
       },
     );
-    const { world, agent, project, conversation, task } = await yard({
+    const { world, project, conversation, task } = await yard({
       runtimes: [claude(ada.turn)],
     });
     try {
@@ -3054,7 +3054,7 @@ describe("the host's tools", () => {
           .text,
       );
     });
-    const { world, agent, others, conversation, task } = await yard({
+    const { world, others, task } = await yard({
       runtimes: [claude(ada.turn), codex(grace.turn)],
       others: [{ name: "Grace", runtime: "codex" }],
     });
@@ -4922,7 +4922,7 @@ describe("a task's question to the user", () => {
       asks("Which name should the file have?"),
       finishes("Went with hello.txt."),
     );
-    const { world, agent, task } = await yard({ runtimes: [claude(ada.turn)] });
+    const { world, task } = await yard({ runtimes: [claude(ada.turn)] });
     try {
       const made = await task({ title: "Greet", description: "Say hello." });
       await page(world, made.id);

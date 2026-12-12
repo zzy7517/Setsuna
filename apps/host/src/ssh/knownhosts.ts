@@ -19,7 +19,7 @@
  * as the picker asks it: the files, the strictness, and the name ssh connects to, which is what
  * a key is known by (`[name]:port` off the default port).
  */
-import { configWorld, parseSshGOutput, type ConfigWorld } from "./config";
+import { parseSshGOutput, type ConfigWorld } from "./config";
 import {
   CONFIG_MS,
   configArgs,

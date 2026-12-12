@@ -624,15 +624,3 @@ export class TaskInbox {
     );
   }
 }
-
-export const SNOOZE_CHOICES = ["1h", "3h", "1d", "3d", "1w"] as const;
-export type SnoozeChoice = (typeof SNOOZE_CHOICES)[number];
-
-/** `choice` is one of the presets, or epoch milliseconds the person picked. */
-export function snoozeChoice(choice: string, now: number): number | undefined {
-  if ((SNOOZE_CHOICES as readonly string[]).includes(choice))
-    return snoozeDeadline(now, choice as SnoozeChoice);
-  const at = Number(choice);
-  if (!Number.isInteger(at) || at <= now) return undefined;
-  return at;
-}

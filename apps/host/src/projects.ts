@@ -20,7 +20,7 @@ import {
   type ProjectView,
 } from "@eta/client-contracts";
 import { homedir } from "node:os";
-import { basename, isAbsolute, join, relative, sep } from "node:path";
+import { basename, isAbsolute, relative, sep } from "node:path";
 import {
   nodeProjectFilesFs,
   walkProjectFiles,

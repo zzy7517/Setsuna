@@ -34,16 +34,6 @@ export type ChildStep =
     }
   | { kind: "text"; text: string };
 
-/** Work a runtime tracked beside the call (a background command, a subagent). */
-export interface RuntimeTask {
-  type: string;
-  description?: string;
-  background?: boolean;
-  status?: string;
-  summary?: string;
-  outputFile?: string;
-}
-
 export type ToolShape =
   | { kind: "command"; command: string }
   | { kind: "patch"; files: FilePatch[] }

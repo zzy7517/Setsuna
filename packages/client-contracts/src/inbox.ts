@@ -111,41 +111,6 @@ export interface InboxSections {
   items: InboxItemView[];
 }
 
-export const INBOX_ACTIONS = [
-  "answer",
-  "setApprovals",
-  "markRead",
-  "archive",
-  "unarchive",
-  "snooze",
-  "wake",
-  "markAllRead",
-  "archiveRead",
-  "archiveCompleted",
-  "archiveAll",
-] as const;
-export type InboxAction = (typeof INBOX_ACTIONS)[number];
-
-export interface InboxArgs {
-  /**
-   * Answer a pending question; the run waiting on it goes on. Answering one that is no longer
-   * pending changes nothing and says so (`answered: false`).
-   */
-  answer: { id: string; response: InboxResponse };
-  /** Replaces the list. A listed tool asks (`allow` or `deny`) before every call, in every session. */
-  setApprovals: { tools: string[] };
-  /** `unread` true marks them unread again. Snoozed rows are left alone. */
-  markRead: { ids: string[]; unread?: boolean };
-  archive: { ids: string[] };
-  unarchive: { ids: string[] };
-  /** `until` is when the row comes back, in epoch milliseconds. */
-  snooze: { ids: string[]; until: number };
-  wake: { ids: string[] };
-  markAllRead: Record<string, never>;
-  archiveRead: Record<string, never>;
-  archiveCompleted: Record<string, never>;
-  archiveAll: Record<string, never>;
-}
 export interface InboxResults {
   answer: { interaction: InteractionView; answered: boolean };
   setApprovals: { approvals: ApprovalList };

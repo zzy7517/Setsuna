@@ -544,7 +544,6 @@ export function registerProduct(deps: ProductDeps): Product {
 
   offs.push(
     op(wire, "projects", "create", async (args) => {
-      const machineId = onPrimary(args);
       const path = await places.directory(args.string("path"));
       const found = projects.ensure({
         machineId: primary.id,

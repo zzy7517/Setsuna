@@ -443,7 +443,6 @@ export class Deployer {
       const found = machine.daemon;
       let running = found;
       // A daemon there already is asked of itself before anything is put in its place.
-      let kept: RemoteProgram | null = null;
       const existing =
         found !== null && machine.socket
           ? await this.#join(hostId, link, runner, found.sha256).catch(

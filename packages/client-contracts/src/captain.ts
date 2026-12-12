@@ -1,26 +1,5 @@
 import type { ConversationSummary, MessageView } from "./product";
 
-export const CAPTAIN_ACTIONS = [
-  "ensure",
-  "direct",
-  "setModel",
-  "assign",
-  "decideOperation",
-  "setMemoryPaused",
-  "promptHistory",
-  "setPrompt",
-  "rollbackPrompt",
-  "setSetting",
-  "settingHistory",
-  "rollbackSetting",
-  /**
-   * @deprecated Captain no longer raises alerts and no client lists them. The host still answers
-   * it, so a page from before that (one that still drew a "Mark read" button) does not error.
-   */
-  "markNotificationRead",
-] as const;
-export type CaptainAction = (typeof CAPTAIN_ACTIONS)[number];
-
 export const CAPTAIN_ASSIGNMENT_STATUSES = [
   "dispatched",
   "working",
@@ -236,68 +215,6 @@ export interface CaptainMemoryPauseView {
   paused: boolean;
   updatedBy: string | null;
   updatedAt: number;
-}
-
-export interface CaptainSettingsView {
-  supervisorEnabled: boolean;
-  patrolMinutes: number;
-  inboxMinutes: number;
-  stuckMinutes: number;
-  retryLimit: number;
-  loopRounds: number;
-}
-
-export interface CaptainAssignInput {
-  conversationId: string;
-  text: string;
-  agentIds: string[];
-  mode?: "queue" | "steer";
-  rootMessageId?: string | null;
-}
-
-export interface CaptainArgs {
-  ensure: Record<string, never>;
-  direct: Record<string, never>;
-  setModel: { model: string };
-  assign: CaptainAssignInput;
-  decideOperation: {
-    operationId: string;
-    decision: "approve" | "reject";
-  };
-  setMemoryPaused: {
-    scopeType: "conversation" | "task";
-    scopeId: string;
-    paused: boolean;
-  };
-  promptHistory: {
-    subjectId?: string;
-    kind?: CaptainPromptKind;
-    limit?: number;
-  };
-  setPrompt: {
-    subjectId: string;
-    kind: CaptainPromptKind;
-    content: string;
-  };
-  rollbackPrompt: {
-    subjectId: string;
-    kind: CaptainPromptKind;
-    version: number;
-  };
-  setSetting: {
-    key: keyof CaptainSettingsView;
-    value: boolean | number;
-  };
-  settingHistory: {
-    key: keyof CaptainSettingsView;
-    limit?: number;
-  };
-  rollbackSetting: {
-    key: keyof CaptainSettingsView;
-    version: number;
-  };
-  /** @deprecated See `CAPTAIN_ACTIONS`: kept only so older clients do not error. */
-  markNotificationRead: { notificationId: string };
 }
 
 export interface CaptainResults {

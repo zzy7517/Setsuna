@@ -9,7 +9,6 @@
 import { createHash } from "node:crypto";
 import type { ChannelPlatform, ChannelView } from "@eta/client-contracts";
 import type { ConversationRecord, MessageRecord } from "../conversations/store";
-import type { Engine } from "../conversations/engine";
 import { messageOf } from "../store";
 import { Refusal } from "../wire";
 import { openDingtalk, sendDingtalk } from "./dingtalk";

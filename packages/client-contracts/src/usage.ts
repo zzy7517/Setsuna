@@ -48,19 +48,6 @@ export interface AgentUsage {
   models: ModelUsage[];
 }
 
-/** The same for a routine: what its runs (and revisions of its brief) used. */
-export interface RoutineUsage {
-  routineId: string;
-  windows: Record<UsageWindow, UsageTotals>;
-  /** Over the retention window, the most tokens first. */
-  models: ModelUsage[];
-}
-
-export interface DayUsage extends UsageTotals {
-  /** `YYYY-MM-DD`, in UTC. */
-  day: string;
-}
-
 /** One provider's rolling windows, all agents and routines together. */
 export interface ProviderUsage {
   /** A provider's id, or an external runtime's (`claude`, `codex`, ...) for the runs it made. */

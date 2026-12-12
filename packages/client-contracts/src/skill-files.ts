@@ -99,4 +99,3 @@ export type SkillFileRequest = {
     args: SkillFileArgs[A];
   };
 }[keyof SkillFileArgs];
-export type SkillFileResult = SkillFileResults[keyof SkillFileResults];

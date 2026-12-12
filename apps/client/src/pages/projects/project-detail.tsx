@@ -755,7 +755,6 @@ function ProjectGroups(props: {
 }) {
   const host = useHost();
   const c = colors();
-  const agentName = (id: string) => host.agent(id)?.name ?? id;
   return (
     <View
       style={{
