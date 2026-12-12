@@ -3,11 +3,19 @@ import definition from "./pixelbot.json";
 
 /**
  * A Pixelbot, drawn here from the seed. The picture is DiceBear's Pixelbot
- * (CC0, `pixelbot.json`); the library only turns that definition and the seed
- * into SVG, so a face never asks the network. The web and the phone draw the
- * same seed. A seed a person would read as the same one — composed characters,
- * surrounding space, case — draws the same face, as the previous faces did.
+ * (CC0, `pixelbot.json`) in the Terminal preset: one phosphor green on a
+ * near-black ground, eyes and mouth still chosen by the seed. The library only
+ * turns that definition and the seed into SVG, so a face never asks the
+ * network. The web and the phone draw the same seed. A seed a person would
+ * read as the same one — composed characters, surrounding space, case — draws
+ * the same face.
  */
+
+/** Terminal: green pixels on near-black. The other options stay with the seed. */
+const terminal = {
+  backgroundColor: ["0a0f0a"],
+  glowColor: ["4ade80"],
+};
 
 // The runtime this app draws in has no `structuredClone`. The style and the
 // options are plain JSON, which is all DiceBear clones.
@@ -39,7 +47,7 @@ function draw(seed: string): Drawn {
   const key = normalizeFaceSeed(seed);
   const known = drawn.get(key);
   if (known) return known;
-  const avatar = new Avatar(style, { seed: key });
+  const avatar = new Avatar(style, { seed: key, ...terminal });
   const one = {
     uri: avatar.toDataUri(),
     glow: glowOf(avatar.toJSON().options),

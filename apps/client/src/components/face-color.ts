@@ -3,11 +3,11 @@ import { pixelbotGlow } from "./pixelbot";
 /*
  * The colour of a member's name: the hue of its face.
  *
- * A face (agent-face.tsx) is a Pixelbot drawn from the member's seed, and the seed chooses the
- * hue of its glow. The name takes that hue, so a member reads the same in a row of the transcript
- * as in its avatar (docs/DESIGN.md §17, member names' colour). The glow's own lightness is no
- * good for text: a face may glow white and vanish on the page. So the name keeps the hue and
- * walks the lightness until it reads on the canvas it is drawn on, in either theme.
+ * A face (agent-face.tsx) is a Terminal Pixelbot. Every face glows the same phosphor
+ * green, so every name takes that one hue and a member still reads the same in a row of the
+ * transcript as in its avatar (docs/DESIGN.md §17, member names' colour). The glow's own
+ * lightness is no good for text, so the name keeps the hue and walks the lightness until it
+ * reads on the canvas it is drawn on, in either theme.
  */
 
 /** The least contrast (WCAG's for text) a name has with the canvas under it. */
