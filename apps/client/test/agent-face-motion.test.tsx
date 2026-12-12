@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
-// The animated face is not on any screen yet; this holds that it draws, runs, turns off and back
-// on, and stands still under reduced motion, on a manual clock across several blink cycles.
+// The moving face is not on any screen yet. Pixelbot does not blink; this holds that the
+// picture is there, and that asking it to move and to stop still leaves it on the page.
 const fixture = "./fixtures/agent-face-motion.tsx";
 const seeds = [
   "2c9e55aa",

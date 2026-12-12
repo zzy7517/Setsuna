@@ -1,6 +1,6 @@
 /**
  * An agent's avatar as a string, so the host keeps it as it kept a face's seed (`avatarSeed`) and
- * nothing else changes: a face (the seed blobatar draws, as before), a character, one of a few
+ * nothing else changes: a face (the Pixelbot the seed draws), a character, one of a few
  * built-in patterns by number, or a picture of the user's own as a data URL. No address of a
  * remote picture: what the avatar is, is in the string. A string that is not one of these is a
  * face's seed, and a pattern number that is not built in draws the agent's initial, never the raw

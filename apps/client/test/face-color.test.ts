@@ -1,6 +1,6 @@
-import { _layout } from "blobatar";
 import { expect, test } from "nsh/test";
 import { faceColor, readableHue } from "../src/components/face-color";
+import { pixelbotGlow } from "../src/components/pixelbot";
 import { palette } from "../src/components/theme";
 
 // A member's name takes the hue of its face, at a lightness that reads on the canvas of either
@@ -76,7 +76,7 @@ test("a name reads on the canvas of either theme", () => {
 
 test("a name keeps the hue of the face the same seed draws", () => {
   for (const seed of seeds) {
-    const body = _layout(seed).palette.head!;
+    const body = pixelbotGlow(seed);
     const name = faceColor(seed, light)!;
     // The walk changes lightness only, so the hue is the face's, give or take rounding.
     expect(Math.abs(hue(name) - hue(body))).toBeLessThanOrEqual(2);

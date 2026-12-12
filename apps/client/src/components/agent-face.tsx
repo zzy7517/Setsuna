@@ -1,4 +1,3 @@
-import { blobatar } from "blobatar";
 import { computed, Image, View } from "nsh";
 import { Host } from "../services/host";
 import {
@@ -8,7 +7,7 @@ import {
   avatarOf,
   patternSvg,
 } from "./avatar-custom";
-import { faceFrame } from "./face-frame";
+import { pixelbotUri } from "./pixelbot";
 import { densityDefaults } from "./theme";
 import type { TextVariant } from "./theme";
 import { radius } from "./tokens";
@@ -27,11 +26,11 @@ function glyphVariant(size: number): TextVariant {
 }
 
 /**
- * The agent's avatar, drawn from its `avatarSeed` (`./avatar-custom`): a face blobatar draws from
- * the seed, or from its id when it never drew one, so a rename keeps it; a character; a built-in
- * pattern; or a picture of the user's own. The web and the phone app draw the same seed. `seed`
- * draws that avatar instead: the editor's, while a draw passes over faces or a new one is being
- * saved.
+ * The agent's avatar, drawn from its `avatarSeed` (`./avatar-custom`): a Pixelbot
+ * drawn from the seed, or from its id when it never drew one, so a rename keeps it; a character;
+ * a built-in pattern; or a picture of the user's own. The web and the phone app draw the same
+ * seed. `seed` draws that avatar instead: the editor's, while a draw passes over faces or a new
+ * one is being saved.
  */
 export function AgentFace(props: {
   id?: string | null;
@@ -66,17 +65,8 @@ export function AgentFace(props: {
     const one = avatar();
     return one.kind === "image" ? one.src : "";
   };
-  // Blobatar draws somewhere inside a 100x100 box; show the square around this
-  // face so it fills the avatar like the design's solid circle, whole.
-  const src = computed(() => {
-    const frame = faceFrame(seed());
-    return `data:image/svg+xml;utf8,${encodeURIComponent(
-      blobatar(seed()).replace(
-        'viewBox="0 0 100 100"',
-        `viewBox="${frame.x} ${frame.y} ${frame.size} ${frame.size}"`,
-      ),
-    )}`;
-  });
+  // Pixelbot already fills its square. The circle is the avatar's own mask.
+  const src = computed(() => pixelbotUri(seed()));
   const picture = (src: string) => (
     <Image src={src} fadeDuration={0} style={box()} />
   );

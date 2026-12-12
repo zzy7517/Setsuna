@@ -228,12 +228,12 @@ importers:
       '@botiverse/oar':
         specifier: file:../../../oar/packages/oar
         version: file:../oar/packages/oar(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.0)(zod@4.6.7)
+      '@dicebear/core':
+        specifier: 11.2.0
+        version: 11.2.0
       '@eta/client-contracts':
         specifier: '*'
         version: link:../../packages/client-contracts
-      blobatar:
-        specifier: 2.7.0
-        version: 2.7.0
       es-module-lexer:
         specifier: 2.3.2
         version: 2.3.2
@@ -601,6 +601,10 @@ packages:
         optional: true
       '@earendil-works/pi-durable':
         optional: true
+
+  '@dicebear/core@11.2.0':
+    resolution: {integrity: sha512-OTZ6eDe+UZy1tK8D2a1vU+f2v4haua6hZ1NexDgBrVxSC6zsd17imnMKM8n05b90E2sXFW9WkqbSKV1Dmyx/aA==}
+    engines: {node: '>=22.0.0'}
 
   '@dprint/android-arm64@0.60.1':
     resolution: {integrity: sha512-bL1jOHienJnG6CRfScBRhDdJ/SA+v4ZTEqWwZhTC6dgikg9BgjdcrWYvgUmPqK0j+cMJ+6x3+eaGL8ieTw/y5Q==}
@@ -1212,17 +1216,6 @@ packages:
 
   bignumber.js@9.3.1:
     resolution: {integrity: sha512-Ko0uX15oIUS7wJ3Rb30Fs6SkVbLmPBAKdlm7q9+ak9bbIeFf0MwuBsQV6z7+X768/cHsfg+WlysDWJcmthjsjQ==}
-
-  blobatar@2.7.0:
-    resolution: {integrity: sha512-tL1p2J3dXE/Z9U/ITwHqU7HBHmTH+Am+hif1J1hWAhvFT1VYC2HG+eXtN7081yuY+L2lrp9bs/VaF7dVH3S2jw==}
-    peerDependencies:
-      react: '>=18'
-      vue: '>=3'
-    peerDependenciesMeta:
-      react:
-        optional: true
-      vue:
-        optional: true
 
   body-parser@2.4.0:
     resolution: {integrity: sha512-Ifk1KcLrxaGt1occQagQNFNNOqRt1LFuehEnHHzB8Z6cRgIxRU1TBaiIsUiCdA+gy5PL7Y1IX31DNKkRmxtXjQ==}
@@ -2707,6 +2700,8 @@ snapshots:
       - ws
       - zod
 
+  '@dicebear/core@11.2.0': {}
+
   '@dprint/android-arm64@0.60.1':
     optional: true
 
@@ -3294,8 +3289,6 @@ snapshots:
 
   bignumber.js@9.3.1:
     optional: true
-
-  blobatar@2.7.0: {}
 
   body-parser@2.4.0:
     dependencies:
