@@ -320,12 +320,12 @@ describe("what a runtime's events fold into", () => {
       input: 0,
       output: 0,
     });
-    // A total that went backwards (a new count) is never a negative charge.
+    // A total that went backwards (counter reset after compaction or new session) is treated as a fresh delta.
     expect(
       usageBetween({ input: 100, output: 10 }, { input: 40, output: 10 }),
     ).toMatchObject({
-      input: 0,
-      output: 0,
+      input: 40,
+      output: 10,
     });
   });
 

@@ -755,6 +755,10 @@ export interface TaskTokenTotals {
   /** A subset of `output`. Null when none of the messages broke reasoning out. */
   reasoning: number | null;
   total: number;
+  /** USD cost summed from priced rows; null when no row was priced. Absent from older hosts. */
+  cost?: number | null;
+  /** Requests whose model had no known price. Absent from older hosts. */
+  unpriced?: number;
 }
 
 /**

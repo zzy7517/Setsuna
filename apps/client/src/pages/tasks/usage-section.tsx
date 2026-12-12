@@ -19,6 +19,7 @@ import { clock, useHost } from "../../services/host";
 import {
   breakdown,
   exactTokens,
+  formatUsd,
   HintBox,
   runsText,
   tokens,
@@ -176,17 +177,26 @@ export function TaskUsageSection(props: {
             count: subtasksRan(),
           })
         : runsText(current.totals.runs);
+    let text = runs;
     if (
       current.totals.runsWithoutData &&
       current.totals.runsWithoutData < current.totals.runs
     )
-      return uiText(short ? "usageRunsWithoutShort" : "usageRunsWithout", {
+      text = uiText(short ? "usageRunsWithoutShort" : "usageRunsWithout", {
         runs,
         count: current.totals.runsWithoutData,
       });
-    if (going() && current.totals.runs > 1)
-      return uiText("usageStillGoing", { runs });
-    return runs;
+    else if (going() && current.totals.runs > 1)
+      text = uiText("usageStillGoing", { runs });
+    const cost = current.totals.tokens?.cost;
+    if (cost !== undefined && cost !== null && cost > 0) {
+      text = `${text} · ${formatUsd(cost)}`;
+    }
+    const unpriced = current.totals.tokens?.unpriced ?? 0;
+    if (unpriced > 0) {
+      text = `${text} · ${uiText("usageUnpricedCount", { count: String(unpriced) })}`;
+    }
+    return text;
   };
   return (
     <If when={present() ? view() : undefined}>

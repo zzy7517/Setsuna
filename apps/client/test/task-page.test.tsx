@@ -188,6 +188,22 @@ test("the reading column is wider on a desktop and stays inside the page on a ph
   });
 });
 
+test("two comments from one person are two cards, and a status change is not", async () => {
+  const app = await openPage(1440, { length: "pair" });
+  await app.waitFor("text:Second note");
+  expect(app.count("id:comment-card")).toBe(2);
+  expect(app.count("id:comment-author")).toBe(2);
+  expect(app.count("id:system-event")).toBe(1);
+  expect(app.texts().filter((text) => text === "Me")).toHaveLength(2);
+  expect(app.texts().join("")).toContain("changed status from");
+  const cards = ["text:First note", "text:Second note"].map((selector) =>
+    box(app, selector),
+  );
+  const event = box(app, "id:system-event");
+  expect(cards[0]!.y).toBeLessThan(cards[1]!.y);
+  expect(cards[1]!.y + cards[1]!.height).toBeLessThanOrEqual(event.y);
+});
+
 test("a narrower chat width keeps the desktop column at 896", async () => {
   const app = await openPage(1440, { "eta.chat.width": "extra-narrow" });
   await app.waitFor(latest);
@@ -241,4 +257,26 @@ test("the inbox row of the open task stays marked, and the kind filter stays out
     false,
   );
   expect(app.shows("text:All kinds")).toBe(false);
+});
+
+test("two quiet runs fold, a failed run stays, and its log can be searched", async () => {
+  const app = await open(fixture, {
+    width: 1440,
+    height: 800,
+    locale: "en-US",
+    platform: "web",
+    storage: { mode: "page", entry: "list", length: "runs" },
+  });
+  await app.waitFor("text:Shipped the login route.");
+  const said = app.texts().join("\n");
+  expect(said).toContain("2 runs");
+  expect(said).toContain("Failed");
+  expect(said).toContain("Retry");
+  expect(app.count("id:comment-card")).toBe(1);
+  expect(app.count("id:quiet-runs")).toBe(1);
+  expect(app.count("id:run-row")).toBe(1);
+  expect(said).not.toContain("Done");
+  await app.press("label:Execution log >> nth=0");
+  await app.waitFor("id:step-search");
+  expect(app.texts().join("\n")).toContain("0 / 0 steps");
 });

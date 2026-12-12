@@ -431,6 +431,8 @@ export function TaskDetailDialogs(props: {
             }
             onStop={() => stop(run())}
             stopping={submitting()}
+            taskId={props.id}
+            branch={task()?.workspace.branch ?? null}
             onClose={() => log.set(undefined)}
           />
         )}
