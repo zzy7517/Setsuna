@@ -753,7 +753,6 @@ function ProjectGroups(props: {
   onOpen: (id: string) => void;
   onNewGroup: () => void;
 }) {
-  const host = useHost();
   const c = colors();
   return (
     <View

@@ -512,15 +512,6 @@ export function registerProduct(deps: ProductDeps): Product {
 
   /* ---------------------------------------------------------------- projects */
 
-  /** This host has one machine: a call that names another is refused, as for a conversation. */
-  const onPrimary = (args: Args): string => {
-    const machineId = args.nullableString("machineId") ?? primary.id;
-    if (machineId !== primary.id)
-      throw new Refusal("unknown_machine", "this host has one machine", {
-        machineId,
-      });
-    return machineId;
-  };
   /** A project that moved the lists: the recent places show it, and so does the page. */
   const projectMoved = (): void => {
     listsMoved();

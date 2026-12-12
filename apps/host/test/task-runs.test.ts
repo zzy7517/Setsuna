@@ -599,10 +599,6 @@ const GIT_TIMED_OUT = "Git did not answer in time.";
 /** What the worktree starts at is not in the repository: said so, naming it. */
 const NO_BASE = (base: string) =>
   `The worktree could not be made: what it starts at, ${base}, is not in the repository. Git's own words are in the host's log.`;
-/** A branch another worktree has: said so, naming it. */
-const BRANCH_TAKEN = (branch: string) =>
-  `The branch ${branch} is checked out in another worktree of the repository, so this task's could not be made on it. Git's own words are in the host's log.`;
-
 /** Why a run could not start on its runtime, as the timeline reads it. */
 const NOT_INSTALLED = "Claude Code is not installed on this machine";
 const NOT_OPENED =

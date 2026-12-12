@@ -1022,7 +1022,6 @@ describe("keeping the connection", () => {
   it("takes away the masters of a host that was killed when the next starts on its directory, before it connects", async () => {
     const yarded = await yard({}, usual);
     const { world, starting, labHost, ssh, close } = yarded;
-    let next: World | undefined;
     let child: ChildProcess | undefined;
     try {
       // The directory is one host's: the yard's own host makes way for one in a process of its
@@ -1068,7 +1067,7 @@ describe("keeping the connection", () => {
       expect(masters.every((socket) => existsSync(socket))).toBe(true);
       // The next host on the directory asks them to go before it connects, and takes their
       // sockets away: none of them is left, and none holds a socket there.
-      next = await yarded.again();
+      await yarded.again();
       await until(
         () => pids.every((pid) => !living(pid)),
         "the killed host's masters to be gone",

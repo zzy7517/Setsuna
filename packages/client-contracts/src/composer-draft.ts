@@ -35,11 +35,6 @@ export function charCount(text: string) {
   return n;
 }
 
-/** The draft's text, blocks of pasted text included: what is sent. Files are not text. */
-function draftText(draft: Draft) {
-  return draft.map((p) => (p.type === "file" ? "" : p.text)).join("");
-}
-
 /**
  * Where a folded paste sits in the text that goes out: `[start, end)` as **UTF-16 offsets**
  * into that text — the unit `String.prototype.slice` counts in, so a renderer holding the

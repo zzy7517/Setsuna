@@ -1392,7 +1392,6 @@ export class Sessions {
     let taken: Taken;
     try {
       taken = await remote.resume(
-        runtime,
         record.nativeId,
         tools === undefined ? undefined : remote.servedOf(tools.server),
       );

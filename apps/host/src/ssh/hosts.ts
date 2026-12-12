@@ -2001,7 +2001,7 @@ export class SshHosts {
    */
   async run(record: SshHostRecord, script: string): Promise<SshRun> {
     const link = this.#links.get(record);
-    return await link.run(script, {
+    return await link.run({
       over: () => this.#told(record, link.command(script)),
       once: () => this.#once(record, script),
     });

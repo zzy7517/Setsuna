@@ -1,8 +1,8 @@
 import type { TaskActor } from "@eta/client-contracts";
 import { View } from "nsh";
-import { colors, Label, row } from "../../components";
+import { Label, row } from "../../components";
 import { AgentFace, UserFace } from "../../components/agent-face";
-import { avatar, space, weight } from "../../components/tokens";
+import { space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { PRODUCT } from "../../product";
 import { useHost } from "../../services/host";

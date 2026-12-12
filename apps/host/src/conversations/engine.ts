@@ -442,7 +442,7 @@ export class Engine {
 
   /** Stop one reply, or every reply in flight in a conversation. Returns the rows as they now read. */
   stop(conversationId: string, messageId?: string): MessageView[] {
-    const conversation = this.#conversations.require(conversationId);
+    this.#conversations.require(conversationId);
     const rows =
       messageId === undefined
         ? this.#timeline.active(conversationId)

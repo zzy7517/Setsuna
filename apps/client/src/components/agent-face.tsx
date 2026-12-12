@@ -9,7 +9,7 @@ import {
   patternSvg,
 } from "./avatar-custom";
 import { faceFrame } from "./face-frame";
-import { densityDefaults, textFaces } from "./theme";
+import { densityDefaults } from "./theme";
 import type { TextVariant } from "./theme";
 import { radius } from "./tokens";
 import { Label } from "./text";
