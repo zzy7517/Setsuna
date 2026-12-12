@@ -9,7 +9,7 @@ import {
   row,
 } from "../../components";
 import { canHover, inSheet, MenuFrame, MenuRow } from "../../components/menu";
-import { control, icon, space, weight } from "../../components/tokens";
+import { control, icon, radius, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { setUsageShown, usageShown } from "./usage";
 
@@ -81,6 +81,7 @@ export function ViewMenu(props: { phone?: boolean; tablet?: boolean }) {
                 gap: space[4],
                 flexShrink: 0,
                 cursor: "pointer",
+                borderRadius: radius.md,
                 backgroundColor: open() ? c().selected : undefined,
               }}
             >
@@ -172,6 +173,8 @@ function UsageRow(props: { phone?: boolean; on: boolean }) {
           justifyContent: props.on ? "flex-end" : "flex-start",
           borderWidth: 1,
           borderColor: props.on ? c().ink : c().strong,
+          // A switch is a pill, track and knob (DESIGN §7).
+          borderRadius: radius.pill,
           backgroundColor: props.on ? c().ink : c().canvas,
         }}
       >
@@ -179,6 +182,7 @@ function UsageRow(props: { phone?: boolean; on: boolean }) {
           style={{
             width: space[12],
             height: space[12],
+            borderRadius: radius.pill,
             backgroundColor: props.on ? c().buttonInk : c().muted,
           }}
         />

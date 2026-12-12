@@ -181,6 +181,7 @@ function InsertTrigger(props: {
               paddingHorizontal: space[8],
               borderWidth: 1,
               borderColor: props.inserting ? c().ink : c().border,
+              borderRadius: radius.sm,
               cursor: "pointer",
             }}
           >
@@ -901,6 +902,7 @@ export function Message(props: {
               paddingHorizontal: space[4],
               borderWidth: 1,
               borderColor: c().border,
+              borderRadius: radius.sm,
             }}
           >
             <Label variant="caption" tone="faint">
@@ -915,6 +917,7 @@ export function Message(props: {
             paddingHorizontal: space[4],
             borderWidth: 1,
             borderColor: c().warning,
+            borderRadius: radius.sm,
           }}
         >
           <Label variant="caption" tone="warningInk">

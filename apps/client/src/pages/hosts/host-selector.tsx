@@ -17,7 +17,14 @@ import { canHover } from "../../components/menu";
 import { menuMotion } from "../../components/motion";
 import { screenInsets } from "../../components/safe-area";
 import { showToast } from "../../components/toast";
-import { control, icon, shadow, space, weight } from "../../components/tokens";
+import {
+  control,
+  icon,
+  radius,
+  shadow,
+  space,
+  weight,
+} from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { SshHostForm } from "../settings/ssh/ssh-host-form";
 import { isHostChoice, useHostChoices } from "./host-choices";
@@ -133,6 +140,8 @@ export function HostSelector(props: {
               width: popupWidth,
               borderWidth: 1,
               borderColor: c().strong,
+              borderRadius: radius.lg,
+              overflow: "hidden",
               backgroundColor: c().canvas,
               boxShadow: shadow().popover,
               ...rise().style,

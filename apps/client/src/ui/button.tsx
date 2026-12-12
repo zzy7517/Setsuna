@@ -6,7 +6,15 @@ import { pickerTarget } from "../components/element-picker";
 import { shownWhile } from "../components/pending";
 import { Spinner, SpinningIcon } from "../components/spinner";
 import { colors, densityDefaults, row } from "../components/theme";
-import { icon, opacity, radius, space, weight } from "../components/tokens";
+import {
+  icon,
+  opacity,
+  radius,
+  shadow,
+  sheen,
+  space,
+  weight,
+} from "../components/tokens";
 import { useText } from "../i18n";
 import { createPressable } from "./behaviors";
 import { Icon, Label } from "./text";
@@ -143,6 +151,15 @@ export function Button(props: {
               ? undefined
               : color().canvas,
         borderRadius: radius.md,
+        // A button stands a hair above what it sits on (DESIGN §8): the primary one takes the
+        // light on its face, a boxed one a contact shadow. A chosen one is pressed in, and a
+        // ghost has no box to lift.
+        backgroundImage: primary() ? sheen : undefined,
+        boxShadow: primary()
+          ? shadow().primary
+          : ghost() || props.selected
+            ? undefined
+            : shadow().control,
         opacity:
           props.disabled && props.dimDisabled !== false ? opacity.disabled : 1,
         cursor: props.disabled ? "default" : "pointer",

@@ -11,7 +11,7 @@ import {
   row,
 } from "../../components";
 import { settled } from "../../components/pending";
-import { control, icon, space } from "../../components/tokens";
+import { control, icon, radius, space } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
 import { TaskMenu, TaskMenuItem } from "./menu";
@@ -122,6 +122,7 @@ export function TaskDetail(props: {
         justifyContent: "center",
         minWidth: space[32],
         height: control.lg,
+        borderRadius: radius.md,
         cursor: "pointer",
       }}
     >

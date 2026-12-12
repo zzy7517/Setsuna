@@ -6,7 +6,14 @@ import { motion } from "../../components/motion";
 import { shownWhile } from "../../components/pending";
 import { Spinner } from "../../components/spinner";
 import { StatusDot } from "../../components/status-dot";
-import { avatar, control, icon, space, weight } from "../../components/tokens";
+import {
+  avatar,
+  control,
+  icon,
+  radius,
+  space,
+  weight,
+} from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
 
@@ -46,6 +53,7 @@ function StopMemberReply(props: {
         height: control.sm,
         borderWidth: 1,
         borderColor: c().strong,
+        borderRadius: radius.sm,
         backgroundColor: c().canvas,
         cursor: "pointer",
       }}
@@ -156,6 +164,8 @@ export function ComposerRecipients(props: {
                 flexShrink: 0,
                 borderWidth: 1,
                 borderColor: c().border,
+                // A chip here is a control's box (DESIGN §7), its tick box a checkbox's.
+                borderRadius: radius.md,
                 cursor: "pointer",
               }}
             >
@@ -167,6 +177,7 @@ export function ComposerRecipients(props: {
                   height: icon.md,
                   borderWidth: 1,
                   borderColor: c().strong,
+                  borderRadius: radius.sm,
                   backgroundColor: c().canvas,
                 }}
               >
@@ -188,8 +199,9 @@ export function ComposerRecipients(props: {
                 const running = () => props.running.includes(id());
                 const name = () => host.agent(id())?.name ?? uiText("agent");
                 // The chip keeps only its border; the button fills it, padding inside, so its
-                // hover reaches the border. A running reply's stop button sits beside the
-                // button, past its right padding (the old gap), with its own hover.
+                // hover reaches the border, and the chip's corner cuts it. A running reply's
+                // stop button sits beside the button, past its right padding (the old gap),
+                // with its own hover.
                 return (
                   <View
                     style={{
@@ -199,6 +211,8 @@ export function ComposerRecipients(props: {
                       flexShrink: 0,
                       borderWidth: 1,
                       borderColor: selected() ? c().ink : c().border,
+                      borderRadius: radius.md,
+                      overflow: "hidden",
                       backgroundColor: selected() ? c().canvas : "transparent",
                     }}
                   >

@@ -12,7 +12,7 @@ import {
   touchRow,
   touchScreen,
 } from "../../components/menu";
-import { control, icon, space, weight } from "../../components/tokens";
+import { control, icon, radius, space, weight } from "../../components/tokens";
 import { statusHint, statusName, TaskGlyph } from "./status";
 
 /**
@@ -209,6 +209,8 @@ export function FilterTrigger(props: {
         gap: space[4],
         flexShrink: 0,
         cursor: "pointer",
+        // Its fill is a control's box, as a ghost button's is (DESIGN §7).
+        borderRadius: radius.md,
         backgroundColor: props.active ? c().selected : undefined,
       }}
     >

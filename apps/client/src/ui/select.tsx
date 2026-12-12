@@ -32,6 +32,7 @@ import {
   icon,
   opacity,
   radius,
+  shadow,
   space,
   weight,
 } from "../components/tokens";
@@ -341,6 +342,7 @@ export function ModelSelect(props: {
               borderRadius: radius.lg,
               overflow: "hidden",
               backgroundColor: c().canvas,
+              boxShadow: shadow().popover,
               maxHeight: popupHeight,
             }
       }

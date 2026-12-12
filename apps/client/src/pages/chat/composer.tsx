@@ -144,6 +144,7 @@ function ComposerShell(props: { phone: boolean }) {
           height: height(),
           borderWidth: 1,
           borderColor: c().border,
+          borderRadius: radius.lg,
         }}
       />
     </View>

@@ -993,6 +993,7 @@ export function Conversation(props: {
                     paddingHorizontal: space[16],
                     borderWidth: 1,
                     borderColor: c().border,
+                    borderRadius: radius.lg,
                     backgroundColor: c().canvas,
                     boxShadow: shadow().float,
                     cursor: "pointer",

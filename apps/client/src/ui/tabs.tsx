@@ -3,7 +3,7 @@ import type { TextVariant } from "../components/theme";
 import { View } from "nsh";
 import { colors, focusRing, row } from "../components/theme";
 import { chosenFade, hoverFade } from "../components/motion";
-import { border, radius, space, weight } from "../components/tokens";
+import { border, radius, shadow, space, weight } from "../components/tokens";
 import { createRovingFocus } from "./behaviors";
 import { Label } from "./text";
 
@@ -192,6 +192,8 @@ export function Segmented<T extends string>(props: {
         borderRadius: radius.md,
         overflow: "hidden",
         backgroundColor: props.bordered === false ? undefined : c().canvas,
+        // A boxed switch is pressed like a button, and stands where one does (DESIGN §8).
+        boxShadow: props.bordered === false ? undefined : shadow().control,
         flexShrink: 0,
       }}
     >

@@ -18,6 +18,7 @@ import { screenInsets } from "../../../components/safe-area";
 import {
   control,
   icon,
+  radius,
   shadow,
   space,
   weight,
@@ -231,6 +232,8 @@ export function AddProjectMenu(props: {
   const popupStyle = () => ({
     borderWidth: 1,
     borderColor: c().strong,
+    borderRadius: radius.lg,
+    overflow: "hidden" as const,
     backgroundColor: c().canvas,
     boxShadow: shadow().popover,
     ...rise().style,

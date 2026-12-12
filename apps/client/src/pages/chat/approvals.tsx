@@ -20,7 +20,15 @@ import {
 import { shownWhile } from "../../components/pending";
 import { Spinner } from "../../components/spinner";
 import { StatusDot } from "../../components/status-dot";
-import { control, icon, opacity, space, weight } from "../../components/tokens";
+import {
+  control,
+  icon,
+  opacity,
+  radius,
+  shadow,
+  space,
+  weight,
+} from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { relativeTime, useHost } from "../../services/host";
 import { Disclosure } from "../../ui";
@@ -496,6 +504,8 @@ function Choice(props: {
           : props.quiet
             ? c().border
             : c().strong,
+        // A control's box, as a button's (DESIGN §7).
+        borderRadius: radius.md,
         backgroundColor: props.selected ? c().ink : "transparent",
         opacity: props.disabled ? opacity.disabled : 1,
         cursor: props.disabled ? "default" : "pointer",
@@ -601,6 +611,11 @@ function QuestionCard(props: { item: InteractionView; keys?: boolean }) {
       style={{
         borderWidth: 1,
         borderColor: c().strong,
+        // A card on the page, as the composer's box under it is (DESIGN §7, §8); its corner
+        // cuts the header band.
+        borderRadius: radius.lg,
+        overflow: "hidden",
+        boxShadow: shadow().card,
         // A jump from the strip above the transcript lights the card up for a moment.
         backgroundColor:
           flashing() === props.item.id ? c().warningFill : c().canvas,
@@ -741,6 +756,7 @@ export function PendingStrip(props: {
         paddingHorizontal: space[12],
         borderWidth: 1,
         borderColor: c().strong,
+        borderRadius: radius.lg,
         backgroundColor: c().canvas,
         cursor: "pointer",
       }}
@@ -835,7 +851,14 @@ function ProposalCard(props: {
     });
   });
   return (
-    <View style={{ borderWidth: 1, borderColor: c().border }}>
+    <View
+      style={{
+        borderWidth: 1,
+        borderColor: c().border,
+        borderRadius: radius.lg,
+        overflow: "hidden",
+      }}
+    >
       <Disclosure.Root open={expanded} onOpenChange={open.set}>
         <Disclosure.Trigger
           label={title()}
@@ -868,6 +891,7 @@ function ProposalCard(props: {
               paddingHorizontal: pending() ? space[4] : 0,
               borderWidth: pending() ? 1 : 0,
               borderColor: c().strong,
+              borderRadius: radius.sm,
               flexShrink: 0,
             }}
           >

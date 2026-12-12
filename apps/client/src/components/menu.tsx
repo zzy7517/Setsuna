@@ -26,7 +26,7 @@ import { menuMotion } from "./motion";
 import { screenInsets } from "./safe-area";
 import { SmoothScroll } from "./smooth-scroll";
 import { colors, focusRing, Screen } from "./theme";
-import { icon, radius, space, weight } from "./tokens";
+import { icon, radius, shadow, space, weight } from "./tokens";
 import { Icon, Label } from "./text";
 
 /** The grabber atop a phone sheet. */
@@ -225,6 +225,15 @@ export function MenuFrame(props: {
   const bottomInset = () => Math.max(safeArea().bottom, surfaceInsets().bottom);
   // A popup grows out of its trigger's corner and goes back into it.
   const rise = () => menuMotion(props.align ?? "start", reduceMotion());
+  // A popup floats, whoever opens it: it has the corner and the shadow of what floats
+  // (DESIGN §7, §8), and its caller says the rest. A phone's sheet keeps its own edge.
+  const popupStyle = (): ViewStyle => ({
+    borderRadius: radius.lg,
+    overflow: "hidden",
+    boxShadow: shadow().popover,
+    ...props.popupStyle,
+    ...rise().style,
+  });
   const sheetStyle = (): ViewStyle => {
     const baseBottom =
       typeof props.sheetStyle?.paddingBottom === "number"
@@ -302,9 +311,7 @@ export function MenuFrame(props: {
       margin={props.margin}
       open={props.disabled ? false : props.open}
       onOpenChange={(event) => asked(event.open)}
-      popupStyle={
-        sheet() ? sheetStyle() : { ...props.popupStyle, ...rise().style }
-      }
+      popupStyle={sheet() ? sheetStyle() : popupStyle()}
       popupStartingStyle={sheet() ? undefined : rise().starting}
       popupEndingStyle={sheet() ? undefined : rise().ending}
       backdropStyle={{ backgroundColor: c().sheetScrim }}
@@ -323,7 +330,7 @@ export function MenuFrame(props: {
         open={opened()}
         onOpenChange={(event) => asked(event.open)}
         onPosition={(event) => room.set(event.available.height)}
-        popupStyle={{ ...props.popupStyle, ...rise().style }}
+        popupStyle={popupStyle()}
         popupStartingStyle={rise().starting}
         popupEndingStyle={rise().ending}
         trigger={props.trigger}
