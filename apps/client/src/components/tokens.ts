@@ -71,6 +71,11 @@ export const opacity = { disabled: 0.45, muted: 0.7 } as const;
  * component (1, 2, 3) is that component's own. */
 export const layer = { sticky: 10, modal: 100, toast: 1000 } as const;
 
+/** The app's own scroll bar (`components/scrollbar.ts`): how wide the bar is across its axis,
+ * the room around the thumb inside it (so the thumb is 6 across and stands 2 off the edge), and
+ * the shortest a thumb gets on a long content, so it stays easy to grab. */
+export const scrollbar = { bar: 10, inset: 2, thumbMin: 32 } as const;
+
 type ShadowLayer = {
   x: number;
   y: number;

@@ -1,6 +1,7 @@
 import type { ConversationSummary, InboxItemView } from "@eta/client-contracts";
 import { cleanup, effect, lifecycle, Notifications, platform } from "nsh";
 import { currentWindow } from "nsh/desktop";
+import { Head } from "nsh/web";
 import { uiText } from "../i18n";
 import { playChime } from "./chime";
 import { useHost } from "./host";
@@ -19,8 +20,10 @@ import { chatUnreadTotal, formatUnread } from "./unread";
  *   count. Elsewhere the call does nothing. Each rejects with `ERR_ACCESS_DENIED` without the
  *   `notifications` capability, and with `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` where the build
  *   shows none (the terminal, an unsigned macOS bundle).
- * - The window title is `WindowRef.set({ title })` from `currentWindow()`. On the web that is
- *   the document title. Off the desktops there is no window title, so those are skipped.
+ * - The title is a desktop window's: `WindowRef.set({ title })` from `currentWindow()`. Only a
+ *   desktop has a window: on the web, a phone, a pad and in a terminal `currentWindow()`
+ *   throws. A web page's title is its document's, set by a `<Head>` (`nsh/web`). A phone and
+ *   a pad have no title.
  * - A chime is `Sound.load` of a short clip, then `play`. `Sound.available` is false where
  *   nothing plays audio.
  *
@@ -29,11 +32,23 @@ import { chatUnreadTotal, formatUnread } from "./unread";
  */
 
 const appName = "Yuki";
-const titled =
-  platform.os === "web" ||
-  platform.os === "macos" ||
-  platform.os === "windows" ||
-  platform.os === "linux";
+
+/** Where the title goes on a platform: a desktop's window, a web page's document, or nowhere. */
+export function titleSurface(os: string): "window" | "page" | "none" {
+  if (os === "macos" || os === "windows" || os === "linux") return "window";
+  return os === "web" ? "page" : "none";
+}
+
+/** The window this renders in, where there is one to title. */
+function ownWindow() {
+  if (titleSurface(platform.os) !== "window") return undefined;
+  try {
+    return currentWindow();
+  } catch {
+    // A desktop's system with no window of its own: a terminal.
+    return undefined;
+  }
+}
 
 function quietly(work: () => unknown) {
   try {
@@ -74,7 +89,11 @@ export function Attention(props: {
 }) {
   const host = useHost();
   const notes = NotificationPreferences();
-  const window = currentWindow();
+  const window = ownWindow();
+  const unread = () =>
+    chatUnreadTotal(host.conversations()) +
+    inboxOpenUnread(host.list<InboxItemView>("inbox", "items"));
+  const title = () => attentionTitle(lifecycle() === "active", unread());
   try {
     cleanup(
       Notifications.on("press", ({ id }) => {
@@ -109,9 +128,9 @@ export function Attention(props: {
     const active = lifecycle() === "active";
     const rows = host.conversations();
     const items = host.list<InboxItemView>("inbox", "items");
-    const total = chatUnreadTotal(rows) + inboxOpenUnread(items);
-    const title = attentionTitle(active, total);
-    if (titled) quietly(() => window.set({ title }));
+    const total = unread();
+    const text = title();
+    if (window) quietly(() => window.set({ title: text }));
     const badgeOn = notes.badge();
     quietly(() => Notifications.setBadge(badgeOn ? total : 0));
     if (host.state().status !== "open") return;
@@ -170,7 +189,8 @@ export function Attention(props: {
       if (chimes) chime = true;
     }
   });
-  return null;
+  // A web page has no window: its title is the document's.
+  return titleSurface(platform.os) === "page" ? <Head title={title()} /> : null;
 }
 
 function stamp(item: InboxItemView): string {

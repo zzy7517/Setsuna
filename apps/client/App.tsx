@@ -16,6 +16,7 @@ import {
   View,
   windowSize,
 } from "nsh";
+import { Scrollbar } from "nsh/base";
 import { createAppearancePreferences } from "./src/app/appearance-preferences";
 import { ClientUpdateNotice } from "./src/app/client-update-notice";
 import { Workspace } from "./src/app/workspace";
@@ -38,6 +39,7 @@ import {
 } from "./src/components/element-picker";
 import { NotificationHost } from "./src/components/notifications";
 import { settled } from "./src/components/pending";
+import { scrollbarTheme } from "./src/components/scrollbar";
 import { control, icon, space } from "./src/components/tokens";
 import { createLanguagePreference, LanguageSettings, uiText } from "./src/i18n";
 import { resumeComposerOutbox } from "./src/pages/chat/composer-draft";
@@ -238,6 +240,8 @@ function App() {
       );
   });
   const c = () => palette(colorScheme(), paletteId());
+  // The scroll bars are the app's own, redrawn in the palette's colours when it changes.
+  effect(() => Scrollbar.setTheme(scrollbarTheme(c())));
   return (
     <LanguageSettings.Provider value={language}>
       <ElementPicking.Provider value={elementPicker}>

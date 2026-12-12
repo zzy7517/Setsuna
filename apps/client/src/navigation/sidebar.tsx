@@ -91,9 +91,10 @@ export function NavItem(props: {
   layout: Layout;
   count?: number;
   onContextMenu?: (event: { position: Point }) => void;
-  /** Edge to edge with a divider on that side: the sidebar's sections
-   * (under them, like the rows below) and Settings (over it, at the foot). */
-  flush?: "top" | "bottom";
+  /** Edge to edge in the sidebar. A section's row (`"row"`) has no line of its own: the
+   * sections are one group, and the sidebar draws the one line that ends it. Settings, at
+   * the foot, has its line over it (`"top"`). */
+  flush?: "row" | "top";
   /** One step down: the section rows under the wordmark, not Settings. */
   compact?: boolean;
   onPress: () => void;
@@ -139,11 +140,9 @@ export function NavItem(props: {
         // A row (the wide sidebar) keeps the room of the chosen row's edge; a cell over an
         // icon (the rail, a phone's tab) has none to keep.
         ...(wide() ? { paddingRight: inset() } : { paddingHorizontal: 0 }),
-        ...(props.flush === "bottom"
-          ? { borderBottomWidth: 1, borderColor: c().border }
-          : props.flush === "top"
-            ? { borderTopWidth: 1, borderColor: c().border }
-            : {}),
+        ...(props.flush === "top"
+          ? { borderTopWidth: 1, borderColor: c().border }
+          : {}),
         // After the rule above, which colours every side of the row, the left one too.
         ...(wide() ? chosenEdge(c(), props.selected, inset()) : {}),
         gap: wide() ? (props.compact ? space[4] : space[8]) : space[4],
@@ -365,13 +364,12 @@ export function DesktopSidebar(
           // Expanded, the navigation may be squeezed by a short window: only the inbox section
           // in it has anything to give (`chatListLeast`).
           flexShrink: props.collapsed ? 0 : 1,
+          // The sections are one group with one line under it, over the chat list: no line
+          // between one section and the next (DESIGN §11).
+          borderBottomWidth: 1,
+          borderColor: c().border,
           ...(props.collapsed
-            ? {
-                alignItems: "center",
-                paddingVertical: space[8],
-                borderBottomWidth: 1,
-                borderColor: c().border,
-              }
+            ? { alignItems: "center", paddingVertical: space[8] }
             : { minHeight: 0 }),
         }}
       >
@@ -386,7 +384,7 @@ export function DesktopSidebar(
                     <NavItem
                       item={item()}
                       layout="desktop"
-                      flush="bottom"
+                      flush="row"
                       compact
                       selected={props.page === item()[0]}
                       count={navCount(item()[0])}

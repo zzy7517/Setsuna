@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { attentionTitle } from "../src/services/attention";
+import { attentionTitle, titleSurface } from "../src/services/attention";
 import {
   chatUnreadTotal,
   formatUnread,
@@ -49,4 +49,12 @@ test("the window title carries the unread count only while the app is away", () 
   expect(attentionTitle(false, 120)).toBe("(99+) Yuki");
   expect(attentionTitle(false, 0)).toBe("Yuki");
   expect(attentionTitle(true, 4)).toBe("Yuki");
+});
+
+test("only a desktop is asked for a window to title; a web page titles its document", () => {
+  // nsh throws from `currentWindow()` anywhere but a desktop, the web included.
+  for (const os of ["macos", "windows", "linux"])
+    expect(titleSurface(os)).toBe("window");
+  expect(titleSurface("web")).toBe("page");
+  for (const os of ["ios", "android"]) expect(titleSurface(os)).toBe("none");
 });
