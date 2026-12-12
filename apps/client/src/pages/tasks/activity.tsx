@@ -411,6 +411,9 @@ export function TaskActivity(props: {
     props.executorId !== undefined ? props.executorId : props.createdBy.agentId;
   const items = () =>
     taskThread(props.entries, props.runs, page(), executorId());
+  /** A new run is refused while one has not ended, so Retry stays off those rows. */
+  const canRetry = () =>
+    !props.runs.some((run) => isActiveRunStatus(run.status));
   const nextRunAt = (run: TaskRunView) => {
     const index = props.runs.findIndex((other) => other.id === run.id);
     return (
@@ -892,10 +895,17 @@ export function TaskActivity(props: {
                   taskId={props.taskId}
                   nextRunAt={nextRunAt(at.run)}
                   onLog={props.onLog}
+                  canRetry={canRetry()}
                 />
               );
             if (at.kind === "quiet")
-              return <QuietRuns runs={at.runs} taskId={props.taskId} />;
+              return (
+                <QuietRuns
+                  runs={at.runs}
+                  taskId={props.taskId}
+                  canRetry={canRetry()}
+                />
+              );
             if (at.kind === "message")
               return page() ? (
                 <CommentCard entry={at.entry} logRun={at.logRun} />

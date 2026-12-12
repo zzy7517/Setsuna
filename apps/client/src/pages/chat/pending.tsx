@@ -724,13 +724,17 @@ export function Pending(props: {
                     ? () => props.onConversation!(entry().conversationId!)
                     : undefined
                 }
-                onSource={() => {
-                  const taskId = rows().find(
-                    (item) => item.messageId === entry().id,
-                  )?.taskId;
-                  if (taskId) props.onTask?.(taskId);
-                  chosenId.set("");
-                }}
+                onSource={
+                  rows().find((item) => item.messageId === entry().id)?.taskId
+                    ? () => {
+                        const taskId = rows().find(
+                          (item) => item.messageId === entry().id,
+                        )?.taskId;
+                        if (taskId) props.onTask?.(taskId);
+                        chosenId.set("");
+                      }
+                    : undefined
+                }
               />
             }
           >

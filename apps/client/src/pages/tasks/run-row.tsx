@@ -58,6 +58,8 @@ export function RunTimelineRow(props: {
   taskId?: string;
   nextRunAt?: number;
   onLog?: (run: TaskRunView) => void;
+  /** False while another run of the task has not ended: the host would refuse a new one. */
+  canRetry?: boolean;
 }) {
   const host = useHost();
   const open = signal(false);
@@ -132,7 +134,7 @@ export function RunTimelineRow(props: {
             onPress={stop}
           />
         </If>
-        <If when={props.taskId && !active()}>
+        <If when={props.taskId && !active() && props.canRetry !== false}>
           <Button
             label={uiText("runRetry")}
             tone="ghost"
@@ -168,7 +170,12 @@ export function RunTimelineRow(props: {
 }
 
 /** Consecutive finished runs that published nothing, as one line. */
-export function QuietRuns(props: { runs: TaskRunView[]; taskId?: string }) {
+export function QuietRuns(props: {
+  runs: TaskRunView[];
+  taskId?: string;
+  /** False while another run of the task has not ended: the host would refuse a new one. */
+  canRetry?: boolean;
+}) {
   const host = useHost();
   const first = () => props.runs[0]!;
   const last = () => props.runs[props.runs.length - 1]!;
@@ -192,7 +199,7 @@ export function QuietRuns(props: { runs: TaskRunView[]; taskId?: string }) {
           end: taskMoment(last().finishedAt ?? last().createdAt),
         })}
       </Label>
-      <If when={props.taskId}>
+      <If when={props.taskId && props.canRetry !== false}>
         <Button
           label={uiText("runRetry")}
           tone="ghost"

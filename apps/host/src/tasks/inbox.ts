@@ -517,6 +517,9 @@ export class TaskInbox {
   }
 
   snooze(ids: readonly string[], until: number, now = this.#now()): string[] {
+    // A time that has already passed is not a snooze: the next read would wake the row
+    // at once and put it back unread at the top.
+    if (!(until > now)) return [];
     const changed: string[] = [];
     for (const id of ids) {
       const row = this.#row(id);

@@ -5,6 +5,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { applyMigrations, loadMigrations, openDatabase } from "../src/db";
 import { Store } from "../src/store";
@@ -29,7 +30,9 @@ function open(): TaskInbox {
   const db = openDatabase(join(dir, "yuki.sqlite"));
   applyMigrations(
     db,
-    loadMigrations(new URL("../src/migrations/", import.meta.url).pathname),
+    loadMigrations(
+      fileURLToPath(new URL("../src/migrations/", import.meta.url)),
+    ),
   );
   return new TaskInbox(new Store(db), () => 1_700_000_000_000);
 }
@@ -224,6 +227,9 @@ describe("the inbox table", () => {
       task({ activities: [activity("c", "created", "agent", now - 10)] }),
       now,
     );
+    expect(inbox.snooze(["t1"], now, now)).toEqual([]);
+    expect(inbox.snooze(["t1"], now - 1, now)).toEqual([]);
+    expect(inbox.get("t1")?.snoozeUntil).toBe(null);
     expect(inbox.snooze(["t1"], now + 3_600_000, now)).toEqual(["t1"]);
     expect(inbox.list("open", undefined, now)).toEqual([]);
     expect(inbox.unreadCount(now)).toBe(0);
@@ -415,7 +421,9 @@ describe("the inbox table", () => {
     const db = openDatabase(path);
     applyMigrations(
       db,
-      loadMigrations(new URL("../src/migrations/", import.meta.url).pathname),
+      loadMigrations(
+        fileURLToPath(new URL("../src/migrations/", import.meta.url)),
+      ),
     );
     const first = new TaskInbox(new Store(db), () => now);
     first.sync(
