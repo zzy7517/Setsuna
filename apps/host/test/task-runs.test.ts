@@ -5026,6 +5026,35 @@ describe("a task's question to the user", () => {
     }
   }, 30_000);
 
+  it("refuses a question that is too long or offers too many options", async () => {
+    const ada = model(async (turn, tools) => {
+      const many = await served(tools).call("ask_user", {
+        question: "Which?",
+        options: Array.from({ length: 200 }, (_, index) => `option ${index}`),
+      });
+      expect(many.refused).toBe(true);
+      expect(many.text).toMatch(/at most 12 options/);
+      const long = await served(tools).call("ask_user", {
+        question: "q".repeat(4_001),
+      });
+      expect(long.refused).toBe(true);
+      expect(long.text).toMatch(/at most 4000 characters/);
+      const said = await served(tools).call("finish_task", {
+        summary: "Did not ask.",
+      });
+      turn.say(said.text);
+    });
+    const { world, task } = await yard({ runtimes: [claude(ada.turn)] });
+    try {
+      const made = await task({ title: "Greet", description: "Say hello." });
+      await page(world, made.id);
+      await runIs(world, made.id, "completed");
+      expect(questionsOf(world, made.id)).toEqual([]);
+    } finally {
+      await world.stop();
+    }
+  });
+
   it("asks once a run, and again once the first question is answered", async () => {
     let second = { text: "", refused: false };
     const ada = model(async (turn, tools) => {

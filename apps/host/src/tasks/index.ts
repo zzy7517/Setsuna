@@ -1400,6 +1400,8 @@ export class Tasks {
       // A new run, in a session that remembers nothing, on the worktree the task already has.
       op(wire, "tasks", "rerun", (args): TaskResults["rerun"] => {
         const { task, run } = this.#runner.rerun(args.string("taskId"));
+        // A fresh session does not keep waiting on the question the previous run asked.
+        this.#questions.cancelPendingOf(task.id, "the task was started over");
         return { task, run: runViewOf(run) };
       }),
 

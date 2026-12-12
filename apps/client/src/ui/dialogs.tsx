@@ -103,7 +103,21 @@ export function ConfirmDialog(props: {
         <View style={{ paddingHorizontal: space[16], gap: space[8] }}>
           {body()}
         </View>
-        <View style={{ padding: space[16], gap: space[8] }}>
+        {/* Cancel is first in the tree, so a dialog that focuses its first control does not
+            confirm on Enter. Column-reverse keeps Confirm above Cancel, as the sheet draws it. */}
+        <View
+          style={{
+            padding: space[16],
+            gap: space[8],
+            flexDirection: "column-reverse",
+          }}
+        >
+          <Button
+            label={props.cancelLabel ?? uiText("cancel")}
+            size={control.touch}
+            disabled={props.busy}
+            onPress={props.onClose}
+          />
           <Button
             label={props.confirmLabel}
             tone={props.tone ?? "primary"}
@@ -111,12 +125,6 @@ export function ConfirmDialog(props: {
             disabled={props.disabled}
             busy={props.busy}
             onPress={props.onConfirm}
-          />
-          <Button
-            label={props.cancelLabel ?? uiText("cancel")}
-            size={control.touch}
-            disabled={props.busy}
-            onPress={props.onClose}
           />
         </View>
       </If>

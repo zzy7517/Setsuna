@@ -9,7 +9,7 @@ import { uiText } from "../../../i18n";
 import { Host } from "../../../services/host";
 import { PictureModes } from "../../../services/picture-mode";
 import { useAttachmentPictures } from "../../../services/pictures";
-import { PictureCards, PictureChip } from "../../picture-cards";
+import { PictureCards, PictureChip, PictureChipRow } from "../../picture-cards";
 import { Lightbox } from "../../picture-viewer";
 import { someInline, swapInline } from "../view-source";
 
@@ -30,9 +30,10 @@ const PICTURE = "etaPicture";
 /**
  * Pictures where a text is shown: the files a message carried that are pictures, and the images
  * of its Markdown (`![after.png](…)`). Settings › Appearance › Images in messages, kept on the
- * device, says how: compact (the default), each is a chip with its name in its place, its
- * thumbnail when the pointer rests on it (desktops) and opening large on a press; expanded, the
- * text keeps no names and 180-wide cards go under it. A press opens the viewer, which walks
+ * device, says how: compact (the default), each is a chip in a row under the text (inline, the
+ * line gives a chip the width of its name and the next chip is drawn over it), its thumbnail
+ * when the pointer rests on it (desktops) and opening large on a press; expanded, the text
+ * keeps no names and 180-wide cards go under it. A press opens the viewer, which walks
  * through all of the text's pictures. Only shown text follows the setting: an editor shows chips.
  */
 export function pictures(): TextPlugin {
@@ -124,20 +125,9 @@ function shownPictures(): ShownPart {
       // Most texts have no pictures: they are left as they are.
       !someInline(document, (node) => !!pictureOf(node))
         ? document
-        : swapInline(document, (node) => {
-            const picture = pictureOf(node);
-            if (!picture) return undefined;
-            return expanded()
-              ? []
-              : [
-                  {
-                    type: "custom",
-                    name: PICTURE,
-                    attributes: { key: picture.key },
-                    text: picture.name,
-                  },
-                ];
-          }),
+        : swapInline(document, (node) =>
+            pictureOf(node) === undefined ? undefined : [],
+          ),
     renderCustom: {
       [PICTURE]: (node) => {
         const picture = known.get(node.attributes?.key ?? "");
@@ -161,7 +151,10 @@ function shownPictures(): ShownPart {
       // Nothing is made for a text with no pictures.
       return (
         <If when={list().length > 0}>
-          <If when={expanded()}>
+          <If
+            when={expanded()}
+            else={<PictureChipRow pictures={list()} onOpen={open} />}
+          >
             <PictureCards pictures={list()} onOpen={open} />
           </If>
           <Lightbox pictures={list} index={opened} onIndex={opened.set} />

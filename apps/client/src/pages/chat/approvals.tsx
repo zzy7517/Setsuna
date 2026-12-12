@@ -211,14 +211,13 @@ function SheetQuestion(props: {
             </If>
           </View>
         </If>
-        <If when={!props.sheet}>
-          <Button
-            label={uiText("skip")}
-            disabled={busy() === "answer"}
-            busy={busy() === "skip"}
-            onPress={() => void answer({ kind: "none" })}
-          />
-        </If>
+        <Button
+          label={uiText("skip")}
+          size={props.sheet ? control.touch : undefined}
+          disabled={busy() === "answer"}
+          busy={busy() === "skip"}
+          onPress={() => void answer({ kind: "none" })}
+        />
         <Button
           label={uiText("sendAnswer")}
           tone="primary"

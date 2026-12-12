@@ -8,8 +8,9 @@
  * - **A question is cancelled** when the task is done, cancelled, archived or deleted, when the
  *   user writes a comment meant for the executor instead of answering (their words are the
  *   answer; one that calls in other agents alone is not, since it wakes nobody of the task's),
- *   when the run that asked goes on to `finish_task` or asks again, and when the user says they
- *   will not answer. The board's changes are what tells this file (`board.onChange`), so a task
+ *   when the run that asked goes on to `finish_task` or asks again, when the task is started
+ *   over (`tasks.rerun`), and when the user says they will not answer. The board's changes are
+ *   what tells this file (`board.onChange`), so a task
  *   moved by any means takes its question with it. The run that asked is told each time: it is a
  *   run like any other again, and what it does next is its own.
  * - **An answer goes back where the question came from**: the same session, in the run that asked
@@ -36,6 +37,40 @@ const KEEP_SETTLED_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** How many questions the inbox hands a client: the waiting ones first, then the newest over. */
 const INBOX_LIMIT = 100;
+
+/**
+ * How big one question may be. A card and a phone row draw every option, so a model that sends
+ * a few hundred of them, or a question the length of a document, is refused and told to shorten
+ * it. The tool and `ask` share these.
+ */
+export const ASK_QUESTION_MAX = 4_000;
+export const ASK_CONTEXT_MAX = 8_000;
+export const ASK_OPTIONS_MAX = 12;
+export const ASK_OPTION_MAX = 500;
+
+/** Refuse a question the card cannot draw. Nothing is written when this throws. */
+export function refuseOversizedAsk(input: {
+  prompt: string;
+  context: string;
+  options: readonly string[];
+}): void {
+  if (input.prompt.length > ASK_QUESTION_MAX)
+    throw new Error(
+      `ask_user question is at most ${ASK_QUESTION_MAX} characters: shorten it`,
+    );
+  if (input.context.length > ASK_CONTEXT_MAX)
+    throw new Error(
+      `ask_user context is at most ${ASK_CONTEXT_MAX} characters: shorten it`,
+    );
+  if (input.options.length > ASK_OPTIONS_MAX)
+    throw new Error(
+      `ask_user accepts at most ${ASK_OPTIONS_MAX} options: offer fewer, or ask in words`,
+    );
+  if (input.options.some((one) => one.length > ASK_OPTION_MAX))
+    throw new Error(
+      `ask_user options are at most ${ASK_OPTION_MAX} characters each: shorten them`,
+    );
+}
 
 /** The user, whose answers and comments these are. */
 const USER: TaskActor = { kind: "user", agentId: null };
@@ -225,6 +260,7 @@ export class TaskQuestions {
       .map((one) => one.trim())
       .filter((one) => one !== "");
     const context = input.context?.trim() ?? "";
+    refuseOversizedAsk({ prompt, context, options });
     const pending = this.#pendingOf(task.id);
     if (pending !== undefined && pending.run_id === input.runId)
       throw new Error(
@@ -355,8 +391,9 @@ export class TaskQuestions {
     answer: InboxResponse,
     now: number,
   ): boolean {
-    this.#pending.delete(row.task_id);
-    return (
+    // Forget the question only once the row has moved. Dropping it first left a question that
+    // was still pending with nothing to reconsider it, when the write did not land.
+    const changed =
       this.#deps.store.run(
         `UPDATE task_question SET status = ?, answer = ?, revision = revision + 1, updated_at = ?
           WHERE id = ? AND status = 'pending'`,
@@ -364,8 +401,9 @@ export class TaskQuestions {
         JSON.stringify(answer),
         now,
         row.id,
-      ).changes > 0
-    );
+      ).changes > 0;
+    if (changed) this.#pending.delete(row.task_id);
+    return changed;
   }
 
   /**

@@ -338,8 +338,10 @@ export function MenuFrame(props: {
       </Popover>
     </MenuHost.Provider>
   );
+  // One node. A phone sheet is the trigger and a closed sheet; in a row that spaces its
+  // children out, those two shared the gap and the trigger stood in the middle.
   const viaSheet = () => (
-    <>
+    <View style={{ flexShrink: 1, minWidth: 0, maxWidth: "100%" }}>
       <View
         role="button"
         accessibilityState={{ expanded: opened() }}
@@ -367,7 +369,7 @@ export function MenuFrame(props: {
           </SmoothScroll>
         </Sheet>
       </MenuHost.Provider>
-    </>
+    </View>
   );
   return (
     <If

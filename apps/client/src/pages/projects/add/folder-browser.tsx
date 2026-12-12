@@ -309,6 +309,10 @@ export function FolderBrowser(props: {
   };
 
   // The keyboard walks the list while the browser is shown, wherever the focus is in the dialog.
+  // Backspace is not among them: while the box is being typed in, it has to delete a character
+  // of the path or the filter. Binding it here (`always`) took the key before the box saw it,
+  // so nothing typed could be removed. An empty box still goes up a folder, and only then,
+  // when the box is not being edited (the field does that itself while it is focused and empty).
   keymap.bind(
     {
       down: () => {
@@ -332,9 +336,6 @@ export function FolderBrowser(props: {
         if (entry.kind === "file") pressFile();
         else enter(entry);
       },
-      backspace: () => {
-        if (query() === "") up();
-      },
       escape: () => {
         // The box first, the browser after it.
         if (query() !== "") typed("");
@@ -342,6 +343,14 @@ export function FolderBrowser(props: {
       },
     },
     { when: "always" },
+  );
+  keymap.bind(
+    {
+      backspace: () => {
+        if (query() === "") up();
+      },
+    },
+    { when: "notEditing" },
   );
 
   const shown = () => listing();
@@ -438,6 +447,13 @@ export function FolderBrowser(props: {
             value={query()}
             autoFocus
             onChange={typed}
+            onKeyDown={(event) => {
+              // Focused and empty: Backspace goes up, as it does when the box is not being
+              // edited. With text, the field deletes; this does not take the key.
+              const key = event.key.toLowerCase();
+              if (key !== "backspace" || query() !== "") return;
+              up();
+            }}
             onSubmit={() => shown() && choose(shown()!)}
             style={{
               ...fieldStyle,

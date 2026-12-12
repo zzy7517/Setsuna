@@ -31,7 +31,7 @@
  * directory is in a work tree the same way, and both are one now. Of the build is where a page
  * reads git's own words (`WORDS`) alone.
  */
-import { mkdir, stat } from "node:fs/promises";
+import { mkdir, readdir, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { branchNames, branchOf, taskNumberIn } from "./branches";
 
@@ -58,6 +58,8 @@ const DIRECTORY_MISSING =
   "The project's directory is not there, so the task's worktree could not be made.";
 const NO_REPOSITORY =
   "The project is not a git repository, so its tasks can only run in local mode.";
+const NOT_A_CHECKOUT =
+  "The task's worktree directory is already there and is not a checkout, and it holds files, so it was left in place.";
 const GIT_MISSING =
   "Git is not installed on this machine, so the worktree could not be made: install git, or let the task work in the project's directory.";
 /** Told apart from any other refusal: the repository is not what did not answer. */
@@ -194,6 +196,15 @@ function refusedBy(
 export const isDirectory = async (path: string): Promise<boolean> =>
   (await stat(path).catch(() => undefined))?.isDirectory() === true;
 
+const directoryIsEmpty = async (path: string): Promise<boolean> =>
+  (await readdir(path)).length === 0;
+
+/** A checkout of its own: a worktree has a `.git` file, a repository a `.git` directory. */
+const isCheckout = async (path: string): Promise<boolean> => {
+  const marker = await stat(join(path, ".git")).catch(() => undefined);
+  return marker?.isFile() === true || marker?.isDirectory() === true;
+};
+
 /**
  * Make the worktree of a task, or find the one an earlier run made (`WorktreeInput`). The
  * worktree is on the branch `yuki/task-<N>`, or the next of the task's names when another task
@@ -209,6 +220,11 @@ export async function prepareWorktree(
   const build = runner.build;
   const base = input.base?.trim();
   const known = input.known?.trim() || undefined;
+  if (!Number.isInteger(input.number) || input.number < 1)
+    throw new WorktreeFailure(
+      "The task has no number a worktree can be made for.",
+      `number is ${String(input.number)}`,
+    );
   /** Git's stdout, or the failure thrown. */
   const ask = async (
     args: readonly string[],
@@ -256,21 +272,33 @@ export async function prepareWorktree(
   const cwd = prefix === "" ? path : join(path, prefix);
   // Made by an earlier run and still there: it is used as it is, on whatever branch it was made
   // (the first of the task's names, or one with the project's mark), which is read of it.
+  // A directory with no `.git` of its own is not that worktree (`rev-parse` would answer for a
+  // repository above it). An empty one, left when `worktree add` stopped after making the
+  // directory, is cleared and made again. One that holds files is left, so they are not thrown
+  // away, and the task is told.
   if (await isDirectory(path)) {
-    const on = await ask(
-      ["rev-parse", "--abbrev-ref", "HEAD"],
-      path,
-      "could not make the worktree (rev-parse --abbrev-ref HEAD)",
-    )
-      .then((out) => out.trim())
-      .catch(() => "");
-    return {
-      path,
-      cwd,
-      branch:
-        on === "" || on === "HEAD" ? (known ?? branchOf(input.number)) : on,
-      created: false,
-    };
+    if (await isCheckout(path)) {
+      const on = await ask(
+        ["rev-parse", "--abbrev-ref", "HEAD"],
+        path,
+        "could not make the worktree (rev-parse --abbrev-ref HEAD)",
+      )
+        .then((out) => out.trim())
+        .catch(() => "");
+      return {
+        path,
+        cwd,
+        branch:
+          on === "" || on === "HEAD" ? (known ?? branchOf(input.number)) : on,
+        created: false,
+      };
+    }
+    if (!(await directoryIsEmpty(path)))
+      throw new WorktreeFailure(
+        NOT_A_CHECKOUT,
+        `not a checkout and not empty: ${path}`,
+      );
+    await rm(path, { recursive: true, force: true });
   }
   await mkdir(dirname(path), { recursive: true });
   // The task's own branch when it had one, else its names in order; a name another task has (the
