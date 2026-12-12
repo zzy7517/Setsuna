@@ -10,10 +10,11 @@ import type {
   ProjectView,
   TimelineSection,
 } from "@eta/client-contracts";
-import type { ViewRef } from "nsh";
+import type { JSX, Signal, ViewRef } from "nsh";
 import type { Layout } from "../../components";
 import type { PanelTab } from "./conversation-panel";
 import {
+  cleanup,
   computed,
   effect,
   lifecycle,
@@ -22,7 +23,7 @@ import {
   View,
   windowSize,
 } from "nsh";
-import { desktopPanelOpen, setDesktopPanelOpen } from "../../app/desktop-panel";
+import { useDesktopPanel } from "../../app/desktop-panel";
 import { paneWidth } from "../../app/pane-width";
 import {
   Button,
@@ -47,6 +48,7 @@ import {
   opacity,
   radius,
   shadow,
+  sizes,
   space,
   weight,
 } from "../../components/tokens";
@@ -84,6 +86,7 @@ import { RunPanel } from "./run/run-panel";
 
 /** The toast that says a late insert went in, as wide as the app's toasts. */
 const lateInsertWidth = 356;
+const captionToolsLimit = "45%";
 
 const IN_FLIGHT_STATUSES = new Set<MessageView["status"]>([
   "queued",
@@ -125,6 +128,7 @@ function FollowTask(props: { id: string }) {
 export function Conversation(props: {
   id: string;
   layout: Layout;
+  caption?: Signal<(() => JSX.Element) | undefined>;
   captain?: boolean;
   onBack?: () => void;
   /** A tablet's group list is folded away: the button that brings it back, before the title. */
@@ -145,6 +149,8 @@ export function Conversation(props: {
   const host = useHost();
   const text = useText();
   const c = colors();
+  const desktopPanel = useDesktopPanel();
+  const inCaption = () => !!props.caption;
   const panel = signal<PanelTab>("Activity");
   const drawer = signal(false);
   const invite = signal(false);
@@ -199,7 +205,7 @@ export function Conversation(props: {
     [...asking()].sort((a, b) => a.createdAt - b.createdAt)[0];
   const firstProposal = () => waitingProposals(host, props.id)[0];
   /** A desktop's panel, which draws the waiting cards itself; nowhere else has one. */
-  const panelOpen = () => props.layout === "desktop" && desktopPanelOpen();
+  const panelOpen = () => props.layout === "desktop" && desktopPanel.open();
   // The transcript's card takes the keys, except where the open panel draws that card itself:
   // then the panel's does.
   const keysTaker = (card: CardRef) =>
@@ -511,7 +517,7 @@ export function Conversation(props: {
   }
   function openTask(id: string) {
     props.onTask(id);
-    if (props.layout === "desktop") setDesktopPanelOpen(true);
+    if (props.layout === "desktop") desktopPanel.set(true);
     else if (!phone()) drawer.set(true);
   }
   /**
@@ -668,136 +674,207 @@ export function Conversation(props: {
       />
     );
   }
+  const tools = () => (
+    <>
+      <If when={group()}>
+        <StewardMenu
+          appearance={inCaption() ? "caption" : "seat"}
+          conversationId={props.id}
+          members={members()}
+          current={stewardId()}
+        />
+      </If>
+      <If when={!phone() && !inCaption() && members().length > 1}>
+        <View style={{ ...row, gap: space[8], marginLeft: space[4] }}>
+          <Each of={members()} key={(entry) => entry.agentId}>
+            {(entry) => <AgentFace id={entry().agentId} size={avatar.sm} />}
+          </Each>
+        </View>
+      </If>
+      <If when={!phone() && !inCaption()}>
+        <View style={{ flex: 1 }} />
+      </If>
+      <If when={canResetContext()}>
+        <Button
+          label={uiText("clearContextAction")}
+          tooltip={phone() ? undefined : uiText("clearContextTooltip")}
+          icon="refresh"
+          iconOnly
+          tone="ghost"
+          labelTone={inCaption() ? "buttonInk" : "muted"}
+          hoverTone="ink"
+          size={phone() ? control.touch : inCaption() ? control.sm : control.md}
+          iconSize={icon.md}
+          busy={clearingContext()}
+          disabled={clearingContext() || archived()}
+          onPress={() => void resetContextNow()}
+        />
+      </If>
+      <If when={!phone() || !props.captain}>
+        <View>
+          <If
+            when={props.layout === "desktop"}
+            else={
+              <Button
+                label={phone() ? uiText("conversationInfo") : uiText("panel")}
+                icon={phone() ? "info" : "sidebar"}
+                iconOnly={phone() || inCaption()}
+                tone={phone() || inCaption() ? "ghost" : "plain"}
+                labelTone={inCaption() ? "buttonInk" : undefined}
+                tooltip={inCaption() ? uiText("panel") : undefined}
+                size={
+                  phone() ? control.touch : inCaption() ? control.sm : undefined
+                }
+                iconSize={phone() || inCaption() ? icon.md : undefined}
+                labelVariant="caption"
+                style={{ gap: space[4] }}
+                onPress={() => drawer.set(true)}
+              />
+            }
+          >
+            <Button
+              label={uiText(desktopPanel.open() ? "hidePanel" : "showPanel")}
+              tooltip={uiText(desktopPanel.open() ? "hidePanel" : "showPanel")}
+              expanded={desktopPanel.open()}
+              icon="sidebar"
+              iconOnly
+              tone="ghost"
+              labelTone={inCaption() ? "buttonInk" : "muted"}
+              hoverTone="ink"
+              size={inCaption() ? control.sm : control.md}
+              iconSize={icon.md}
+              onPress={() => desktopPanel.set(!desktopPanel.open())}
+            />
+          </If>
+          <If
+            when={
+              (props.layout === "tablet" || (inCaption() && !panelOpen())) &&
+              panelAttention(host, props.id)
+            }
+          >
+            <View
+              testID="panel-attention"
+              style={{
+                position: "absolute",
+                top: -3,
+                right: -3,
+                width: dotSize,
+                height: dotSize,
+                borderRadius: inCaption() ? 0 : radius.pill,
+                backgroundColor: inCaption() ? c().input : c().blue,
+              }}
+            />
+          </If>
+        </View>
+      </If>
+    </>
+  );
+  // The desktop frame draws this conversation’s own commands, not a second
+  // copy of the menu state. Keep the editor and timeline mounted across skins.
+  effect(() => {
+    const slot = props.caption;
+    if (!slot) return;
+    const detailed = () => windowSize().width >= sizes.wideListAt;
+    const render = () => (
+      <View
+        testID="caption-chat"
+        style={{
+          ...row,
+          flex: 1,
+          minWidth: 0,
+          gap: detailed() ? space[12] : space[4],
+        }}
+      >
+        <Label
+          variant="small"
+          weight={weight.strong}
+          tone="buttonInk"
+          lines={1}
+          style={{ minWidth: 0, flexShrink: 1 }}
+        >
+          {title()}
+        </Label>
+        <If when={detailed() && timeline()}>
+          <Label variant="caption" tone="buttonInk" lines={1}>
+            {uiText("explorerMessages", {
+              count:
+                String(messages().length) +
+                ((hasOlder() ?? timeline()?.hasMore) ? "+" : ""),
+            })}
+          </Label>
+        </If>
+        <If when={detailed() && project()?.kind === "project"}>
+          <View style={{ ...row, minWidth: 0, flexShrink: 1, gap: space[4] }}>
+            <Icon name="folder" size={icon.md} tone="buttonInk" />
+            <Label
+              variant="caption"
+              tone="buttonInk"
+              lines={1}
+              style={{ minWidth: 0, flexShrink: 1 }}
+            >
+              {project()?.display}
+            </Label>
+          </View>
+        </If>
+        <View style={{ flex: 1 }} />
+        <View
+          desktop={{ windowDrag: false }}
+          style={{
+            ...row,
+            gap: space[4],
+            maxWidth: detailed() ? captionToolsLimit : undefined,
+            flexShrink: 1,
+          }}
+        >
+          {tools()}
+        </View>
+      </View>
+    );
+    slot.set(render);
+    cleanup(() => {
+      if (untracked(slot) === render) slot.set(undefined);
+    });
+  });
   return (
     <CardKeys.Provider value={keysTaker}>
       <View style={{ ...row, ...grow, alignItems: "stretch" }}>
         <View style={grow}>
-          <Header
-            title={title()}
-            layout={props.layout}
-            onBack={props.onBack}
-            inset={
-              phone() ? (props.captain ? space[16] : undefined) : space[12]
-            }
-            end={phone() && !props.captain ? space[4] : undefined}
-            compact={phone() && !props.captain}
-            leading={
-              props.onExpandList ? (
-                <RailButton
-                  label={text("expandSidebar")}
-                  icon="sidebar"
-                  size={control.md}
-                  iconSize={icon.md}
-                  expanded={false}
-                  attach={props.attachExpandList}
-                  onPress={() => props.onExpandList?.()}
-                />
-              ) : phone() && props.captain ? (
-                <CaptainFace size={avatar.md} />
-              ) : undefined
-            }
-          >
-            <If when={phone() && props.captain}>
-              <Label variant="caption" tone="muted">
-                {uiText(
-                  host.captain()?.status === "working" ? "working" : "idle",
-                )}
-              </Label>
-            </If>
-            <If when={group()}>
-              <StewardMenu
-                conversationId={props.id}
-                members={members()}
-                current={stewardId()}
-              />
-            </If>
-            <If when={!phone() && members().length > 1}>
-              <View style={{ ...row, gap: space[8], marginLeft: space[4] }}>
-                <Each of={members()} key={(entry) => entry.agentId}>
-                  {(entry) => (
-                    <AgentFace id={entry().agentId} size={avatar.sm} />
-                  )}
-                </Each>
-              </View>
-            </If>
-            <If when={!phone()}>
-              <View style={{ flex: 1 }} />
-            </If>
-            <If when={canResetContext()}>
-              <Button
-                label={uiText("clearContextAction")}
-                tooltip={phone() ? undefined : uiText("clearContextTooltip")}
-                icon="refresh"
-                iconOnly
-                tone="ghost"
-                labelTone="muted"
-                hoverTone="ink"
-                size={phone() ? control.touch : control.md}
-                iconSize={icon.md}
-                busy={clearingContext()}
-                disabled={clearingContext() || archived()}
-                onPress={() => void resetContextNow()}
-              />
-            </If>
-            <If when={!phone() || !props.captain}>
-              <View>
-                <If
-                  when={props.layout === "desktop"}
-                  else={
-                    <Button
-                      label={
-                        phone() ? uiText("conversationInfo") : uiText("panel")
-                      }
-                      icon={phone() ? "info" : "sidebar"}
-                      iconOnly={phone()}
-                      tone={phone() ? "ghost" : "plain"}
-                      size={phone() ? control.touch : undefined}
-                      iconSize={phone() ? icon.md : undefined}
-                      labelVariant="caption"
-                      style={{ gap: space[4] }}
-                      onPress={() => drawer.set(true)}
-                    />
-                  }
-                >
-                  <Button
-                    label={uiText(
-                      desktopPanelOpen() ? "hidePanel" : "showPanel",
-                    )}
-                    tooltip={uiText(
-                      desktopPanelOpen() ? "hidePanel" : "showPanel",
-                    )}
-                    expanded={desktopPanelOpen()}
+          <If when={!inCaption()}>
+            <Header
+              title={title()}
+              layout={props.layout}
+              onBack={props.onBack}
+              inset={
+                phone() ? (props.captain ? space[16] : undefined) : space[12]
+              }
+              end={phone() && !props.captain ? space[4] : undefined}
+              compact={phone() && !props.captain}
+              leading={
+                props.onExpandList ? (
+                  <RailButton
+                    label={text("expandSidebar")}
                     icon="sidebar"
-                    iconOnly
-                    tone="ghost"
-                    labelTone="muted"
-                    hoverTone="ink"
                     size={control.md}
                     iconSize={icon.md}
-                    onPress={() => setDesktopPanelOpen(!desktopPanelOpen())}
+                    expanded={false}
+                    attach={props.attachExpandList}
+                    onPress={() => props.onExpandList?.()}
                   />
-                </If>
-                <If
-                  when={
-                    props.layout === "tablet" && panelAttention(host, props.id)
-                  }
-                >
-                  <View
-                    testID="panel-attention"
-                    style={{
-                      position: "absolute",
-                      top: -3,
-                      right: -3,
-                      width: dotSize,
-                      height: dotSize,
-                      borderRadius: radius.pill,
-                      backgroundColor: c().blue,
-                    }}
-                  />
-                </If>
-              </View>
-            </If>
-          </Header>
+                ) : phone() && props.captain ? (
+                  <CaptainFace size={avatar.md} />
+                ) : undefined
+              }
+            >
+              <If when={phone() && props.captain}>
+                <Label variant="caption" tone="muted">
+                  {uiText(
+                    host.captain()?.status === "working" ? "working" : "idle",
+                  )}
+                </Label>
+              </If>
+              {tools()}
+            </Header>
+          </If>
           <If when={phone() && props.captain && approvals().length}>
             <View
               role="button"
@@ -1092,7 +1169,7 @@ export function Conversation(props: {
             />
           </View>
         </View>
-        <If when={props.layout === "desktop" && desktopPanelOpen()}>
+        <If when={panelOpen()}>
           <View
             style={{
               width: paneWidth("panel"),

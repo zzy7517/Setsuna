@@ -122,6 +122,14 @@ test("classic windows change the frame without losing the chat or the settings d
   await app.waitFor("label:Task draft");
   await app.waitUntil(() => app.count("id:window-caption") === 1);
   const bar = app.layout("id:window-caption")!;
+  expect(app.shows("id:window-minimize")).toBe(false);
+  expect(app.shows("id:caption-chat")).toBe(true);
+  expect(app.shows("label:Show panel")).toBe(true);
+  await app.press("label:Show panel");
+  await app.waitFor("label:Hide panel");
+  await app.press("label:Hide panel");
+  expect(app.storage()["eta.panel.explorer.open"]).toBe("false");
+  expect(app.storage()["eta.panel.open"]).toBe(undefined);
   const status = app.layout("id:island-capsule")!;
   expect(status.y).toBeGreaterThanOrEqual(bar.y);
   expect(status.y + status.height).toBeLessThanOrEqual(bar.y + bar.height);
@@ -132,11 +140,65 @@ test("classic windows change the frame without losing the chat or the settings d
   await app.waitFor("label:Mono");
   await app.press("label:Mono");
   await app.waitUntil(() => !app.shows("id:window-caption"));
+  expect(app.shows("label:Hide panel")).toBe(true);
   await app.press("label:Close");
   await app.waitFor("label:Task draft");
   expect(app.shows("id:eta-editor >> text:Keep this draft")).toBe(true);
   app.dispose();
 });
+
+for (const [id, platform] of [
+  ["win98", "macos"],
+  ["xp", "windows"],
+] as const) {
+  test(`${id}: desktop window commands and project tree track the open chat`, async () => {
+    const app = await open(fixture, {
+      platform,
+      width: 1280,
+      height: 800,
+      locale: "en-US",
+      storage: { "eta.appearance.palette": id },
+      urlScheme: "eta://fixture?folders=1",
+    });
+    await app.waitFor("id:caption-chat");
+    for (const action of ["minimize", "maximize", "close"]) {
+      expect(app.count(`id:window-${action}`)).toBe(1);
+    }
+    expect(app.shows("id:caption-chat >> text:Messages: 5")).toBe(true);
+    expect(app.shows("id:explorer-status >> text:Projects: 1")).toBe(true);
+    expect(app.shows("id:explorer-status >> text:Chats: 4")).toBe(true);
+    await app.press("label:Yuki 2");
+    await app.waitUntil(() => !app.shows("label:Windows themes"));
+    await app.press("label:Yuki 2");
+    await app.press("label:Windows themes");
+    await app.waitFor("id:caption-chat >> text:Windows themes");
+    expect(app.shows("id:caption-chat >> text:Messages: 2+")).toBe(true);
+    await app.press("label:Collapse sidebar");
+    expect(app.shows("id:explorer-status")).toBe(false);
+    await app.press("label:Expand sidebar");
+    await app.waitFor("id:explorer-status");
+    await app.setViewport(1024, 668);
+    expect(app.shows("id:caption-chat >> text:Messages: 2+")).toBe(true);
+    expect(app.count("id:explorer-status")).toBe(1);
+    await app.setViewport(600, 680);
+    await app.waitFor("label:Expand sidebar");
+    expect(app.shows("id:explorer-status")).toBe(false);
+    expect(app.layout("id:conversation-messages")!.width).toBeGreaterThan(480);
+    expect(app.layout("id:window-close")!.clipped).toBe(false);
+    await app.press("label:Expand sidebar");
+    await app.press("label:Yuki desktop");
+    await app.waitFor("label:Expand sidebar");
+    expect(app.shows("id:caption-chat >> text:Yuki desktop")).toBe(true);
+    await app.setViewport(390, 844);
+    expect(app.shows("id:window-caption")).toBe(false);
+    expect(app.shows("id:desktop-sidebar")).toBe(false);
+    await app.setViewport(1280, 800);
+    await app.waitFor("id:explorer-status");
+    expect(app.count("id:caption-chat")).toBe(1);
+    expect(app.count("id:window-close")).toBe(1);
+    app.dispose();
+  });
+}
 
 test("phone keeps draft and task cards full column width", async () => {
   const app = await open(fixture, {

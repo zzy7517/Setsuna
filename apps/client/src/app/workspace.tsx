@@ -6,7 +6,7 @@ import type {
   MachineView,
   ProvidersView,
 } from "@eta/client-contracts";
-import type { ViewRef } from "nsh";
+import type { JSX, ViewRef } from "nsh";
 import type { PaletteCommand } from "../components/command-palette";
 import type { Layout } from "../components";
 import type { MotionFrom } from "../components/motion";
@@ -27,8 +27,14 @@ import {
 } from "nsh";
 import { BackHandler } from "nsh/mobile";
 import { colors, fill, grow, keyboardShown, row, sizes } from "../components";
-import { Skin, classic, windowEdge } from "../components/window-style";
+import {
+  Skin,
+  captionHeight,
+  classic,
+  windowEdge,
+} from "../components/window-style";
 import { WindowCaption } from "../ui/window-caption";
+import { useDesktopFrame, WindowResizeEdges } from "../ui/desktop-frame";
 import { PRODUCT } from "../product";
 import { Island } from "../components/island";
 import { showToast } from "../components/toast";
@@ -86,7 +92,7 @@ import { follow, useHost } from "../services/host";
 import { dismissTop, topDismissable } from "../ui/behaviors";
 import { backAction } from "./back";
 
-/** The conversation list on a tablet narrower than 960. */
+/** The conversation list on a narrow tablet. */
 const narrowListWidth = 280;
 /** What covers the workspace's own panes: a task opened over a page, Settings over all of it. */
 const paneOrder = { task: 10, settings: 30 } as const;
@@ -109,6 +115,8 @@ export function Workspace(props: {
   const skin = Skin();
   const windowTitle = signal<string>(PRODUCT);
   const framed = () => props.layout !== "phone" && classic(skin());
+  const win = useDesktopFrame(framed);
+  const chatCaption = signal<(() => JSX.Element) | undefined>(undefined);
   const start = workspaceLocation();
   const page = signal<Page>(
     start.page === "settings" || start.page === "onboard" ? "chat" : start.page,
@@ -117,9 +125,26 @@ export function Workspace(props: {
   const captain = signal("");
   const mobileOpen = signal(Boolean(start.conversation));
   const collapsed = signal(false);
+  const settings = signal<SettingsSection | undefined>(
+    start.page === "settings"
+      ? start.update
+        ? "Update"
+        : "Agents"
+      : undefined,
+  );
+  // Classic chat uses one sidebar instead of a rail plus a separate chat
+  // list. Keep the tablet drawer and other pages' tablet navigation.
+  const explorer = () =>
+    framed() &&
+    (props.layout === "desktop" ||
+      ((page() === "chat" || page() === "captain") && !settings()));
+  const sidebar = () => props.layout === "desktop" || explorer();
+  const narrowTree = () => explorer() && windowSize().width < sizes.wideListAt;
+  const narrowCollapsed = signal(true);
   /** A tablet's group list folded away, so the conversation takes the width. */
   const listFolded = signal(false);
-  const listHidden = () => props.layout === "tablet" && listFolded();
+  const listHidden = () =>
+    props.layout === "tablet" && !explorer() && listFolded();
   // The button that folds the list and the one that brings it back are two views: the one pressed
   // is gone once the list changes, so the other takes the focus, as the desktop toggle does.
   let focusListToggle = false;
@@ -132,18 +157,17 @@ export function Workspace(props: {
     focusListToggle = false;
     node.focus();
   }
-  const desktopRail = () => props.layout === "desktop" && collapsed();
-  const narrowChat = () => desktopRail() && props.chatWidth === "standard";
+  const desktopRail = () =>
+    sidebar() && (narrowTree() ? narrowCollapsed() : collapsed());
+  const toggleSidebar = () =>
+    (narrowTree() ? narrowCollapsed : collapsed).set(!desktopRail());
+  const narrowChat = () =>
+    props.layout === "desktop" &&
+    desktopRail() &&
+    props.chatWidth === "standard";
   effect(() => {
-    desktopSidebarCollapsed.set(desktopRail());
+    desktopSidebarCollapsed.set(props.layout === "desktop" && desktopRail());
   });
-  const settings = signal<SettingsSection | undefined>(
-    start.page === "settings"
-      ? start.update
-        ? "Update"
-        : "Agents"
-      : undefined,
-  );
   const conversationWidth = () => chatColumnCap(props.chatWidth, narrowChat());
   const routineId = signal("");
   const task = signal("");
@@ -532,6 +556,7 @@ export function Workspace(props: {
   function open(id: string) {
     openTask("");
     page.set("chat");
+    if (narrowTree()) narrowCollapsed.set(true);
     if (conversation() && conversation() !== id) previous.push(conversation());
     conversation.set(id);
     showConversation(true);
@@ -725,6 +750,7 @@ export function Workspace(props: {
         >
           <Conversation
             id={captain()}
+            caption={explorer() ? chatCaption : undefined}
             layout={props.layout}
             captain
             onExpandList={listHidden() ? toggleList : undefined}
@@ -746,6 +772,7 @@ export function Workspace(props: {
         {(id) => (
           <Conversation
             id={id()}
+            caption={explorer() ? chatCaption : undefined}
             onReadDraft={() => mobileOpen.set(true)}
             captain={page() === "captain"}
             layout={props.layout}
@@ -766,6 +793,20 @@ export function Workspace(props: {
       </Each>
     </If>
   );
+  const status = () => (
+    <Island
+      phone={phone()}
+      questions={() => host.pending()}
+      inbox={() => host.list<InboxItemView>("inbox", "items")}
+      tasks={() => host.tasks()}
+      watching={() => task()}
+      connected={() => host.state().status === "open"}
+      onOpenConversation={open}
+      onOpenTask={openTask}
+      onOpenInbox={() => navigate("pending")}
+      onOpenTasks={showTasksPage}
+    />
+  );
   const workspace = () => {
     swapIn(`${page()}|${conversation()}|${task()}`);
     return (
@@ -774,10 +815,20 @@ export function Workspace(props: {
           <If when={framed()}>
             <WindowCaption
               workspace
+              win={win}
               title={windowTitle()}
+              collapsed={desktopRail()}
+              onToggleSidebar={explorer() ? toggleSidebar : undefined}
+              createLabel={text(
+                chatListTab() === "group" ? "newGroupChat" : "newGroup",
+              )}
+              onCreate={explorer() ? () => beginNew(chatListTab()) : undefined}
               onSearch={() => palette.set(true)}
               onAppearance={() => showSettings("Appearance")}
-            />
+            >
+              <If when={chatCaption()}>{(render) => render()()}</If>
+              {status()}
+            </WindowCaption>
           </If>
           <If
             when={
@@ -790,7 +841,7 @@ export function Workspace(props: {
             <ReconnectingBanner phone={phone()} onConnect={props.onConnect} />
           </If>
           <View style={{ ...row, ...grow, alignItems: "stretch" }}>
-            <If when={props.layout === "desktop"}>
+            <If when={sidebar()}>
               <DesktopSidebar
                 page={desktopRail() && settings() ? "settings" : page()}
                 onNavigate={navigate}
@@ -802,13 +853,14 @@ export function Workspace(props: {
                 onCreate={() => beginNew(chatListTab())}
                 onArchived={leaveArchived}
                 onPalette={() => palette.set(true)}
-                collapsed={collapsed()}
-                onToggle={() => collapsed.set(!collapsed())}
+                collapsed={desktopRail()}
+                fixedWidth={narrowTree() ? narrowListWidth : undefined}
+                onToggle={toggleSidebar}
                 taskId={task()}
                 onOpenInboxTask={openOnTaskPage}
               />
             </If>
-            <If when={props.layout === "tablet"}>
+            <If when={props.layout === "tablet" && !sidebar()}>
               <TabletRail
                 page={settings() ? "settings" : page()}
                 onNavigate={navigate}
@@ -842,12 +894,13 @@ export function Workspace(props: {
                     (props.layout === "tablet" ||
                       (phone() && (!mobileOpen() || chatPush.under())))) ||
                     (page() === "captain" && props.layout === "tablet")) &&
+                  !sidebar() &&
                   !listHidden()
                 }
               >
                 <ChatList
                   width={
-                    windowSize().width < 960
+                    windowSize().width < sizes.wideListAt
                       ? narrowListWidth
                       : sizes.tabletList
                   }
@@ -1025,6 +1078,10 @@ export function Workspace(props: {
                     pointerEvents: settingsPush.leaving() ? "none" : "auto",
                     zIndex: paneOrder.settings,
                     left: props.layout === "tablet" ? sizes.rail : 0,
+                    top:
+                      props.layout === "tablet" && framed()
+                        ? captionHeight(skin())
+                        : 0,
                     bottom: phoneTabs() ? sizes.phoneNav : 0,
                   }}
                 >
@@ -1152,18 +1209,10 @@ export function Workspace(props: {
               );
             }}
           </If>
-          <Island
-            phone={phone()}
-            questions={() => host.pending()}
-            inbox={() => host.list<InboxItemView>("inbox", "items")}
-            tasks={() => host.tasks()}
-            watching={() => task()}
-            connected={() => host.state().status === "open"}
-            onOpenConversation={open}
-            onOpenTask={openTask}
-            onOpenInbox={() => navigate("pending")}
-            onOpenTasks={showTasksPage}
-          />
+          <If when={!framed()}>{status()}</If>
+          <If when={framed() ? win : undefined}>
+            {(native) => <WindowResizeEdges win={native()} />}
+          </If>
           <Attention
             onTitle={windowTitle.set}
             onOpenConversation={open}

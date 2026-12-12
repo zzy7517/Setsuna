@@ -1,6 +1,6 @@
 import type { Layout } from "../../components";
 import { View } from "nsh";
-import { desktopPanelOpen } from "../../app/desktop-panel";
+import { useDesktopPanel } from "../../app/desktop-panel";
 import { paneWidth } from "../../app/pane-width";
 import { colors, fill, grow, row, sizes } from "../../components";
 import { avatar, icon, space } from "../../components/tokens";
@@ -93,6 +93,7 @@ export function WorkspaceSkeleton(props: {
 }) {
   const c = colors();
   const desktop = () => props.layout === "desktop";
+  const panel = useDesktopPanel();
   const phone = () => props.layout === "phone";
   const tablet = () => props.layout === "tablet";
   const bar = () => ({
@@ -429,7 +430,7 @@ export function WorkspaceSkeleton(props: {
           />
         </If>
       </View>
-      <If when={desktop() && desktopPanelOpen()}>
+      <If when={desktop() && panel.open()}>
         <View
           style={{
             width: paneWidth("panel"),

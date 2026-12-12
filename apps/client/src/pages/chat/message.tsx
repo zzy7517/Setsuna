@@ -39,7 +39,12 @@ import {
   Label,
   row,
 } from "../../components";
-import { corner, Skin } from "../../components/window-style";
+import {
+  classic,
+  corner,
+  inputFace,
+  Skin,
+} from "../../components/window-style";
 import { AgentFace } from "../../components/agent-face";
 import { EmptyState } from "../../components/empty-state";
 import { faceColor } from "../../components/face-color";
@@ -53,6 +58,7 @@ import {
 import { showToast } from "../../components/toast";
 import {
   avatar,
+  border,
   control,
   icon,
   opacity,
@@ -796,10 +802,16 @@ export function Message(props: {
   const busy = signal(false);
   const rowWidth = signal(0);
   const share = () => (props.phone ? bubbleShare.phone : bubbleShare.desktop);
-  const bubbleBorderAndPadding = 2 * (1 + space[12]);
+  const recessed = () => !props.phone && classic(skin());
+  const bubbleBorderAndPadding = () =>
+    2 *
+    (space[12] +
+      (recessed() && skin() === "win98" ? border.thick : border.hair));
   const measured = () => rowWidth() > 0;
   const lineRoom = () =>
-    measured() ? Math.max(0, rowWidth() * share() - bubbleBorderAndPadding) : 0;
+    measured()
+      ? Math.max(0, rowWidth() * share() - bubbleBorderAndPadding())
+      : 0;
   const pictureModes = PictureModes();
   /** Chips sit under the text, so a bubble that holds one is never narrower than a chip:
    * the row under it has room to put them beside each other instead of over each other. */
@@ -1052,7 +1064,7 @@ export function Message(props: {
               minWidth:
                 measured() && holdsChip()
                   ? Math.min(
-                      chipMaxWidth + space[2] + bubbleBorderAndPadding,
+                      chipMaxWidth + space[2] + bubbleBorderAndPadding(),
                       rowWidth() * share(),
                     )
                   : undefined,
@@ -1060,11 +1072,14 @@ export function Message(props: {
               borderColor: c().border,
               borderRadius: corner(skin(), "lg"),
               overflow: "hidden",
+              ...(recessed() ? inputFace(skin(), c()) : {}),
               backgroundColor: props.delivery?.failure
                 ? c().redFill
                 : props.phone
                   ? c().selected
-                  : c().surface,
+                  : recessed()
+                    ? c().input
+                    : c().surface,
               opacity:
                 props.delivery && !props.delivery.failure ? opacity.muted : 1,
               paddingVertical: space[8],

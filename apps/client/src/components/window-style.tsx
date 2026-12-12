@@ -4,7 +4,7 @@ import type { light } from "./theme";
 import { context } from "nsh";
 import { mix } from "./palettes";
 import { Fonts } from "./theme";
-import { border, radius } from "./tokens";
+import { border, control, radius } from "./tokens";
 
 export const Skin = context<() => PaletteId>(() => "default");
 export const classic = (skin: PaletteId) => skin === "xp" || skin === "win98";
@@ -52,6 +52,7 @@ export function corner(skin: PaletteId, size: keyof typeof radius) {
 const white = "#ffffff";
 const black = "#000000";
 const luna = "#0054e3";
+const inactive = "#686868";
 const navy = "#000080";
 const closeRed = "#c6330b";
 
@@ -73,14 +74,31 @@ export function captionControls(
   };
 }
 
-export function captionStyle(skin: PaletteId) {
+export function captionHeight(skin: PaletteId) {
+  return skin === "win98" ? control.md : control.lg;
+}
+
+export function captionStyle(skin: PaletteId, focused = true) {
   const xp = skin === "xp";
+  if (!xp && !focused) return { backgroundColor: inactive } satisfies ViewStyle;
   return {
     backgroundColor: xp ? luna : navy,
     backgroundImage: xp
       ? "linear-gradient(180deg, #4b9bff 0%, #0054e3 12%, #0044c7 60%, #0064ef 92%, #003399 100%)"
-      : "linear-gradient(90deg, #000080 0%, #075392 75%, #16639f 100%)",
+      : "linear-gradient(90deg, #000080, #1084d0)",
   } satisfies ViewStyle;
+}
+
+/** A one-pixel step of a raised or sunken status field. */
+export function classicEdge(inset: boolean): ViewStyle {
+  const shadow = "#808080";
+  return {
+    borderWidth: border.hair,
+    borderTopColor: inset ? shadow : white,
+    borderLeftColor: inset ? shadow : white,
+    borderBottomColor: inset ? white : shadow,
+    borderRightColor: inset ? white : shadow,
+  };
 }
 
 /** Light comes from the top left. A pressed control reverses the two edges. */

@@ -14,7 +14,15 @@ import {
 import { AgentFace } from "../components/agent-face";
 import { touchScreen } from "../components/menu";
 import { hoverFade } from "../components/motion";
-import { avatar, control, opacity, space, weight } from "../components/tokens";
+import {
+  avatar,
+  border,
+  control,
+  opacity,
+  space,
+  weight,
+} from "../components/tokens";
+import { classic, classicEdge, Skin } from "../components/window-style";
 import { uiText } from "../i18n";
 import { relativeTime, useHost } from "../services/host";
 import { formatUnread } from "../services/unread";
@@ -24,12 +32,15 @@ import { RailEntry } from "./rail-controls";
 const groupRowHeight = { phone: 64, regular: 52 } as const;
 /** A phone's group row: its members' faces, overlapped. */
 const facesWidth = 36;
+const branchHeight = "50%";
 
 export function GroupRow(props: {
   group: ConversationSummary;
   selected: boolean;
   layout: Layout;
   collapsed?: boolean;
+  /** Continue the tree's vertical guide to another sibling. */
+  continues?: boolean;
   onPress: () => void;
   /**
    * An archived group's row: it opens nothing, its name is quiet, and "Restore group" stands at
@@ -65,6 +76,9 @@ export function GroupRow(props: {
   };
   const c = colors();
   const phone = () => props.layout === "phone";
+  const skin = Skin();
+  const tree = () => !phone() && classic(skin());
+  const current = () => props.selected && !archived();
   const archived = () => !!props.restore;
   const unread = () =>
     archived() ? undefined : formatUnread(props.group.unread);
@@ -99,33 +113,57 @@ export function GroupRow(props: {
       }
       onPanEnd={props.drag?.enabled() ? props.drag.gesture.onPanEnd : undefined}
       {...menu}
-      hoverStyle={archived() ? undefined : { backgroundColor: c().selected }}
-      focusVisibleStyle={archived() ? undefined : focusRing(c())}
+      hoverStyle={
+        archived() || (tree() && current())
+          ? undefined
+          : { backgroundColor: c().selected }
+      }
+      focusVisibleStyle={
+        archived() ? undefined : focusRing(c(), tree() ? "inset" : "ring")
+      }
       style={{
-        minHeight: phone() ? groupRowHeight.phone : groupRowHeight.regular,
         flexShrink: 0,
-        paddingRight: phone() ? space[12] : space[16],
-        paddingTop: phone() ? 0 : space[8],
-        paddingBottom: phone() ? 0 : space[8],
-        gap: phone() ? space[12] : space[2],
-        borderBottomWidth: 1,
-        borderColor: c().border,
-        // Beside the timeline (the sidebar, the tablet's list) the chosen chat keeps the room
-        // of its edge, coloured after the rule above, which colours every side of the row; on a
-        // phone the list is a page and has no edge.
-        ...(phone()
-          ? { paddingLeft: space[16] }
-          : chosenEdge(c(), props.selected && !archived(), space[16])),
         cursor: archived()
           ? "default"
           : props.drag?.enabled()
             ? "grab"
             : "pointer",
         opacity: props.drag?.active() ? opacity.muted : undefined,
-        backgroundColor:
-          props.selected && !archived() ? c().selected : "transparent",
         ...hoverFade(),
-        ...(phone() ? row : {}),
+        ...(tree()
+          ? {
+              marginLeft: space[32],
+              marginRight: space[8],
+              minHeight: space[40],
+              paddingHorizontal: space[8],
+              paddingVertical: space[2],
+              borderWidth: border.hair,
+              borderColor: "transparent",
+              backgroundColor: current() ? c().input : "transparent",
+              ...(current()
+                ? {
+                    ...classicEdge(true),
+                    outlineStyle: "dotted",
+                    outlineColor: c().ink,
+                    outlineWidth: border.hair,
+                    outlineOffset: -space[2],
+                  }
+                : {}),
+            }
+          : {
+              minHeight: phone()
+                ? groupRowHeight.phone
+                : groupRowHeight.regular,
+              paddingRight: phone() ? space[12] : space[16],
+              paddingVertical: phone() ? 0 : space[8],
+              gap: phone() ? space[12] : space[2],
+              borderBottomWidth: border.hair,
+              borderColor: c().border,
+              backgroundColor: current() ? c().selected : "transparent",
+              ...(phone()
+                ? { ...row, paddingLeft: space[16] }
+                : chosenEdge(c(), current(), space[16])),
+            }),
       }}
     >
       <If when={phone()}>
@@ -188,13 +226,17 @@ export function GroupRow(props: {
       </If>
       <If when={!phone()}>
         <View style={{ ...row, gap: space[4] }}>
-          <View style={row}>
-            <Each of={people()}>
-              {(person) => <AgentFace id={person().agentId} size={avatar.sm} />}
-            </Each>
-          </View>
+          <If when={!tree()}>
+            <View style={row}>
+              <Each of={people()}>
+                {(person) => (
+                  <AgentFace id={person().agentId} size={avatar.sm} />
+                )}
+              </Each>
+            </View>
+          </If>
           <Label
-            variant="subtitle"
+            variant={tree() ? "small" : "subtitle"}
             lines={1}
             weight={titleWeight()}
             tone={archived() ? "muted" : "ink"}
@@ -215,24 +257,56 @@ export function GroupRow(props: {
           <If
             when={archived()}
             else={
-              <Label variant="caption" tone="muted">
-                {time()}
-              </Label>
+              <If when={!tree()}>
+                <Label variant="caption" tone="muted">
+                  {time()}
+                </Label>
+              </If>
             }
           >
             {restore()}
           </If>
         </View>
         <Label variant="caption" tone="muted" lines={1}>
-          {project()?.kind === "agent_home"
-            ? uiText("generalChatSubtitle")
-            : (project()?.display ?? "")}
+          {tree()
+            ? uiText("explorerLastMessage", { time: time() })
+            : project()?.kind === "agent_home"
+              ? uiText("generalChatSubtitle")
+              : (project()?.display ?? "")}
         </Label>
       </If>
     </View>
   );
   return (
     <View ref={props.drag?.register} style={{ flexShrink: 0 }}>
+      <If when={tree() && !props.collapsed}>
+        <View
+          accessibilityElementsHidden
+          style={{
+            position: "absolute",
+            left: space[16] + space[2],
+            top: 0,
+            bottom: props.continues ? 0 : branchHeight,
+            borderLeftWidth: border.hair,
+            borderStyle: "dotted",
+            borderColor: c().strong,
+            pointerEvents: "none",
+          }}
+        />
+        <View
+          accessibilityElementsHidden
+          style={{
+            position: "absolute",
+            left: space[16] + space[2],
+            top: branchHeight,
+            width: space[12],
+            borderTopWidth: border.hair,
+            borderStyle: "dotted",
+            borderColor: c().strong,
+            pointerEvents: "none",
+          }}
+        />
+      </If>
       <If when={props.collapsed} else={detailed()}>
         <RailEntry
           {...menu}

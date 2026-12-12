@@ -5,6 +5,7 @@ import {
   inputFocus,
   Skin,
 } from "../../components/window-style";
+import { mix } from "../../components/palettes";
 import type {
   ConversationResults,
   MemberView,
@@ -780,12 +781,15 @@ function ComposerBody(
             style={{
               ...row,
               height: props.phone ? phoneRowHeight : footHeight,
+              backgroundColor: separateBar()
+                ? mix(c().input, c().canvas, 0.35)
+                : undefined,
               paddingLeft: props.phone
                 ? 0
                 : separateBar()
                   ? space[4]
                   : space[12],
-              paddingRight: separateBar() ? 0 : space[4],
+              paddingRight: space[4],
               gap: props.phone ? space[4] : space[12],
             }}
           >
@@ -811,7 +815,11 @@ function ComposerBody(
                   cursor: attachDisabled() ? "default" : "pointer",
                 }}
               >
-                <Icon name="plus" size={icon.md} tone="muted" />
+                <Icon
+                  name={separateBar() ? "clip" : "plus"}
+                  size={icon.md}
+                  tone="muted"
+                />
               </View>
             </If>
             <If when={joining().length > 0}>
@@ -826,20 +834,26 @@ function ComposerBody(
             <View style={{ flex: props.phone ? 0 : 1 }} />
             <Button
               label={uiText("send")}
-              icon={props.phone ? "arrowUp" : undefined}
-              iconOnly={props.phone}
-              end={props.phone ? undefined : "return"}
+              icon={
+                props.phone ? "arrowUp" : separateBar() ? "send" : undefined
+              }
+              iconOnly={props.phone || separateBar()}
+              tooltip={separateBar() ? uiText("send") : undefined}
+              end={props.phone || separateBar() ? undefined : "return"}
               size={props.phone ? control.lg : control.sm}
-              iconSize={props.phone ? icon.md : undefined}
+              iconSize={props.phone || separateBar() ? icon.md : undefined}
               labelWeight={weight.regular}
               style={
-                props.phone
+                props.phone || separateBar()
                   ? undefined
                   : { paddingHorizontal: space[12], gap: space[8] }
               }
-              tone="primary"
+              tone={separateBar() ? "plain" : "primary"}
               dimDisabled={
-                state().uploading > 0 || state().failed > 0 || !!props.blocked
+                separateBar() ||
+                state().uploading > 0 ||
+                state().failed > 0 ||
+                !!props.blocked
               }
               disabled={!sendable()}
               onPress={send}
