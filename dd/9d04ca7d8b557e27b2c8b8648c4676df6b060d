@@ -1,0 +1,228 @@
+apps/client/src/app/back.ts
+  h_7d719833ef4700 9
+apps/client/src/app/focus-areas.ts
+  h_7d719833ef4700 9,17
+apps/client/src/app/workspace-gate.ts
+  h_7d719833ef4700 10
+apps/client/src/components/built-in-palettes.ts
+  h_7d719833ef4700 26
+apps/client/src/components/empty-state.tsx
+  h_7d719833ef4700 76
+apps/client/src/components/eta-editor/editor.tsx
+  h_7d719833ef4700 36
+apps/client/src/components/menu.tsx
+  h_7d719833ef4700 40,53,100
+apps/client/src/components/palettes.ts
+  h_7d719833ef4700 31
+apps/client/src/components/progress-notification.tsx
+  h_7d719833ef4700 40
+apps/client/src/components/rail-section.tsx
+  h_7d719833ef4700 8
+apps/client/src/components/toast.tsx
+  h_7d719833ef4700 17
+apps/client/src/components/tokens.ts
+  h_7d719833ef4700 148
+apps/client/src/components/workspace-text.ts
+  h_7d719833ef4700 19,30
+apps/client/src/i18n/index.ts
+  h_7d719833ef4700 6
+apps/client/src/navigation/group-sections.ts
+  h_7d719833ef4700 30,39,43,112
+apps/client/src/pages/chat/panel-activity.tsx
+  h_7d719833ef4700 27,271
+apps/client/src/pages/chat/panel-tree.ts
+  h_7d719833ef4700 82
+apps/client/src/pages/chat/question-row.ts
+  h_7d719833ef4700 13
+apps/client/src/pages/chat/start-chat.ts
+  h_7d719833ef4700 5,32,42
+apps/client/src/pages/hosts/machine-link.tsx
+  h_7d719833ef4700 10,38,46
+apps/client/src/pages/plugins/plugin-status.tsx
+  h_7d719833ef4700 36
+apps/client/src/pages/plugins/warnings.tsx
+  h_7d719833ef4700 20
+apps/client/src/pages/projects/add/add-project-dialog.tsx
+  h_7d719833ef4700 59
+apps/client/src/pages/projects/add/clone-step.tsx
+  h_7d719833ef4700 31,45
+apps/client/src/pages/projects/add/folder-browser.tsx
+  h_7d719833ef4700 32
+apps/client/src/pages/projects/projects.tsx
+  h_7d719833ef4700 208,851
+apps/client/src/pages/settings/agents/avatar.tsx
+  h_7d719833ef4700 199
+apps/client/src/pages/settings/machines/machine-update.ts
+  h_7d719833ef4700 22
+apps/client/src/pages/settings/runtimes/status.ts
+  h_7d719833ef4700 5
+apps/client/src/pages/settings/ssh/ssh-hosts.tsx
+  h_7d719833ef4700 121,443
+apps/client/src/pages/settings/theme-preview.tsx
+  h_7d719833ef4700 31,153
+apps/client/src/pages/settings/updates/channel.tsx
+  h_7d719833ef4700 5
+apps/client/src/pages/settings/updates/progress.tsx
+  h_7d719833ef4700 67
+apps/client/src/pages/tasks/facts.ts
+  h_7d719833ef4700 50,65
+apps/client/src/pages/tasks/task-place.ts
+  h_7d719833ef4700 2
+apps/client/src/pages/templates/gallery.tsx
+  h_7d719833ef4700 42
+apps/client/src/services/attachment-files.tsx
+  h_7d719833ef4700 17
+apps/client/src/services/inbox-trail.ts
+  h_7d719833ef4700 76
+apps/client/src/services/inbox/order.ts
+  h_7d719833ef4700 13,60,64,118,160,190,209
+apps/client/src/services/load-status.ts
+  h_7d719833ef4700 12
+apps/client/src/services/machine-refusal.ts
+  h_7d719833ef4700 8,66
+apps/client/src/services/notification-preferences.ts
+  h_7d719833ef4700 73
+apps/client/src/services/picture-mode.ts
+  h_7d719833ef4700 8
+apps/client/src/services/ssh-hosts.ts
+  h_7d719833ef4700 46,201,247,282,352,355
+apps/client/src/services/upload-queue.ts
+  h_7d719833ef4700 24
+apps/client/src/ui/badge.tsx
+  h_7d719833ef4700 142
+apps/host/src/access.ts
+  h_7d719833ef4700 46
+apps/host/src/agents.ts
+  h_7d719833ef4700 50
+apps/host/src/announce.ts
+  h_7d719833ef4700 8
+apps/host/src/attachments.ts
+  h_7d719833ef4700 52,58,63,153
+apps/host/src/channels/service.ts
+  h_7d719833ef4700 28
+apps/host/src/conversations/engine.ts
+  h_7d719833ef4700 57,112,131
+apps/host/src/conversations/reply.ts
+  h_7d719833ef4700 31
+apps/host/src/conversations/store.ts
+  h_7d719833ef4700 52,134
+apps/host/src/conversations/views.ts
+  h_7d719833ef4700 16,18
+apps/host/src/db.ts
+  h_7d719833ef4700 23
+apps/host/src/git.ts
+  h_7d719833ef4700 57
+apps/host/src/http.ts
+  h_7d719833ef4700 104
+apps/host/src/pipe/pacer.ts
+  h_7d719833ef4700 31,46
+apps/host/src/pipe/registry.ts
+  h_7d719833ef4700 49,89
+apps/host/src/pipe/ring.ts
+  h_7d719833ef4700 26
+apps/host/src/pipe/serve.ts
+  h_7d719833ef4700 27,52
+apps/host/src/pipe/state-sender.ts
+  h_7d719833ef4700 31,39
+apps/host/src/pipe/wire-service.ts
+  h_7d719833ef4700 43
+apps/host/src/product.ts
+  h_7d719833ef4700 81
+apps/host/src/projects.ts
+  h_7d719833ef4700 86,109,179
+apps/host/src/sessions/context.ts
+  h_7d719833ef4700 119
+apps/host/src/sessions/failure.ts
+  h_7d719833ef4700 38
+apps/host/src/sessions/fold.ts
+  h_7d719833ef4700 61
+apps/host/src/sessions/index.ts
+  h_7d719833ef4700 75,989
+apps/host/src/ssh/askpass.ts
+  h_7d719833ef4700 28,80
+apps/host/src/ssh/config.ts
+  h_7d719833ef4700 74,99,252,511,606
+apps/host/src/ssh/connection.ts
+  h_7d719833ef4700 129
+apps/host/src/ssh/deploy.ts
+  h_7d719833ef4700 110,139,150,218,233,261
+apps/host/src/ssh/failure.ts
+  h_7d719833ef4700 150,231
+apps/host/src/ssh/hosts.ts
+  h_7d719833ef4700 122,144
+apps/host/src/ssh/knownhosts.ts
+  h_7d719833ef4700 39
+apps/host/src/ssh/node-runtime.ts
+  h_7d719833ef4700 65
+apps/host/src/ssh/remote.ts
+  h_7d719833ef4700 84
+apps/host/src/ssh/run.ts
+  h_7d719833ef4700 315,359,582
+apps/host/src/ssh/runtimes.ts
+  h_7d719833ef4700 85,131,148,164,180,203
+apps/host/src/ssh/target.ts
+  h_7d719833ef4700 14,131
+apps/host/src/tasks/archived.ts
+  h_7d719833ef4700 63
+apps/host/src/tasks/archiver.ts
+  h_7d719833ef4700 214
+apps/host/src/tasks/assignee.ts
+  h_7d719833ef4700 18
+apps/host/src/tasks/board.ts
+  h_7d719833ef4700 128,150
+apps/host/src/tasks/cleanup.ts
+  h_7d719833ef4700 231
+apps/host/src/tasks/drafts.ts
+  h_7d719833ef4700 31
+apps/host/src/tasks/graph.ts
+  h_7d719833ef4700 44,75,81,89,98
+apps/host/src/tasks/inbox.ts
+  h_7d719833ef4700 15,43,59
+apps/host/src/tasks/index.ts
+  h_7d719833ef4700 334
+apps/host/src/tasks/proposals.ts
+  h_7d719833ef4700 69,88,234
+apps/host/src/tasks/pull-requests.ts
+  h_7d719833ef4700 42,51,63,240,319
+apps/host/src/tasks/questions.ts
+  h_7d719833ef4700 60
+apps/host/src/tasks/runner.ts
+  h_7d719833ef4700 124,258,361
+apps/host/src/tasks/store.ts
+  h_7d719833ef4700 35,89,105
+apps/host/src/tasks/tools.ts
+  h_7d719833ef4700 74,80
+apps/host/src/wire.ts
+  h_7d719833ef4700 41
+apps/host/test/world.ts
+  h_7d719833ef4700 95
+apps/remote/src/daemon/daemon.ts
+  h_7d719833ef4700 119
+apps/remote/src/daemon/records.ts
+  h_7d719833ef4700 18
+apps/remote/src/daemon/services.ts
+  h_7d719833ef4700 73,79,90,119
+apps/remote/src/login-env.ts
+  h_7d719833ef4700 35,37,39,41,43,61,85,130,136,155,167,198,278
+apps/remote/src/mcp-shim.ts
+  h_7d719833ef4700 20
+apps/remote/src/project-files.ts
+  h_7d719833ef4700 21,57
+apps/remote/src/protocol.ts
+  h_7d719833ef4700 78,122,221
+apps/remote/src/relay.ts
+  h_7d719833ef4700 26,62
+apps/remote/src/self.ts
+  h_7d719833ef4700 60,125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "dd9d04ca7d8b557e27b2c8b8648c4676df6b060d",
+  "prompts": {},
+  "humans": {
+    "h_7d719833ef4700": {
+      "author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
