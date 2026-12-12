@@ -1,0 +1,20 @@
+apps/client/src/components/scrollbar.ts
+  s_bcdf0948038d2c::t_87900789cba6d8 1-36
+  s_bcdf0948038d2c::t_cc1ef5add38490 37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "502216e8a7b24992db10e9e9f351d60351ea2d58",
+  "prompts": {},
+  "sessions": {
+    "s_bcdf0948038d2c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "db4caa74-ed39-4045-929e-288a8bb81b1e",
+        "model": "unknown"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
