@@ -1,0 +1,44 @@
+apps/client/test/chat-card-widths.test.tsx
+  s_1a5eb30745b954::t_8b676f83e4bf6a 116-122
+apps/client/src/ui/setting.tsx
+  s_1a5eb30745b954::t_59f4c60005d1e3 1,193-194,196
+  s_1a5eb30745b954::t_480c9e38a15714 197-198
+apps/client/src/pages/settings/navigation.tsx
+  s_1a5eb30745b954::t_af64f84d4972cc 1,5,66
+  s_1a5eb30745b954::t_1a764b8f74f16c 67-69
+apps/client/src/pages/settings/settings.tsx
+  s_1a5eb30745b954::t_17027526314d81 16,108
+apps/client/src/pages/chat/members.tsx
+  s_1a5eb30745b954::t_13c6e0f61841a2 18,79,209,211,235,237
+apps/client/src/ui/badge.tsx
+  s_1a5eb30745b954::t_9949b6f9896c2c 7,77,111,164,178
+apps/client/test/fixtures/steward-menu.tsx
+  s_1a5eb30745b954::t_99724b10fd21eb 17,197-211
+apps/client/src/pages/settings/appearance.tsx
+  s_1a5eb30745b954::t_2d3d3a6bf93a1f 42
+  s_1a5eb30745b954::t_dd41073b907981 43-45
+apps/client/src/ui/dialog.tsx
+  s_1a5eb30745b954::t_ecbf524a76edc9 183,192
+apps/client/src/ui/input.tsx
+  s_1a5eb30745b954::t_feda40a3963781 1
+  s_1a5eb30745b954::t_5a7a7e067cc70f 2-4
+apps/client/src/ui/button.tsx
+  s_1a5eb30745b954::t_8897d4ab677d4b 154
+  s_1a5eb30745b954::t_94e9787af986e7 155-157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "59b636c6210f4b4ba787e00bf92304e9edf4e5d6",
+  "prompts": {},
+  "sessions": {
+    "s_1a5eb30745b954": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "de733c54-3ade-4a67-996c-562d1dcd0db1",
+        "model": "unknown"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
