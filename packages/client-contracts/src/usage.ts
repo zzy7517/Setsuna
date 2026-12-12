@@ -33,6 +33,8 @@ export interface UsageTotals {
   total: number;
   /** In dollars, as the model catalog prices the tokens. */
   cost: number;
+  /** Requests whose model had no known price (cost = 0, price_known = 0). Absent from older hosts. */
+  unpriced?: number;
 }
 
 export interface ModelUsage extends UsageTotals {
@@ -66,4 +68,26 @@ export interface ProviderUsage {
   /** A provider's id, or an external runtime's (`claude`, `codex`, ...) for the runs it made. */
   provider: string;
   windows: Record<UsageWindow, UsageTotals>;
+}
+
+/** Aggregated usage for a single conversation (direct or group chat), summed across all its sessions. */
+export interface ConversationUsage {
+  conversationId: string;
+  requests: number;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  reasoning: number | null;
+  total: number;
+  /** USD cost summed from priced rows; null when no row was priced. */
+  cost: number | null;
+  /** Count of requests whose model had no known price. */
+  unpriced: number;
+}
+
+/** Pricing catalog metadata published on the `usage` target. */
+export interface UsagePricingStatus {
+  models: number;
+  updatedAt: number | null;
 }

@@ -26,18 +26,22 @@ import {
   textStyle,
 } from "../../components";
 import { AgentFace, UserFace } from "../../components/agent-face";
+import type { IconName } from "../../components/icons";
+import { dotSize, StatusDot } from "../../components/status-dot";
 import { EmptyState } from "../../components/empty-state";
 import { chatText, shownFiles } from "../../components/eta-editor";
 import { canHover, touchScreen } from "../../components/menu";
 import { densityDefaults, inCompact } from "../../components/theme";
-import { icon, space, weight } from "../../components/tokens";
+import { border, icon, radius, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
-import { follow, useHost } from "../../services/host";
+import { follow, relativeTime, useHost } from "../../services/host";
 import { PRODUCT } from "../../product";
 import { problemReason } from "../../services/problem-text";
 import { taskMoment } from "./facts";
 import { isActiveRunStatus } from "./run-log";
-import { Disclosure } from "../../ui";
+import { Button, Card, Disclosure, hint } from "../../ui";
+import { pageTimeline } from "./run-fold";
+import { QuietRuns, RunTimelineRow } from "./run-row";
 import { statusKeys, statusName } from "./status";
 
 /** The kinds said the same way whatever their data. */
@@ -247,18 +251,55 @@ const runOn = 5 * 60_000;
 const commentPreview = 600;
 
 type ThreadItem =
-  | { kind: "message"; entry: TaskActivityView; head: boolean }
+  | {
+      kind: "message";
+      entry: TaskActivityView;
+      head: boolean;
+      logRun?: TaskRunView;
+    }
   | { kind: "line"; entry: TaskActivityView }
-  | { kind: "updates"; entries: TaskActivityView[] };
+  | { kind: "event"; entry: TaskActivityView }
+  | { kind: "updates"; entries: TaskActivityView[] }
+  | { kind: "run"; run: TaskRunView }
+  | { kind: "quiet"; runs: TaskRunView[] };
 
 const sameActor = (a: TaskActor, b: TaskActor) =>
   a.kind === b.kind && (a.agentId ?? null) === (b.agentId ?? null);
 
-/** The entries of a task's timeline as the thread lays them out, oldest first. */
+/**
+ * The entries of a task's timeline as the thread lays them out, oldest first.
+ * On the task page (`page`) each comment is its own card, so a run of one
+ * author is not folded together, and a system event is a line of its own.
+ * The chat panel keeps the shared face and the folded updates.
+ */
+function pageItems(
+  entries: TaskActivityView[],
+  runs: TaskRunView[],
+  executorAgentId: string | null,
+): ThreadItem[] {
+  const { pieces, logOn } = pageTimeline(entries, runs, executorAgentId);
+  return pieces.map((piece): ThreadItem => {
+    if (piece.kind === "quiet") return { kind: "quiet", runs: piece.runs };
+    if (piece.kind === "run") return { kind: "run", run: piece.run };
+    const entry = piece.entry;
+    if (entry.kind === "comment")
+      return {
+        kind: "message",
+        entry,
+        head: true,
+        logRun: logOn.get(entry.id),
+      };
+    return { kind: "event", entry };
+  });
+}
+
 function taskThread(
   entries: TaskActivityView[],
   runs: TaskRunView[],
+  page: boolean,
+  executorAgentId: string | null = null,
 ): ThreadItem[] {
+  if (page) return pageItems(entries, runs, executorAgentId);
   const going = new Set(
     runs.filter((run) => isActiveRunStatus(run.status)).map((run) => run.id),
   );
@@ -269,17 +310,44 @@ function taskThread(
       continue;
     const last = out.at(-1);
     if (entry.kind === "comment") {
-      const head = !(
-        last?.kind === "message" &&
-        sameActor(last.entry.actor, entry.actor) &&
-        entry.createdAt - last.entry.createdAt < runOn
-      );
+      const head =
+        page ||
+        !(
+          last?.kind === "message" &&
+          sameActor(last.entry.actor, entry.actor) &&
+          entry.createdAt - last.entry.createdAt < runOn
+        );
       out.push({ kind: "message", entry, head });
-    } else if (standalone.has(entry.kind)) out.push({ kind: "line", entry });
+    } else if (
+      page &&
+      (entry.kind === "run_failed" || !entry.kind.startsWith("run_"))
+    )
+      out.push({ kind: "event", entry });
+    else if (standalone.has(entry.kind)) out.push({ kind: "line", entry });
     else if (last?.kind === "updates") last.entries.push(entry);
     else out.push({ kind: "updates", entries: [entry] });
   }
   return out;
+}
+
+/** The mark in front of a system event on the task page. */
+function eventMark(entry: TaskActivityView): {
+  name: IconName;
+  tone: "muted" | "red";
+} {
+  if (entry.kind === "dependency")
+    return dependencyIcon(entry) ?? { name: "link", tone: "muted" };
+  if (entry.kind === "run_failed") return { name: "warning", tone: "red" };
+  if (entry.kind === "artifact") return { name: "artifact", tone: "muted" };
+  if (entry.kind === "status") return { name: "arrowRight", tone: "muted" };
+  if (entry.kind === "title" || entry.kind === "description")
+    return { name: "pencil", tone: "muted" };
+  if (entry.kind === "archived" || entry.kind === "unarchived")
+    return { name: "archive", tone: "muted" };
+  if (entry.kind === "conversation") return { name: "chat", tone: "muted" };
+  if (entry.kind === "parent" || entry.kind === "subtask")
+    return { name: "link", tone: "muted" };
+  return { name: "info", tone: "muted" };
 }
 
 /** A dependency line's mark: linked, unlinked, broken, or back. */
@@ -311,6 +379,10 @@ export function TaskActivity(props: {
   onLog?: (run: TaskRunView) => void;
   /** Go to another task the timeline names, the way its task links go there. */
   onTask?: (id: string) => void;
+  /** The task, so a run row can stop or retry. The chat panel does not pass it. */
+  taskId?: string;
+  /** Who an executor run (agentId null) belongs to, for matching its published reply. */
+  executorId?: string | null;
 }) {
   const host = useHost();
   const c = colors();
@@ -333,7 +405,21 @@ export function TaskActivity(props: {
       : entry.actor;
   const runOf = (entry: TaskActivityView) =>
     entry.runId ? props.runs.find((run) => run.id === entry.runId) : undefined;
-  const items = () => taskThread(props.entries, props.runs);
+  /** The task page draws cards. The chat panel keeps the shared thread. */
+  const page = () => props.heading === "bare";
+  const executorId = () =>
+    props.executorId !== undefined ? props.executorId : props.createdBy.agentId;
+  const items = () =>
+    taskThread(props.entries, props.runs, page(), executorId());
+  const nextRunAt = (run: TaskRunView) => {
+    const index = props.runs.findIndex((other) => other.id === run.id);
+    return (
+      props.runs
+        .slice(index + 1)
+        .find((other) => other.sessionId && other.sessionId === run.sessionId)
+        ?.startedAt ?? undefined
+    );
+  };
   /** What a target is now: open it, it is gone, or nothing is known yet (the lists are loading). */
   const resolve = (
     target: ActivityTarget,
@@ -541,7 +627,21 @@ export function TaskActivity(props: {
   /** The first comment of the thread: the ones after it are set apart by a rule above them. */
   const firstComment = () =>
     items().find((one) => one.kind === "message")?.entry.id;
-  const Message = (message: { entry: TaskActivityView; head: boolean }) => {
+  /** When this author was last heard from, as a short span, with the clock time on hover. */
+  const When = (when: { at: number }) => (
+    <View tooltip={hint(taskMoment(when.at), c)} style={{ flexShrink: 0 }}>
+      <Label variant="caption" tone="muted">
+        {relativeTime(when.at)}
+      </Label>
+    </View>
+  );
+  /** Whether this agent's run on the task is still going, for the dot on its face. */
+  const actorLive = (actor: TaskActor) =>
+    actor.kind === "agent" &&
+    props.runs.some(
+      (run) => isActiveRunStatus(run.status) && run.agentId === actor.agentId,
+    );
+  const CommentBody = (message: { entry: TaskActivityView }) => {
     const full = signal(false);
     const body = () => message.entry.body ?? "";
     const long = () => body().length > commentPreview;
@@ -554,7 +654,158 @@ export function TaskActivity(props: {
       Array.isArray(message.entry.data.imagesUnseenBy)
         ? (message.entry.data.imagesUnseenBy as string[])
         : [];
-    /** On a task's page a comment that opens a new author's is set apart by a rule; the side panel has not the room. */
+    return (
+      <>
+        <If when={body()}>
+          <Markdown
+            value={
+              full() || !long() ? body() : `${body().slice(0, commentPreview)}…`
+            }
+            variant={compact() ? "small" : "body"}
+          />
+        </If>
+        <If when={files().length > 0}>
+          <chatText.View
+            text={{ text: "", files: files() }}
+            plugins={shown}
+            variant="small"
+            label={uiText("commentFiles")}
+          />
+        </If>
+        <If when={unseenBy().length > 0}>
+          <Label variant="caption" tone="muted">
+            {uiText("commentImagesUnseen", {
+              names: unseenBy()
+                .map((id) => host.agent(id)?.name ?? id)
+                .join(", "),
+            })}
+          </Label>
+        </If>
+        <If when={long()}>
+          <View
+            role="button"
+            onPress={() => full.set(!full())}
+            style={{ alignSelf: "flex-start", cursor: "pointer" }}
+          >
+            <Label variant="caption" tone="muted">
+              {full() ? uiText("collapseFullText") : uiText("expandFullText")}
+            </Label>
+          </View>
+        </If>
+      </>
+    );
+  };
+  /**
+   * One top-level comment on the task page: its own card, even when the last
+   * card was the same person. The author line does not stick. `position: sticky`
+   * is accepted, and a `top` of 0 is the inset it asks for, but on a long
+   * comment the line stays above the scrollport instead of pinning to it.
+   */
+  const CommentCard = (message: {
+    entry: TaskActivityView;
+    logRun?: TaskRunView;
+  }) => {
+    const actor = message.entry.actor;
+    const live = () => actorLive(actor);
+    return (
+      <Card
+        testID="comment-card"
+        surface="surface"
+        padding={space[16]}
+        gap={space[8]}
+      >
+        <View
+          testID="comment-author"
+          style={{
+            ...row,
+            alignItems: "center",
+            gap: space[8],
+          }}
+        >
+          <View
+            style={{
+              width: face().avatar,
+              height: face().avatar,
+              flexShrink: 0,
+            }}
+          >
+            <If
+              when={actor.kind === "agent"}
+              else={<UserFace size={face().avatar} />}
+            >
+              <AgentFace id={actor.agentId} size={face().avatar} />
+            </If>
+            <View
+              style={{
+                position: "absolute",
+                right: 0,
+                bottom: 0,
+                borderRadius: radius.pill,
+                borderWidth: border.thick,
+                borderColor: c().surface,
+                backgroundColor: c().surface,
+              }}
+            >
+              <StatusDot
+                color={live() ? c().green : c().muted}
+                running={live()}
+                size={dotSize}
+              />
+            </View>
+          </View>
+          <Label variant="small" weight={weight.strong}>
+            {name(actor)}
+          </Label>
+          <When at={message.entry.createdAt} />
+          <View style={{ flex: 1 }} />
+          <If when={props.onLog && message.logRun?.sessionId}>
+            <Button
+              icon="scroll"
+              iconOnly
+              tone="ghost"
+              label={uiText("executionLog")}
+              tooltip={uiText("executionLog")}
+              onPress={() => props.onLog?.(message.logRun!)}
+            />
+          </If>
+        </View>
+        <CommentBody entry={message.entry} />
+      </Card>
+    );
+  };
+  /** A system event on the task page: one grey line, an icon, the time at the end. */
+  const EventLine = (line: { entry: TaskActivityView }) => {
+    const mark = () => eventMark(line.entry);
+    const parts = () => sentenceAround(line.entry);
+    return (
+      <View
+        testID="system-event"
+        style={{ ...row, alignItems: "center", gap: space[8] }}
+      >
+        <Icon name={mark().name} size={icon.md} tone={mark().tone} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <If
+            when={parts()}
+            else={
+              <Label variant="caption" tone="muted">
+                {taskActivitySentence(line.entry)}
+              </Label>
+            }
+          >
+            {(part) => (
+              <TargetSentence
+                target={activityTarget(line.entry)!}
+                parts={part()}
+              />
+            )}
+          </If>
+        </View>
+        <When at={line.entry.createdAt} />
+      </View>
+    );
+  };
+  const Message = (message: { entry: TaskActivityView; head: boolean }) => {
+    /** On a headed thread a comment that opens a new author's is set apart by a rule; the side panel has not the room. */
     const ruled = () =>
       message.head &&
       message.entry.id !== firstComment() &&
@@ -600,44 +851,7 @@ export function TaskActivity(props: {
               </Label>
             </View>
           </If>
-          <If when={body()}>
-            <Markdown
-              value={
-                full() || !long()
-                  ? body()
-                  : `${body().slice(0, commentPreview)}…`
-              }
-              variant={compact() ? "small" : "body"}
-            />
-          </If>
-          <If when={files().length > 0}>
-            <chatText.View
-              text={{ text: "", files: files() }}
-              plugins={shown}
-              variant="small"
-              label={uiText("commentFiles")}
-            />
-          </If>
-          <If when={unseenBy().length > 0}>
-            <Label variant="caption" tone="muted">
-              {uiText("commentImagesUnseen", {
-                names: unseenBy()
-                  .map((id) => host.agent(id)?.name ?? id)
-                  .join(", "),
-              })}
-            </Label>
-          </If>
-          <If when={long()}>
-            <View
-              role="button"
-              onPress={() => full.set(!full())}
-              style={{ alignSelf: "flex-start", cursor: "pointer" }}
-            >
-              <Label variant="caption" tone="muted">
-                {full() ? uiText("collapseFullText") : uiText("expandFullText")}
-              </Label>
-            </View>
-          </If>
+          <CommentBody entry={message.entry} />
         </View>
       </View>
     );
@@ -652,28 +866,50 @@ export function TaskActivity(props: {
           {uiText("activity")}
         </Label>
       </If>
-      <Each
-        of={items()}
-        key={(item) =>
-          item.kind === "updates"
-            ? `u-${item.entries[0]!.id}`
-            : // A row is drawn once per key: a comment the host later says more about (its
-              // pictures were not shown to an agent) is drawn again.
-              `${item.entry.id}:${unseenCount(item.entry)}`
-        }
-      >
-        {(item) => {
-          const at = item();
-          if (at.kind === "updates") return <Updates entries={at.entries} />;
-          if (at.kind === "message")
-            return <Message entry={at.entry} head={at.head} />;
-          return (
-            <View style={{ paddingTop: space[8], paddingLeft: indent() }}>
-              <Line entry={at.entry} />
-            </View>
-          );
-        }}
-      </Each>
+      <View style={page() ? { gap: space[12] } : undefined}>
+        <Each
+          of={items()}
+          key={(item) =>
+            item.kind === "updates"
+              ? `u-${item.entries[0]!.id}`
+              : item.kind === "run"
+                ? `run-${item.run.id}`
+                : item.kind === "quiet"
+                  ? `quiet-${item.runs[0]!.id}`
+                  : // A row is drawn once per key: a comment the host later says more about (its
+                    // pictures were not shown to an agent) is drawn again.
+                    `${item.entry.id}:${unseenCount(item.entry)}`
+          }
+        >
+          {(item) => {
+            const at = item();
+            if (at.kind === "updates") return <Updates entries={at.entries} />;
+            if (at.kind === "event") return <EventLine entry={at.entry} />;
+            if (at.kind === "run")
+              return (
+                <RunTimelineRow
+                  run={at.run}
+                  taskId={props.taskId}
+                  nextRunAt={nextRunAt(at.run)}
+                  onLog={props.onLog}
+                />
+              );
+            if (at.kind === "quiet")
+              return <QuietRuns runs={at.runs} taskId={props.taskId} />;
+            if (at.kind === "message")
+              return page() ? (
+                <CommentCard entry={at.entry} logRun={at.logRun} />
+              ) : (
+                <Message entry={at.entry} head={at.head} />
+              );
+            return (
+              <View style={{ paddingTop: space[8], paddingLeft: indent() }}>
+                <Line entry={at.entry} />
+              </View>
+            );
+          }}
+        </Each>
+      </View>
       <If when={props.heading && !items().length}>
         <EmptyState
           size="row"

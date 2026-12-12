@@ -1,5 +1,6 @@
 import type {
   ConversationInfo,
+  ConversationUsage,
   GenerationRate,
   MemberSpend,
   MemberView,
@@ -26,6 +27,7 @@ import { formatLocale, uiText } from "../../i18n";
 import { useHost } from "../../services/host";
 import { activeReply, memberStatus } from "./member-status";
 import { MemberStepsLedger, MemberStepsToggle } from "./member-steps";
+import { exactTokens, formatUsd, tokens } from "../tasks/usage";
 
 /** The bar atop the member list. */
 
@@ -49,6 +51,26 @@ export function ConversationMembers(props: {
     props.group &&
     host.projects().find((entry) => entry.id === props.info?.projectId)
       ?.kind !== "agent_home";
+  const convUsage = () =>
+    props.info
+      ? (host.section<ConversationUsage | null>(
+          `conversations.${props.info.id}`,
+          "usage",
+        ) ?? undefined)
+      : undefined;
+  const convUsageLine = (u: ConversationUsage) => {
+    const parts = [uiText("usageTok", { count: tokens(u.total) })];
+    if (u.cost !== null && u.cost > 0) parts.push(formatUsd(u.cost));
+    if (u.unpriced > 0)
+      parts.push(uiText("usageUnpricedCount", { count: String(u.unpriced) }));
+    return parts.join(" · ");
+  };
+  const convUsageHint = (u: ConversationUsage) =>
+    uiText("usageBreakdown", {
+      input: exactTokens(u.input),
+      output: exactTokens(u.output),
+      cache: exactTokens(u.cacheRead + u.cacheWrite),
+    });
   return (
     <>
       <View
@@ -81,6 +103,28 @@ export function ConversationMembers(props: {
           />
         </If>
       </View>
+      <If when={convUsage()}>
+        {(u) => (
+          <View
+            tooltip={hint(convUsageHint(u()), c)}
+            style={{
+              ...row,
+              justifyContent: "space-between",
+              paddingHorizontal: space[12],
+              paddingVertical: space[4],
+              borderBottomWidth: 1,
+              borderColor: c().border,
+            }}
+          >
+            <Label variant="caption" tone="muted">
+              {uiText("usageChatTotal")}
+            </Label>
+            <Label variant="caption" tone="muted" lines={1}>
+              {convUsageLine(u())}
+            </Label>
+          </View>
+        )}
+      </If>
       <If when={!props.members.length}>
         <EmptyState
           size="row"

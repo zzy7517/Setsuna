@@ -61,6 +61,26 @@ export function exactTokens(count: number): string {
   return count.toLocaleString(formatLocale());
 }
 
+/**
+ * Format a USD amount with 4 significant digits; `<$0.01` for positive amounts under one cent;
+ * `—` when null/undefined (never `$0.00` for unpriced usage).
+ */
+export function formatUsd(cost: number | null | undefined): string {
+  if (cost === null || cost === undefined || !Number.isFinite(cost)) return "—";
+  if (cost === 0) return "$0.00";
+  if (cost > 0 && cost < 0.01) return "<$0.01";
+  const rounded = Number(cost.toPrecision(4));
+  const text =
+    rounded >= 100
+      ? rounded.toLocaleString(formatLocale(), { maximumFractionDigits: 2 })
+      : rounded >= 10
+        ? rounded.toFixed(2)
+        : rounded >= 1
+          ? rounded.toFixed(3)
+          : rounded.toFixed(4);
+  return `$${text}`;
+}
+
 export function runsText(count: number): string {
   return count === 1
     ? uiText("usageRun")

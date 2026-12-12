@@ -29,6 +29,7 @@ export const sections = [
   ["Plugins", "plugins", "plugins"],
   ["External agents", "terminal", "externalAgents"],
   ["Tasks", "tasks", "tasks"],
+  ["Usage", "cpu", "usage"],
   ["Workspaces", "folder", "workspaces"],
   ["Runtimes", "cpu", "runtimes"],
   ["Network", "globe", "network"],
@@ -199,6 +200,7 @@ export function useSettingsOverview(theme: () => AppearanceProps["theme"]) {
       case "External agents":
         return { text: String(externalAgents().length) };
       case "Tasks":
+      case "Usage":
         return { text: "" };
       case "Workspaces": {
         // How many worktrees there are, and how many the rules would take away now.
