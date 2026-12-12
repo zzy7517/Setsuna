@@ -1,0 +1,96 @@
+apps/client/src/i18n/index.ts
+  h_7d719833ef4700 29
+apps/client/src/i18n/messages/tasks.ts
+  h_7d719833ef4700 368-405
+apps/client/src/i18n/messages/usage.ts
+  h_7d719833ef4700 70-95
+apps/client/src/pages/chat/conversation-info.tsx
+  h_7d719833ef4700 1,32,65-76,123-143
+apps/client/src/pages/chat/member-list.tsx
+  h_7d719833ef4700 3,30,54-73,106-127
+apps/client/src/pages/chat/run/member-run.tsx
+  h_7d719833ef4700 40-41,130-134,253-261,263-271,565-620
+apps/client/src/pages/settings/overview.ts
+  h_7d719833ef4700 32,203
+apps/client/src/pages/settings/settings.tsx
+  h_7d719833ef4700 51,456-458
+apps/client/src/pages/settings/usage.tsx
+  h_7d719833ef4700 1-384
+apps/client/src/pages/tasks/activity.tsx
+  h_7d719833ef4700 29-30,35,37,42-44,254-259,261-264,269-295,299-300,302,313-319,321-326,333-352,382-385,408-422,630-644,657-808,854,869-912
+apps/client/src/pages/tasks/run-blocks.tsx
+  h_7d719833ef4700 1-41
+apps/client/src/pages/tasks/run-fold.ts
+  h_7d719833ef4700 1-308
+apps/client/src/pages/tasks/run-log.tsx
+  h_7d719833ef4700 5,10,14-21,161,171-366,379-382,388-402,441-448,471-474
+apps/client/src/pages/tasks/run-row.tsx
+  h_7d719833ef4700 1-208
+apps/client/src/pages/tasks/tablet-overview.tsx
+  h_7d719833ef4700 244-253
+apps/client/src/pages/tasks/task-detail-dialogs.tsx
+  h_7d719833ef4700 434-435
+apps/client/src/pages/tasks/task-overview.tsx
+  h_7d719833ef4700 639-650,1092-1103
+apps/client/src/pages/tasks/usage-section.tsx
+  h_7d719833ef4700 22,180,185,189-199
+apps/client/src/pages/tasks/usage.tsx
+  h_7d719833ef4700 64-83
+apps/client/test/fixtures/task-page.tsx
+  h_7d719833ef4700 5,54-123,168-169,172-187,191
+apps/client/test/run-fold.test.ts
+  h_7d719833ef4700 1-189
+apps/client/test/task-page.test.tsx
+  h_7d719833ef4700 191-206,261-282
+apps/client/test/usage-format.test.tsx
+  h_7d719833ef4700 1-15
+apps/host/src/host.ts
+  h_7d719833ef4700 36,40,242-247,256-257,295-296
+apps/host/src/migrations/0021-usage-pricing.sql
+  h_7d719833ef4700 1-5
+apps/host/src/product.ts
+  h_7d719833ef4700 57-58,83-87,116-119,134-135,336-351,365,404,1206
+apps/host/src/sessions/fold.ts
+  h_7d719833ef4700 95-115,119-122,129,132,368,370-372
+apps/host/src/sessions/index.ts
+  h_7d719833ef4700 71,1009-1010,1054-1055,1080-1081,1769,1778,1789-1795,2282-2293,2295,2309-2310,2318
+apps/host/src/tasks/board.ts
+  h_7d719833ef4700 36,154-156,337-346
+apps/host/src/tasks/index.ts
+  h_7d719833ef4700 81-85,467-468,998-1006,1064,1114-1127
+apps/host/src/tasks/usage.ts
+  h_7d719833ef4700 1-331
+apps/host/src/usage/index.ts
+  h_7d719833ef4700 1-313
+apps/host/src/usage/pricing.ts
+  h_7d719833ef4700 1-444
+apps/host/test/db.test.ts
+  h_7d719833ef4700 174,254,303
+apps/host/test/e2e.test.ts
+  h_7d719833ef4700 166-167,170,231-232
+apps/host/test/fold-usage.test.ts
+  h_7d719833ef4700 1-153
+apps/host/test/pricing.test.ts
+  h_7d719833ef4700 1-212
+apps/host/test/rules.test.ts
+  h_7d719833ef4700 323,327-328
+apps/host/test/usage-ledger.test.ts
+  h_7d719833ef4700 1-296
+docs/DESIGN.md
+  h_7d719833ef4700 88,265-266,409-412,415,552-553
+packages/client-contracts/src/tasks.ts
+  h_7d719833ef4700 758-761
+packages/client-contracts/src/usage.ts
+  h_7d719833ef4700 36-37,72-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c810c2afb21270f72b0246b22c20b17d17966875",
+  "prompts": {},
+  "humans": {
+    "h_7d719833ef4700": {
+      "author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
