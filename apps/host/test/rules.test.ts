@@ -320,12 +320,12 @@ describe("what a runtime's events fold into", () => {
       input: 0,
       output: 0,
     });
-    // A total that went backwards (a new count) is never a negative charge.
+    // A total that went backwards (counter reset after compaction or new session) is treated as a fresh delta.
     expect(
       usageBetween({ input: 100, output: 10 }, { input: 40, output: 10 }),
     ).toMatchObject({
-      input: 0,
-      output: 0,
+      input: 40,
+      output: 10,
     });
   });
 
@@ -594,7 +594,6 @@ describe("what a reply keeps", () => {
       process: [],
       activity: [],
     });
-    const see = events();
     const fold = new Fold("claude", "opus", undefined);
     fold.user("the briefing");
     fold.end({ status: "failed", error: "auth: not signed in" });

@@ -57,7 +57,6 @@ import {
   takeAwayWorktree,
   type Leftover,
   type WorktreeFacts,
-  type WorktreeTaking,
 } from "@yuki/reposcan";
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
@@ -79,6 +78,11 @@ import type { Settings } from "../settings";
 import type { SshHosts } from "../ssh/hosts";
 import type { Store } from "../store";
 import { Args, op, publish, Refusal } from "../wire";
+import {
+  computeTaskUsage,
+  computeTaskUsageBrief,
+  taskAncestorIds,
+} from "./usage";
 import {
   TaskBoard,
   type DependencyInput,
@@ -333,7 +337,7 @@ function indexesOf(value: unknown, what: string): number[] | undefined {
   return value as number[];
 }
 
-export interface TasksDeps {
+interface TasksDeps {
   store: Store;
   wire: Wire;
   agents: Agents;
@@ -473,6 +477,8 @@ export class Tasks {
     ssh?.onStopSession((sessionId) => this.#runner.sessionEnded(sessionId));
     this.board = new TaskBoard({
       store: deps.store,
+      usageBrief: (taskId, includeSubtasks) =>
+        computeTaskUsageBrief(deps.store, taskId, includeSubtasks),
       tasks,
       runs,
       conversations: deps.conversations,
@@ -1002,6 +1008,15 @@ export class Tasks {
    * Show the board and answer its actions. What it returns takes both away, and stops the
    * archiver and the runner.
    */
+  /** Push updated usage to a task, all its ancestors, and the board. */
+  notifyUsage(taskId: string): void {
+    const wire = this.#deps.wire;
+    for (const id of taskAncestorIds(this.#deps.store, taskId)) {
+      wire.push(`tasks.${id}`);
+    }
+    wire.push("tasks");
+  }
+
   register(): () => void {
     const { wire } = this.#deps;
     const board = this.board;
@@ -1059,6 +1074,7 @@ export class Tasks {
         publish(wire, `tasks.${id}`, {
           task: () => board.detail(id)!,
           activity: () => board.activity(id),
+          usage: () => computeTaskUsage(this.#deps.store, id, true),
         }),
       );
     };
@@ -1110,6 +1126,20 @@ export class Tasks {
         for (const off of shown.values()) off();
         shown.clear();
       },
+
+      op(wire, "tasks", "usage", (args): TaskResults["usage"] => {
+        const taskId = args.string("taskId");
+        const includeSubtasks =
+          args.optionalBoolean("includeSubtasks") ?? false;
+        if (board.detail(taskId) === undefined) {
+          throw new Refusal("unknown_task", `no task is ${taskId}`, {
+            id: taskId,
+          });
+        }
+        return {
+          usage: computeTaskUsage(this.#deps.store, taskId, includeSubtasks),
+        };
+      }),
 
       op(
         wire,
@@ -1417,6 +1447,8 @@ export class Tasks {
       // A new run, in a session that remembers nothing, on the worktree the task already has.
       op(wire, "tasks", "rerun", (args): TaskResults["rerun"] => {
         const { task, run } = this.#runner.rerun(args.string("taskId"));
+        // A fresh session does not keep waiting on the question the previous run asked.
+        this.#questions.cancelPendingOf(task.id, "the task was started over");
         return { task, run: runViewOf(run) };
       }),
 

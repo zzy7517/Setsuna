@@ -35,7 +35,7 @@ export function machineInSentence(label: string): Exclude<Elsewhere, null> {
 }
 
 /** What a failed run is said as, and what it said itself. */
-export interface Explained {
+interface Explained {
   /** For the timeline: one sentence for a person. */
   text: string;
   /** The runtime's own words, as they came: for the log and the row's data. */

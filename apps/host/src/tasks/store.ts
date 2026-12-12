@@ -32,7 +32,7 @@ import { newId } from "../store";
  * one, and the branch it is on or will be made on. The first row of a task is the one its
  * `worktreePath` and `worktreeBranch` say, kept equal.
  */
-export interface TaskWorkspaceRecord {
+interface TaskWorkspaceRecord {
   projectId: string;
   /** The worktree's directory, once a run has made it; cleared when it is taken away. */
   path: string | null;
@@ -86,7 +86,7 @@ export interface NewTask {
   origin?: Record<string, unknown> | undefined;
 }
 
-export interface TaskChanges {
+interface TaskChanges {
   title?: string | undefined;
   description?: string | undefined;
   /** Set with the description: the files it carries after this write. */
@@ -102,7 +102,7 @@ export interface TaskChanges {
 }
 
 /** One edge of the graph as stored: `taskId` waits for `dependsOnId`. */
-export interface DependencyRecord {
+interface DependencyRecord {
   taskId: string;
   dependsOnId: string;
   requireDone: boolean;

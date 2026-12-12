@@ -40,7 +40,7 @@ import { createStateSender } from "./state-sender";
  * Where a decided frame goes. `socketId` means "this one client"; `target` alone means "whoever
  * is subscribed to that target" — and the pipe is what turns those into sockets.
  */
-export type FrameSink = (addressed: {
+type FrameSink = (addressed: {
   frame: ServerFrame;
   socketId?: number;
   target?: string;

@@ -23,52 +23,11 @@ import type { ProcessStep, ToolActivity } from "./product";
  * other side may be silent.
  */
 
-/** A daemon's platform, as `<os>-<arch>` in Node's spelling: `linux-x64`, `darwin-arm64`. */
-export type DaemonPlatform = `${string}-${string}`;
-
 /**
  * How a daemon was started, which decides whether it can replace itself: only a compiled binary
  * that a service manager brings back up after it exits can.
  */
 export type DaemonInstall = "service" | "binary" | "source";
-
-export type SvcMessage =
-  | { op: "call"; id: string; method: string; params?: unknown }
-  | { op: "event"; id: string; event: unknown }
-  | { op: "reply"; id: string; ok: true; result?: unknown }
-  | { op: "reply"; id: string; ok: false; error: string }
-  | { op: "cancel"; id: string }
-  | { op: "notify"; method: string; params?: unknown };
-
-export type CtlMessage =
-  /** From the primary, first: which machine this is, which connection, and whether it is in. */
-  | {
-      op: "welcome";
-      machineId: string;
-      epoch: number;
-      status: "pending" | "approved";
-      chunked?: boolean;
-      maxMessageBytes?: number;
-    }
-  /** From the primary, once a pending machine has been approved. */
-  | { op: "approved" }
-  | { op: "ping" }
-  | { op: "pong" };
-
-/** The facts a machine reports about itself. */
-export interface MachineFacts {
-  hostname: string;
-  home: string;
-  os: string;
-  /** The daemon's build: equal to the primary's daemon build when it is current. */
-  version: string;
-  /** The link protocol as the daemon knows it; absent on daemons older than the field (1). */
-  protocol?: number;
-  platform?: DaemonPlatform;
-  install?: DaemonInstall;
-  chunked?: boolean;
-  maxMessageBytes?: number;
-}
 
 /** What the primary asks of the daemon that may take a while (`svc` calls). */
 export interface DaemonServiceParams {
@@ -115,110 +74,6 @@ export interface DaemonServiceParams {
   places: MachinePlaceOp;
 }
 
-/** A tool the primary offers a remote session; the daemon registers one that calls back. */
-export interface ToolSpec {
-  name: string;
-  description?: string;
-  /** A JSON schema. */
-  parameters: unknown;
-}
-
-/** A model, as the daemon needs to know it: nothing that reaches a provider. */
-export type ModelSpec = Record<string, unknown> & {
-  id: string;
-  provider: string;
-  /** What the model was asked for by, when that is not its own name (a placeholder, an alias). */
-  lookup?: { provider: string; id: string };
-};
-
-/** A piece of one file of a plugin, base64 to fit a frame; `append` continues the file. */
-export interface PluginFileChunk {
-  path: string;
-  executable: boolean;
-  append: boolean;
-  base64: string;
-}
-
-/** One MCP server as a session's runtime attaches it (oar's `McpServer`). */
-export type SessionMcpServer =
-  | {
-      name: string;
-      command: string;
-      args?: string[];
-      env?: Record<string, string>;
-    }
-  | {
-      name: string;
-      type: "http";
-      url: string;
-      headers?: Record<string, string>;
-    };
-
-/**
- * A plugin a session is opened with, in a copy the machine already keeps. `servers` is what its MCP
- * servers are given, by server; it stays in the daemon's memory and reaches them as they start.
- */
-export interface OpenedPlugin {
-  name: string;
-  hash: string;
-  servers: Record<
-    string,
-    { env?: Record<string, string>; headers?: Record<string, string> }
-  >;
-}
-
-/** A value to take out of what a session keeps and what it sends to a model. */
-export interface Redaction {
-  value: string;
-  /** What stands in its place. */
-  label: string;
-}
-
-export interface OpenSessionArgs {
-  /** Reopen this session; absent means make a new one. */
-  session?: string;
-  cwd: string;
-  title: string;
-  agentId: string;
-  conversationId: string;
-  /**
-   * The external runtime the session runs on (`claude`, `codex`, ...), on the daemon's machine;
-   * absent means eta's own loop. A session on another runtime than this is made again.
-   */
-  runtime?: string;
-  /** `provider:modelId` (`runtime:modelId` on an external runtime). */
-  model?: string;
-  thinkingLevel?: string;
-  persona?: string;
-  /** Who the agent is and what it was told; the daemon puts it in the platform section. */
-  agentPrompt: string;
-  /** What the prompt and persona were read from; a session opened with another is reopened. */
-  stamp: string;
-  /** The persona cards the user keeps on the primary; the daemon has its own and builtin ones. */
-  personaCards?: { id: string; name: string; content: string }[];
-  /** The model's definition, so the daemon can resolve it without a catalog. */
-  modelSpec?: ModelSpec;
-  tools: ToolSpec[];
-  /** The plugins the agent has that can run, sent ahead with `pluginPut`. */
-  plugins?: OpenedPlugin[];
-  /**
-   * More MCP servers for a session on an external runtime, as the runtime takes them: the agent's
-   * ready Composio toolkits, which are no files and so are no `plugins`. A header here is a
-   * secret, and stays in the daemon's memory like a plugin's. The daemon attaches them after the
-   * plugins' servers and leaves out one whose name is taken. Absent from a primary that does not
-   * send them; a daemon that does not know the field ignores it.
-   */
-  mcpServers?: SessionMcpServer[];
-  /** The secrets a session on eta's own loop must not pass on; kept in memory. */
-  redactions?: Redaction[];
-  /**
-   * The primary's akhook layers, as text: rules the daemon applies after its own user and project
-   * files, which cannot disable or replace them. Sent with every open, so a change reaches a
-   * session that is already there at its next wake.
-   */
-  akhook?: { name: string; text: string }[];
-}
-
 export interface RunOutcome {
   status: "completed" | "aborted" | "failed";
   error?: string;
@@ -240,7 +95,7 @@ export interface RunOutcome {
 }
 
 /** One assistant message's tokens, as its runtime reported them. */
-export interface RunMessageUsage {
+interface RunMessageUsage {
   /** When the message was written. */
   at: number;
   provider: string;
@@ -251,7 +106,7 @@ export interface RunMessageUsage {
 }
 
 /** Tokens, split the way eta counts them: cache reads and writes beside `input`, not in it. */
-export interface TokenCounts {
+interface TokenCounts {
   input: number;
   output: number;
   cacheRead: number;
@@ -260,7 +115,7 @@ export interface TokenCounts {
   reasoning?: number;
 }
 
-export interface RunFailureView {
+interface RunFailureView {
   code: string;
   provider?: string | undefined;
   modelId?: string | undefined;
@@ -270,11 +125,3 @@ export interface RunFailureView {
   retryable: boolean;
   remedy?: string | undefined;
 }
-
-/** The pieces of OAuth state a daemon may ask for. */
-export type McpRelayedKind = "tokens" | "clientInformation" | "discoveryState";
-
-export type McpCredentialCall =
-  | { op: "get"; serverKey: string; kind: McpRelayedKind }
-  | { op: "set"; serverKey: string; kind: McpRelayedKind; value: unknown }
-  | { op: "delete"; serverKey: string; kind: McpRelayedKind };

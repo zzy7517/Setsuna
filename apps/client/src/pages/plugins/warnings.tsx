@@ -17,7 +17,7 @@ import { control, icon, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 
 import { pluginText as text } from "./labels";
-export interface PluginWarning {
+interface PluginWarning {
   text: string;
   blocking: boolean;
   /** The line about agents that enabled the plugin, quieter than the problem it follows. */

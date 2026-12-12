@@ -39,13 +39,7 @@
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { stat } from "node:fs/promises";
-import {
-  compareKey,
-  gitEnv,
-  markerRoot,
-  markedRepository,
-  realPath,
-} from "@yuki/reposcan";
+import { compareKey, gitEnv, markerRoot, realPath } from "@yuki/reposcan";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { Refusal } from "./wire";
 
@@ -60,7 +54,7 @@ const ASK_MS = 15_000;
 const gitEnvironment = (): NodeJS.ProcessEnv => gitEnv(process.env);
 
 /** Git failed: by its own exit code (a number), or before it could answer (`ENOENT`, `ETIMEDOUT`). */
-export interface GitError extends Error {
+interface GitError extends Error {
   code: number | string;
   stderr: string;
 }

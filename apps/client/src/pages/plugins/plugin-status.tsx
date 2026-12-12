@@ -33,7 +33,7 @@ export function PluginGlyph(props: { size: number }) {
   );
 }
 
-export type AuthState = "signed_in" | "needs_login" | "expired" | "needs_setup";
+type AuthState = "signed_in" | "needs_login" | "expired" | "needs_setup";
 
 /**
  * The one map from an auth state to its label and colour, used by the card badge and the panel

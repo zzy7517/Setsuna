@@ -81,7 +81,7 @@ export class RemoteNoDaemon extends Error {
 }
 
 /** How a client ended, in a sentence for the Details, with what ssh said if it did. */
-export interface RemoteEnd {
+interface RemoteEnd {
   why: string;
   code: number | null;
   stderr: string;

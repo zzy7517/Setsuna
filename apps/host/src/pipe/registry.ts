@@ -46,7 +46,7 @@ export type {
   StateProjector,
 } from "./types";
 
-export interface TargetSummary {
+interface TargetSummary {
   name: string;
   hasState: boolean;
   eager: boolean;
@@ -86,7 +86,7 @@ export interface TargetRegistry {
   eagerTargets: () => string[];
 }
 
-export class UnknownOpError extends Error {
+class UnknownOpError extends Error {
   readonly target: string;
   readonly action: string;
   constructor(target: string, action: string) {

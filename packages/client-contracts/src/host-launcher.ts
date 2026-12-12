@@ -8,7 +8,7 @@
  * paths so the two cannot disagree about the layout.
  */
 
-export type DesktopHostPlatform = "linux" | "macos" | "windows";
+type DesktopHostPlatform = "linux" | "macos" | "windows";
 
 /** Exact commands granted by `capabilities.process.execute` in `nsh.json`. */
 export const desktopHostProcessGrants = [

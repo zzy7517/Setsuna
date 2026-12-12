@@ -599,10 +599,6 @@ const GIT_TIMED_OUT = "Git did not answer in time.";
 /** What the worktree starts at is not in the repository: said so, naming it. */
 const NO_BASE = (base: string) =>
   `The worktree could not be made: what it starts at, ${base}, is not in the repository. Git's own words are in the host's log.`;
-/** A branch another worktree has: said so, naming it. */
-const BRANCH_TAKEN = (branch: string) =>
-  `The branch ${branch} is checked out in another worktree of the repository, so this task's could not be made on it. Git's own words are in the host's log.`;
-
 /** Why a run could not start on its runtime, as the timeline reads it. */
 const NOT_INSTALLED = "Claude Code is not installed on this machine";
 const NOT_OPENED =
@@ -2275,7 +2271,7 @@ describe("the host's tools", () => {
         turn.say("Hello.");
       },
     );
-    const { world, agent, project, conversation, task } = await yard({
+    const { world, project, conversation, task } = await yard({
       runtimes: [claude(ada.turn)],
     });
     try {
@@ -3054,7 +3050,7 @@ describe("the host's tools", () => {
           .text,
       );
     });
-    const { world, agent, others, conversation, task } = await yard({
+    const { world, others, task } = await yard({
       runtimes: [claude(ada.turn), codex(grace.turn)],
       others: [{ name: "Grace", runtime: "codex" }],
     });
@@ -4922,7 +4918,7 @@ describe("a task's question to the user", () => {
       asks("Which name should the file have?"),
       finishes("Went with hello.txt."),
     );
-    const { world, agent, task } = await yard({ runtimes: [claude(ada.turn)] });
+    const { world, task } = await yard({ runtimes: [claude(ada.turn)] });
     try {
       const made = await task({ title: "Greet", description: "Say hello." });
       await page(world, made.id);
@@ -5025,6 +5021,35 @@ describe("a task's question to the user", () => {
       await world.stop();
     }
   }, 30_000);
+
+  it("refuses a question that is too long or offers too many options", async () => {
+    const ada = model(async (turn, tools) => {
+      const many = await served(tools).call("ask_user", {
+        question: "Which?",
+        options: Array.from({ length: 200 }, (_, index) => `option ${index}`),
+      });
+      expect(many.refused).toBe(true);
+      expect(many.text).toMatch(/at most 12 options/);
+      const long = await served(tools).call("ask_user", {
+        question: "q".repeat(4_001),
+      });
+      expect(long.refused).toBe(true);
+      expect(long.text).toMatch(/at most 4000 characters/);
+      const said = await served(tools).call("finish_task", {
+        summary: "Did not ask.",
+      });
+      turn.say(said.text);
+    });
+    const { world, task } = await yard({ runtimes: [claude(ada.turn)] });
+    try {
+      const made = await task({ title: "Greet", description: "Say hello." });
+      await page(world, made.id);
+      await runIs(world, made.id, "completed");
+      expect(questionsOf(world, made.id)).toEqual([]);
+    } finally {
+      await world.stop();
+    }
+  });
 
   it("asks once a run, and again once the first question is answered", async () => {
     let second = { text: "", refused: false };

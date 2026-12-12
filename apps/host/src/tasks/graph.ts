@@ -41,7 +41,7 @@ import { reviewedOrDone } from "./status";
  */
 
 /** The worktree a task has in one of the projects it works in. */
-export interface GraphWorkspace {
+interface GraphWorkspace {
   projectId: string;
   /** The branch it was made on, once one was (`workspace.ts`): the default name, or one of its own. */
   branch: string | null;
@@ -72,13 +72,13 @@ export interface GraphEdge {
 }
 
 /** An edge a task waits on, with the task whose edge it is (itself, or a parent of it). */
-export interface HeldEdge extends GraphEdge {
+interface HeldEdge extends GraphEdge {
   /** Whether the edge is a parent's, which the task waits on as part of it. */
   inherited: boolean;
 }
 
 /** Whether a task's work may start, as far as what it waits for goes. */
-export type Gate =
+type Gate =
   | { state: "resolved" }
   /** Some of what it waits for is not resolved yet: these, oldest edge first. */
   | { state: "waiting"; waitingOn: GraphTask[] }
@@ -86,7 +86,7 @@ export type Gate =
   | { state: "broken"; cancelled: GraphTask[]; waitingOn: GraphTask[] };
 
 /** Where a task's worktree starts when nobody said, as its dependencies decide it. */
-export type DerivedBase =
+type DerivedBase =
   /** Nothing to derive from: the project checkout's HEAD, as always. */
   | { kind: "none" }
   /** The one task it builds on is not done: its branch, which must exist. */
@@ -95,7 +95,7 @@ export type DerivedBase =
   | { kind: "head"; task: GraphTask };
 
 /** A parent's status as its subtasks make it, and why, for the timeline. */
-export interface Derived {
+interface Derived {
   status: BoardTaskStatus;
   /** `all_cancelled` when there is no subtask left to work on, which is the user's to decide. */
   reason: "subtasks" | "all_cancelled";

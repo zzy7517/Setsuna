@@ -17,7 +17,7 @@ import { createConnection, type Socket } from "node:net";
 import { encodeJson, errorMessage, FrameDecoder, parseJson } from "./protocol";
 import { paths as defaultPaths, type Paths } from "./self";
 
-export interface ShimOptions {
+interface ShimOptions {
   readonly bridgeId: string;
   readonly paths?: Paths;
 }

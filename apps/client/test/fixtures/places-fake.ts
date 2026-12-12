@@ -12,8 +12,7 @@ import type {
   SshHostView,
 } from "@eta/client-contracts";
 import { WireError } from "@eta/client-contracts/wire";
-import { signal, type Signal } from "nsh";
-import type { createHost } from "../../src/services/host";
+import { signal } from "nsh";
 import { sshFakeHost } from "./ssh-fake";
 
 // A host with places and projects, for the fixtures of adding a project: the folders of this

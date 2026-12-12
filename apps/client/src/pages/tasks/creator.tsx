@@ -1,8 +1,8 @@
 import type { TaskActor } from "@eta/client-contracts";
 import { View } from "nsh";
-import { colors, Label, row } from "../../components";
+import { Label, row } from "../../components";
 import { AgentFace, UserFace } from "../../components/agent-face";
-import { avatar, space, weight } from "../../components/tokens";
+import { space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { PRODUCT } from "../../product";
 import { useHost } from "../../services/host";
@@ -51,39 +51,6 @@ export function ActorName(props: { actor: TaskActor; size: number }) {
         style={{ flexShrink: 1 }}
       >
         {actorLabel(props.actor, host.agent)}
-      </Label>
-    </View>
-  );
-}
-
-/** The maker of a task as a chip under its title: "Creator", a face, a name. */
-export function CreatorChip(props: { creator: TaskActor }) {
-  const host = useHost();
-  const c = colors();
-  const name = () => actorLabel(props.creator, host.agent);
-  return (
-    <View
-      accessibilityLabel={uiText("taskCreatorValue", { name: name() })}
-      style={{
-        ...row,
-        gap: space[4],
-        alignSelf: "flex-start",
-        paddingVertical: space[2],
-        paddingHorizontal: space[8],
-        borderWidth: 1,
-        borderColor: c().border,
-      }}
-    >
-      <Label variant="caption" tone="muted">
-        {uiText("taskCreator")}
-      </Label>
-      {props.creator.kind === "agent" ? (
-        <AgentFace id={props.creator.agentId} size={avatar.sm} />
-      ) : (
-        <UserFace size={avatar.sm} />
-      )}
-      <Label variant="caption" weight={weight.strong} lines={1}>
-        {name()}
       </Label>
     </View>
   );

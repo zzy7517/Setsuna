@@ -7,7 +7,7 @@ import { useHost } from "../../services/host";
 import { sshNeverUp, sshUp, useSshHosts } from "../../services/ssh-hosts";
 
 /** The link to an SSH machine, for what runs there: down, and getting back or not. */
-export interface MachineLink {
+interface MachineLink {
   host: SshHostView;
   /** The host is bringing the connection back by itself (its ladder of retries). */
   reconnecting: boolean;
@@ -35,7 +35,7 @@ export function machineLinkOf(
 }
 
 /** What is said of the link, by what waits on it: a task's run under way, one that has not begun, or a conversation's agents. */
-export type MachineLinkWhat = "run" | "wait" | "talk" | "work" | "form";
+type MachineLinkWhat = "run" | "wait" | "talk" | "work" | "form";
 
 /** A run's word for the link: one that has not begun waits for it; one under way goes on behind it. */
 export function machineLinkWhat(run: { status: string }): MachineLinkWhat {
@@ -43,10 +43,7 @@ export function machineLinkWhat(run: { status: string }): MachineLinkWhat {
 }
 
 /** What is said of the link, by what goes on there: a task's run, one waiting to begin, or a conversation's agents. */
-export function machineLinkText(
-  link: MachineLink,
-  what: MachineLinkWhat,
-): string {
+function machineLinkText(link: MachineLink, what: MachineLinkWhat): string {
   const machine = link.host.name;
   if (what === "wait")
     return link.reconnecting

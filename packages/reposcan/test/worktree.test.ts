@@ -144,6 +144,52 @@ describe("a task's branch", () => {
 });
 
 describe("a task's worktree", () => {
+  it("clears an empty directory that is not a checkout, and leaves one that holds files", async () => {
+    const dir = scratch();
+    const project = repository(join(dir, "project"));
+    const runner = runnerOf("remote");
+    const root = join(dir, "worktrees");
+    mkdirSync(join(root, "p1", "task-7"), { recursive: true });
+    const made = await prepareWorktree(runner, {
+      projectPath: project,
+      projectId: "p1",
+      number: 7,
+      root,
+    });
+    expect(made).toMatchObject({
+      path: join(root, "p1", "task-7"),
+      branch: "yuki/task-7",
+      created: true,
+    });
+    expect(readFileSync(join(made.path, "README.md"), "utf8")).toBe("Repo\n");
+    const blocked = join(root, "p1", "task-8");
+    mkdirSync(blocked, { recursive: true });
+    writeFileSync(join(blocked, "keep.txt"), "keep");
+    expect(
+      await sentenceOf(
+        prepareWorktree(runner, {
+          projectPath: project,
+          projectId: "p1",
+          number: 8,
+          root,
+        }),
+      ),
+    ).toBe(
+      "The task's worktree directory is already there and is not a checkout, and it holds files, so it was left in place.",
+    );
+    expect(readFileSync(join(blocked, "keep.txt"), "utf8")).toBe("keep");
+    expect(
+      await sentenceOf(
+        prepareWorktree(runner, {
+          projectPath: project,
+          projectId: "p1",
+          number: Number.NaN,
+          root,
+        }),
+      ),
+    ).toBe("The task has no number a worktree can be made for.");
+  });
+
   it("is made on the first of its names, found again, and on the next of them for another project", async () => {
     const dir = scratch();
     const project = repository(join(dir, "project"));

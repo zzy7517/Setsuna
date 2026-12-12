@@ -48,6 +48,7 @@ import { ChannelsSettings } from "./channels/channels";
 import { emptyStyle, SectionHeader } from "./section";
 import { AgentSetting } from "./setting-row";
 import { TaskSettings } from "./tasks";
+import { UsageSettings } from "./usage";
 import { WorkspaceSettings } from "./workspaces";
 import { UpdateSettings } from "./updates/update";
 
@@ -451,6 +452,9 @@ export function Settings(
               </If>
               <If when={current() === "Archived"}>
                 <ArchiveSettings phone={phone()} />
+              </If>
+              <If when={current() === "Usage"}>
+                <UsageSettings />
               </If>
               <If when={current() === "Notifications"}>
                 <NotificationSettings />

@@ -49,18 +49,18 @@ import { newId, type Row, type Store } from "./store";
 import { Refusal } from "./wire";
 
 /** Who a file was uploaded for: the conversation of a message, or the task of a comment. */
-export interface AttachmentOwner {
+interface AttachmentOwner {
   kind: "conversation" | "task";
   id: string;
 }
 
 /** The directory of one place's files: a conversation's id, or `task-<task id>`. */
-export function ownerDir(owner: AttachmentOwner): string {
+function ownerDir(owner: AttachmentOwner): string {
   return owner.kind === "task" ? `task-${owner.id}` : owner.id;
 }
 
 /** One chunk of a file on its way: the wire's `attach`, less the owner. */
-export interface AttachmentChunk {
+interface AttachmentChunk {
   /** The client's own id for the upload, which becomes the attachment's id. */
   uploadId: string;
   name: string;
@@ -150,7 +150,7 @@ const ID = /^[A-Za-z0-9_-]{1,128}$/;
  * Returns the path on that machine, or undefined when the bytes could not be put there: a failure
  * is swallowed, because a turn is never failed for a file that could not be handed over.
  */
-export type SendFile = (
+type SendFile = (
   machineId: string,
   path: string,
   bytes: Buffer,

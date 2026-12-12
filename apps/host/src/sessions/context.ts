@@ -116,7 +116,7 @@ function resultReading(
 }
 
 /** Evidence from the root Claude Code turn, kept only until its result frame is read. */
-export class TurnResult {
+class TurnResult {
   #model: string | undefined;
   /** A call, a compaction or another model came between the turn's start and its result. */
   #crossedBoundary = false;

@@ -33,6 +33,7 @@ import type {
   TaskBaseBranch,
   TaskDependencyView,
   TaskRefView,
+  TaskUsageBrief,
   TaskWaitView,
   TaskWorkspaceMode,
 } from "@eta/client-contracts";
@@ -125,7 +126,7 @@ export interface TaskRuns {
 }
 
 /** Something a viewer of the board may want to read again. */
-export interface BoardChange {
+interface BoardChange {
   taskId: string;
   kind: "created" | "changed" | "removed";
 }
@@ -147,9 +148,12 @@ interface Fields {
   status?: BoardTaskStatus;
 }
 
-export interface TaskBoardDeps {
+interface TaskBoardDeps {
   /** The transaction the rows are written in: a task and the activity it leaves are one write. */
   store: Pick<Store, "transaction">;
+  usageBrief?:
+    | ((taskId: string, includeSubtasks: boolean) => TaskUsageBrief | null)
+    | undefined;
   tasks: TaskStore;
   /** The files a comment carries: the ones it claims, and the ones it has already. */
   attachments: Attachments;
@@ -330,7 +334,16 @@ export class TaskBoard {
               .filter(archived)
               .sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0))
           : tasks.filter((task) => !archived(task));
-    return chosen.map((task) => viewOf(task, graph));
+    return chosen.map((task) => {
+      const view = viewOf(task, graph);
+      if (this.#deps.usageBrief !== undefined) {
+        const own = this.#deps.usageBrief(task.id, false);
+        const withSub = this.#deps.usageBrief(task.id, true);
+        if (own !== null) view.usage = own;
+        if (withSub !== null) view.usageWithSubtasks = withSub;
+      }
+      return view;
+    });
   }
 
   /** The graph as it is now, to ask (`graph.ts`). */

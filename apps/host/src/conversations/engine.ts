@@ -67,7 +67,7 @@ import {
 } from "./store";
 
 /** What an agent's mention may do, given how many its user message has started. */
-export type BudgetVerdict = "wake" | "wake_last" | "capped";
+type BudgetVerdict = "wake" | "wake_last" | "capped";
 
 /**
  * `spent` counts the mention being judged. The fifth still wakes, with a reminder alongside it;
@@ -127,7 +127,7 @@ interface Running {
   stop: (sessionId: string) => Promise<void>;
 }
 
-export interface SendInput {
+interface SendInput {
   conversationId: string;
   text: string;
   mentions?: readonly string[] | undefined;
@@ -146,7 +146,7 @@ export interface SendInput {
   channel?: import("../channels/mark").ChannelMark | undefined;
 }
 
-export interface EngineDeps {
+interface EngineDeps {
   store: Store;
   agents: Agents;
   projects: Projects;
@@ -494,7 +494,7 @@ export class Engine {
 
   /** Stop one reply, or every reply in flight in a conversation. Returns the rows as they now read. */
   stop(conversationId: string, messageId?: string): MessageView[] {
-    const conversation = this.#conversations.require(conversationId);
+    this.#conversations.require(conversationId);
     const rows =
       messageId === undefined
         ? this.#timeline.active(conversationId)

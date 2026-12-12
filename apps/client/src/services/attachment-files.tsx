@@ -14,7 +14,7 @@ import { problemText } from "./problem-text";
 // press says saving is not available and nothing is fetched.
 
 /** Reads a fetch response body into bytes, reporting determinate 0..1 progress when Content-Length is known. */
-export async function readResponseBytes(
+async function readResponseBytes(
   response: Response,
   onProgress?: (fraction: number) => void,
 ): Promise<Uint8Array> {

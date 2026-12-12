@@ -3,7 +3,7 @@ import { setLocale } from "nsh/i18n";
 import { clientMessages } from "./messages";
 
 export const languageChoices = ["system", "zh", "en"] as const;
-export type LanguagePreference = (typeof languageChoices)[number];
+type LanguagePreference = (typeof languageChoices)[number];
 type Language = Exclude<LanguagePreference, "system">;
 
 const messages = {
@@ -26,6 +26,7 @@ const messages = {
   chat: ["Chat", "聊天"],
   projects: ["Projects", "项目"],
   tasks: ["Tasks", "任务"],
+  usage: ["Usage", "用量"],
   pr: ["PR", "PR"],
   workspaces: ["Workspaces", "工作区"],
   openPullRequests: ["Open PRs", "开启的 PR"],

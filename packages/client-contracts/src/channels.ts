@@ -58,49 +58,6 @@ export interface ChannelView {
   updatedAt: number;
 }
 
-export interface ChannelsSections {
-  list: ChannelView[];
-}
-
-export const CHANNEL_ACTIONS = [
-  "add",
-  "update",
-  "remove",
-  "setEnabled",
-] as const;
-export type ChannelAction = (typeof CHANNEL_ACTIONS)[number];
-
-export interface ChannelArgs {
-  /**
-   * Off unless `enabled` is true, which needs a non-empty `allowedSenders` and a conversation
-   * that exists and is not archived. `token` is the bot token. DingTalk and Slack also take
-   * `appKey` (the app key, or Slack's app-level token).
-   */
-  add: {
-    platform: ChannelPlatform;
-    name: string;
-    conversationId: string;
-    token: string;
-    appKey?: string;
-    allowedSenders: string[];
-    mirror?: boolean;
-    enabled?: boolean;
-  };
-  /** Only what is given changes. A new `token` clears `needs_reauth`. */
-  update: {
-    channelId: string;
-    name?: string;
-    conversationId?: string;
-    token?: string;
-    appKey?: string;
-    allowedSenders?: string[];
-    mirror?: boolean;
-    enabled?: boolean;
-  };
-  remove: { channelId: string };
-  setEnabled: { channelId: string; enabled: boolean };
-}
-
 export interface ChannelResults {
   add: { channel: ChannelView };
   update: { channel: ChannelView };

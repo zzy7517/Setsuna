@@ -15,7 +15,7 @@ import type {
  */
 
 /** Where a plugin's files come from. */
-export type PluginSource =
+type PluginSource =
   | { kind: "local"; path: string }
   /** `sha` is the commit `rev` was resolved to: it stays until the user asks to update. */
   | { kind: "git"; repo: string; rev: string; path: string; sha: string };
@@ -24,7 +24,7 @@ export type PluginSource =
  * `needs_config`: a required value is missing, or a value no longer fits. Its agents run without
  * it until it is fixed. `ready`: it can be enabled.
  */
-export type PluginState = "needs_config" | "ready";
+type PluginState = "needs_config" | "ready";
 
 /** One value a plugin asks for, with what is saved. */
 export type PluginFieldView = PluginField & {
@@ -70,7 +70,7 @@ export interface PluginServerView {
 export const CURSOR_AUTH_HEADER = "x-cursor-auth";
 
 /** Which commands a machine is missing, of the ones the plugin says it needs. */
-export interface PluginMachineView {
+interface PluginMachineView {
   machineId: string;
   name: string;
   missing: string[];
@@ -103,7 +103,7 @@ export interface PluginEnvView {
   value: string | null;
 }
 
-export interface PluginAgentView {
+interface PluginAgentView {
   id: string;
   name: string;
 }
@@ -173,7 +173,7 @@ export interface PluginTestResult {
   cursorServer?: boolean;
 }
 
-export type PluginLogoCached =
+type PluginLogoCached =
   | { status: "hit"; type: string; data: string }
   /** Known: no picture (a letter is right). */
   | { status: "miss" }
@@ -263,7 +263,7 @@ export interface MarketEntry {
 }
 
 /** An entry the host threw away, and why. */
-export interface MarketRejected {
+interface MarketRejected {
   /** Its place in the catalog, from 1. */
   index: number;
   name: string | null;
@@ -307,7 +307,7 @@ export interface MarketSourceCatalog {
   toolkits?: ComposioToolkit[] | null;
 }
 
-export type ComposioStatus = "ready" | "needs_key" | "key_rejected" | "error";
+type ComposioStatus = "ready" | "needs_key" | "key_rejected" | "error";
 
 /**
  * A connected Composio toolkit as a plugin: `@composio/<slug>`. It is not a `PluginView` (it has no
@@ -374,7 +374,7 @@ export const COMPOSIO_AUTH_CONFIGS_URL =
  * sign-in, and for one whose schemes need an OAuth app of the user's own (or are not known): a
  * config for those is not made here.
  */
-export function composioOwnScheme(
+function composioOwnScheme(
   toolkit: Pick<ComposioToolkit, "managed" | "authSchemes">,
 ): "API_KEY" | "BEARER_TOKEN" | "DCR_OAUTH" | undefined {
   if (toolkit.managed) return undefined;
@@ -401,7 +401,7 @@ export interface MarketCatalog {
 }
 
 /** An MCP server as it would start: what the user must see before saying yes. */
-export interface MarketServerView extends PluginServerView {
+interface MarketServerView extends PluginServerView {
   /** Variables the plugin sets itself, as written in its `mcp.json`. */
   fixedEnv: Record<string, string>;
   cwd: string | null;

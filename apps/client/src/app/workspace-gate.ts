@@ -7,7 +7,7 @@
  * (`ReconnectingBanner`) says the connection is down — so the conversation, the task and the
  * settings the user had open survive the app going to the background and coming back.
  */
-export interface WorkspaceGateState {
+interface WorkspaceGateState {
   /** The wire is open right now. */
   connected: boolean;
   /** This run has been online at least once. */

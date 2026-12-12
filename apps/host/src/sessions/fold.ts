@@ -58,7 +58,7 @@ export type ChildStep =
  * What a root call's tool result carries beside its content; absent when there is nothing. Plain
  * JSON, because it is stored with the row.
  */
-export type ToolResultDetails = {
+type ToolResultDetails = {
   exitCode?: number | null;
   children?: ChildStep[];
 };
@@ -93,17 +93,40 @@ export function emptyUsage(): Usage {
 }
 
 /**
+ * Whether a cumulative token report has reset below the previous baseline (for example after
+ * context compaction or switching to a fresh native session).
+ *
+ * Only input and output decide it. Cache read and write fall when a prefix expires, while the
+ * running total keeps growing; treating that dip as a reset would count the whole context again.
+ */
+export function isCounterReset(
+  before: TokenTotals | undefined,
+  after: TokenTotals | undefined,
+): boolean {
+  if (before === undefined || after === undefined) return false;
+  return (
+    (after.input ?? 0) < (before.input ?? 0) ||
+    (after.output ?? 0) < (before.output ?? 0)
+  );
+}
+
+/**
  * What the running total grew by: the usage of whatever happened in between. A runtime that has
  * not reported a total yet has said nothing (`undefined`), which is told apart from zero.
+ *
+ * When a runtime's cumulative counter resets (e.g. after compaction or a fresh native session),
+ * `after` is treated as a fresh delta from zero rather than clamped to 0, so tokens spent after
+ * compaction are never lost.
  */
 export function usageBetween(
   before: TokenTotals | undefined,
   after: TokenTotals | undefined,
 ): Usage | undefined {
   if (after === undefined) return undefined;
+  const base = isCounterReset(before, after) ? undefined : before;
   const grew = (
     key: "input" | "output" | "reasoning" | "cacheRead" | "cacheWrite",
-  ): number => Math.max(0, (after[key] ?? 0) - (before?.[key] ?? 0));
+  ): number => Math.max(0, (after[key] ?? 0) - (base?.[key] ?? 0));
   const cacheRead = grew("cacheRead");
   const cacheWrite = grew("cacheWrite");
   // oar counts cache reads and writes as part of input; the clients count them beside it.
@@ -339,9 +362,11 @@ export class Fold {
     // message's zeros facts.
     const cache =
       report.cacheRead !== undefined || report.cacheWrite !== undefined;
+    const reset = isCounterReset(this.#charged, report);
     const usage = usageBetween(this.#charged, report);
-    // Optional counters may disappear temporarily: keep their last charged baseline.
-    this.#charged = { ...this.#charged, ...report };
+    // On a counter reset, start the new baseline from this report; otherwise keep optional
+    // counters that may disappear temporarily.
+    this.#charged = reset ? { ...report } : { ...this.#charged, ...report };
     return { usage: usage!, cache };
   }
 

@@ -5,7 +5,7 @@ import { context, signal, Storage } from "nsh";
 // name in the text; 180-wide cards under it. Only shown text follows it (messages, task
 // descriptions, routine reports, tool screenshots); an editor always shows the name.
 
-export type PictureMode = "compact" | "expanded";
+type PictureMode = "compact" | "expanded";
 
 export const pictureModes = ["compact", "expanded"] as const;
 

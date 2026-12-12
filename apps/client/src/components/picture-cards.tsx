@@ -9,7 +9,7 @@ import { colors, focusRing, row } from "./theme";
 import { space } from "./tokens";
 
 // Pictures in shown text (a message, a reply, a step's screenshots), as Settings › Appearance ›
-// Images in messages says: compact, a chip with the picture's name where it was put, its thumbnail
+// Images in messages says: compact, a chip with the picture's name under the text, its thumbnail
 // when the pointer rests on it (desktops) and the picture on a press; expanded, cards under the
 // text (Paper "Eta · Text", Display & flows).
 

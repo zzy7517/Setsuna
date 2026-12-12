@@ -13,7 +13,7 @@ export interface Routing {
   named: string[];
 }
 
-export interface RouteInput {
+interface RouteInput {
   /** The members, in the order they joined. */
   members: readonly string[];
   /** The members the message named (`@`), in the order it named them. */
@@ -30,7 +30,7 @@ const namedMembers = (input: RouteInput) =>
  * steward and a single member has only one reader; anything else wakes nobody. Routing never adds
  * anyone: a steward is a member, and one that is not (it left) is no steward.
  */
-export function routeUserMessage(input: RouteInput): Routing {
+function routeUserMessage(input: RouteInput): Routing {
   const named = namedMembers(input);
   if (named.length > 0) return { targets: named, named };
   if (input.steward !== null && input.members.includes(input.steward))
@@ -40,7 +40,7 @@ export function routeUserMessage(input: RouteInput): Routing {
 }
 
 /** Captain's conversation: there is only Captain to talk to, named or not. */
-export function routeCaptainMessage(input: RouteInput): Routing {
+function routeCaptainMessage(input: RouteInput): Routing {
   return { targets: [...input.members], named: namedMembers(input) };
 }
 

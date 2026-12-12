@@ -79,7 +79,7 @@ export function needingYou(task: BoardTaskView, all: BoardTaskView[]) {
 }
 
 /** A row of a folded list: a task, how deep it is, whether it has subtasks and shows them. */
-export interface TreeRow {
+interface TreeRow {
   task: BoardTaskView;
   depth: number;
   parent: boolean;

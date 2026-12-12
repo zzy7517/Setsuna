@@ -29,7 +29,7 @@ import { sshUp, useSshHosts } from "../../../services/ssh-hosts";
 import { failureText, placeFailure } from "../../new-group/place-errors";
 
 /** The list's height: it scrolls within, so the dialog around it does not move from folder to folder (orca's). */
-export const browserListHeight = 240;
+const browserListHeight = 240;
 /** How long a typed path waits for the rest of it (orca's 300ms). */
 const pathDebounce = 300;
 /** How long a click on a folder waits for a second one, which chooses it instead of entering it. */
@@ -309,6 +309,10 @@ export function FolderBrowser(props: {
   };
 
   // The keyboard walks the list while the browser is shown, wherever the focus is in the dialog.
+  // Backspace is not among them: while the box is being typed in, it has to delete a character
+  // of the path or the filter. Binding it here (`always`) took the key before the box saw it,
+  // so nothing typed could be removed. An empty box still goes up a folder, and only then,
+  // when the box is not being edited (the field does that itself while it is focused and empty).
   keymap.bind(
     {
       down: () => {
@@ -332,9 +336,6 @@ export function FolderBrowser(props: {
         if (entry.kind === "file") pressFile();
         else enter(entry);
       },
-      backspace: () => {
-        if (query() === "") up();
-      },
       escape: () => {
         // The box first, the browser after it.
         if (query() !== "") typed("");
@@ -342,6 +343,14 @@ export function FolderBrowser(props: {
       },
     },
     { when: "always" },
+  );
+  keymap.bind(
+    {
+      backspace: () => {
+        if (query() === "") up();
+      },
+    },
+    { when: "notEditing" },
   );
 
   const shown = () => listing();
@@ -438,6 +447,13 @@ export function FolderBrowser(props: {
             value={query()}
             autoFocus
             onChange={typed}
+            onKeyDown={(event) => {
+              // Focused and empty: Backspace goes up, as it does when the box is not being
+              // edited. With text, the field deletes; this does not take the key.
+              const key = event.key.toLowerCase();
+              if (key !== "backspace" || query() !== "") return;
+              up();
+            }}
             onSubmit={() => shown() && choose(shown()!)}
             style={{
               ...fieldStyle,

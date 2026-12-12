@@ -55,6 +55,8 @@ import { messageOf, newId, type Store } from "./store";
 import { Tasks } from "./tasks";
 import { TaskDrafts } from "./tasks/drafts";
 import { registerChannels } from "./channels";
+import { UsageLedger } from "./usage";
+import { PriceCatalog } from "./usage/pricing";
 import { op, publish, Refusal } from "./wire";
 import type { Wire } from "./pipe/wire-service";
 
@@ -79,7 +81,12 @@ export interface ConversationToolsHook {
   ): Promise<TaskToolServer | undefined>;
 }
 
-export interface ProductDeps {
+/** Notified whenever a session writes a row to `usage`. */
+export interface UsageHook {
+  onUsage(record: SessionRecord): void;
+}
+
+interface ProductDeps {
   store: Store;
   wire: Wire;
   agents: Agents;
@@ -107,6 +114,10 @@ export interface ProductDeps {
   taskTools: TaskToolsHook;
   /** The tools a chat's session is opened with, as `taskTools` are a task's. */
   conversationTools: ConversationToolsHook;
+  /** Optional hook called by `Sessions` whenever a usage row is recorded. */
+  usageHook?: UsageHook | undefined;
+  /** Model pricing catalog; defaults to the bundled snapshot. */
+  pricing?: PriceCatalog | undefined;
   /** The SSH hosts, whose folders are walked and added as projects. */
   ssh: SshHosts;
 }
@@ -121,6 +132,8 @@ export interface Product {
   sessions: Sessions;
   /** The task board: what a client reads and moves by hand, and what runs its tasks. */
   tasks: Tasks;
+  /** Aggregated token and cost ledger (`usage` target + conversation totals). */
+  usage: UsageLedger;
   /** End the replies a process that went away left in flight, and say so where they were. */
   recover(): void;
   /** The chat-platform accounts. Stopped before the replies, so a reply is not sent back as the host goes. */
@@ -324,6 +337,22 @@ export function registerProduct(deps: ProductDeps): Product {
   deps.conversationTools.serve = (agentId, conversationId) =>
     tasks.serveConversationTools(agentId, conversationId);
 
+  const usage = new UsageLedger(store, {
+    pricing: deps.pricing ?? new PriceCatalog(),
+    now: deps.now,
+  });
+  if (deps.usageHook !== undefined) {
+    deps.usageHook.onUsage = (record) => {
+      wire.push("usage");
+      if (record.conversationId !== null) {
+        wire.push(`conversations.${record.conversationId}`);
+      }
+      if (record.taskId !== null) {
+        tasks.notifyUsage(record.taskId);
+      }
+    };
+  }
+
   const agentViews = () => {
     const statuses = agents.statuses();
     return agents
@@ -337,6 +366,7 @@ export function registerProduct(deps: ProductDeps): Product {
 
   const offs: (() => void)[] = [];
   offs.push(
+    usage.register(wire, { timer: deps.timer }),
     publish(wire, "agents", { list: agentViews }, { eager: true }),
     // This machine, and the SSH hosts: each online while the remote program runs on it.
     publish(
@@ -375,6 +405,7 @@ export function registerProduct(deps: ProductDeps): Product {
         },
         members: () => views.membersOf(id),
         timeline: () => views.timeline(id),
+        usage: () => usage.conversation(id),
       }),
     );
   };
@@ -548,7 +579,7 @@ export function registerProduct(deps: ProductDeps): Product {
 
   offs.push(
     op(wire, "projects", "create", async (args) => {
-      const machineId = onPrimary(args);
+      onPrimary(args);
       const path = await places.directory(args.string("path"));
       const found = projects.ensure({
         machineId: primary.id,
@@ -1296,6 +1327,7 @@ export function registerProduct(deps: ProductDeps): Product {
     places,
     sessions,
     tasks,
+    usage,
     recover(): void {
       const touched = engine.timeline.failInterrupted(RESTART_TEXT);
       if (touched.length > 0) moved(touched);

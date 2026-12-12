@@ -49,7 +49,7 @@ import { follow, relativeTime, useHost } from "../../services/host";
 import { inboxSecondLine } from "../../services/inbox/detail";
 import { selectRows } from "../../services/inbox/order";
 import {
-  draftFocus,
+  rowFocus,
   inboxOpenUnread,
   openFromInbox,
   parseSnoozeTime,
@@ -269,7 +269,7 @@ export function Pending(props: {
     if (item.unread && view() === "open" && !snoozed(item))
       void mark([item.id], false);
     if (item.kind === "draft" && item.conversationId) {
-      draftFocus.set(item.messageId);
+      rowFocus.set(item.messageId);
       props.onConversation?.(item.conversationId);
       return;
     }
@@ -724,13 +724,17 @@ export function Pending(props: {
                     ? () => props.onConversation!(entry().conversationId!)
                     : undefined
                 }
-                onSource={() => {
-                  const taskId = rows().find(
-                    (item) => item.messageId === entry().id,
-                  )?.taskId;
-                  if (taskId) props.onTask?.(taskId);
-                  chosenId.set("");
-                }}
+                onSource={
+                  rows().find((item) => item.messageId === entry().id)?.taskId
+                    ? () => {
+                        const taskId = rows().find(
+                          (item) => item.messageId === entry().id,
+                        )?.taskId;
+                        if (taskId) props.onTask?.(taskId);
+                        chosenId.set("");
+                      }
+                    : undefined
+                }
               />
             }
           >

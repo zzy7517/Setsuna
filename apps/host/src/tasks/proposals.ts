@@ -66,7 +66,7 @@ const USER: TaskActor = { kind: "user", agentId: null };
 const CLOSED: ReadonlySet<string> = new Set(["done", "cancelled"]);
 
 /** What a proposal needs of the board and of the conversation. */
-export interface ProposalDeps {
+interface ProposalDeps {
   board: Pick<TaskBoard, "make">;
   drafts: Pick<TaskDrafts, "propose" | "confirmed" | "made">;
   /** Whether a proposal is made at once, read at each proposal (`boardSettings().createTasksDirectly`). */
@@ -85,7 +85,7 @@ export interface Proposal {
 }
 
 /** What a proposal left behind: the row, and the task when one was made at once. */
-export interface ProposalWritten {
+interface ProposalWritten {
   message: MessageView;
   /** The task, when the settings let the proposal be one; absent for a draft. */
   task?: BoardTaskDetail | undefined;
@@ -231,7 +231,7 @@ const foldedTitle = (title: string): string =>
  * with a title that reads the same. `tasks` is the whole board, archived ones included, since a
  * task put away by hand may still be open; only done and cancelled are over.
  */
-export function duplicateOf(input: {
+function duplicateOf(input: {
   tasks: readonly BoardTaskView[];
   title: string;
   parentId: string | null;

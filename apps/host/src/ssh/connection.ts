@@ -126,7 +126,7 @@ const KEPT: ReadonlySet<SshConnectionStatus> = new Set([
 export const MASTER = "m-";
 
 /** What a connection's keeper needs of the host (`hosts.ts`). */
-export interface LinkDeps {
+interface LinkDeps {
   store: Store;
   program(): string;
   options: SshOptions;
@@ -425,10 +425,7 @@ export class Link {
    * when the host was changed or forgotten meanwhile, as in the second phase (what comes of it
    * is not said of the host then, by the caller).
    */
-  async run<T>(
-    script: string,
-    ways: { over(): Promise<T>; once(): Promise<T> },
-  ): Promise<T> {
+  async run<T>(ways: { over(): Promise<T>; once(): Promise<T> }): Promise<T> {
     while (BEING_MADE.has(this.status) && this.#want)
       await new Promise<void>((resolve) => this.#waiting.add(resolve));
     if (this.#resting) throw new SshRefused(INTERNAL, false);

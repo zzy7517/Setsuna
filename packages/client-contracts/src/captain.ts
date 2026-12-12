@@ -1,27 +1,6 @@
 import type { ConversationSummary, MessageView } from "./product";
 
-export const CAPTAIN_ACTIONS = [
-  "ensure",
-  "direct",
-  "setModel",
-  "assign",
-  "decideOperation",
-  "setMemoryPaused",
-  "promptHistory",
-  "setPrompt",
-  "rollbackPrompt",
-  "setSetting",
-  "settingHistory",
-  "rollbackSetting",
-  /**
-   * @deprecated Captain no longer raises alerts and no client lists them. The host still answers
-   * it, so a page from before that (one that still drew a "Mark read" button) does not error.
-   */
-  "markNotificationRead",
-] as const;
-export type CaptainAction = (typeof CAPTAIN_ACTIONS)[number];
-
-export const CAPTAIN_ASSIGNMENT_STATUSES = [
+const CAPTAIN_ASSIGNMENT_STATUSES = [
   "dispatched",
   "working",
   "completed",
@@ -29,10 +8,9 @@ export const CAPTAIN_ASSIGNMENT_STATUSES = [
   "blocked",
   "cancelled",
 ] as const;
-export type CaptainAssignmentStatus =
-  (typeof CAPTAIN_ASSIGNMENT_STATUSES)[number];
+type CaptainAssignmentStatus = (typeof CAPTAIN_ASSIGNMENT_STATUSES)[number];
 
-export const CAPTAIN_OPERATION_STATUSES = [
+const CAPTAIN_OPERATION_STATUSES = [
   "pending",
   "approved",
   "rejected",
@@ -40,17 +18,12 @@ export const CAPTAIN_OPERATION_STATUSES = [
   "failed",
   "expired",
 ] as const;
-export type CaptainOperationStatus =
-  (typeof CAPTAIN_OPERATION_STATUSES)[number];
+type CaptainOperationStatus = (typeof CAPTAIN_OPERATION_STATUSES)[number];
 
-export const CAPTAIN_PROMPT_KINDS = [
-  "instructions",
-  "persona",
-  "base",
-] as const;
-export type CaptainPromptKind = (typeof CAPTAIN_PROMPT_KINDS)[number];
+const CAPTAIN_PROMPT_KINDS = ["instructions", "persona", "base"] as const;
+type CaptainPromptKind = (typeof CAPTAIN_PROMPT_KINDS)[number];
 
-export interface CaptainIdentityView {
+interface CaptainIdentityView {
   agentId: string;
   name: string;
   home: string;
@@ -69,7 +42,7 @@ export interface CaptainIdentitySection extends CaptainIdentityView {
   conversation: ConversationSummary | null;
 }
 
-export interface CaptainAssignmentTargetView {
+interface CaptainAssignmentTargetView {
   id: string;
   agentId: string;
   replyId: string | null;
@@ -77,7 +50,7 @@ export interface CaptainAssignmentTargetView {
   taskCount: number;
 }
 
-export interface CaptainAssignmentView {
+interface CaptainAssignmentView {
   id: string;
   conversationId: string;
   messageId: string;
@@ -110,10 +83,10 @@ export interface CaptainOperationView {
  */
 
 /** The `event` of the system row that draws a proposal as a card. */
-export const CAPTAIN_PROPOSAL_EVENT = "captain_proposal";
+const CAPTAIN_PROPOSAL_EVENT = "captain_proposal";
 
 /** A proposal card's row, as `captainProposalOf` reads it. */
-export interface CaptainProposalRow<P = Record<string, unknown>> {
+interface CaptainProposalRow<P = Record<string, unknown>> {
   kind: string;
   operationId: string;
   proposal: P;
@@ -213,7 +186,7 @@ export function isCaptainReview(
   return open >= 0 && close > open;
 }
 
-export interface CaptainPromptVersionView {
+interface CaptainPromptVersionView {
   id: string;
   subjectId: string;
   kind: CaptainPromptKind;
@@ -223,81 +196,19 @@ export interface CaptainPromptVersionView {
   createdAt: number;
 }
 
-export interface CaptainSettingView {
+interface CaptainSettingView {
   key: string;
   value: unknown;
   version: number;
   updatedAt: number;
 }
 
-export interface CaptainMemoryPauseView {
+interface CaptainMemoryPauseView {
   scopeType: "conversation" | "task";
   scopeId: string;
   paused: boolean;
   updatedBy: string | null;
   updatedAt: number;
-}
-
-export interface CaptainSettingsView {
-  supervisorEnabled: boolean;
-  patrolMinutes: number;
-  inboxMinutes: number;
-  stuckMinutes: number;
-  retryLimit: number;
-  loopRounds: number;
-}
-
-export interface CaptainAssignInput {
-  conversationId: string;
-  text: string;
-  agentIds: string[];
-  mode?: "queue" | "steer";
-  rootMessageId?: string | null;
-}
-
-export interface CaptainArgs {
-  ensure: Record<string, never>;
-  direct: Record<string, never>;
-  setModel: { model: string };
-  assign: CaptainAssignInput;
-  decideOperation: {
-    operationId: string;
-    decision: "approve" | "reject";
-  };
-  setMemoryPaused: {
-    scopeType: "conversation" | "task";
-    scopeId: string;
-    paused: boolean;
-  };
-  promptHistory: {
-    subjectId?: string;
-    kind?: CaptainPromptKind;
-    limit?: number;
-  };
-  setPrompt: {
-    subjectId: string;
-    kind: CaptainPromptKind;
-    content: string;
-  };
-  rollbackPrompt: {
-    subjectId: string;
-    kind: CaptainPromptKind;
-    version: number;
-  };
-  setSetting: {
-    key: keyof CaptainSettingsView;
-    value: boolean | number;
-  };
-  settingHistory: {
-    key: keyof CaptainSettingsView;
-    limit?: number;
-  };
-  rollbackSetting: {
-    key: keyof CaptainSettingsView;
-    version: number;
-  };
-  /** @deprecated See `CAPTAIN_ACTIONS`: kept only so older clients do not error. */
-  markNotificationRead: { notificationId: string };
 }
 
 export interface CaptainResults {

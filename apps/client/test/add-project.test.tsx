@@ -195,6 +195,12 @@ test("the browser walks a folder a level at a time, with the files beside the fo
   await app.waitUntil(() =>
     app.texts().includes("/nowhere/deep doesn't exist"),
   );
+  // Backspace deletes what was typed. It used to be taken by the list's keys, so a path
+  // could be entered and never removed.
+  await app.keyboard.press("backspace");
+  expect(app.value("label:Browse folder")).toBe("/nowhere/dee");
+  await app.keyboard.press("backspace");
+  expect(app.value("label:Browse folder")).toBe("/nowhere/de");
   // Escape empties the box first (back to the folder last listed), and only then leaves.
   await app.keyboard.press("escape");
   await app.waitUntil(

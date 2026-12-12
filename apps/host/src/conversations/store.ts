@@ -49,7 +49,7 @@ export interface ConversationRecord {
 }
 
 /** Who takes part: the session that holds the agent's side, and how far it has been shown. */
-export interface ParticipantRecord {
+interface ParticipantRecord {
   conversationId: string;
   agentId: string;
   sessionId: string | null;
@@ -131,7 +131,7 @@ function messageOfRow(row: Row): MessageRecord {
   };
 }
 
-export interface NewConversation {
+interface NewConversation {
   /** Every project it works in, the first one first; at least one. */
   projectIds: readonly string[];
   agentIds: readonly string[];

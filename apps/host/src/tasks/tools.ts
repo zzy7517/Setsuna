@@ -53,7 +53,14 @@ import type { HostTool, HostToolResult, ServedMcpTools } from "@botiverse/oar";
 import { branchOf } from "@yuki/reposcan";
 import type { TaskBoard } from "./board";
 import { ARCHIVED_RULE, archivedNote, archivedSaid } from "./archived";
-import type { TaskQuestions } from "./questions";
+import {
+  ASK_CONTEXT_MAX,
+  ASK_OPTION_MAX,
+  ASK_OPTIONS_MAX,
+  ASK_QUESTION_MAX,
+  refuseOversizedAsk,
+  type TaskQuestions,
+} from "./questions";
 import {
   proposalSaid,
   proposedDescription,
@@ -71,13 +78,13 @@ export const TOOLS_SERVER = "yuki";
  * from the rest so a session that only reads (a chat's, `conversation-tools.ts`) reads a task the
  * same way an executor does.
  */
-export interface TaskReadingDeps {
+interface TaskReadingDeps {
   board: Pick<TaskBoard, "find" | "detail" | "activity" | "list">;
   agentOf: (agentId: string) => { name: string } | undefined;
 }
 
 /** What the tools need: the board's rules, the runner's, and a name for an agent. */
-export interface TaskToolDeps extends TaskReadingDeps {
+interface TaskToolDeps extends TaskReadingDeps {
   board: Pick<
     TaskBoard,
     | "find"
@@ -295,7 +302,7 @@ const schema = (
  */
 export function readingTool(deps: TaskReadingDeps): HostTool {
   const { board } = deps;
-  const { taskOf, nameOf, archived, line, entry } = reading(deps);
+  const { taskOf, archived, line, entry } = reading(deps);
   const get: HostTool = {
     name: "get_task",
     description:
@@ -622,18 +629,16 @@ function runTools(
       {
         question: {
           type: "string",
-          description: "What you need to know, asked in one sentence",
+          description: `What you need to know, asked in one sentence, at most ${ASK_QUESTION_MAX} characters`,
         },
         context: {
           type: "string",
-          description:
-            "Why it matters, and what you already decided, so the user can answer without reading everything",
+          description: `Why it matters, and what you already decided, so the user can answer without reading everything, at most ${ASK_CONTEXT_MAX} characters`,
         },
         options: {
           type: "array",
           items: { type: "string" },
-          description:
-            "The answers to pick from, when there are a few obvious ones; the user may also write their own",
+          description: `The answers to pick from, at most ${ASK_OPTIONS_MAX}, each at most ${ASK_OPTION_MAX} characters; the user may also write their own`,
         },
         allowMultiple: {
           type: "boolean",
@@ -664,6 +669,8 @@ function runTools(
             options.push(option);
           }
         }
+        const context = stringOf(input, "context")?.trim() ?? "";
+        refuseOversizedAsk({ prompt: question, context, options });
         const multi = input.allowMultiple;
         if (multi !== undefined && typeof multi !== "boolean")
           throw new Error("ask_user allowMultiple is true or false");
@@ -676,7 +683,7 @@ function runTools(
           sessionId: run.sessionId,
           conversationId: on.originConversationId,
           prompt: question,
-          context: stringOf(input, "context"),
+          context,
           options,
           multi: multi === true,
         });

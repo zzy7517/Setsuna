@@ -204,7 +204,7 @@ export function runBlocks(
  * Where the run in flight starts among its session's rows: after `runFrom`, or, when the row names
  * no place, after the last user message.
  */
-export function runStart(
+function runStart(
   rows: readonly ViewMessageRow[],
   runFrom: number | undefined,
 ): number {
@@ -375,7 +375,7 @@ function blocksFrom(
 }
 
 /** A run of calls to one tool, drawn as one row that opens to them. */
-export interface ToolGroup {
+interface ToolGroup {
   type: "group";
   id: string;
   name: string;
@@ -433,37 +433,4 @@ export function commandOf(input: unknown): string | undefined {
   if (Array.isArray(command) && command.every((p) => typeof p === "string"))
     return command.join(" ");
   return undefined;
-}
-
-/** An artifact a reply published: the call that did, and the version it made. */
-export interface ArtifactRef {
-  id: string;
-  artifactId: string;
-  title: string;
-  version: number;
-}
-
-/**
- * What a reply's tool calls published, one per publish, in the order it published them. A call that
- * has not finished publishing (or failed) has no artifact to point at.
- */
-export function publishedRefs(blocks: readonly RunBlock[]): ArtifactRef[] {
-  return blocks.flatMap((block) => {
-    if (
-      block.type !== "tool" ||
-      block.name !== "publish_artifact" ||
-      block.status !== "completed"
-    )
-      return [];
-    const { artifactId, title, version } = (block.details ?? {}) as {
-      artifactId?: unknown;
-      title?: unknown;
-      version?: unknown;
-    };
-    return typeof artifactId === "string" &&
-      typeof title === "string" &&
-      typeof version === "number"
-      ? [{ id: block.id, artifactId, title, version }]
-      : [];
-  });
 }

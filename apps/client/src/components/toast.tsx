@@ -14,7 +14,7 @@ const toastWidth = 356;
 
 type ToastTone = "green" | "blue" | "warning" | "red";
 
-export interface ToastNote {
+interface ToastNote {
   title: string;
   body?: string;
   tone?: ToastTone;

@@ -1,5 +1,5 @@
 import type { IconName } from "./icons";
-import type { JSX, ViewRef } from "nsh";
+import type { ViewRef } from "nsh";
 import { computed, effect, keymap, signal, View } from "nsh";
 import { uiText } from "../i18n";
 import { formatUnread } from "../services/unread";

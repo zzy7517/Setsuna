@@ -2,6 +2,7 @@ import type {
   BoardTaskDetail,
   InboxItemView,
   TaskActivityView,
+  TaskRunView,
 } from "@eta/client-contracts";
 import type { Layout } from "../../src/components";
 import { mount, signal, Storage, View, windowSize } from "nsh";
@@ -50,6 +51,76 @@ function detail(id: string, number: number, title: string): BoardTaskDetail {
   } as unknown as BoardTaskDetail;
 }
 
+function one(
+  id: string,
+  kind: TaskActivityView["kind"],
+  body: string | null,
+  at: number,
+  data: Record<string, unknown> = {},
+): TaskActivityView {
+  return {
+    id,
+    kind,
+    runId: null,
+    actor: { kind: "user", agentId: null },
+    body,
+    data,
+    createdAt: at,
+  };
+}
+
+/** Two comments from one person, then a status change. Same author, two cards. */
+function pairThread(id: string): TaskActivityView[] {
+  return [
+    one(`${id}-1`, "comment", "First note", start + 60_000),
+    one(`${id}-2`, "comment", "Second note", start + 120_000),
+    one(`${id}-status`, "status", null, start + 180_000, {
+      from: "todo",
+      to: "in_progress",
+    }),
+  ];
+}
+
+function taskRun(
+  id: string,
+  status: TaskRunView["status"],
+  createdAt: number,
+  finishedAt: number,
+  extra: Partial<TaskRunView> = {},
+): TaskRunView {
+  return {
+    id,
+    agentId: null,
+    status,
+    queueReason: null,
+    machineId: null,
+    sessionId: id,
+    continuesRunId: null,
+    workspace: null,
+    nudged: false,
+    error: null,
+    createdAt,
+    startedAt: createdAt,
+    finishedAt,
+    ...extra,
+  };
+}
+
+/** Two quiet runs, then a failure, then a run whose reply is a comment. */
+function runsActivity(): TaskActivityView[] {
+  return [
+    {
+      id: "shipped",
+      kind: "comment",
+      runId: null,
+      actor: { kind: "agent", agentId: "ada" },
+      body: "Shipped the login route.",
+      data: {},
+      createdAt: start + 35_000,
+    },
+  ];
+}
+
 function thread(id: string, label: string, count: number): TaskActivityView[] {
   return Array.from({ length: count }, (_, index) => {
     const n = index + 1;
@@ -94,13 +165,30 @@ function row(
 function Fixture(props: { mode: string; entry: string; length: string }) {
   const host = createHost();
   const taskId = signal("t2");
-  const count = props.length === "short" ? 0 : rounds;
+  const count =
+    props.length === "short" || props.length === "runs" ? 0 : rounds;
   const first = detail("t2", 2, "Build the login API");
   const second = detail("t3", 3, "Build the other API");
+  if (props.length === "runs") {
+    first.runs = [
+      taskRun("q1", "completed", start + 1_000, start + 4_000),
+      taskRun("q2", "completed", start + 5_000, start + 8_000),
+      taskRun("bad", "failed", start + 20_000, start + 24_000, {
+        error: "boom",
+      }),
+      taskRun("pub", "completed", start + 30_000, start + 40_000),
+    ];
+  }
+  const activityOf = (id: string, label: string) =>
+    props.length === "pair"
+      ? pairThread(id)
+      : props.length === "runs" && id === "t2"
+        ? runsActivity()
+        : thread(id, label, count);
   const target = (id: string, task: BoardTaskDetail, label: string) => ({
     version: 1,
     revisions: {},
-    sections: { task, activity: thread(id, label, count) },
+    sections: { task, activity: activityOf(id, label) },
   });
   host.state.update((state) => ({
     ...state,

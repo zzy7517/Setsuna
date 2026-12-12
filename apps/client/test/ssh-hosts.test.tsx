@@ -30,7 +30,6 @@ async function settled(app: App, selector: string) {
 
 /** The dialog's own buttons, named within it: the page behind may have one of the same name. */
 const inAdd = (label: string) => `label:Add SSH host >> label:${label}`;
-const inEdit = (label: string) => `label:Edit SSH host >> label:${label}`;
 
 async function pane(
   options: {
@@ -1067,6 +1066,12 @@ test("on a phone the rows stack, the menu is a sheet, and the form is a page", a
   await app.waitFor(inAdd("Add host"));
   expect(app.value("label:Port")).toBe("22");
   expect(app.shows("label:Fill from ~/.ssh/config…")).toBe(true);
+});
+
+test("a host that has already answered is reconnecting when the program never reported itself", async () => {
+  const app = await pane({ urlScheme: "eta://fixture/stood-once" });
+  await app.waitFor("text:Reconnection failed");
+  expect(app.shows("text:Connection failed")).toBe(false);
 });
 
 test("a host whose first connection keeps failing is being connected, not re-connected: nothing dropped, and the try is counted", async () => {

@@ -9,7 +9,7 @@ import { control, icon, space, weight } from "../../components/tokens";
 import { uiText } from "../../i18n";
 import { useHost } from "../../services/host";
 import { TaskActivity } from "./activity";
-import { actorLabel, CreatorChip } from "./creator";
+import { actorLabel } from "./creator";
 import { NeighbourStrip, Prerequisites, Subtasks } from "./dependencies";
 import { taskMoment, workspaceText } from "./facts";
 import { activeTaskRun, latestExecutorRun } from "./run-log";
@@ -241,22 +241,16 @@ export function TabletOverview(props: {
           <TaskUsageSection item={item()} layout="tablet" />
           <View style={{ gap: space[8] }}>
             <PartTitle title={uiText("activity")} />
-            <View
-              style={{
-                ...cardStyle(),
-                paddingHorizontal: space[16],
-                paddingVertical: space[8],
-              }}
-            >
-              <TaskActivity
-                heading="bare"
-                entries={activity()}
-                runs={item().runs}
-                createdBy={item().createdBy}
-                onLog={(run) => props.state.log.set(run)}
-                onTask={props.onTask}
-              />
-            </View>
+            <TaskActivity
+              heading="bare"
+              entries={activity()}
+              runs={item().runs}
+              createdBy={item().createdBy}
+              taskId={item().id}
+              executorId={item().assigneeAgentId ?? item().createdBy.agentId}
+              onLog={(run) => props.state.log.set(run)}
+              onTask={props.onTask}
+            />
           </View>
         </View>
       </TaskPageScroll>

@@ -13,9 +13,9 @@ import type {
 import type { Conversations, ConversationRecord, Timeline } from "./store";
 
 /** Rows of a timeline a client is sent; older ones are paged for with `conversations.history`. */
-export const TIMELINE_WINDOW = 200;
+const TIMELINE_WINDOW = 200;
 
-export interface ViewDeps {
+interface ViewDeps {
   conversations: Conversations;
   timeline: Timeline;
 }

@@ -41,7 +41,7 @@ interface FieldBase {
   agent: PluginAgentLevel;
 }
 
-export interface StringField extends FieldBase {
+interface StringField extends FieldBase {
   type: "string";
   pattern?: string;
   minLength?: number;
@@ -49,7 +49,7 @@ export interface StringField extends FieldBase {
   default?: string;
 }
 
-export interface NumberField extends FieldBase {
+interface NumberField extends FieldBase {
   type: "number";
   int: boolean;
   min?: number;
@@ -57,12 +57,12 @@ export interface NumberField extends FieldBase {
   default?: number;
 }
 
-export interface BooleanField extends FieldBase {
+interface BooleanField extends FieldBase {
   type: "boolean";
   default?: boolean;
 }
 
-export interface SelectField extends FieldBase {
+interface SelectField extends FieldBase {
   type: "select";
   options: { value: string; label: string }[];
   multiple: boolean;
@@ -430,7 +430,7 @@ function valueIssue(
 }
 
 /** The value in force: what was saved, else the field's default. */
-export function effectiveValue(
+function effectiveValue(
   field: PluginField,
   saved: PluginValue | null | undefined,
 ): PluginValue | undefined {

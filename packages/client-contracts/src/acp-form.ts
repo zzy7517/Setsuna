@@ -51,7 +51,7 @@ function parseAcpArgs(text: string): string[] {
     .filter((line) => line !== "");
 }
 
-export type EnvParse =
+type EnvParse =
   | { ok: true; env: Record<string, string> }
   | { ok: false; line: number; reason: "noEquals" | "emptyKey" | "duplicate" };
 

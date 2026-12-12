@@ -56,9 +56,7 @@ import type {
 import { basename } from "node:path";
 import type { AgentSnapshot } from "../agents";
 import { MAX_IMAGES, type Attachments } from "../attachments";
-import type { Conversations } from "../conversations/store";
 import type { MachineRecord } from "../machines";
-import type { Projects } from "../projects";
 import type { AgentMessage } from "@eta/client-contracts";
 import { settlesWithin } from "../conversations/engine";
 import {
@@ -123,7 +121,7 @@ const stopped = (undone: string): string =>
 const NOTHING_ENDED: RunOutcome = { end: { status: "completed" }, rows: [] };
 
 /** What `finish_task` is told. */
-export interface Submission {
+interface Submission {
   summary: string;
   /** Where the task goes: to review (the work is done) or `blocked` (the user must act). */
   status: Extract<TaskRecord["status"], "in_review" | "blocked">;
@@ -257,7 +255,7 @@ const mentionsOf = (activity: TaskActivityView): string[] => {
     : [];
 };
 
-export function failureFromThrown(error: unknown): RunFailure | undefined {
+function failureFromThrown(error: unknown): RunFailure | undefined {
   if (typeof error !== "object" || error === null || !("code" in error))
     return undefined;
   const code = error.code;
@@ -360,7 +358,7 @@ const aboutProject = (where: readonly Where[]): string | undefined => {
 /** What a task is, to the runner: every field it reads. */
 type Task = TaskRecord;
 
-export interface TaskRunnerDeps {
+interface TaskRunnerDeps {
   board: TaskBoard;
   tasks: Pick<TaskStore, "find" | "get">;
   /**
@@ -1815,7 +1813,6 @@ export class TaskRunner implements TaskRuns {
     // What the session is opened on: the first project's, where its own directory is.
     const place = where[0]!;
     const cwd = place.cwd;
-    const branch = place.branch;
 
     // The session: the one this run continues, or a new one of the agent — none of what it said in
     // the conversation. A continuation is the session of the run before; a session whose

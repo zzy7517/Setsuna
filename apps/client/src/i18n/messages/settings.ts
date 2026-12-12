@@ -555,6 +555,11 @@ export const settingsMessages = {
     "The unread count on the app icon, where the system shows one.",
     "在系统支持的地方，应用图标上显示未读数。",
   ],
+  islandToggle: ["The line at the top", "顶上那行"],
+  islandToggleHint: [
+    "One line saying what waits for you and what is running. Nothing to say, nothing drawn.",
+    "一行写着等你的事和正在跑的事。都没有就不画。",
+  ],
   newReply: ["New reply", "新回复"],
   mcpEmptyHint: [
     "Add servers to ~/.eta/mcp.json or a project’s .mcp.json",

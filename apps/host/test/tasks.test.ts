@@ -2364,7 +2364,6 @@ describe("the task board", () => {
       /** Wait until the page of a task is sent again: what the client held is another object then. */
       const sent = (id: string, before: unknown, what: string) =>
         until(() => held(world, id) !== before, what);
-      const user = { kind: "user", agentId: null };
 
       await update(world, one!.id, { status: "in_progress" });
       await statusOf(world, stage!.id, "in_progress");

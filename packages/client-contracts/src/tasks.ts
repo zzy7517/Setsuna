@@ -40,7 +40,7 @@ export const TASK_STATUSES = [
 export type BoardTaskStatus = (typeof TASK_STATUSES)[number];
 
 /** Where the executor works: a git worktree of its own, or the project's directory itself. */
-export const TASK_WORKSPACE_MODES = ["worktree", "local"] as const;
+const TASK_WORKSPACE_MODES = ["worktree", "local"] as const;
 
 /**
  * Where a worktree starts: a branch name or commit, as the agent that proposed the task wrote it
@@ -51,7 +51,7 @@ export type TaskBaseBranch = string | null;
 export type TaskWorkspaceMode = (typeof TASK_WORKSPACE_MODES)[number];
 
 /** A run is active while it starts or works; the rest are over. */
-export const TASK_RUN_STATUSES = [
+const TASK_RUN_STATUSES = [
   "queued",
   "starting",
   "running",
@@ -79,7 +79,7 @@ export type CommentDelivery = (typeof COMMENT_DELIVERIES)[number];
  * Why a queued run waits: the task's previous run, the tasks it depends on (`dependsOn` says which
  * are not resolved yet), or the machine being away.
  */
-export const TASK_QUEUE_REASONS = [
+const TASK_QUEUE_REASONS = [
   "task_busy",
   "waiting_deps",
   "machine_offline",
@@ -254,8 +254,7 @@ export const DEFAULT_TASK_ARCHIVE_DAYS: TaskArchiveDays = 7;
 
 /** What a draft nobody decided on is made into when its wait runs out: a task, or nothing. */
 export const TASK_DRAFT_TIMEOUT_ACTIONS = ["accept", "discard"] as const;
-export type TaskDraftTimeoutAction =
-  (typeof TASK_DRAFT_TIMEOUT_ACTIONS)[number];
+type TaskDraftTimeoutAction = (typeof TASK_DRAFT_TIMEOUT_ACTIONS)[number];
 /** How many minutes a draft may wait, as the setting offers. */
 export const TASK_DRAFT_TIMEOUT_MINUTES = {
   min: 1,
@@ -291,7 +290,7 @@ export interface TaskBoardSettings {
 }
 
 /** The newest version of an artifact published for a task. */
-export interface TaskArtifactRef {
+interface TaskArtifactRef {
   artifactId: string;
   title: string;
   version: number;
@@ -428,7 +427,7 @@ export type TaskActivityKind =
   | "unarchived";
 
 /** What a `dependency` entry's `data` says, when it says it (see `TaskActivityKind`). */
-export interface TaskDependencyEntry {
+interface TaskDependencyEntry {
   action:
     | "added"
     | "removed"
@@ -472,7 +471,7 @@ export function dependencyEntry(
 }
 
 /** A task at the other end of a graph entry, as the entry names it. */
-export interface TaskEntryRef {
+interface TaskEntryRef {
   number: number;
   /** Its id; null for an entry written before the host kept it, which only names the number. */
   taskId: string | null;
@@ -492,7 +491,7 @@ const entryRef = (value: unknown): TaskEntryRef | null => {
 };
 
 /** What a `parent` entry's `data` says: the parent it left, the one it went under, and why. */
-export interface TaskParentEntry {
+interface TaskParentEntry {
   from: TaskEntryRef | null;
   to: TaskEntryRef | null;
   /** It left `from` because `from` was deleted. */
@@ -510,7 +509,7 @@ export function parentEntry(
 }
 
 /** What a `subtask` entry's `data` says (see `TaskActivityKind`). */
-export type TaskSubtaskEntry =
+type TaskSubtaskEntry =
   | { action: "added" | "removed" | "deleted"; task: TaskEntryRef }
   | { action: "all_cancelled" };
 
@@ -536,7 +535,7 @@ export function subtaskEntry(
  * stopped to do it (`stoppedRuns`), and, for a subtask put away with its parent, that parent
  * (`with`).
  */
-export interface TaskArchivedEntry {
+interface TaskArchivedEntry {
   by: string;
   reason: "stale" | "manual";
   days: number | null;
@@ -564,7 +563,7 @@ export function archivedEntry(
  * (`cause`: `comment`, `status`, `run_started`, …), or `manual` when someone restored it, and the
  * parent it came back with (`with`).
  */
-export interface TaskUnarchivedEntry {
+interface TaskUnarchivedEntry {
   cause: TaskActivityKind | "manual";
   with: TaskEntryRef | null;
 }
@@ -595,7 +594,7 @@ export interface TaskActivityView {
 /* ------------------------------------------------------------------ timeline rows */
 
 /** The statuses a draft may propose: made and started, or made and kept for later. */
-export const TASK_DRAFT_STATUSES = ["todo", "backlog"] as const;
+const TASK_DRAFT_STATUSES = ["todo", "backlog"] as const;
 export type TaskDraftStatus = (typeof TASK_DRAFT_STATUSES)[number];
 
 /** What a draft proposes, reading a draft written before it could say as `todo`. */
@@ -725,7 +724,7 @@ export interface TaskDetailSections {
 
 /* ------------------------------------------------------------------ steps */
 
-export const TASK_STEP_STATUSES = [
+const TASK_STEP_STATUSES = [
   "pending",
   "in_progress",
   "completed",
@@ -755,6 +754,10 @@ export interface TaskTokenTotals {
   /** A subset of `output`. Null when none of the messages broke reasoning out. */
   reasoning: number | null;
   total: number;
+  /** USD cost summed from priced rows; null when no row was priced. Absent from older hosts. */
+  cost?: number | null;
+  /** Requests whose model had no known price. Absent from older hosts. */
+  unpriced?: number;
 }
 
 /**
@@ -810,82 +813,6 @@ export interface TaskUsageView {
 
 /* ------------------------------------------------------------------ actions */
 
-export const TASK_ACTIONS = [
-  "create",
-  "update",
-  "comment",
-  "delete",
-  "link",
-  "confirmDraft",
-  "discardDraft",
-  "interrupt",
-  "rerun",
-  "addDependency",
-  "removeDependency",
-  "setParent",
-  "list",
-  "archive",
-  "unarchive",
-  "setSettings",
-  "workspaceFor",
-  "usage",
-  "attach",
-  "unattach",
-  "attachment",
-] as const;
-export type TaskAction = (typeof TASK_ACTIONS)[number];
-
-/**
- * One task of `tasks.create`: the user making tasks from the page's form, the press of "Create"
- * being the confirmation. `after` (earlier tasks of the same call it waits for) and `under` (the
- * earlier task it is a subtask of) are indexes into the call's `tasks`. The executor is to run on
- * the project's machine (`agent_other_machine`), and a project on an SSH host needs that host up
- * (`machine_offline`), as `product.ts` tells of the third phase.
- */
-export interface NewTaskArgs {
-  title: string;
-  description?: string;
-  /** The agent that executes it: a name or an id. */
-  assignee: string;
-  dependsOn?: { task: string; requireDone?: boolean }[];
-  after?: number[];
-  under?: number;
-  /**
-   * Where its worktree starts, as `create_task`'s `base`: a branch, a commit, or `#N` (that task's
-   * `yuki/task-<N>` branch). An empty string is the project checkout's HEAD, whatever it waits
-   * for.
-   * Absent is what the host derives when the run starts: the branch of the one unfinished task it
-   * waits for in the same project, else HEAD. Only a worktree reads it.
-   * It is the first project's: a task in several projects takes each of the others from that
-   * project's own HEAD (or from what it waits for there), since a branch names something in one
-   * repository.
-   */
-  base?: string;
-}
-
-/** `tasks.create`: every task made in one write, or none. */
-export interface CreateTasksArgs {
-  tasks: NewTaskArgs[];
-  /** The task they go under (`#N` or id); also gives them its project and conversation. */
-  parent?: string;
-  /** Where they are discussed; with no parent, its project is where they work. */
-  conversationId?: string;
-  /**
-   * Where they work when there is no parent and no conversation: a task made from a project's
-   * page (Yuki's own). It must be a project there is (`unknown_project` otherwise), and is
-   * not read under a parent or in a conversation, whose project is theirs.
-   */
-  projectId?: string;
-  /**
-   * Some of the conversation's projects to work in, when they come from one and have no parent;
-   * absent is all of them. Each has to be one the conversation works in, or nothing is made.
-   * Not read under a parent, whose projects are theirs.
-   */
-  projectIds?: string[];
-  /** `todo` (start once what they wait for is there, the default) or `backlog`. */
-  status?: "todo" | "backlog";
-}
-
 /** What may be changed about a task, and what a draft may be edited to on its way to the board. */
 export interface TaskFields {
   title?: string;
@@ -914,133 +841,6 @@ export interface TaskDraftEdits extends TaskFields {
   projectId?: string;
 }
 
-export interface TaskArgs {
-  /**
-   * The user's own tasks, from the page's form: the call is the user pressing "Create", the
-   * confirmation an agent's draft waits for (`confirmDraft`). Agents cannot make tasks this way.
-   */
-  create: CreateTasksArgs;
-  /** Moving a task to `done` or `cancelled` stops its runs. */
-  update: TaskFields & { taskId: string };
-  /**
-   * A comment on a task is always kept. How it reaches the executor is `delivery`, and when that
-   * is left out it is `steer`: a run that is going reads it in that turn; none is going and the
-   * task is one an executor works on (`todo`, `in_progress`, `in_review`, `blocked`): the comment
-   * queues a run that carries on in the task's session. `queue` never joins the turn in flight; it
-   * waits and then carries on. `restart` stops the turn and opens a new session on this comment.
-   * `record` keeps the comment and wakes nobody. `backlog`, `done` and `cancelled` are not worked
-   * on any more, so a comment that would wake one is only recorded. A retry with the same
-   * `clientId` returns the comment already added instead of adding another, and so wakes nobody
-   * twice.
-   */
-  comment: {
-    taskId: string;
-    /** May be empty when the comment carries files. */
-    body: string;
-    clientId?: string;
-    /**
-     * How the comment reaches a run that is going. Absent is `steer`. Kept in the comment's
-     * `data.delivery` when it is not `steer`.
-     */
-    delivery?: CommentDelivery;
-    /**
-     * Files uploaded with `attach` for this task, by id (at most `MAX_ATTACHMENTS`): they go to the
-     * agents the comment reaches as files, and its pictures as images when their models take them.
-     * Kept in the comment's `data.attachments`.
-     */
-    attachments?: string[];
-    /**
-     * Agents the comment mentions (ids). Each that is not the executor is woken in a run of its own
-     * on the task to answer in the thread; the comment wakes the executor only when it mentions the
-     * executor or nobody. Kept in the comment's `data.mentions`.
-     */
-    mentions?: string[];
-  };
-  /**
-   * The task goes, and its activity with it; its cards stay in the timelines, marked deleted. A
-   * task with a run going cannot be deleted.
-   */
-  delete: { taskId: string };
-  /** Null unlinks. */
-  link: { taskId: string; conversationId: string | null };
-  /**
-   * Turn a `task_draft` row of the conversation into a task and the row into its `task_card`, and
-   * start its first run unless it lands in the backlog. The status is `edits.status` when given,
-   * else the draft's own (`todo` for a draft that does not say); `edits.assignee` and
-   * `edits.workspace` say who does it and where, over the draft's own. Confirming again, from a
-   * second click or a retry, returns the same task.
-   */
-  confirmDraft: {
-    conversationId: string;
-    messageId: string;
-    edits?: TaskDraftEdits;
-  };
-  /**
-   * Discard a `task_draft` row of the conversation: no task is made and the row stays, marked
-   * `discarded`. Refused for a draft already confirmed or discarded.
-   */
-  discardDraft: { conversationId: string; messageId: string };
-  /** Stop a run: a queued one never starts, a going one is told to stop and ends `interrupted`. */
-  interrupt: { taskId: string; runId: string };
-  /**
-   * A new run of the task, in a session of its own that remembers nothing of the earlier runs. To
-   * carry on where the executor left off, comment instead.
-   */
-  rerun: { taskId: string };
-  /**
-   * `taskId` waits for `dependsOn` (an id or `#N`). Refused when it would close a cycle (the error
-   * names it), when `dependsOn` is cancelled, or is the task itself. Adding an edge that is there
-   * changes only its `requireDone`.
-   */
-  addDependency: { taskId: string; dependsOn: string; requireDone?: boolean };
-  removeDependency: { taskId: string; dependsOn: string };
-  /**
-   * Make the task a subtask of `parent` (an id or `#N`), or of none (null). Refused when the
-   * parent is the task or one of its subtasks, or when it would close a cycle of waiting.
-   */
-  setParent: { taskId: string; parent: string | null };
-  /** The board as `tasks.list` shows it: without the archived tasks unless `archived` asks for them. */
-  list: { archived?: TaskArchivedFilter };
-  /**
-   * Put the task away, with its subtasks. Any status may be archived; a task with a run that has
-   * not ended (its own or a subtask's) is refused unless `stopRuns` is set, which stops those runs
-   * first, as `interrupt` does. Archiving a task that is archived already changes nothing.
-   */
-  archive: { taskId: string; stopRuns?: boolean };
-  /** Bring tasks back to the board, each with its archived subtasks. */
-  unarchive: { taskId?: string; taskIds?: string[] };
-  setSettings: Partial<TaskBoardSettings>;
-  /**
-   * Where tasks made with `create` and these would work: the parent's workspace, else a worktree
-   * for a conversation whose project is a git repository and its directory for one that is not.
-   */
-  workspaceFor: { parent?: string; conversationId?: string };
-  /**
-   * What the task's runs used, in tokens, by model and by run; with `includeSubtasks`, every task
-   * under it too (each run counted once, under its own task). Read, not polled: the task's `usage`
-   * section is pushed when it moves.
-   */
-  usage: { taskId: string; includeSubtasks?: boolean };
-  /**
-   * One chunk of a file on its way to a comment of the task, as `conversations.attach` is for a
-   * message: in order from `index` 0, `data` in base64 (at most `ATTACH_CHUNK_BYTES`), `uploadId`
-   * the client's uuid that becomes the attachment's id. The reply has the `attachment` once `last`
-   * was sent.
-   */
-  attach: {
-    taskId: string;
-    uploadId: string;
-    name: string;
-    contentType?: string;
-    index: number;
-    last?: boolean;
-    data: string;
-  };
-  /** Takes back a file of the task that no comment has carried yet. */
-  unattach: { taskId: string; attachmentId: string };
-  /** Reads a picture a comment of the task carried, to show it on the timeline. */
-  attachment: { taskId: string; attachmentId: string };
-}
 export interface TaskResults {
   create: { tasks: BoardTaskDetail[] };
   update: { task: BoardTaskDetail };

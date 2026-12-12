@@ -3,8 +3,8 @@ import { expect, open, test } from "nsh/test";
 
 // Shown text is the chat's text system's view (nsh TextView) with the view half of its plugins: a
 // message shows its blocks as they were written, they do what they do where it is read, and
-// Settings › Appearance › Images in messages decides whether a picture is its name in the text or a
-// card under it.
+// Settings › Appearance › Images in messages decides whether a picture is a chip under the text
+// or a card under it.
 
 const fixture = "./fixtures/shown-text.tsx";
 const picture = { headers: { "content-type": "image/png" }, body: "png" };
@@ -58,7 +58,7 @@ test("a mention opens its member, and a reply's Markdown picture opens over the 
   await app.waitFor("label:Open Opus");
   await app.press("label:Open Opus");
   await app.waitFor("text:Opened member agent-opus");
-  // The reply's Markdown picture is a chip where it was written; it opens over the window.
+  // The reply's Markdown picture is a chip under the text; it opens over the window.
   expect(app.shows(shot)).toBe(true);
   await app.press(shot);
   await app.waitFor("id:picture-stage");
@@ -77,7 +77,7 @@ test("switching Images in messages to Expanded takes the pictures' names out and
   await app.waitUntil(() => cards(app) === 3);
   expect(app.shows(before)).toBe(true);
   expect(app.shows("text:before.png · 2.0 KB")).toBe(true);
-  // No picture is a chip in the text any more; the PDF still is.
+  // No picture is a chip any more; the PDF still is, in the line.
   expect(app.count("label:View picture before.png · 2.0 KB")).toBe(1);
   expect(app.shows(pdf)).toBe(true);
   expect(app.shows("text:42 lines")).toBe(true);
@@ -85,7 +85,7 @@ test("switching Images in messages to Expanded takes the pictures' names out and
   await app.press(after);
   await app.waitFor("text:2 / 2 · after.png · 3.0 KB");
   await app.press("label:Close");
-  // Back to Compact: the names are in the text again.
+  // Back to Compact: the names are chips under the text again.
   await app.press("label:Images in messages");
   await app.press("text:Compact");
   await app.waitUntil(() => cards(app) === 0);

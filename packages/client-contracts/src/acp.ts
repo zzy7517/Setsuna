@@ -49,7 +49,7 @@ export type AcpMachineList =
   | { agents: AcpAgentView[]; error?: undefined }
   | { error: string; agents?: undefined };
 
-export interface AcpDeletePreviewAgent {
+interface AcpDeletePreviewAgent {
   id: string;
   name: string;
   runtime: `acp.${string}`;

@@ -24,7 +24,6 @@ import type {
   TaskResults,
 } from "@eta/client-contracts";
 import { WireError } from "@eta/client-contracts/wire";
-import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -43,15 +42,7 @@ import { describe, expect, it } from "vitest";
 import { remoteKey } from "../src/projects";
 import { configArgs, sshArgs } from "../src/ssh/run";
 import { reads } from "./sentence";
-import {
-  escapeRegExp,
-  FAILURES,
-  FENCE,
-  type Plan,
-  repository,
-  usual,
-  yard,
-} from "./sshyard";
+import { escapeRegExp, FAILURES, FENCE, usual, yard } from "./sshyard";
 import { refused, until } from "./world";
 import { CLAUDE, registryOf, World } from "./world";
 
@@ -2086,7 +2077,7 @@ describe("on the host", () => {
   });
 
   it("lists, with the files, what is not hidden first when there is more than a list may hold, the folders before the files", async () => {
-    const { home, lab, test, world, ssh, close } = await yard({}, (home) => {
+    const { lab, test, world, ssh, close } = await yard({}, (home) => {
       // 300 folders and 1,700 files: 2,000 entries, each kind under what the host reads.
       for (let at = 0; at < 200; at += 1) {
         mkdirSync(join(home, `shown-${String(at).padStart(4, "0")}`));
@@ -2135,7 +2126,7 @@ describe("on the host", () => {
   }, 15_000);
 
   it("reads a folder's files apart from its folders, each to its own cap, and says there is more", async () => {
-    const { home, lab, test, world, close } = await yard(
+    const { lab, test, world, close } = await yard(
       { runMs: 15_000 },
       (home) => {
         // Files sorted after every folder by their names, more than a listing reads: the folders

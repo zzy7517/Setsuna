@@ -797,8 +797,8 @@ export function Message(props: {
   const lineRoom = () =>
     measured() ? Math.max(0, rowWidth() * share() - bubbleBorderAndPadding) : 0;
   const pictureModes = PictureModes();
-  /** A chip is laid in the text's line and adds nothing to the bubble's own width, so a
-   * bubble that holds one is never narrower than the chip's longest. */
+  /** Chips sit under the text, so a bubble that holds one is never narrower than a chip:
+   * the row under it has room to put them beside each other instead of over each other. */
   const holdsChip = () => {
     const compact = pictureModes.mode() !== "expanded";
     const chipIn = (message: MessageView) =>

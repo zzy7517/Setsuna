@@ -25,7 +25,6 @@ import type {
   PlaceListing,
   PlaceRef,
   PlaceSearchResult,
-  PlaceResolved,
   RecentPlace,
 } from "@eta/client-contracts";
 import { isCloneable } from "@eta/client-contracts";
@@ -76,7 +75,6 @@ export class Places {
   readonly #store: Store;
   readonly #projects: Projects;
   readonly #machineId: string;
-  readonly #warn: (message: string) => void;
   readonly #ssh: SshHosts | undefined;
   readonly #clones = new Map<string, CloneView>();
   readonly #stopping = new Map<string, AbortController>();
@@ -104,7 +102,6 @@ export class Places {
     this.#store = options.store;
     this.#projects = options.projects;
     this.#machineId = options.machineId;
-    this.#warn = options.warn ?? (() => undefined);
     this.#ssh = options.ssh;
     const kept = this.#store.get<{ value: unknown }>(
       "SELECT value FROM setting WHERE key = ?",

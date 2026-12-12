@@ -11,7 +11,7 @@
  */
 import { Refusal } from "../wire";
 
-export interface ParsedHost {
+interface ParsedHost {
   host: string;
   username?: string;
   port?: number;
@@ -128,7 +128,7 @@ function parseHostAndOptionalPort(input: string): ParsedHost {
 }
 
 /** `22`, `2222`: the number. Anything else, or out of range: undefined. */
-export function parsePort(value: string): number | undefined {
+function parsePort(value: string): number | undefined {
   if (!/^\d+$/.test(value)) return undefined;
   const port = Number(value);
   return isValidPort(port) ? port : undefined;

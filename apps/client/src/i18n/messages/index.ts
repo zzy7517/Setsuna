@@ -20,6 +20,7 @@ import { pullRequestsMessages } from "./pull-requests";
 import { channelsMessages } from "./channels";
 import { usageMessages } from "./usage";
 import { inboxMessages } from "./inbox";
+import { islandMessages } from "./island";
 
 export const clientMessages = {
   ...addProjectMessages,
@@ -44,4 +45,5 @@ export const clientMessages = {
   ...channelsMessages,
   ...usageMessages,
   ...inboxMessages,
+  ...islandMessages,
 };
