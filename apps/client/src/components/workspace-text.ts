@@ -16,7 +16,7 @@ import { fileSize } from "@eta/client-contracts/composer-draft";
 import { uiText } from "../i18n";
 
 /** The rule that takes a worktree away, in a sentence. */
-export function ruleText(rule: WorkspaceRule): string {
+function ruleText(rule: WorkspaceRule): string {
   return uiText(
     rule === "finished"
       ? "workspacesRuleFinished"
@@ -27,9 +27,7 @@ export function ruleText(rule: WorkspaceRule): string {
 }
 
 /** Why a worktree is kept, by the cause alone. A cause that counts its days is said by `verdictText` alone: it has no sentence without them. */
-export function causeText(
-  cause: Exclude<WorkspaceKeepCause, "waiting">,
-): string {
+function causeText(cause: Exclude<WorkspaceKeepCause, "waiting">): string {
   switch (cause) {
     case "machine-offline":
       return uiText("workspacesKeepMachineOffline");

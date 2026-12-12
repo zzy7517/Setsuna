@@ -76,7 +76,7 @@ export function openFromInbox(
 }
 
 /** What follows a task whose inbox row has just left. */
-export type InboxNext =
+type InboxNext =
   | { type: "none" }
   | { type: "last" }
   | { type: "next"; taskId: string };

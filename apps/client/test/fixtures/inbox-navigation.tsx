@@ -4,7 +4,7 @@ import type {
   InboxItemView,
 } from "@eta/client-contracts";
 import type { Layout } from "../../src/components";
-import { mount, View, windowSize } from "nsh";
+import { mount, windowSize } from "nsh";
 import { Palette, SafeArea, palette } from "../../src/components";
 import { Workspace } from "../../src/app/workspace";
 import { Host, createHost } from "../../src/services/host";

@@ -56,7 +56,6 @@ import {
   takeAwayWorktree,
   type Leftover,
   type WorktreeFacts,
-  type WorktreeTaking,
 } from "@yuki/reposcan";
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
@@ -337,7 +336,7 @@ function indexesOf(value: unknown, what: string): number[] | undefined {
   return value as number[];
 }
 
-export interface TasksDeps {
+interface TasksDeps {
   store: Store;
   wire: Wire;
   agents: Agents;

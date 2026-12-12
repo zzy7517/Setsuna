@@ -228,7 +228,7 @@ export interface WorkspaceMachine {
 }
 
 /** What the rules need of the host around them. */
-export interface WorkspaceCleanupDeps {
+interface WorkspaceCleanupDeps {
   machines: () => readonly WorkspaceMachine[];
   /** Every task, archived or not: a worktree is a `path` of one of its workspaces. */
   tasks: () => readonly TaskRecord[];

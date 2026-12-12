@@ -85,7 +85,7 @@ export interface UsageHook {
   onUsage(record: SessionRecord): void;
 }
 
-export interface ProductDeps {
+interface ProductDeps {
   store: Store;
   wire: Wire;
   agents: Agents;
@@ -575,7 +575,7 @@ export function registerProduct(deps: ProductDeps): Product {
 
   offs.push(
     op(wire, "projects", "create", async (args) => {
-      const machineId = onPrimary(args);
+      onPrimary(args);
       const path = await places.directory(args.string("path"));
       const found = projects.ensure({
         machineId: primary.id,

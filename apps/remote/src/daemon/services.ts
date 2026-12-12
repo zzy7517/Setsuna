@@ -70,13 +70,13 @@ const GIT_STDERR = 64 * 1024;
 /** How long git has for one question of a worktree. */
 const WORKTREE_MS = 60_000;
 
-export interface GitRun {
+interface GitRun {
   readonly args: readonly string[];
   readonly cwd: string;
   readonly limitMs?: number | undefined;
 }
 
-export interface GitAnswer {
+interface GitAnswer {
   readonly code: number | null;
   readonly stdout: string;
   readonly stderr: string;
@@ -87,7 +87,7 @@ export interface GitAnswer {
   readonly ms: number;
 }
 
-export interface Services {
+interface Services {
   readonly paths: Paths;
   readonly registry: Registry;
   readonly login: LoginShellCapture;
@@ -116,7 +116,7 @@ export interface Services {
   placesRunning(): string[];
 }
 
-export interface ServiceOptions {
+interface ServiceOptions {
   readonly paths: Paths;
   readonly login: LoginShellCapture;
   /** A module of runtimes to add to oar's own (a test's scripted CLI); given the oar namespace, returning runtimes. */

@@ -27,7 +27,6 @@ import type {
 } from "@eta/client-wire-proto";
 import type { Wire } from "./wire-service";
 import { decodeClientFrame } from "@eta/client-wire-proto";
-import { UnknownOpError } from "./registry";
 
 /** What one connected client looks like to this file. */
 export interface Socket {

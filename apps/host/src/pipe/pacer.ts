@@ -28,7 +28,7 @@
  */
 import type { ServerFrame } from "@eta/client-wire-proto";
 
-export interface PacerOptions {
+interface PacerOptions {
   /** The floor between two frames for this socket, read at publish time. */
   minIntervalMs: () => number;
   /** The wire budget, in bytes per second. A frame of N bytes buys `N / this` ms of quiet. */
@@ -43,7 +43,7 @@ export interface PacerOptions {
 }
 
 /** 4MB/s: a long transcript's patch is tens of KB, which buys tens of milliseconds. */
-export const DEFAULT_BYTES_PER_SECOND = 4_000_000;
+const DEFAULT_BYTES_PER_SECOND = 4_000_000;
 
 /** One socket's budget for one target. */
 export class FramePacer {

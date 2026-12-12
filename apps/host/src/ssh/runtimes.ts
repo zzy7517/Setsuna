@@ -82,7 +82,7 @@ import { Refusal } from "../wire";
 import { RemoteProgram, RemoteRefusal } from "./remote";
 
 /** What the machine says of a runtime (`runtime.inventory`): its declarations and what it found installed. */
-export interface Inventory {
+interface Inventory {
   readonly id: string;
   readonly brand: RuntimeBrand;
   readonly execution: "process" | "in_process" | null;
@@ -128,7 +128,7 @@ export interface Started {
 }
 
 /** What `session.attach` answers: the same of a session the host takes up again, and how far its records were replayed. */
-export interface Attached {
+interface Attached {
   readonly sessionId: string;
   readonly hostId: string;
   readonly runtimeId: string;
@@ -145,7 +145,7 @@ export interface Attached {
 }
 
 /** What `session.members` answers. */
-export interface MembersReply {
+interface MembersReply {
   readonly resources?: SessionResources | { error: string } | null;
   readonly contextBreakdown?: ContextBreakdown | { error: string } | null;
   readonly nativeSessionFile?: string | { error: string } | null;
@@ -161,7 +161,7 @@ export interface MembersReply {
 }
 
 /** A session the daemon has, as `daemon.status` says of it. */
-export interface RemoteSessionStatus {
+interface RemoteSessionStatus {
   readonly sessionId: string;
   readonly hostId: string;
   readonly runtimeId: string;
@@ -177,7 +177,7 @@ export interface RemoteSessionStatus {
 }
 
 /** The daemon no longer has the records after `afterSeq`: the host must open the conversation again, not resume. */
-export class GapError extends Error {
+class GapError extends Error {
   constructor(
     readonly sessionId: string,
     readonly afterSeq: number,
@@ -200,7 +200,7 @@ export function offline(machineId: string): Refusal {
 }
 
 /** What oar threw on the machine, rebuilt here as the class it was: the words are oar's own, and the data carries what the class knows. */
-export function rebuildRemoteError(error: RemoteRefusal): Error {
+function rebuildRemoteError(error: RemoteRefusal): Error {
   const data = (error.data ?? {}) as Record<string, unknown>;
   switch (data.kind) {
     case "unsupported_option": {
@@ -970,7 +970,7 @@ export class RemoteRuntimes {
         given.mcpServers?.length === 1
           ? this.#bridge.served(given.mcpServers[0]!)
           : null;
-      return (await this.resume(runtime, open, served ?? undefined)).session;
+      return (await this.resume(open, served ?? undefined)).session;
     }
     // The answer is a new stream, numbered from its first record. Under an id the host kept a
     // stream by already it is one begun again (the CLI on the machine ended, and the conversation
@@ -981,11 +981,11 @@ export class RemoteRuntimes {
       started.sessionId,
       bridges.map(({ bridgeId }) => bridgeId),
     );
-    if (this.held(started.sessionId)) return await this.#anew(started, runtime);
+    if (this.held(started.sessionId)) return await this.#anew(started);
     program.adopt(started.sessionId, started.hostId, false, null);
     const mirror = this.hold(started.sessionId);
     await mirror.until(started.lastSeq);
-    return sealMirror(mirror, started, runtime, this);
+    return sealMirror(mirror, started, this);
   }
 
   /** Whether the host keeps anything of a session of the machine: a mirror of its stream, or where the client read it to. */
@@ -999,7 +999,7 @@ export class RemoteRuntimes {
    * where the client read the old stream to (`RemoteProgram.forget`), so that a reconnection
    * resumes the new stream from where it stands, not from past its end.
    */
-  async #anew(started: Started, runtime: ThinRuntime): Promise<Session> {
+  async #anew(started: Started): Promise<Session> {
     const program = this.require();
     const sessionId = started.sessionId;
     program.forget(sessionId);
@@ -1035,12 +1035,7 @@ export class RemoteRuntimes {
     }
     program.adopt(sessionId, started.hostId, attached.dead, attached.reason);
     await mirror.until(attached.toSeq);
-    return sealMirror(
-      mirror,
-      { ...started, lastSeq: attached.toSeq },
-      runtime,
-      this,
-    );
+    return sealMirror(mirror, { ...started, lastSeq: attached.toSeq }, this);
   }
 
   /**
@@ -1049,7 +1044,6 @@ export class RemoteRuntimes {
    * over: nothing can run in it again, and the caller opens the conversation again.
    */
   async resume(
-    runtime: ThinRuntime,
     sessionId: string,
     served?:
       | { url: string; headers: Readonly<Record<string, string>> }
@@ -1094,7 +1088,6 @@ export class RemoteRuntimes {
     const session = sealMirror(
       mirror,
       { ...attached, lastSeq: attached.toSeq },
-      runtime,
       this,
     );
     return {
@@ -1151,7 +1144,6 @@ export class RemoteRuntimes {
 function sealMirror(
   mirror: Mirror,
   started: Started,
-  runtime: ThinRuntime,
   runtimes: RemoteRuntimes,
 ): Session {
   const control = async (

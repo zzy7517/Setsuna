@@ -1,8 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
   chmodSync,
-  existsSync,
-  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -12,7 +10,6 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { cursorRuntime } from "../src/cursor-cli";
-import { CURSOR_HOOK_MARKER } from "../src/cursor-hooks";
 
 const bins: string[] = [];
 const homes: string[] = [];

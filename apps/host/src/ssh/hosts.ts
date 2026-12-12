@@ -60,19 +60,13 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, posix } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Wire } from "../pipe/wire-service";
-import type { Projects } from "../projects";
 import type { Row, Store } from "../store";
 import { newId } from "../store";
-import { Args, op, publish, Refusal } from "../wire";
+import { op, publish, Refusal } from "../wire";
 import { Askpass, type Channel, type Word } from "./askpass";
 import { bundleOf, Deployer, type Machine, type RemoteBundle } from "./deploy";
 import type { NodeOptions } from "./node-runtime";
-import {
-  RemoteProgram,
-  RemoteRefusal,
-  type RemoteOptions,
-  type RemoteSession,
-} from "./remote";
+import { RemoteProgram, RemoteRefusal, type RemoteOptions } from "./remote";
 import {
   configWorld,
   loadSshConfig,
@@ -80,14 +74,7 @@ import {
   parseSshGOutput,
   type SshConfigHost,
 } from "./config";
-import {
-  type Link,
-  type LinkDeps,
-  Links,
-  MASTER,
-  TIMINGS,
-  type Timings,
-} from "./connection";
+import { type Link, Links, MASTER, TIMINGS, type Timings } from "./connection";
 import { SshRefused, UNREADABLE } from "./failure";
 import { KnownHosts } from "./knownhosts";
 import {
@@ -97,7 +84,6 @@ import {
   EXIT_MS,
   exitArgs,
   failureOfRun,
-  type HostKeys,
   remoteCommand,
   RESOLVE_MS,
   type SshOptions,
@@ -133,7 +119,7 @@ export interface SshHostRecord {
 }
 
 /** What a host said of itself, once connected. */
-export interface RemoteFacts {
+interface RemoteFacts {
   home: string;
   /** `uname -s`, lower-cased: `linux`, `darwin`, ... */
   os: string;
@@ -155,7 +141,7 @@ export type RemoteHostOptions = {
   readonly remote?: Omit<RemoteOptions, "sha256">;
 };
 
-export type SshHostsOptions = SshOptions & {
+type SshHostsOptions = SshOptions & {
   /** Where `~/.ssh/config` is read: the user's `~/.ssh` unless a test says another. */
   configDir?: string | undefined;
   now?: (() => number) | undefined;
@@ -2015,7 +2001,7 @@ export class SshHosts {
    */
   async run(record: SshHostRecord, script: string): Promise<SshRun> {
     const link = this.#links.get(record);
-    return await link.run(script, {
+    return await link.run({
       over: () => this.#told(record, link.command(script)),
       once: () => this.#once(record, script),
     });

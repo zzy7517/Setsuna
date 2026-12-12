@@ -75,7 +75,7 @@ export interface JsonRpcResponse {
   result?: unknown;
   error?: { code: number; message: string; data?: unknown };
 }
-export interface JsonRpcNotification {
+interface JsonRpcNotification {
   jsonrpc: "2.0";
   method: string;
   params?: Record<string, unknown>;
@@ -119,7 +119,7 @@ export function parseJson(payload: Buffer): JsonRpcMessage {
   return message;
 }
 
-export interface FrameDecoderOptions {
+interface FrameDecoderOptions {
   /** Called when the decoder has more complete frames than it hands out in one feed(). */
   pause?: () => void;
   resume?: () => void;
@@ -218,7 +218,7 @@ export class FrameDecoder {
 }
 
 /** What came of reading for the sentinel. */
-export type SentinelRead =
+type SentinelRead =
   | { readonly kind: "ready"; readonly rest: Buffer; readonly preamble: string }
   | { readonly kind: "waiting" }
   | {

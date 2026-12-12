@@ -23,7 +23,7 @@ import type {
 import type { ModelCapabilities } from "./types";
 
 /** Every thinking level an agent can be set to, lowest first. */
-export const THINKING_LEVELS = [
+const THINKING_LEVELS = [
   "off",
   "minimal",
   "low",
@@ -63,7 +63,7 @@ export function isThinkingLevel(value: string): value is ThinkingLevel {
  * - `unknown`: the levels could not be learned; the fallback five are offered and passed on as
  *   they are.
  */
-export type ThinkingBasis = "declared" | "none" | "undeclared" | "unknown";
+type ThinkingBasis = "declared" | "none" | "undeclared" | "unknown";
 
 export interface ModelThinking {
   basis: ThinkingBasis;
@@ -72,7 +72,7 @@ export interface ModelThinking {
 }
 
 /** The thinking facts of an eta model, as the config and the gateway catalog state them. */
-export interface EtaModelThinking {
+interface EtaModelThinking {
   reasoning?: ModelCapabilities["reasoning"] | undefined;
   reasoningEfforts?: ModelCapabilities["reasoningEfforts"] | undefined;
   thinkingMode?: ModelCapabilities["thinkingMode"] | undefined;
@@ -116,7 +116,7 @@ export function etaModelThinking(
  * which is what the runtime is sent for it (`effortFor` in the runtime packages). A model
  * the list does not hold, or one whose levels the runtime could not say, is unknown.
  */
-export function runtimeModelThinking(
+function runtimeModelThinking(
   model: Pick<AgentRuntimeModel, "efforts" | "effortsUnknown"> | undefined,
 ): ModelThinking {
   if (model === undefined || model.effortsUnknown === true) return UNKNOWN;
@@ -194,7 +194,7 @@ export function agentThinking(
  * Whether a model takes a level: `supported`, `unsupported` (its levels are known and this is not
  * one), or `unknown` (they are not; the level is passed on as it is and the model decides).
  */
-export type LevelSupport = "supported" | "unsupported" | "unknown";
+type LevelSupport = "supported" | "unsupported" | "unknown";
 
 export function levelSupport(
   thinking: ModelThinking,

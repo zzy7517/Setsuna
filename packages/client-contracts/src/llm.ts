@@ -15,7 +15,7 @@ import type { ModelCapabilities } from "./types";
 export const LLM_PROVIDER_ID = "llm";
 
 /** How the gateway treats an account right now. */
-export type LlmConnectionState =
+type LlmConnectionState =
   | "active"
   | "disabled"
   | "needs_login"
@@ -57,10 +57,10 @@ export const LLM_CODES = [
   "unsupported",
   "gateway_unavailable",
 ] as const;
-export type LlmCode = (typeof LLM_CODES)[number];
+type LlmCode = (typeof LLM_CODES)[number];
 
 /** What a code may carry: a provider's display name, an HTTP status. */
-export interface LlmParams {
+interface LlmParams {
   provider?: string | undefined;
   status?: number | undefined;
 }
@@ -70,7 +70,7 @@ export interface LlmParams {
  * English diagnostic for logs; the UI never shows it unless it does not know the code (a newer
  * gateway than this client).
  */
-export interface LlmProblem {
+interface LlmProblem {
   code: LlmCode;
   message: string;
   params?: LlmParams | undefined;
@@ -108,7 +108,7 @@ export interface LlmAccounts {
   connections: LlmConnection[];
 }
 
-export type LlmModelStatus = "available" | "degraded" | "unavailable";
+type LlmModelStatus = "available" | "degraded" | "unavailable";
 
 export interface LlmModel {
   id: string;
@@ -152,7 +152,7 @@ export function billingRetryAt(
 }
 
 /** One subscription window. `used` is the percent already consumed, 0 to 100. */
-export interface LlmQuotaWindow {
+interface LlmQuotaWindow {
   kind: "5h" | "weekly" | "monthly";
   used: number;
   resetsAt?: string | undefined;

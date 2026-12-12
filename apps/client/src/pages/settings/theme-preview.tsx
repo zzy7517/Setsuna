@@ -28,7 +28,7 @@ const share = {
  * is chosen by how it reads rather than by its name. "Follow system" is two halves, light and
  * dark, side by side.
  */
-export function ThemeWindow(props: { colors: readonly (typeof light)[] }) {
+function ThemeWindow(props: { colors: readonly (typeof light)[] }) {
   const width =
     props.colors.length === 2 ? ("50%" as const) : ("100%" as const);
   return (
@@ -150,7 +150,7 @@ export function ThemeWindow(props: { colors: readonly (typeof light)[] }) {
 }
 
 /** The preview's height: a window of the sidebar, two messages and the composer, in little. */
-export const themeWindowHeight = 112;
+const themeWindowHeight = 112;
 
 /**
  * One of the three color modes: its window above its name. The chosen one has the ink line

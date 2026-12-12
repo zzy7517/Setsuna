@@ -15,9 +15,7 @@
  * it after the host is stopped, so that nothing of a test's is left running.
  */
 import type {
-  PlaceListing,
   ProjectResults,
-  SshConfigHostResolved,
   SshConnection,
   SshConnectionStatus,
   SshCredentialPrompt,

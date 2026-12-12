@@ -62,7 +62,7 @@ export const NODE_BUILDS: Record<NodeTarget, Record<NodeKind, NodeArchive>> = {
 };
 
 /** Where the releases are. */
-export const NODE_DIST = `https://nodejs.org/dist/v${NODE_VERSION}`;
+const NODE_DIST = `https://nodejs.org/dist/v${NODE_VERSION}`;
 
 /**
  * The least Node the remote program runs on: what the program is made of asks for, as oar does

@@ -64,7 +64,7 @@ export function recentResult(
   return now - at < RESULT_WINDOW ? (status as UpgradeResult) : undefined;
 }
 
-export type ResultTone = "green" | "red" | "warning" | "faint";
+type ResultTone = "green" | "red" | "warning" | "faint";
 
 export function resultTone(result: UpgradeResult): ResultTone {
   switch (result.state) {

@@ -33,7 +33,7 @@ import type { MountedPlugin } from "./types";
 import { SERVER_FRAME_TYPES, TARGET_MISSING } from "@eta/client-wire-proto";
 
 /** What the client holds for one target. */
-export interface TargetState {
+interface TargetState {
   sections: Record<string, unknown>;
   revisions: Record<string, string>;
   /**
@@ -49,7 +49,7 @@ export interface TargetState {
  * `connecting`: the first attempt. `open`: the host said hello. `reconnecting`: the connection
  * dropped (or the first attempt failed) and another one is coming.
  */
-export type WireStatus = "connecting" | "open" | "reconnecting";
+type WireStatus = "connecting" | "open" | "reconnecting";
 
 export interface WireState {
   status: WireStatus;
@@ -80,7 +80,7 @@ export function initialWireState(): WireState {
 }
 
 /** Where a wire keeps its state. zustand's `StoreApi<WireState>` is one. */
-export interface WireStore {
+interface WireStore {
   getState: () => WireState;
   setState: (
     update: Partial<WireState> | ((state: WireState) => Partial<WireState>),
@@ -92,7 +92,7 @@ export interface WireEvent {
   data: unknown;
 }
 
-export type WireErrorCode =
+type WireErrorCode =
   /** The host answered with an error; the message is its own. */
   | "server"
   /** There was no connection to ask on, or it dropped before the reply. */
@@ -130,7 +130,7 @@ export interface WireSocket {
 }
 
 /** What the owner of a wire is told about its connection, beyond the store. */
-export interface WireObserver {
+interface WireObserver {
   /** The host said hello: a connection is up. */
   hello?: () => void;
   /** A socket closed without a hello: the attempt failed (refused, or not let in). */
@@ -159,8 +159,8 @@ export interface WireOptions<Store extends WireStore = WireStore> {
 }
 
 /** How often a connection is checked, and how long an answer may take. */
-export const HEARTBEAT_MS = 15_000;
-export const HEARTBEAT_TIMEOUT_MS = 10_000;
+const HEARTBEAT_MS = 15_000;
+const HEARTBEAT_TIMEOUT_MS = 10_000;
 
 /** The part of a WebSocket (the browser's or Bun's) the wire uses; tests supply their own. */
 export interface WebSocketLike {
@@ -188,7 +188,7 @@ export function fromWebSocket(
 }
 
 /** The part of a page (`window`, `document`) `wakeOnPageEvents` listens to. */
-export interface PageEventSource {
+interface PageEventSource {
   addEventListener: (type: string, listener: () => void) => void;
   removeEventListener: (type: string, listener: () => void) => void;
 }
@@ -217,7 +217,7 @@ export function wakeOnPageEvents(
 }
 
 /** The pause after `current`: doubled, up to `max`. */
-export function nextRetryMs(current: number, max: number): number {
+function nextRetryMs(current: number, max: number): number {
   return Math.min(current * 2, max);
 }
 
@@ -230,7 +230,7 @@ export function nextRetryMs(current: number, max: number): number {
  * A patch for a target the client holds nothing for is dropped: it is a frame that was in flight
  * when the last user unsubscribed, and there is nothing to apply it to.
  */
-export function applyState(
+function applyState(
   previous: TargetState | undefined,
   frame: { version: number; snapshot?: StateSnapshot; patch?: StatePatch },
 ): TargetState | undefined {

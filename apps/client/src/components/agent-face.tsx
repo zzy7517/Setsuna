@@ -9,9 +9,9 @@ import {
   patternSvg,
 } from "./avatar-custom";
 import { faceFrame } from "./face-frame";
-import { densityDefaults, textFaces } from "./theme";
+import { densityDefaults } from "./theme";
 import type { TextVariant } from "./theme";
-import { radius, weight } from "./tokens";
+import { radius } from "./tokens";
 import { Label } from "./text";
 
 /** The type scale's step a character takes in an avatar of `size`: each step reads in its own
@@ -41,13 +41,11 @@ export function AgentFace(props: {
 }) {
   const host = Host();
   const density = densityDefaults();
-  const type = textFaces();
   const size = () => props.size ?? density().avatar;
   const seed = () =>
     props.seed ?? host?.agent(props.id)?.avatarSeed ?? props.id ?? "agent";
   const name = () => host?.agent(props.id)?.name ?? props.id ?? "";
   const avatar = () => avatarOf(seed());
-  const face = () => avatar().kind === "face";
   const box = () => ({
     width: size(),
     height: size(),

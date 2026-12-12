@@ -28,7 +28,7 @@ const MAX_ITEMS = 100;
 const MAX_INPUT = 8_000;
 
 /** A reply as it is kept on its row: `text`, `thinking`, `data.process`, `data.activity`. */
-export interface ReplyText {
+interface ReplyText {
   text: string;
   thinking: string;
   process: ProcessStep[];

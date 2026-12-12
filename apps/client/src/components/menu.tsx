@@ -37,7 +37,7 @@ const sheetMaxHeight = "80%";
 const chipInset = space[4];
 
 /** How a menu shows: a sheet at the bottom of the screen, or a popup at its trigger. */
-export type MenuPresentation = "sheet" | "popup";
+type MenuPresentation = "sheet" | "popup";
 
 /**
  * How a menu shows in a layout. The layout decides, not the platform: a
@@ -50,7 +50,7 @@ export function menuPresentation(layout: Layout): MenuPresentation {
 }
 
 /** The NSH component that draws a menu. */
-export type MenuEngine = "menu" | "popover" | "sheet";
+type MenuEngine = "menu" | "popover" | "sheet";
 
 /**
  * Which NSH component draws a presentation on this platform. A popup is
@@ -97,7 +97,7 @@ export const canHover = pointerMatches("(hover: hover)", platform.desktop);
 export const touchRow = 44;
 
 /** What a submenu's page holds: its title, and its rows, built on demand. */
-export interface MenuPage {
+interface MenuPage {
   title: string;
   content: () => JSX.Element | undefined;
 }

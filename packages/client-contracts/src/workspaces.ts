@@ -23,11 +23,11 @@ import type { BoardTaskStatus } from "./tasks";
 
 /** How many quiet days after its work landed before a worktree's branch is taken with it. */
 export const MERGED_DAYS = [1, 3, 7, 14] as const;
-export type WorkspaceMergedDays = (typeof MERGED_DAYS)[number];
+type WorkspaceMergedDays = (typeof MERGED_DAYS)[number];
 
 /** How many quiet days take a worktree with no uncommitted work in it, the task staying as it is. */
 export const IDLE_DAYS = [7, 14, 30, 60, 90] as const;
-export type WorkspaceIdleDays = (typeof IDLE_DAYS)[number];
+type WorkspaceIdleDays = (typeof IDLE_DAYS)[number];
 
 /** Which rule took a worktree, or would. */
 export type WorkspaceRule = "finished" | "merged" | "idle";
@@ -59,7 +59,7 @@ export type WorkspaceKeepCause =
   | "leftover";
 
 /** Where a rule that counts days has got to: days since the task last moved, and the rule's own. */
-export interface WorkspaceWaiting {
+interface WorkspaceWaiting {
   elapsedDays: number;
   afterDays: number;
 }
@@ -82,7 +82,7 @@ export interface WorkspaceChanges {
 }
 
 /** Ignored files a removal would lose, as `@yuki/reposcan`'s `cleanup.ts` counts them. */
-export interface WorkspaceAtRisk {
+interface WorkspaceAtRisk {
   count: number;
   samplePaths: string[];
   /** False when the check was cut short, so there may be more: doubt keeps the worktree. */

@@ -9,7 +9,7 @@ import { useHost } from "./host";
 // the caller's as before; this only watches the host's state for them.
 
 /** How long a region waits for what it reads before it says it did not load. */
-export const LOAD_PATIENCE_MS = 15_000;
+const LOAD_PATIENCE_MS = 15_000;
 
 /** Why it did not come: the connection is down, the host has no such thing, the host answered
  * nothing in time, or the host cannot do this at all. */

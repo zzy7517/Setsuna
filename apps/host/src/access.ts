@@ -43,7 +43,7 @@ const SECURE_COOKIE = "__Secure-yuki_session";
 const COOKIE_MAX_AGE = 30 * 24 * 60 * 60;
 const MIN_TOKEN_LENGTH = 16;
 
-export interface AccessOptions {
+interface AccessOptions {
   /** The interface the host listens on: a non-loopback one turns the token gate on. */
   hostname: string;
   dataDir: string;

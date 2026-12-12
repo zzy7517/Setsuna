@@ -15,7 +15,7 @@
 import type { Agents } from "../agents";
 import type { Conversations } from "../conversations/store";
 
-export interface AssigneeScope {
+interface AssigneeScope {
   /** The agents that take part in the group conversation the task is made in; undefined outside a group. */
   memberIds?: ReadonlySet<string> | undefined;
   /** The group conversation's name, for the messages of a refusal. */

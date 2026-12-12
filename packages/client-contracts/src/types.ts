@@ -19,7 +19,7 @@ import type { ProviderKind } from "./providers";
  */
 
 /** A plugin's front-end, as data. The server never renders and never runs client code. */
-export interface PluginPanelDescriptor {
+interface PluginPanelDescriptor {
   name: string;
   title: string;
   slot: PluginSlot;
@@ -30,7 +30,7 @@ export interface PluginPanelDescriptor {
   multiple?: boolean | undefined;
 }
 
-export type PluginSlot = "sidebar" | "panel" | "overlay" | "statusbar";
+type PluginSlot = "sidebar" | "panel" | "overlay" | "statusbar";
 
 /** A plugin the server has, as `hello` reports it. */
 export interface MountedPlugin {
@@ -73,7 +73,7 @@ export interface ViewMessageRow {
  * run…). A `run_failed` row carries `args.runId` and `args.error`; it is a record for the
  * reader, never part of what the model is sent.
  */
-export interface SessionViewSystemRow {
+interface SessionViewSystemRow {
   entryId: string;
   seq: number;
   /** When the entry was recorded; absent from servers that predate it. */
@@ -102,7 +102,7 @@ export interface TranscriptSection {
   messagesBefore?: number | undefined;
 }
 
-export interface SessionViewQueuedItem {
+interface SessionViewQueuedItem {
   entryId: string;
   kind: string;
   text: string;
@@ -288,7 +288,7 @@ export type PrivateNetworkEntryReason =
  * and host names, each with an optional port, plus loopback behind its own switch. Link-local and
  * cloud metadata addresses are never reachable, whatever the list says.
  */
-export interface PrivateNetworkConfig {
+interface PrivateNetworkConfig {
   /** The entries as written, the invalid ones included (they have no effect). */
   allow: string[];
   /** Local services on the host (`localhost`, `127.0.0.0/8`, `::1`). */

@@ -58,10 +58,6 @@ export interface PullRequestsScanResult {
   refreshed: number;
 }
 
-/** `pullRequests.scanTask`: look at one task's worktrees for open PRs. */
-export interface PullRequestsScanTaskInput {
-  taskId: string;
-}
 export interface PullRequestsScanTaskResult {
   looked: number;
   discovered: number;

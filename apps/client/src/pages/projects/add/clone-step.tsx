@@ -28,7 +28,7 @@ import { failureText, placeFailure } from "../../new-group/place-errors";
 import { FolderBrowser, IconIconButton } from "./folder-browser";
 
 /** The repository's own name in a URL: the last of the path, without `.git`. */
-export const nameOfUrl = (url: string) =>
+const nameOfUrl = (url: string) =>
   url
     .trim()
     .replace(/[?#].*$/, "")
@@ -42,7 +42,7 @@ const joined = (parent: string, name: string) =>
   `${parent.trim().replace(/\/+$/, "")}/${name.trim().replace(/^\/+/, "")}`;
 
 /** What a failure of a clone says, after orca: the places' words, and for the three a person can act on what to do. */
-export function cloneFailureText(failure: PlaceFailure): string {
+function cloneFailureText(failure: PlaceFailure): string {
   const detail = failure.detail ?? "";
   if (failure.code === "exists")
     return uiText("apCloneExists", { path: detail });

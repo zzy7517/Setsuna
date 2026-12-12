@@ -15,7 +15,7 @@ import { MAX_FRAME } from "../protocol";
  * The most a record may take, as JSON, to go over the connection in one frame (`MAX_FRAME`), less
  * what the frame's own words take around it (`session.record`, its session and seq).
  */
-export const RECORD_MAX = MAX_FRAME - 1024;
+const RECORD_MAX = MAX_FRAME - 1024;
 
 /**
  * A record too large for the connection, as the host is given it in its place. The envelope is

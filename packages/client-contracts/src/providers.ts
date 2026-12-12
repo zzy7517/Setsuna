@@ -7,7 +7,7 @@
 import type { ModelApi, ModelCapabilities, ProviderSummary } from "./types";
 
 /** One kind of model source. */
-export interface ModelSource {
+interface ModelSource {
   /** Its name; a custom endpoint is named by the person. */
   name?: string;
   /** Its fixed endpoint. None: the person brings one (a custom endpoint). */

@@ -23,7 +23,7 @@
 import type { EventFrame } from "@eta/client-wire-proto";
 
 /** How many events a target keeps. 512 is eta-agent's number, and it is a dev panel's. */
-export const DEFAULT_RING_CAPACITY = 512;
+const DEFAULT_RING_CAPACITY = 512;
 
 export interface EventRing {
   /** Record an event; the oldest is forgotten when the ring is full. */

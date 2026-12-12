@@ -15,23 +15,23 @@
 /* ------------------------------------------------------------------ views */
 
 /** Every day at `time` (`HH:MM`, 24 hours) in the routine's zone. */
-export interface DailySchedule {
+interface DailySchedule {
   kind: "daily";
   time: string;
 }
 /** On the given weekdays (0 is Sunday, as in cron) at `time`. */
-export interface WeeklySchedule {
+interface WeeklySchedule {
   kind: "weekly";
   days: number[];
   time: string;
 }
 /** At minute zero of the hours that `every` divides, by the zone's wall clock. */
-export interface HourlySchedule {
+interface HourlySchedule {
   kind: "hourly";
   every: HourlyStep;
 }
 /** Five fields: minute hour day-of-month month day-of-week. */
-export interface CronSchedule {
+interface CronSchedule {
   kind: "cron";
   cron: string;
 }
@@ -43,17 +43,17 @@ export type RoutineSchedule =
 
 /** The steps `hourly` may take: the ones that divide a day. */
 export const HOURLY_STEPS = [1, 2, 3, 4, 6, 8, 12] as const;
-export type HourlyStep = (typeof HOURLY_STEPS)[number];
+type HourlyStep = (typeof HOURLY_STEPS)[number];
 
 /**
  * Where a run stands. It ends `sent` (it reported), `no_news` (it looked and had nothing new) or
  * `failed` (`error` says why). `skipped` never ran: its time came while Captain was off, and
  * `error` says so.
  */
-export type RunStatus = "running" | "sent" | "no_news" | "failed" | "skipped";
+type RunStatus = "running" | "sent" | "no_news" | "failed" | "skipped";
 
 /** Who started a run: the clock, or a person who pressed "run now". */
-export type RunTrigger = "schedule" | "user";
+type RunTrigger = "schedule" | "user";
 
 /** A run as the lists show it: no report, no feedback. */
 export interface RunListing {
@@ -70,7 +70,7 @@ export interface RunListing {
 }
 
 /** The user's words about one run; the brief is revised from them in the background. */
-export interface FeedbackView {
+interface FeedbackView {
   id: string;
   runId: string;
   text: string;
@@ -130,7 +130,7 @@ export interface RoutineSummary extends RoutineInfo {
  * Why Captain cannot run routines now: its supervisor is switched off, or it has no model (or no
  * Captain exists yet). While it is off, a time that comes is recorded as a `skipped` run.
  */
-export type RoutinesPausedReason = "supervisor_off" | "no_model" | "no_captain";
+type RoutinesPausedReason = "supervisor_off" | "no_model" | "no_captain";
 
 /** Whether routines run: they are Captain's, so they run when Captain does. */
 export interface RoutinesStatus {
@@ -141,17 +141,6 @@ export interface RoutinesStatus {
 
 /* ------------------------------------------------------------------ actions */
 
-export const ROUTINE_ACTIONS = [
-  "create",
-  "update",
-  "delete",
-  "run",
-  "seen",
-  "feedback",
-  "restoreBrief",
-] as const;
-export type RoutineAction = (typeof ROUTINE_ACTIONS)[number];
-
 export interface RoutineFields {
   name: string;
   /** What each run is asked to do. Becomes version 1 of the brief. */
@@ -161,25 +150,6 @@ export interface RoutineFields {
   timezone: string;
 }
 
-/** Valid requests from a client. The server still validates untrusted JSON at runtime. */
-export interface RoutineArgs {
-  /** On the clock from the moment it exists, unless `enabled` is false. */
-  create: RoutineFields & { enabled?: boolean };
-  /** A `brief` that differs from the newest version is written as the next one. */
-  update: { routineId: string } & Partial<RoutineFields> & {
-      enabled?: boolean;
-    };
-  /** Refused while a run is going. Its working directory is left on disk. */
-  delete: { routineId: string };
-  /** Starts a run now, paused or not. Refused while one is going, or while Captain is off. */
-  run: { routineId: string };
-  /** The user looked at the finished runs: clears the unseen counts. */
-  seen: { routineId: string };
-  /** Feedback on a finished run; the brief is revised from it in the background. */
-  feedback: { routineId: string; runId: string; text: string };
-  /** Writes an old version's text as the newest one. */
-  restoreBrief: { routineId: string; version: number };
-}
 export interface RoutineResults {
   create: { routine: RoutineSummary };
   update: { routine: RoutineSummary };

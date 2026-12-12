@@ -139,7 +139,7 @@ export function Badge(props: {
 }
 
 /** An unread count's height, and the least it is wide: a round pill for one digit. */
-export const unreadPillSize = space[16];
+const unreadPillSize = space[16];
 
 /**
  * An unread count on the brand: its ground is `brand` and its digits the primary button's ink

@@ -6,7 +6,7 @@ import { cleanup, context, signal } from "nsh";
  * focus it and whether it holds the focus now; F6 goes round them in `areaOrder`, Shift+F6 the
  * other way, and an area that is not on screen (not registered) is skipped.
  */
-export interface FocusArea {
+interface FocusArea {
   id: string;
   focus: () => void;
   /** Whether the focus is in it now, or in something inside it. */
@@ -14,7 +14,7 @@ export interface FocusArea {
 }
 
 /** The order F6 goes round in. */
-export const areaOrder = ["sidebar", "timeline", "composer", "panel"] as const;
+const areaOrder = ["sidebar", "timeline", "composer", "panel"] as const;
 
 export function createFocusAreas() {
   const areas = signal<FocusArea[]>([]);

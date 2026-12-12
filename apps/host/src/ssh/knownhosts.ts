@@ -19,7 +19,7 @@
  * as the picker asks it: the files, the strictness, and the name ssh connects to, which is what
  * a key is known by (`[name]:port` off the default port).
  */
-import { configWorld, parseSshGOutput, type ConfigWorld } from "./config";
+import { parseSshGOutput, type ConfigWorld } from "./config";
 import {
   CONFIG_MS,
   configArgs,
@@ -36,7 +36,7 @@ const DEFAULT_USER_FILES: readonly string[] = [
 ];
 
 /** How a route comes to ssh, as its own `ssh -G` says of it. */
-export interface RouteConfig {
+interface RouteConfig {
   /** The name ssh connects to: the config's for an alias; empty when ssh could not say. */
   hostname: string;
   port: number;

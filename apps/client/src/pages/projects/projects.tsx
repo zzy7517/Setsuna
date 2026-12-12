@@ -205,7 +205,7 @@ interface Group {
  * user's. Searched by name and path, in the scope chosen, then sorted, filtered and gathered as
  * the toolbar has it, and drawn either as rows or as a board.
  */
-export function ProjectList(props: {
+function ProjectList(props: {
   layout: Layout;
   /** Its search and scope, which outlive it. */
   list: { query: Signal<string>; scope: Signal<Scope> };
@@ -221,7 +221,6 @@ export function ProjectList(props: {
   const type = textFaces();
   const phone = () => props.layout === "phone";
   const tablet = () => props.layout === "tablet";
-  const desk = () => (tablet() ? "tablet" : "desktop");
   follow(() => "projects");
   const load = useLoadState({ targets: () => ["projects"] });
   const sshHosts = useSshHosts();
@@ -849,7 +848,7 @@ function ColumnHead(props: {
  * How many of a project's tasks are done: a thin bar and the count beside it. With no task at
  * all it says so, and draws no bar worth a look.
  */
-export function TaskProgress(props: {
+function TaskProgress(props: {
   total: number;
   done: number;
   /** Its own width; else it takes what is left. */

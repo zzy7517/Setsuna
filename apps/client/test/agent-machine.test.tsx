@@ -2,8 +2,6 @@ import { expect, open, test } from "nsh/test";
 
 const fixture = "./fixtures/new-group.tsx";
 
-type App = Awaited<ReturnType<typeof open>>;
-
 /** The agent creator, where a host keeps connections to its SSH hosts. */
 async function creator(
   urlScheme = "eta://fixture/agent",

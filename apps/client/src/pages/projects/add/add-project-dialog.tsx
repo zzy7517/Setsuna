@@ -56,7 +56,7 @@ import { FolderBrowser } from "./folder-browser";
 /** The three ways of adding a project, as orca's menu and start step have them. */
 export type AddWay = "browse" | "clone" | "create";
 /** Where the dialog stands: the start, one way, or the repositories found in a folder. */
-export type AddStep = "add" | AddWay | "nested";
+type AddStep = "add" | AddWay | "nested";
 
 /** The dialog's height off phones, by step: the start's cards, the browser's list, a form, the list of repositories. */
 const dialogHeight = {

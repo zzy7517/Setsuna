@@ -28,10 +28,7 @@ import type { Timeline } from "../conversations/store";
 import { Refusal } from "../wire";
 
 /** The half of a conversation's timeline a draft needs: its own row, and the decisions on it. */
-export type DraftTimeline = Pick<
-  Timeline,
-  "append" | "get" | "setData" | "setKind"
->;
+type DraftTimeline = Pick<Timeline, "append" | "get" | "setData" | "setKind">;
 
 /** What a draft says once it is a task's card: the client finds the task in the board by `taskId`. */
 interface DraftTask {

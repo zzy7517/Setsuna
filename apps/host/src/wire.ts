@@ -38,7 +38,7 @@ export function publish(
 }
 
 /** A cheap signature of a section's content: equal means the section did not change. */
-export function revisionOf(value: unknown): string {
+function revisionOf(value: unknown): string {
   return createHash("sha256")
     .update(JSON.stringify(value))
     .digest("hex")

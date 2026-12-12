@@ -6,15 +6,7 @@ import type {
   TaskRefView,
 } from "@eta/client-contracts";
 import { View } from "nsh";
-import {
-  Button,
-  Caption,
-  colors,
-  focusRing,
-  Icon,
-  Label,
-  row,
-} from "../../components";
+import { Button, colors, focusRing, Icon, Label, row } from "../../components";
 import { canHover } from "../../components/menu";
 import {
   border,
