@@ -1,0 +1,18 @@
+packages/client-contracts/package.json
+  h_7d719833ef4700 30
+packages/client-wire-proto/package.json
+  h_7d719833ef4700 16
+packages/places/package.json
+  h_7d719833ef4700 16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6b99b1de8a501be74421652b0f2cac931fa969aa",
+  "prompts": {},
+  "humans": {
+    "h_7d719833ef4700": {
+      "author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
