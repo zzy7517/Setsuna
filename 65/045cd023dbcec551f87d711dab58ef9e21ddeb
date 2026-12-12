@@ -1,0 +1,23 @@
+apps/client/src/components/face-color.ts
+  s_1a5eb30745b954::t_fb7bea7cba671e 6-10
+apps/client/src/components/pixelbot.ts
+  s_1a5eb30745b954::t_95670303a11773 6-11,14-19,50
+apps/client/test/face-color.test.ts
+  s_1a5eb30745b954::t_caf4ee27e68425 3,86,88-91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "65045cd023dbcec551f87d711dab58ef9e21ddeb",
+  "prompts": {},
+  "sessions": {
+    "s_1a5eb30745b954": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "de733c54-3ade-4a67-996c-562d1dcd0db1",
+        "model": "unknown"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
