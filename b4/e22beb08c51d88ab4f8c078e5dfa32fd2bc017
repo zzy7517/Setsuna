@@ -1,0 +1,28 @@
+apps/client/src/components/eta-editor/plugins/attachment.tsx
+  h_7d719833ef4700 200
+apps/client/src/components/eta-editor/plugins/picture.tsx
+  h_7d719833ef4700 7,14-16,30-49,52-57,135-142,144,147,149,151,161-179,182-183,186-220
+apps/client/src/components/picture-cards.tsx
+  h_7d719833ef4700 12
+apps/client/src/pages/chat/message.tsx
+  h_7d719833ef4700 769-770
+apps/client/test/pictures.test.tsx
+  h_7d719833ef4700 30-32,50,53-68
+apps/client/test/shown-text.test.tsx
+  h_7d719833ef4700 6-7,61,80,88
+docs/DESIGN.md
+  h_7d719833ef4700 545
+todo.md
+  h_7d719833ef4700 44-45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b4e22beb08c51d88ab4f8c078e5dfa32fd2bc017",
+  "prompts": {},
+  "humans": {
+    "h_7d719833ef4700": {
+      "author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
