@@ -5,6 +5,10 @@ import type {
 } from "@eta/client-contracts";
 import { mount, signal, Text, UrlScheme, View } from "nsh";
 import { Island } from "../../src/components/island";
+import {
+  createNotificationPreferences,
+  NotificationPreferences,
+} from "../../src/services/notification-preferences";
 
 /*
  * The line at the top of the window (docs/DESIGN.md §17), drawn from data as the host sends it,
@@ -75,21 +79,26 @@ const rows = () => (quiet ? [] : [reviewRow]);
 const tasks = () => (quiet ? [] : [runningTask]);
 
 function App() {
+  const notes = createNotificationPreferences();
   const opened = signal("");
   return (
-    <View style={{ flex: 1 }}>
-      <Island
-        phone={false}
-        questions={questions}
-        inbox={rows}
-        tasks={tasks}
-        onOpenConversation={(id) => opened.set(`conversation ${id}`)}
-        onOpenTask={(id) => opened.set(`task ${id}`)}
-        onOpenInbox={() => opened.set("inbox")}
-        onOpenTasks={() => opened.set("tasks")}
-      />
-      <Text>{opened()}</Text>
-    </View>
+    <NotificationPreferences.Provider value={notes}>
+      <View style={{ flex: 1 }}>
+        <Island
+          phone={false}
+          questions={questions}
+          inbox={rows}
+          tasks={tasks}
+          onOpenConversation={(id) => opened.set(`conversation ${id}`)}
+          onOpenTask={(id) => opened.set(`task ${id}`)}
+          onOpenInbox={() => opened.set("inbox")}
+          onOpenTasks={() => opened.set("tasks")}
+        />
+        {/* The switch is this device's and is read from storage, so it is said here to be waited on. */}
+        <Text>{notes.island() ? "island on" : "island off"}</Text>
+        <Text>{opened()}</Text>
+      </View>
+    </NotificationPreferences.Provider>
   );
 }
 

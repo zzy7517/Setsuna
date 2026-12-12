@@ -62,3 +62,16 @@ test("the card's own way out goes to the page that holds the other rows", async 
   // Gone with the press, as a row's is: the page it opened is the thing to look at.
   await app.waitUntil(() => !app.shows("id:island-card"));
 });
+
+test("the device's switch keeps the line away, and says so before it is drawn", async () => {
+  const app = await open(fixture, {
+    width: 1024,
+    height: 700,
+    locale: "en-US",
+    urlScheme: "eta://fixture/busy",
+    storage: { "yuki.notifications.v1": JSON.stringify({ island: false }) },
+  });
+  // The switch is read from storage a moment after the app opens.
+  await app.waitFor("text:island off");
+  expect(app.shows("id:island-capsule")).toBe(false);
+});

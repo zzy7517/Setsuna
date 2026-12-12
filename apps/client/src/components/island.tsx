@@ -17,6 +17,7 @@ import {
 } from "../services/island";
 import { Button } from "../ui/button";
 import { Popover } from "../ui/popover";
+import { NotificationPreferences } from "../services/notification-preferences";
 import { screenInsets } from "./safe-area";
 import { StatusDot } from "./status-dot";
 import { Caption, Label } from "./text";
@@ -33,7 +34,8 @@ import {
 
 // The island (docs/DESIGN.md §17): one line at the top of the window saying what waits for the
 // person and what is running, and — pressed — the few newest of those, each a press away from
-// where it lives. A desktop and tablet surface: a phone's top bar has no room for it (§17).
+// where it lives. A desktop and tablet surface: a phone's top bar has no room for it (§17). It is
+// this device's, as the icon badge is: Settings › Notifications › the line at the top sends it away.
 //
 // The rule it speaks from is `islandView`, which is a pure function of the host's own lists; this
 // file only draws it. Nothing here animates on its own: the popup's rise is `ui/popover.tsx`'s,
@@ -177,6 +179,7 @@ export function Island(props: {
 }) {
   const c = colors();
   const insets = screenInsets();
+  const notes = NotificationPreferences();
   const open = signal(false);
   const view = () =>
     islandView({
@@ -204,7 +207,7 @@ export function Island(props: {
     else if (line.conversationId) props.onOpenConversation(line.conversationId);
   };
   return (
-    <If when={!props.phone}>
+    <If when={!props.phone && notes.island()}>
       <View
         testID="island"
         style={{
