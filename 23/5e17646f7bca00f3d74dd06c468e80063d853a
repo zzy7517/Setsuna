@@ -1,0 +1,23 @@
+apps/client/src/components/menu.tsx
+  s_1a5eb30745b954::t_c85a874ca7bce3 1,193,233,235
+apps/client/src/pages/chat/conversation.tsx
+  s_1a5eb30745b954::t_3ab6c7ba7f165c 1,146,998
+apps/client/src/pages/chat/message.tsx
+  s_1a5eb30745b954::t_71b59a2982e58a 42,162,187,254,261,319,338,484,498,540,620,973,988,1065
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "235e17646f7bca00f3d74dd06c468e80063d853a",
+  "prompts": {},
+  "sessions": {
+    "s_1a5eb30745b954": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "de733c54-3ade-4a67-996c-562d1dcd0db1",
+        "model": "unknown"
+      },
+      "human_author": "zhangzhongyuan <zz7517@proton.me>"
+    }
+  }
+}
